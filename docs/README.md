@@ -6,6 +6,7 @@
 | --- | --- |
 | 專案規則、完成的定義 | [AGENTS.md](../AGENTS.md) |
 | 開發環境、指令、工作流程 | [CONTRIBUTING.md](../CONTRIBUTING.md) |
+| 社群規範、安全漏洞回報 | [行為準則](../CODE_OF_CONDUCT.md)、[SECURITY.md](../SECURITY.md) |
 | 要做什麼、做到哪 | [需求規格](planning/requirements.md)、[里程碑](planning/roadmap.md)、[TODO](../TODO.md) |
 | 系統怎麼組成 | [架構總覽](architecture/overview.md) |
 | 為什麼這樣決定 | [ADR 索引](adr/README.md) |

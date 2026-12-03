@@ -2,6 +2,8 @@
 
 給要修改 te.ime 的人與 AI agent。這份文件說明怎麼準備環境、日常指令與工作流程；**規則本身**（程式規則、授權、紀錄、Git、完成的定義）以 [AGENTS.md](AGENTS.md) 為準，兩者衝突時以 AGENTS.md 為準。
 
+參與前請先讀[行為準則](CODE_OF_CONDUCT.md)。回報問題或建議功能請用 GitHub Issues 的範本；安全漏洞依 [SECURITY.md](SECURITY.md) 私下回報，不要開公開的 issue。
+
 ## 需要的工具
 
 | 工具 | 用途 | 何時需要 |
@@ -133,5 +135,6 @@ push 前用 `git status --ignored` 確認這些檔案沒有被加入。
 - Commit message 用英文 [Conventional Commits](https://www.conventionalcommits.org/)：`feat:`、`fix:`、`docs:`、`refactor:`、`chore:`、`ci:`，可加 scope（例如 `fix(macos): ...`）。
 - 一個 commit 做一件事；升級工具版本時，AGENTS.md 的版本表、設定檔與 CHANGELOG 在同一個 commit 更新。
 - 新增的腳本要記錄執行權限：`git add --chmod=+x <file>`（Windows 上 git 不會自動記錄）。
-- PR 說明列出做了什麼、怎麼驗證，以及哪些項目未驗證、原因是什麼。完成的定義見 AGENTS.md。
+- PR 說明列出做了什麼、怎麼驗證，以及哪些項目未驗證、原因是什麼；開 PR 時會自動帶入範本（`.github/pull_request_template.md`）。完成的定義見 AGENTS.md。
+- `main` 禁止 force push 與刪除；合併後 GitHub 會自動刪掉 PR 的分支。
 - 測試、log、issue 與 PR 都不可以貼上真實的輸入內容（[logging.md](docs/architecture/logging.md)）。

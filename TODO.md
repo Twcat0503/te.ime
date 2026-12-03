@@ -22,6 +22,7 @@
 - [x] 研究 07：熱門輸入法行為對照（差異見 ADR-0003 對照表）
 - [x] 決定研究 07 的待定項目（ADR-0003 對照表）
 - [x] 單按 Shift 按住門檻、CapsLock 大小寫設定（核心與 Linux 前端；macOS 已寫未驗證）
+- [x] 社群文件（行為準則、安全政策、issue／PR 範本）與 GitHub repo 設定（About、topics、`main` 保護、私下漏洞回報）
 
 ## M1 三平台實機打字
 

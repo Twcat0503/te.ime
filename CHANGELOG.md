@@ -21,3 +21,4 @@
 - 紀錄機制：ADR、issue、devlog、研究報告、SITEMAP、TODO，以及 `scripts/logtool.py`。
 - 開發準則 `CONTRIBUTING.md`：各平台的開發環境、指令、工作流程與 commit 規範；機器專屬的筆記放在不進 git 的 `AGENTS.local.md`。
 - 專案授權：Apache-2.0（`LICENSE`、`NOTICE`）。
+- 社群文件：行為準則（Contributor Covenant 2.1 正體中文版）、安全政策（GitHub 私下回報）、issue 表單與 PR 範本；README 加上 CI 與授權徽章、英文簡介，以及與華碩無關的聲明。

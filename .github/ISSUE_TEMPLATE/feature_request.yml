@@ -1,0 +1,37 @@
+name: 功能建議 / Feature request
+description: 建議新功能或改善現有行為
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        建議前請先看[需求規格](https://github.com/Twcat0503/te.ime/blob/main/docs/planning/requirements.md)與 [TODO](https://github.com/Twcat0503/te.ime/blob/main/TODO.md)，可能已經在計畫中。
+        te.ime 的目標是重現華碩智慧輸入法的打字方式；和華碩不同的提議，請說明理由。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 想解決的問題
+      description: 目前哪裡不方便、在什麼情境下發生
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建議的做法
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: 華碩或其他輸入法的做法（選填）
+      description: 例如華碩智慧輸入法、Apple 內建注音、新酷音、vChewing 怎麼處理
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: 相關平台
+      multiple: true
+      options:
+        - macOS
+        - Linux IBus
+        - Linux Fcitx5
+        - 全部

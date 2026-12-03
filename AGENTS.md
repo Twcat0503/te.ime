@@ -89,6 +89,8 @@ sh frontends/macos/build.sh            # macOS 前端（只能在 Mac 上）
 
 驗證狀態只能用：**已驗證**（實際跑過且通過）、**未驗證**（寫了但沒跑）、**失敗**、**不適用**。沒跑過的不能寫成完成。
 
+外部的回報走 GitHub Issues（有範本），`docs/issues/` 是維護者的內部紀錄；安全漏洞依 [SECURITY.md](SECURITY.md) 私下處理，修正公開前不寫進 repo。
+
 ## Git
 
 - Commit message 用英文 Conventional Commits：`feat:`、`fix:`、`docs:`、`refactor:`、`chore:`、`ci:`，可加 scope（例如 `fix(macos): ...`）。
@@ -101,7 +103,7 @@ sh frontends/macos/build.sh            # macOS 前端（只能在 Mac 上）
 - repo 是公開的。受版控的檔案只寫對所有開發者都成立的內容。
 - 機器專屬的內容寫在 `AGENTS.local.md`（`.gitignore` 已排除 `*.local.md`），例如 shell 差異、安裝路徑、硬體、個人測試裝置。Claude Code 用 `CLAUDE.local.md` 引用它。
 - AI agent 開工前若看到 `AGENTS.local.md`，先讀它，再依裡面的環境說明執行指令。
-- 不寫入帳號、email、token、本機絕對路徑；做決定的人在紀錄裡寫「維護者」。
+- 不寫入帳號、email、token、本機絕對路徑；做決定的人在紀錄裡寫「維護者」。例外只有 repo 網址，以及維護者指定公開的聯絡方式（`CODE_OF_CONDUCT.md` 的回報信箱）。
 - push 前用 `git status --ignored` 確認本機檔案沒有被加入。
 
 ## 完成的定義

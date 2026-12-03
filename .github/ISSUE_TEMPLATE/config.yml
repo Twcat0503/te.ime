@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞 / Security vulnerability
+    url: https://github.com/Twcat0503/te.ime/security/advisories/new
+    about: 請私下回報，不要開公開的 issue。
+  - name: 開發準則 / Contributing guide
+    url: https://github.com/Twcat0503/te.ime/blob/main/CONTRIBUTING.md
+    about: 開發環境、指令與工作流程。

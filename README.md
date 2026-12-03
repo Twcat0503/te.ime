@@ -1,5 +1,10 @@
 # te.ime
 
+[![CI](https://github.com/Twcat0503/te.ime/actions/workflows/ci.yml/badge.svg)](https://github.com/Twcat0503/te.ime/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+*Zhuyin + English smart input method for macOS and Linux, modeled on the typing experience of ASUS Smart Input on Windows. Work in progress; documentation is in Traditional Chinese.*
+
 在 macOS 與 Linux 上重現 Windows「華碩智慧輸入法」的注音＋英文體驗：預設的智慧模式不用切換就能中英混打，單按 Shift 切換純英文。
 
 > **狀態：骨架完成（M0），進行三平台實機打字（M1）。** 還不能日常使用：目前只能組注音符號，詞庫轉換與中英判斷尚未實作。
@@ -25,6 +30,8 @@
 
 - [CONTRIBUTING.md](CONTRIBUTING.md)：開發準則，包含各平台的環境、常用指令與工作流程。
 - [AGENTS.md](AGENTS.md)：專案規則與完成的定義，人與 AI agent 共用。
+- [行為準則](CODE_OF_CONDUCT.md)：參與社群的規範（Contributor Covenant 2.1）。
+- 回報問題或建議功能請用 [GitHub Issues](https://github.com/Twcat0503/te.ime/issues/new/choose)；安全漏洞依 [SECURITY.md](SECURITY.md) 私下回報。
 
 最快的驗證方式（需要 Docker）：
 
@@ -38,3 +45,7 @@ docker compose run --rm linux
 ## 授權
 
 [Apache License 2.0](LICENSE)。詞庫等資料的授權另行標示（[資料來源登記表](docs/data-sources.md)）。
+
+## 聲明
+
+te.ime 是獨立的開源專案，與華碩電腦（ASUS）無關，也未獲其授權或背書。「華碩」與「ASUS」是其所有者的商標，本專案提及只為說明想重現的打字體驗；程式碼與資料不含華碩的任何內容。

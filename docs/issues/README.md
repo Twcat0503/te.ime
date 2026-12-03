@@ -1,6 +1,6 @@
 # 問題紀錄（Issues）
 
-記錄 bug、阻塞、未驗證的風險與待決事項。推上 GitHub 後可改用 GitHub Issues，但本目錄保留離線可查的完整處理脈絡。
+維護者的內部紀錄：bug、阻塞、未驗證的風險與待決事項，保留離線可查的完整處理脈絡。外部的回報走 GitHub Issues；需要長期追蹤的 GitHub issue，在這裡開一份並互相連結。安全漏洞依 [SECURITY.md](../../SECURITY.md) 私下處理，修正公開前不寫在這裡。
 
 - 新增：`uv run scripts/logtool.py new issue <slug> --title "標題" --scope macos`（沒有 uv 時改用 `python3`）
 - 狀態：未處理、處理中、已解決、不處理

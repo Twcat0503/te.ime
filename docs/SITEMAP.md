@@ -11,7 +11,9 @@
 | `AGENTS.md` | 專案規則的單一真相來源（人與 AI agent 共用） |
 | `CLAUDE.md` | 只引用 `AGENTS.md` |
 | `CONTRIBUTING.md` | 開發準則：各平台環境、指令、工作流程、本機筆記與 commit 規範 |
-| `README.md` | 專案介紹與狀態 |
+| `README.md` | 專案介紹、狀態、徽章與非官方聲明 |
+| `CODE_OF_CONDUCT.md` | 行為準則（Contributor Covenant 2.1 正體中文版，未修改，只填入回報信箱） |
+| `SECURITY.md` | 安全政策：支援版本、GitHub 私下回報、範圍 |
 | `CHANGELOG.md` | 變更紀錄（Keep a Changelog） |
 | `LICENSE` | Apache-2.0 原文（未修改） |
 | `NOTICE` | 版權聲明與第三方資料的標示義務 |
@@ -78,6 +80,8 @@
 | `scripts/logtool.py` | 紀錄工具：新增 devlog／ADR／issue、重建索引、檢查 |
 | `.githooks/pre-commit` | 選用的 commit 前檢查（`git config core.hooksPath .githooks`） |
 | `.github/workflows/ci.yml` | CI：文件檢查、三平台核心測試、Linux 前端、macOS 前端 |
+| `.github/ISSUE_TEMPLATE/` | GitHub issue 表單（問題回報、功能建議）與聯絡連結（安全漏洞、開發準則） |
+| `.github/pull_request_template.md` | PR 範本：做了什麼、驗證狀態、未驗證項目、檢查清單 |
 | `.vscode/extensions.json` | 建議的 VS Code 擴充套件 |
 | `.vscode/settings.json` | 共用的 VS Code 設定 |
 

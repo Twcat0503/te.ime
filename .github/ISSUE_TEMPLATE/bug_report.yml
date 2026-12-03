@@ -1,0 +1,76 @@
+name: 問題回報 / Bug report
+description: 回報錯誤或與預期不同的行為
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        請**不要**貼上真實打過的內容、含輸入內容的 log 或螢幕截圖；重現步驟請用合成的按鍵（例如 `su3`、`5k4`）。
+        安全漏洞請改用[私下回報](https://github.com/Twcat0503/te.ime/security/advisories/new)。
+  - type: dropdown
+    id: frontend
+    attributes:
+      label: 平台與前端
+      options:
+        - macOS（InputMethodKit）
+        - Linux IBus
+        - Linux Fcitx5
+        - 核心／C ABI（te-core、te-capi）
+        - 建置、CI 或文件
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本或 commit
+      description: 從原始碼建置時，貼上 `git rev-parse --short HEAD` 的輸出
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 作業系統與桌面環境
+      placeholder: 例如 macOS 15、Ubuntu 24.04 GNOME Wayland、KDE Plasma 6
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: 發生在哪個應用程式
+      placeholder: 例如 終端機、Firefox、LibreOffice
+  - type: textarea
+    id: steps
+    attributes:
+      label: 重現步驟
+      description: 用合成的按鍵描述，例如「智慧模式下按 `su3`，再單按左 Shift」
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 預期結果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 實際結果
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log（選填）
+      description: 查看方式見 docs/architecture/logging.md。te.ime 的 log 不含輸入內容；其他程式的 log 若含有，請先刪掉。
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 隱私確認
+      options:
+        - label: 我沒有貼上真實的輸入內容、密碼或其他個人資料
+          required: true
