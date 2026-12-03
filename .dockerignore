@@ -1,0 +1,12 @@
+.git
+target
+build
+build-*
+dist
+.build
+.swiftpm
+DerivedData
+**/__pycache__
+.venv
+.env
+.env.*

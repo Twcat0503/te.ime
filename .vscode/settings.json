@@ -1,0 +1,9 @@
+{
+  "files.eol": "\n",
+  "files.insertFinalNewline": true,
+  "rust-analyzer.check.command": "clippy",
+  "cmake.configureOnOpen": false,
+  "[markdown]": {
+    "files.trimTrailingWhitespace": false
+  }
+}

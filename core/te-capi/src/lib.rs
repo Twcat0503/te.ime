@@ -1,0 +1,682 @@
+//! C ABI of te.ime. The header `include/te_ime.h` is generated from this file by cbindgen.
+//!
+//! Contract for frontends:
+//! - One `TeEngine` per input context; not thread-safe, call from one thread. The input
+//!   mode is shared by all engines in the process (`te_engine_mode`).
+//! - After `te_engine_process_key` / `te_engine_flush`, commit `te_engine_commit_text` (if not
+//!   NULL) first, then render `te_engine_preedit` and show `te_engine_reading` in a hint
+//!   popup (hidden when empty). Returned strings are UTF-8, owned by the engine and valid
+//!   until the next call that takes a mutable engine pointer.
+//! - Only C types cross this boundary.
+
+use std::ffi::{CString, c_char, c_void};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use log::{Level, LevelFilter, Log, Metadata, Record};
+use te_core::{CapsLockCase, Engine, Key, KeyEvent, Mode, Modifiers, ShiftSide, ShiftToggle};
+
+pub const TE_KEY_CHAR: u32 = 0;
+pub const TE_KEY_SPACE: u32 = 1;
+pub const TE_KEY_ENTER: u32 = 2;
+pub const TE_KEY_BACKSPACE: u32 = 3;
+pub const TE_KEY_ESCAPE: u32 = 4;
+pub const TE_KEY_TAB: u32 = 5;
+pub const TE_KEY_LEFT: u32 = 6;
+pub const TE_KEY_RIGHT: u32 = 7;
+pub const TE_KEY_UP: u32 = 8;
+pub const TE_KEY_DOWN: u32 = 9;
+/// Send both press and release of a Shift key on its own; a lone tap toggles the mode.
+pub const TE_KEY_SHIFT_LEFT: u32 = 10;
+pub const TE_KEY_SHIFT_RIGHT: u32 = 11;
+/// Any other modifier key on its own (Ctrl, Alt/Option, Super/Command, Caps Lock, Fn).
+/// Never consumed; send it so a Shift held across a shortcut is not taken as a lone tap.
+pub const TE_KEY_MODIFIER: u32 = 12;
+pub const TE_KEY_OTHER: u32 = 255;
+
+pub const TE_MODE_SMART: u32 = 0;
+pub const TE_MODE_ENGLISH: u32 = 1;
+
+pub const TE_SHIFT_TOGGLE_BOTH: u32 = 0;
+pub const TE_SHIFT_TOGGLE_LEFT: u32 = 1;
+pub const TE_SHIFT_TOGGLE_RIGHT: u32 = 2;
+pub const TE_SHIFT_TOGGLE_OFF: u32 = 3;
+
+pub const TE_CAPS_LOCK_UPPERCASE: u32 = 0;
+pub const TE_CAPS_LOCK_LOWERCASE: u32 = 1;
+
+// Plain literals (not `1 << n`) so Swift imports them as constants.
+pub const TE_MOD_SHIFT: u32 = 1;
+pub const TE_MOD_CONTROL: u32 = 2;
+pub const TE_MOD_ALT: u32 = 4;
+pub const TE_MOD_SUPER: u32 = 8;
+pub const TE_MOD_CAPS_LOCK: u32 = 16;
+/// Set for keys on the numeric keypad; they always type their own character.
+pub const TE_MOD_KEYPAD: u32 = 32;
+
+pub const TE_LOG_OFF: u32 = 0;
+pub const TE_LOG_ERROR: u32 = 1;
+pub const TE_LOG_WARN: u32 = 2;
+pub const TE_LOG_INFO: u32 = 3;
+pub const TE_LOG_DEBUG: u32 = 4;
+pub const TE_LOG_TRACE: u32 = 5;
+
+/// A key event in US-QWERTY terms. `kind` is a `TE_KEY_*` value; `codepoint` is the Unicode
+/// scalar the key produces when `kind == TE_KEY_CHAR`; `modifiers` is a set of `TE_MOD_*` bits.
+/// `time_ms` is a monotonic clock in milliseconds that may wrap around, used to time Shift
+/// taps: the event's own timestamp, or the time it was received.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct TeKeyEvent {
+    pub kind: u32,
+    pub codepoint: u32,
+    pub modifiers: u32,
+    pub released: bool,
+    pub time_ms: u32,
+}
+
+impl TeKeyEvent {
+    fn to_core(self) -> KeyEvent {
+        let key = match self.kind {
+            TE_KEY_CHAR => char::from_u32(self.codepoint).map_or(Key::Other, Key::Char),
+            TE_KEY_SPACE => Key::Space,
+            TE_KEY_ENTER => Key::Enter,
+            TE_KEY_BACKSPACE => Key::Backspace,
+            TE_KEY_ESCAPE => Key::Escape,
+            TE_KEY_TAB => Key::Tab,
+            TE_KEY_LEFT => Key::Left,
+            TE_KEY_RIGHT => Key::Right,
+            TE_KEY_UP => Key::Up,
+            TE_KEY_DOWN => Key::Down,
+            TE_KEY_SHIFT_LEFT => Key::Shift(ShiftSide::Left),
+            TE_KEY_SHIFT_RIGHT => Key::Shift(ShiftSide::Right),
+            TE_KEY_MODIFIER => Key::Modifier,
+            _ => Key::Other,
+        };
+        KeyEvent {
+            key,
+            modifiers: Modifiers::from_bits_truncate(self.modifiers),
+            released: self.released,
+            time_ms: self.time_ms,
+        }
+    }
+}
+
+/// The input mode is shared by every engine in the process, like conventional input
+/// methods: a lone Shift in one window switches all of them.
+static MODE: AtomicU32 = AtomicU32::new(TE_MODE_SMART);
+
+fn mode_to_c(mode: Mode) -> u32 {
+    match mode {
+        Mode::Smart => TE_MODE_SMART,
+        Mode::English => TE_MODE_ENGLISH,
+    }
+}
+
+fn mode_from_c(value: u32) -> Option<Mode> {
+    match value {
+        TE_MODE_SMART => Some(Mode::Smart),
+        TE_MODE_ENGLISH => Some(Mode::English),
+        _ => None,
+    }
+}
+
+/// Opaque engine handle.
+#[derive(Debug)]
+pub struct TeEngine {
+    engine: Engine,
+    preedit: CString,
+    reading: CString,
+    commit: Option<CString>,
+}
+
+impl TeEngine {
+    fn new() -> Self {
+        Self {
+            engine: Engine::new(),
+            preedit: CString::default(),
+            reading: CString::default(),
+            commit: None,
+        }
+    }
+
+    fn sync(&mut self) {
+        self.preedit = to_c_string(&self.engine.preedit());
+        self.reading = to_c_string(&self.engine.reading());
+        self.commit = self.engine.commit_text().map(to_c_string);
+    }
+}
+
+fn to_c_string(text: &str) -> CString {
+    CString::new(text).unwrap_or_else(|_| {
+        log::warn!(target: te_core::log_target::FFI, "dropped text containing NUL");
+        CString::default()
+    })
+}
+
+/// Returns the library version, e.g. "0.1.0". The string is static.
+#[unsafe(no_mangle)]
+pub extern "C" fn te_version() -> *const c_char {
+    concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
+}
+
+/// Creates an engine. Free it with `te_engine_free`.
+#[unsafe(no_mangle)]
+pub extern "C" fn te_engine_new() -> *mut TeEngine {
+    Box::into_raw(Box::new(TeEngine::new()))
+}
+
+/// Frees an engine. NULL is ignored.
+///
+/// # Safety
+/// `engine` must be NULL or a pointer from `te_engine_new` that has not been freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_free(engine: *mut TeEngine) {
+    if !engine.is_null() {
+        // SAFETY: guaranteed by the caller contract above.
+        drop(unsafe { Box::from_raw(engine) });
+    }
+}
+
+/// Feeds a key event. Returns true if the engine consumed it; false means the application
+/// should receive the key (after the commit text, if any, has been committed).
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_process_key(engine: *mut TeEngine, event: TeKeyEvent) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(engine) = (unsafe { engine.as_mut() }) else {
+        return false;
+    };
+    let shared = mode_from_c(MODE.load(Ordering::Relaxed)).unwrap_or_default();
+    engine.engine.set_mode(shared);
+    let handled = engine.engine.process_key(event.to_core());
+    MODE.store(mode_to_c(engine.engine.mode()), Ordering::Relaxed);
+    engine.sync();
+    handled
+}
+
+/// Commits the whole composition into the commit text (use on focus-out). Returns true if
+/// there was anything to commit.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_flush(engine: *mut TeEngine) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(engine) = (unsafe { engine.as_mut() }) else {
+        return false;
+    };
+    let flushed = engine.engine.flush();
+    engine.sync();
+    flushed
+}
+
+/// Discards the composition without committing.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_reset(engine: *mut TeEngine) {
+    // SAFETY: guaranteed by the caller contract above.
+    if let Some(engine) = unsafe { engine.as_mut() } {
+        engine.engine.reset();
+        engine.sync();
+    }
+}
+
+/// Current input mode (`TE_MODE_*`), shared by every engine in the process, for the mode
+/// indicator. Query after every key event: a lone Shift tap changes it. Returns
+/// `TE_MODE_SMART` for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_mode(engine: *const TeEngine) -> u32 {
+    if engine.is_null() {
+        return TE_MODE_SMART;
+    }
+    MODE.load(Ordering::Relaxed)
+}
+
+/// Sets the shared input mode (`TE_MODE_*`), e.g. from a mode menu; the composition is
+/// kept. Returns false and changes nothing for NULL or an unknown value.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_set_mode(engine: *mut TeEngine, mode: u32) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(engine) = (unsafe { engine.as_mut() }) else {
+        return false;
+    };
+    let Some(mode) = mode_from_c(mode) else {
+        return false;
+    };
+    engine.engine.set_mode(mode);
+    MODE.store(mode_to_c(mode), Ordering::Relaxed);
+    true
+}
+
+/// Chooses which lone Shift tap toggles the mode (`TE_SHIFT_TOGGLE_*`, user setting).
+/// Returns false and changes nothing for an unknown value.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_set_shift_toggle(engine: *mut TeEngine, toggle: u32) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(engine) = (unsafe { engine.as_mut() }) else {
+        return false;
+    };
+    let toggle = match toggle {
+        TE_SHIFT_TOGGLE_BOTH => ShiftToggle::Both,
+        TE_SHIFT_TOGGLE_LEFT => ShiftToggle::Left,
+        TE_SHIFT_TOGGLE_RIGHT => ShiftToggle::Right,
+        TE_SHIFT_TOGGLE_OFF => ShiftToggle::Off,
+        _ => return false,
+    };
+    engine.engine.set_shift_toggle(toggle);
+    true
+}
+
+/// Longest Shift hold in milliseconds that still toggles the mode (user setting; default
+/// 250, 0 means no limit). Returns false for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_set_shift_tap_timeout(engine: *mut TeEngine, ms: u32) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(engine) = (unsafe { engine.as_mut() }) else {
+        return false;
+    };
+    engine.engine.set_shift_tap_timeout(ms);
+    true
+}
+
+/// Letter case typed with Caps Lock on and Shift up (`TE_CAPS_LOCK_*`). Uppercase by default;
+/// the macOS frontend selects lowercase, the convention of Mac Zhuyin input methods. Returns
+/// false and changes nothing for NULL or an unknown value.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_set_caps_lock_case(
+    engine: *mut TeEngine,
+    letter_case: u32,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(engine) = (unsafe { engine.as_mut() }) else {
+        return false;
+    };
+    let letter_case = match letter_case {
+        TE_CAPS_LOCK_UPPERCASE => CapsLockCase::Upper,
+        TE_CAPS_LOCK_LOWERCASE => CapsLockCase::Lower,
+        _ => return false,
+    };
+    engine.engine.set_caps_lock_case(letter_case);
+    true
+}
+
+/// Current preedit (composition) text; never NULL, "" when idle.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_preedit(engine: *const TeEngine) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    match unsafe { engine.as_ref() } {
+        Some(engine) => engine.preedit.as_ptr(),
+        None => c"".as_ptr(),
+    }
+}
+
+/// Zhuyin reading of the unfinished keys at the end of the preedit (e.g. "ㄓㄜ" while the
+/// preedit shows "5k"); show it in a hint popup. Never NULL; "" when there is none.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_reading(engine: *const TeEngine) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    match unsafe { engine.as_ref() } {
+        Some(engine) => engine.reading.as_ptr(),
+        None => c"".as_ptr(),
+    }
+}
+
+/// Text to commit after the last `te_engine_process_key` / `te_engine_flush`, or NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_commit_text(engine: *const TeEngine) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { engine.as_ref() }
+        .and_then(|engine| engine.commit.as_ref())
+        .map_or(std::ptr::null(), |text| text.as_ptr())
+}
+
+/// Receives core log records. `level` is a `TE_LOG_*` value, `target` a category such as
+/// "te::engine". Messages never contain typed text. Strings are valid only during the call.
+pub type TeLogCallback = Option<
+    unsafe extern "C" fn(
+        level: u32,
+        target: *const c_char,
+        message: *const c_char,
+        user_data: *mut c_void,
+    ),
+>;
+
+struct Sink {
+    callback: unsafe extern "C" fn(u32, *const c_char, *const c_char, *mut c_void),
+    user_data: usize,
+}
+
+static SINK: Mutex<Option<Sink>> = Mutex::new(None);
+
+struct CallbackLogger;
+
+static LOGGER: CallbackLogger = CallbackLogger;
+
+impl Log for CallbackLogger {
+    fn enabled(&self, metadata: &Metadata<'_>) -> bool {
+        metadata.level() <= log::max_level()
+    }
+
+    fn log(&self, record: &Record<'_>) {
+        if !self.enabled(record.metadata()) {
+            return;
+        }
+        let Some((callback, user_data)) = SINK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|sink| (sink.callback, sink.user_data))
+        else {
+            return;
+        };
+        let target = CString::new(record.target()).unwrap_or_default();
+        let message = CString::new(record.args().to_string()).unwrap_or_default();
+        let level = match record.level() {
+            Level::Error => TE_LOG_ERROR,
+            Level::Warn => TE_LOG_WARN,
+            Level::Info => TE_LOG_INFO,
+            Level::Debug => TE_LOG_DEBUG,
+            Level::Trace => TE_LOG_TRACE,
+        };
+        // SAFETY: the frontend registered this callback with te_log_set_callback.
+        unsafe {
+            callback(
+                level,
+                target.as_ptr(),
+                message.as_ptr(),
+                user_data as *mut c_void,
+            )
+        };
+    }
+
+    fn flush(&self) {}
+}
+
+/// Routes core logs to `callback` up to `max_level` (a `TE_LOG_*` value). Pass a NULL
+/// callback or `TE_LOG_OFF` to disable. Process-wide; call once at frontend start-up.
+///
+/// # Safety
+/// `callback` must stay callable, and `user_data` valid for it, until replaced.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_log_set_callback(
+    callback: TeLogCallback,
+    user_data: *mut c_void,
+    max_level: u32,
+) {
+    let _ = log::set_logger(&LOGGER);
+    let filter = match (callback.is_some(), max_level) {
+        (false, _) | (_, TE_LOG_OFF) => LevelFilter::Off,
+        (_, TE_LOG_ERROR) => LevelFilter::Error,
+        (_, TE_LOG_WARN) => LevelFilter::Warn,
+        (_, TE_LOG_INFO) => LevelFilter::Info,
+        (_, TE_LOG_DEBUG) => LevelFilter::Debug,
+        _ => LevelFilter::Trace,
+    };
+    *SINK.lock().unwrap_or_else(|e| e.into_inner()) = callback.map(|callback| Sink {
+        callback,
+        user_data: user_data as usize,
+    });
+    log::set_max_level(filter);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::CStr;
+
+    fn key(c: char) -> TeKeyEvent {
+        TeKeyEvent {
+            kind: TE_KEY_CHAR,
+            codepoint: c as u32,
+            modifiers: 0,
+            released: false,
+            time_ms: 0,
+        }
+    }
+
+    fn shift(kind: u32, released: bool) -> TeKeyEvent {
+        TeKeyEvent {
+            kind,
+            released,
+            ..key('\0')
+        }
+    }
+
+    fn shift_at(released: bool, time_ms: u32) -> TeKeyEvent {
+        TeKeyEvent {
+            time_ms,
+            ..shift(TE_KEY_SHIFT_LEFT, released)
+        }
+    }
+
+    fn read(ptr: *const c_char) -> Option<String> {
+        if ptr.is_null() {
+            return None;
+        }
+        // SAFETY: non-NULL pointers come from the engine and are read before the next mutating call.
+        let text = unsafe { CStr::from_ptr(ptr) };
+        Some(text.to_string_lossy().into_owned())
+    }
+
+    static SHARED_MODE: Mutex<()> = Mutex::new(());
+
+    /// Tests that feed keys touch the process-wide mode: run them one at a time, in Smart.
+    fn exclusive_smart_mode() -> std::sync::MutexGuard<'static, ()> {
+        let guard = SHARED_MODE.lock().unwrap_or_else(|e| e.into_inner());
+        MODE.store(TE_MODE_SMART, Ordering::Relaxed);
+        guard
+    }
+
+    #[test]
+    fn round_trip_through_c_abi() {
+        let _mode = exclusive_smart_mode();
+        let engine = te_engine_new();
+        // SAFETY: `engine` is live until te_engine_free below.
+        unsafe {
+            for c in "su".chars() {
+                assert!(te_engine_process_key(engine, key(c)));
+            }
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("su"));
+            assert_eq!(read(te_engine_reading(engine)).as_deref(), Some("ㄋㄧ"));
+            assert!(te_engine_process_key(engine, key('3')));
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("ㄋㄧˇ"));
+            assert_eq!(read(te_engine_reading(engine)).as_deref(), Some(""));
+            assert_eq!(read(te_engine_commit_text(engine)), None);
+
+            let enter = TeKeyEvent {
+                kind: TE_KEY_ENTER,
+                ..key('\0')
+            };
+            assert!(te_engine_process_key(engine, enter));
+            assert_eq!(
+                read(te_engine_commit_text(engine)).as_deref(),
+                Some("ㄋㄧˇ")
+            );
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some(""));
+            te_engine_free(engine);
+        }
+    }
+
+    #[test]
+    fn null_engine_is_tolerated() {
+        // SAFETY: NULL is explicitly allowed by every function's contract.
+        unsafe {
+            assert!(!te_engine_process_key(std::ptr::null_mut(), key('s')));
+            assert!(!te_engine_flush(std::ptr::null_mut()));
+            assert!(!te_engine_set_shift_toggle(
+                std::ptr::null_mut(),
+                TE_SHIFT_TOGGLE_BOTH
+            ));
+            assert!(!te_engine_set_mode(std::ptr::null_mut(), TE_MODE_ENGLISH));
+            assert!(!te_engine_set_shift_tap_timeout(std::ptr::null_mut(), 0));
+            assert!(!te_engine_set_caps_lock_case(
+                std::ptr::null_mut(),
+                TE_CAPS_LOCK_LOWERCASE
+            ));
+            assert_eq!(te_engine_mode(std::ptr::null()), TE_MODE_SMART);
+            te_engine_reset(std::ptr::null_mut());
+            assert_eq!(
+                read(te_engine_preedit(std::ptr::null())).as_deref(),
+                Some("")
+            );
+            assert_eq!(
+                read(te_engine_reading(std::ptr::null())).as_deref(),
+                Some("")
+            );
+            assert_eq!(read(te_engine_commit_text(std::ptr::null())), None);
+            te_engine_free(std::ptr::null_mut());
+        }
+    }
+
+    #[test]
+    fn invalid_key_values_do_not_crash() {
+        let _mode = exclusive_smart_mode();
+        let engine = te_engine_new();
+        let bogus = TeKeyEvent {
+            kind: 9999,
+            codepoint: 0xD800,
+            modifiers: u32::MAX,
+            released: false,
+            time_ms: u32::MAX,
+        };
+        // SAFETY: `engine` is live until te_engine_free below.
+        unsafe {
+            te_engine_process_key(engine, bogus);
+            te_engine_process_key(
+                engine,
+                TeKeyEvent {
+                    kind: TE_KEY_CHAR,
+                    ..bogus
+                },
+            );
+            te_engine_free(engine);
+        }
+    }
+
+    #[test]
+    fn lone_shift_toggles_mode_and_setting_applies() {
+        let _mode = exclusive_smart_mode();
+        let engine = te_engine_new();
+        // SAFETY: `engine` is live until te_engine_free below.
+        unsafe {
+            assert_eq!(te_engine_mode(engine), TE_MODE_SMART);
+            assert!(!te_engine_process_key(
+                engine,
+                shift(TE_KEY_SHIFT_RIGHT, false)
+            ));
+            assert!(!te_engine_process_key(
+                engine,
+                shift(TE_KEY_SHIFT_RIGHT, true)
+            ));
+            assert_eq!(te_engine_mode(engine), TE_MODE_ENGLISH);
+
+            assert!(te_engine_set_shift_toggle(engine, TE_SHIFT_TOGGLE_LEFT));
+            assert!(!te_engine_set_shift_toggle(engine, 42));
+            te_engine_process_key(engine, shift(TE_KEY_SHIFT_RIGHT, false));
+            te_engine_process_key(engine, shift(TE_KEY_SHIFT_RIGHT, true));
+            assert_eq!(te_engine_mode(engine), TE_MODE_ENGLISH);
+            te_engine_free(engine);
+        }
+    }
+
+    #[test]
+    fn shift_tap_timeout_applies() {
+        let _mode = exclusive_smart_mode();
+        let engine = te_engine_new();
+        // SAFETY: `engine` is live until te_engine_free below.
+        unsafe {
+            te_engine_process_key(engine, shift_at(false, 1_000));
+            te_engine_process_key(engine, shift_at(true, 2_000));
+            assert_eq!(te_engine_mode(engine), TE_MODE_SMART);
+
+            assert!(te_engine_set_shift_tap_timeout(engine, 0));
+            te_engine_process_key(engine, shift_at(false, 3_000));
+            te_engine_process_key(engine, shift_at(true, 4_000));
+            assert_eq!(te_engine_mode(engine), TE_MODE_ENGLISH);
+            te_engine_free(engine);
+        }
+    }
+
+    #[test]
+    fn caps_lock_case_setting() {
+        let _mode = exclusive_smart_mode();
+        let engine = te_engine_new();
+        let caps_a = TeKeyEvent {
+            modifiers: TE_MOD_CAPS_LOCK,
+            ..key('A')
+        };
+        // SAFETY: `engine` is live until te_engine_free below.
+        unsafe {
+            assert!(!te_engine_process_key(engine, caps_a));
+            assert!(!te_engine_set_caps_lock_case(engine, 9));
+            assert!(te_engine_set_caps_lock_case(engine, TE_CAPS_LOCK_LOWERCASE));
+            assert!(te_engine_process_key(engine, caps_a));
+            assert_eq!(read(te_engine_commit_text(engine)).as_deref(), Some("a"));
+            te_engine_free(engine);
+        }
+    }
+
+    #[test]
+    fn mode_is_shared_between_engines() {
+        let _mode = exclusive_smart_mode();
+        let (first, second) = (te_engine_new(), te_engine_new());
+        // SAFETY: both engines are live until te_engine_free below.
+        unsafe {
+            te_engine_process_key(first, shift(TE_KEY_SHIFT_LEFT, false));
+            te_engine_process_key(first, shift(TE_KEY_SHIFT_LEFT, true));
+            assert_eq!(te_engine_mode(second), TE_MODE_ENGLISH);
+            assert!(!te_engine_process_key(second, key('s')));
+
+            assert!(!te_engine_set_mode(second, 7));
+            assert!(te_engine_set_mode(second, TE_MODE_SMART));
+            assert_eq!(te_engine_mode(first), TE_MODE_SMART);
+            assert!(te_engine_process_key(first, key('s')));
+            te_engine_free(first);
+            te_engine_free(second);
+        }
+    }
+
+    #[test]
+    fn modifier_bits_match_core() {
+        assert_eq!(TE_MOD_SHIFT, Modifiers::SHIFT.bits());
+        assert_eq!(TE_MOD_CONTROL, Modifiers::CONTROL.bits());
+        assert_eq!(TE_MOD_ALT, Modifiers::ALT.bits());
+        assert_eq!(TE_MOD_SUPER, Modifiers::SUPER.bits());
+        assert_eq!(TE_MOD_CAPS_LOCK, Modifiers::CAPS_LOCK.bits());
+        assert_eq!(TE_MOD_KEYPAD, Modifiers::KEYPAD.bits());
+    }
+
+    #[test]
+    fn version_is_crate_version() {
+        assert_eq!(read(te_version()).as_deref(), Some(te_core::VERSION));
+    }
+}

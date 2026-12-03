@@ -1,0 +1,18 @@
+services:
+  linux:
+    build:
+      context: .
+      dockerfile: docker/linux-dev/Dockerfile
+    image: teime-linux-dev:ubuntu24.04
+    # 不可掛在 /<name>：Corrosion v0.6.1 遇到位於根目錄下一層的 workspace 會算錯 target-dir
+    working_dir: /src/te.ime
+    volumes:
+      - .:/src/te.ime
+      - cargo-registry:/home/ubuntu/.cargo/registry
+      - cargo-target:/home/ubuntu/target
+      - cmake-build:/home/ubuntu/build
+
+volumes:
+  cargo-registry:
+  cargo-target:
+  cmake-build:

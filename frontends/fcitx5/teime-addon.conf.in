@@ -1,0 +1,11 @@
+[Addon]
+Name=te.ime
+Category=InputMethod
+Version=@PROJECT_VERSION@
+Library=libteime
+Type=SharedLibrary
+OnDemand=True
+Configurable=False
+
+[Addon/Dependencies]
+0=core:5.1.7

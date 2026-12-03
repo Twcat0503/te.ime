@@ -1,0 +1,43 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Rust
+target/
+
+# Swift / Xcode
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+
+# C / C++ / CMake / Meson
+/build/
+/build-*/
+cmake-build-*/
+compile_commands.json
+
+# Python tooling
+__pycache__/
+.venv/
+
+# Runtime logs and local artifacts
+*.log
+/dist/
+/tmp/
+
+# Secrets
+.env
+.env.*
+
+# Personal, machine-specific notes and settings (see CONTRIBUTING.md)
+*.local.md
+/.local/
+.claude/settings.local.json

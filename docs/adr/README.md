@@ -1,0 +1,21 @@
+# 決策紀錄（ADR）
+
+記錄「不容易回頭」的技術或產品決策：為什麼這樣選、考慮過什麼、代價是什麼。
+
+- 新增：`uv run scripts/logtool.py new adr <slug> --title "標題" --scope core`（沒有 uv 時改用 `python3`）
+- 狀態流程：提議中 → 已接受；被新決策取代時改為「已取代」，並在「取代」欄填新 ADR 編號；不再適用改為「已棄用」
+- 已接受的 ADR 不改寫內容，要變更就開新的 ADR 取代它
+- 範圍（scope）：core、dict、macos、ibus、fcitx5、infra、docs
+- 下表由 `logtool.py index` 自動產生，請勿手改
+
+<!-- logtool:index:start -->
+| 編號 | 標題 | 狀態 | 日期 |
+| --- | --- | --- | --- |
+| [ADR-0001](0001-rust-core-c-abi.md) | 共用核心採 Rust，經 C ABI 提供給各平台 | 已接受 | 2026-12-03 |
+| [ADR-0002](0002-native-thin-frontends.md) | 各平台原生薄殼前端：macOS SwiftPM + InputMethodKit、Linux IBus 優先 + Fcitx5 | 已接受 | 2026-12-03 |
+| [ADR-0003](0003-smart-and-english-modes.md) | 輸入模式：智慧注音／英文 + 純英文，單按 Shift 切換 | 已接受 | 2026-12-03 |
+| [ADR-0004](0004-license-clean-data.md) | 授權乾淨策略：自寫引擎、不用 ND／非商用資料、詞庫來源逐項登記 | 已接受 | 2026-12-03 |
+| [ADR-0005](0005-runtime-logging.md) | Runtime log：log facade + C callback 橋接各平台原生 log，預設不記錄輸入內容 | 已接受 | 2026-12-03 |
+| [ADR-0006](0006-project-records.md) | 開發紀錄分類與 logtool 自動檢查 | 已接受 | 2026-12-03 |
+| [ADR-0007](0007-project-license-apache-2.md) | 專案授權採用 Apache-2.0 | 已接受 | 2026-12-03 |
+<!-- logtool:index:end -->

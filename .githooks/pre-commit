@@ -1,0 +1,8 @@
+#!/bin/sh
+# 選用的 pre-commit：檢查文件索引與 SITEMAP。啟用：git config core.hooksPath .githooks
+if command -v uv >/dev/null 2>&1; then
+    exec uv run --quiet scripts/logtool.py check
+elif command -v python3 >/dev/null 2>&1; then
+    exec python3 scripts/logtool.py check
+fi
+echo "pre-commit: uv / python3 not found, skipped logtool check" >&2

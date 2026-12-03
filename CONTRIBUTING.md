@@ -1,0 +1,137 @@
+# 開發準則
+
+給要修改 te.ime 的人與 AI agent。這份文件說明怎麼準備環境、日常指令與工作流程；**規則本身**（程式規則、授權、紀錄、Git、完成的定義）以 [AGENTS.md](AGENTS.md) 為準，兩者衝突時以 AGENTS.md 為準。
+
+## 需要的工具
+
+| 工具 | 用途 | 何時需要 |
+| --- | --- | --- |
+| Git | 版本控制 | 一定 |
+| Docker（含 Compose v2） | Linux 開發容器：完整驗證、header 產生、IBus／Fcitx5 建置 | 改 Rust 或 Linux 前端時 |
+| [rustup](https://rustup.rs/) | 核心開發；版本由 `rust-toolchain.toml` 自動安裝 | 想在容器外跑 `cargo`、或要編輯器即時檢查時 |
+| [uv](https://docs.astral.sh/uv/)（或 Python ≥ 3.11） | `scripts/logtool.py`（只用標準函式庫） | 改文件或紀錄時 |
+| Xcode Command Line Tools | macOS 前端（Swift、InputMethodKit） | 改 macOS 前端時，只能在 Mac 上 |
+
+編輯器設定已放在 repo：`.editorconfig`、`.clang-format`（C／C++）、`.swift-format`、`.vscode/`（建議的擴充套件與共用設定）。
+
+## 第一次設定
+
+```sh
+git clone https://github.com/Twcat0503/te.ime.git
+cd te.ime
+git config core.hooksPath .githooks   # commit 前自動跑 logtool check
+docker compose build linux            # 第一次或 Dockerfile 變更後
+docker compose run --rm linux         # 完整驗證，應以 ==> OK 結束
+```
+
+## 各平台的開發方式
+
+### Linux
+
+最完整的驗證是 `docker compose run --rm linux`（Ubuntu 24.04 容器）：fmt、clippy、測試、header 一致性、IBus／Fcitx5 建置、安裝與煙霧測試。
+
+在 Ubuntu 24.04 實機上不用容器也可以：
+
+```sh
+sudo sh scripts/linux-deps.sh                      # apt 依賴
+cargo install cbindgen --locked --version 0.29.4
+sh scripts/linux-check.sh                          # 與容器相同的驗證，輸出在 build/linux
+```
+
+實機打字測試要把前端安裝到系統（IBus component、Fcitx5 addon），步驟會隨 M1 補上。
+
+### macOS
+
+```sh
+xcode-select --install
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+rustup toolchain install                # 依 rust-toolchain.toml
+sh frontends/macos/build.sh             # cargo → swift build → dist/macos/TeIME.app
+sh frontends/macos/build.sh --install   # 安裝到 ~/Library/Input Methods
+```
+
+安裝後到「系統設定 → 鍵盤 → 輸入方式」加入 te.ime（可能需要登出再登入）。查看 log 的方式見 [logging.md](docs/architecture/logging.md)，實機檢查清單見 [ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)。
+
+### Windows
+
+Windows 不是目標平台，只能開發與測試 Rust 核心；前端交給 Docker 與 CI。
+
+- 有 Visual Studio Build Tools：照 rustup 預設安裝（MSVC，與 CI 相同）。
+- 沒有：以 GNU 工具鏈安裝 `rustup-init --default-host x86_64-pc-windows-gnu --default-toolchain none`，核心照樣能編譯與測試（[ISSUE-0007](docs/issues/0007-no-local-rust-toolchain.md)）。
+- Windows PowerShell 5.1 沒有 `&&`，指令要分開執行；傳給 `sh -c` 的參數用單引號包住，裡面不要再用雙引號（會被吃掉）。
+- 不需要改 `core.autocrlf`：`.gitattributes` 會讓 repo 內的文字檔一律是 LF。
+
+## 常用指令
+
+核心（任何平台，需要 rustup）：
+
+```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+容器：
+
+```sh
+docker compose run --rm linux                 # 完整驗證
+docker compose run --rm linux cargo fmt --all # 在容器內格式化
+docker compose run --rm linux sh -c 'cbindgen --config core/te-capi/cbindgen.toml --crate te-capi --output core/te-capi/include/te_ime.h'
+```
+
+紀錄工具（scope 只能是 `core`、`dict`、`macos`、`ibus`、`fcitx5`、`infra`、`docs`）：
+
+```sh
+uv run scripts/logtool.py new devlog                                 # 今天的開發日誌
+uv run scripts/logtool.py new adr <slug> --title "標題" --scope core  # 新 ADR
+uv run scripts/logtool.py new issue <slug> --title "標題" --scope macos
+uv run scripts/logtool.py index                                      # 重建索引
+uv run scripts/logtool.py check                                      # 檢查索引、欄位、SITEMAP 涵蓋
+```
+
+沒有 uv 時把 `uv run` 換成 `python3`。
+
+## 工作流程
+
+### 改輸入行為
+
+1. 先在 `core/te-core/tests/golden.rs` 加案例（按鍵記號說明在檔案開頭），確認它會失敗。
+2. 改 `core/te-core`，前端不放任何輸入判斷。
+3. `cargo test --workspace` 通過。
+4. 行為跟需求或 ADR 不同時，同步更新 [需求規格](docs/planning/requirements.md) 或對應的 ADR。
+
+### 改 C ABI（`core/te-capi/src/lib.rs`）
+
+1. 只用 C 型別；未知的整數值要回傳 false 或當作 `TE_KEY_OTHER`。
+2. 重新產生 `core/te-capi/include/te_ime.h`（上面的 cbindgen 指令），跟程式一起提交；不要手改 header。
+3. 三個前端都要跟著改（`frontends/ibus`、`frontends/fcitx5`、`frontends/macos`），再跑完整驗證。
+
+### 改前端
+
+- 前端只做事件轉換、顯示組字與送出，規則見 AGENTS.md 的「程式規則」。
+- macOS 前端只能在 Mac 上或 CI 編譯；沒辦法驗證時，在 devlog 與 [ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md) 標「未驗證」。
+
+### 新增依賴或資料
+
+- 依賴（Rust crate、apt 套件、Swift package）：先說明為什麼標準函式庫或平台 API 不夠。
+- 詞庫與語言資料：先在 [data-sources.md](docs/data-sources.md) 登記並審過授權。
+
+### 寫紀錄
+
+- 使用者或前端開發者看得到的變更寫進 `CHANGELOG.md` 的 Unreleased。
+- 每個工作日一份 devlog，完成事項標驗證狀態：**已驗證**、**未驗證**、**失敗**、**不適用**。
+- 決定寫 ADR，問題與待確認事項寫 issue，新增或移動檔案時更新 `docs/SITEMAP.md`。
+
+## 本機筆記不進 git
+
+每台機器不一樣的東西（shell 的差異、安裝路徑、硬體、個人測試裝置、帳號）不要寫進受版控的檔案。寫在 repo 根目錄的 `AGENTS.local.md`；Claude Code 使用者另建 `CLAUDE.local.md`，內容只有一行 `@AGENTS.local.md`。`.gitignore` 已排除 `*.local.md`、`/.local/` 與 `.claude/settings.local.json`。
+
+push 前用 `git status --ignored` 確認這些檔案沒有被加入。
+
+## Commit 與 Pull Request
+
+- Commit message 用英文 [Conventional Commits](https://www.conventionalcommits.org/)：`feat:`、`fix:`、`docs:`、`refactor:`、`chore:`、`ci:`，可加 scope（例如 `fix(macos): ...`）。
+- 一個 commit 做一件事；升級工具版本時，AGENTS.md 的版本表、設定檔與 CHANGELOG 在同一個 commit 更新。
+- 新增的腳本要記錄執行權限：`git add --chmod=+x <file>`（Windows 上 git 不會自動記錄）。
+- PR 說明列出做了什麼、怎麼驗證，以及哪些項目未驗證、原因是什麼。完成的定義見 AGENTS.md。
+- 測試、log、issue 與 PR 都不可以貼上真實的輸入內容（[logging.md](docs/architecture/logging.md)）。

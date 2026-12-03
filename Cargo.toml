@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = ["core/te-core", "core/te-capi"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license = "Apache-2.0"
+repository = "https://github.com/Twcat0503/te.ime"
+
+[workspace.dependencies]
+log = "0.4.35"
+te-core = { path = "core/te-core" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"

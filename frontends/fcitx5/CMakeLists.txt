@@ -1,0 +1,15 @@
+find_package(Fcitx5Core 5.1.7 REQUIRED)
+
+add_library(teime MODULE src/teime.cpp)
+target_link_libraries(teime PRIVATE Fcitx5::Core teime_core)
+target_compile_options(teime PRIVATE -Wall -Wextra)
+set_target_properties(teime PROPERTIES CXX_VISIBILITY_PRESET hidden)
+# Keep the core's C ABI (static archive) out of the Fcitx5 process-wide symbol table.
+target_link_options(teime PRIVATE "LINKER:--exclude-libs,ALL")
+install(TARGETS teime DESTINATION "${FCITX_INSTALL_ADDONDIR}")
+
+configure_file(teime-addon.conf.in teime-addon.conf @ONLY)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/teime-addon.conf"
+    RENAME teime.conf
+    DESTINATION "${FCITX_INSTALL_PKGDATADIR}/addon")
+install(FILES teime.conf DESTINATION "${FCITX_INSTALL_PKGDATADIR}/inputmethod")

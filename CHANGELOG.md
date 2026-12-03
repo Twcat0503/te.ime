@@ -1,0 +1,23 @@
+# Changelog
+
+格式依 [Keep a Changelog 1.1.0](https://keepachangelog.com/zh-TW/1.1.0/)；版本號依 [Semantic Versioning](https://semver.org/lang/zh-TW/)（1.0 之前 API 可能變動）。只記錄使用者或前端開發者看得到的變更；過程細節寫在 [docs/devlog](docs/devlog/README.md)。
+
+## [Unreleased]
+
+### Added
+
+- Rust 核心 `te-core`：標準（大千）注音鍵盤、注音組字、智慧／純英文兩種模式與單按 Shift 切換（左右可設定，切換時保留組字）、按鍵處理的 golden 測試。
+- 華碩式組字顯示：未完成的讀音在組字區顯示原始按鍵（`5k`），讀音（`ㄓㄜ`）經 `te_engine_reading` 提供；IBus、Fcitx5 以提示框顯示。
+- CapsLock 開啟時一律輸入英文（單按 Shift 照樣切換）；組字中的 Ctrl／Alt／⌘ 組合交給應用程式並保留組字。
+- 模式在同一程序內的所有視窗共用；新增 `te_engine_set_mode`。
+- 數字鍵盤只輸出數字：新增 `TE_MOD_KEYPAD`，三個前端標記數字鍵盤按鍵。
+- 單按 Shift 防誤切：按著 Ctrl／Alt／Super（⌘）時不切換；單獨的修飾鍵（`TE_KEY_MODIFIER`）會取消待定的 Shift，且永不攔截。
+- 單按 Shift 的按住時間門檻：超過 250 ms 不切換，可經 `te_engine_set_shift_tap_timeout` 設定（0 為不限）。`TeKeyEvent` 新增 `time_ms`，前端必須填入。
+- CapsLock 下沒按 Shift 的字母大小寫可設定（`te_engine_set_caps_lock_case`）：預設大寫；macOS 依 Mac 輸入法慣例改為小寫。
+- C ABI `te-capi`（`te_ime.h`）：引擎生命週期、按鍵處理、組字與送出文字、模式查詢、Shift 設定、log callback。
+- IBus engine、Fcitx5 addon、macOS InputMethodKit 前端骨架。
+- 跨平台 runtime log：macOS os_log、IBus GLib structured log、Fcitx5 log category，皆不記錄輸入內容。
+- 開發環境：Ubuntu 24.04 Docker 容器、一鍵驗證腳本、GitHub Actions CI、編輯器設定。
+- 紀錄機制：ADR、issue、devlog、研究報告、SITEMAP、TODO，以及 `scripts/logtool.py`。
+- 開發準則 `CONTRIBUTING.md`：各平台的開發環境、指令、工作流程與 commit 規範；機器專屬的筆記放在不進 git 的 `AGENTS.local.md`。
+- 專案授權：Apache-2.0（`LICENSE`、`NOTICE`）。

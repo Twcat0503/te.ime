@@ -1,0 +1,23 @@
+# 問題紀錄（Issues）
+
+記錄 bug、阻塞、未驗證的風險與待決事項。推上 GitHub 後可改用 GitHub Issues，但本目錄保留離線可查的完整處理脈絡。
+
+- 新增：`uv run scripts/logtool.py new issue <slug> --title "標題" --scope macos`（沒有 uv 時改用 `python3`）
+- 狀態：未處理、處理中、已解決、不處理
+- 嚴重度：高（阻擋里程碑或有隱私／授權風險）、中（影響功能）、低（不便或技術債）
+- 解決時填「解決」日期並在「處理紀錄」寫明怎麼驗證的
+- 下表由 `logtool.py index` 自動產生，請勿手改
+
+<!-- logtool:index:start -->
+| 編號 | 標題 | 狀態 | 範圍 | 嚴重度 | 建立 |
+| --- | --- | --- | --- | --- | --- |
+| [ISSUE-0001](0001-project-license-undecided.md) | 專案授權尚未決定 | 已解決 | infra | 高 | 2026-12-03 |
+| [ISSUE-0002](0002-macos-frontend-unverified.md) | macOS 前端未經編譯與實機驗證 | 未處理 | macos | 高 | 2026-12-03 |
+| [ISSUE-0003](0003-asus-ux-hands-on-check.md) | ASUS 智慧輸入法多項行為待實機確認（CapsLock 等） | 處理中 | core | 中 | 2026-12-03 |
+| [ISSUE-0004](0004-fcitx5-shift-trigger-conflict.md) | Fcitx5 預設左 Shift 為暫時切換鍵，可能攔截單按 Shift | 未處理 | fcitx5 | 中 | 2026-12-03 |
+| [ISSUE-0005](0005-focus-out-commit-policy.md) | 失焦／切換輸入法時的組字處理需實機確認 | 未處理 | ibus, fcitx5, macos | 中 | 2026-12-03 |
+| [ISSUE-0006](0006-corrosion-root-workspace.md) | Corrosion v0.6.1 在根目錄下一層的 workspace 算錯 target-dir | 已解決 | infra | 低 | 2026-12-03 |
+| [ISSUE-0007](0007-no-local-rust-toolchain.md) | Windows 上沒有 MSVC Build Tools 時無法在本機建置核心 | 已解決 | infra | 中 | 2026-12-03 |
+| [ISSUE-0008](0008-macos-keys-shortcuts-mode.md) | macOS 鍵位、快捷鍵與模式行為待確認 | 處理中 | macos | 高 | 2026-12-03 |
+| [ISSUE-0009](0009-lone-shift-hold-threshold.md) | 單按 Shift 缺少按住時間門檻 | 處理中 | core | 中 | 2026-12-03 |
+<!-- logtool:index:end -->

@@ -1,0 +1,56 @@
+# TODO
+
+依[里程碑](docs/planning/roadmap.md)排列。勾選代表「已驗證」；寫了但沒驗證的不勾，並在括號註明。較大的項目開 issue 追蹤。
+
+## M0 規劃與骨架
+
+- [x] 研究 01–06（ASUS UX、Linux 框架、macOS、引擎與詞庫授權、工具鏈、macOS 鍵位與快捷鍵）
+- [x] 需求規格、里程碑、ADR-0001～0006
+- [x] Rust 核心骨架：注音組字、模式與單按 Shift、C ABI、log 橋接（Linux 容器內測試通過）
+- [x] IBus、Fcitx5 前端骨架：容器內建置、安裝、煙霧測試通過
+- [ ] macOS 前端骨架編譯通過（已寫，未驗證：[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)）
+- [x] Docker 開發容器、`scripts/linux-check.sh`
+- [ ] GitHub Actions CI 第一次執行（已寫，未推送）
+- [x] 紀錄機制與 `scripts/logtool.py`（`new`、`index`、`check`）
+- [x] 專案授權 Apache-2.0（[ADR-0007](docs/adr/0007-project-license-apache-2.md)）
+- [x] Windows 上以 GNU 工具鏈跑核心測試（[ISSUE-0007](docs/issues/0007-no-local-rust-toolchain.md)）
+- [x] `.githooks/pre-commit`（以 `sh` 執行通過）
+- [x] 開發準則 `CONTRIBUTING.md`、通用的 `AGENTS.md`；本機筆記改放不進 git 的 `AGENTS.local.md`
+- [ ] 第一次 commit 與 push（新增腳本以 `git add --chmod=+x` 記錄執行權限）
+- [x] 華碩式組字顯示（原始按鍵＋讀音提示）、CapsLock 一律英文、快捷鍵交給 app（核心與 Linux 前端）
+- [x] 模式全域共用（`te-capi`）、數字鍵盤只輸出數字（核心與 Linux 前端；macOS 已寫未驗證）
+- [x] 研究 07：熱門輸入法行為對照（差異見 ADR-0003 對照表）
+- [x] 決定研究 07 的待定項目（ADR-0003 對照表）
+- [x] 單按 Shift 按住門檻、CapsLock 大小寫設定（核心與 Linux 前端；macOS 已寫未驗證）
+
+## M1 三平台實機打字
+
+- [ ] 華碩實機確認：智慧判斷規則、候選窗細節（[ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md)）
+- [ ] macOS 鍵位、快捷鍵與模式檢查清單，在 Apple Silicon Mac（台灣注音鍵盤）上執行（[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)）
+- [ ] 記錄 Apple 內建注音的全形標點按鍵，作為 Mac 規格
+- [ ] macOS 讀音提示框（自繪浮動視窗）
+- [ ] 失焦、切換輸入法時的送出規則（[ISSUE-0005](docs/issues/0005-focus-out-commit-policy.md)）
+- [ ] 加入 cargo-deny（依賴授權）與 REUSE（逐檔 SPDX）檢查
+- [ ] 單按 Shift 門檻與 Mac 小寫 CapsLock 實機確認（[ISSUE-0009](docs/issues/0009-lone-shift-hold-threshold.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)）
+- [ ] Fcitx5 預設 Shift 熱鍵衝突（[ISSUE-0004](docs/issues/0004-fcitx5-shift-trigger-conflict.md)）
+- [ ] 模式指示：macOS 選單列或游標旁提示、IBus 屬性、Fcitx5 subMode
+- [ ] Ubuntu GNOME Wayland + IBus 實機打字
+- [ ] KDE Plasma + Fcitx5 實機打字
+- [ ] macOS 實機打字
+- [ ] 各平台的實機檢查清單（devlog 紀錄）
+
+## M2 詞庫與轉換引擎
+
+- [ ] 選定並登記詞庫來源（[data-sources](docs/data-sources.md)）
+- [ ] 建置期詞庫轉換工具與唯讀二進位格式
+- [ ] 音節 → 詞圖 → 最佳路徑；逐字修正
+- [ ] C ABI 候選清單；三個前端的候選窗（含 Mac 筆電的翻頁鍵）
+- [ ] criterion benchmark 與延遲目標
+
+## M3 以後
+
+- [ ] 智慧注音／英文判斷、英文詞表、自動完成（M3）
+- [ ] 下一字建議（灰框，→／Tab 接受）、自動完成（M3）
+- [ ] 使用者詞庫、符號選單、全形標點（Mac 依 Apple 內建注音）、設定介面（M4）
+- [ ] 設定：Ctrl＋符號全形標點（預設關閉）、模式「每個 app 各自」、Shift 門檻、左右 Shift（M4）
+- [ ] 發佈：.deb／AUR、Developer ID 簽章與公證（M5）

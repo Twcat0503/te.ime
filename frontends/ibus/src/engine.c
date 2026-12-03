@@ -1,0 +1,232 @@
+#include "engine.h"
+
+#include <te_ime.h>
+
+typedef struct {
+    IBusEngine parent;
+    TeEngine *core;
+    gboolean preedit_shown;
+    gboolean reading_shown;
+} TeIbusEngine;
+
+typedef struct {
+    IBusEngineClass parent;
+} TeIbusEngineClass;
+
+G_DEFINE_TYPE(TeIbusEngine, te_ibus_engine, IBUS_TYPE_ENGINE)
+
+static TeKeyEvent to_te_key(guint keyval, guint modifiers) {
+    TeKeyEvent event = {
+        .kind = TE_KEY_OTHER,
+        .codepoint = 0,
+        .modifiers = 0,
+        .released = (modifiers & IBUS_RELEASE_MASK) != 0,
+        /* IBus passes no event time, so Shift taps are timed on receipt. */
+        .time_ms = (uint32_t)(g_get_monotonic_time() / 1000),
+    };
+    if (modifiers & IBUS_SHIFT_MASK)
+        event.modifiers |= TE_MOD_SHIFT;
+    if (modifiers & IBUS_CONTROL_MASK)
+        event.modifiers |= TE_MOD_CONTROL;
+    if (modifiers & IBUS_MOD1_MASK)
+        event.modifiers |= TE_MOD_ALT;
+    if (modifiers & (IBUS_SUPER_MASK | IBUS_MOD4_MASK))
+        event.modifiers |= TE_MOD_SUPER;
+    if (modifiers & IBUS_LOCK_MASK)
+        event.modifiers |= TE_MOD_CAPS_LOCK;
+    if (keyval >= IBUS_KEY_KP_Space && keyval <= IBUS_KEY_KP_Equal)
+        event.modifiers |= TE_MOD_KEYPAD;
+
+    switch (keyval) {
+    case IBUS_KEY_space:
+        event.kind = TE_KEY_SPACE;
+        break;
+    case IBUS_KEY_Return:
+    case IBUS_KEY_KP_Enter:
+        event.kind = TE_KEY_ENTER;
+        break;
+    case IBUS_KEY_BackSpace:
+        event.kind = TE_KEY_BACKSPACE;
+        break;
+    case IBUS_KEY_Escape:
+        event.kind = TE_KEY_ESCAPE;
+        break;
+    case IBUS_KEY_Tab:
+        event.kind = TE_KEY_TAB;
+        break;
+    case IBUS_KEY_Left:
+        event.kind = TE_KEY_LEFT;
+        break;
+    case IBUS_KEY_Right:
+        event.kind = TE_KEY_RIGHT;
+        break;
+    case IBUS_KEY_Up:
+        event.kind = TE_KEY_UP;
+        break;
+    case IBUS_KEY_Down:
+        event.kind = TE_KEY_DOWN;
+        break;
+    case IBUS_KEY_Shift_L:
+        event.kind = TE_KEY_SHIFT_LEFT;
+        break;
+    case IBUS_KEY_Shift_R:
+        event.kind = TE_KEY_SHIFT_RIGHT;
+        break;
+    case IBUS_KEY_Control_L:
+    case IBUS_KEY_Control_R:
+    case IBUS_KEY_Alt_L:
+    case IBUS_KEY_Alt_R:
+    case IBUS_KEY_Meta_L:
+    case IBUS_KEY_Meta_R:
+    case IBUS_KEY_Super_L:
+    case IBUS_KEY_Super_R:
+    case IBUS_KEY_Hyper_L:
+    case IBUS_KEY_Hyper_R:
+    case IBUS_KEY_Caps_Lock:
+    case IBUS_KEY_Shift_Lock:
+    case IBUS_KEY_ISO_Level3_Shift:
+    case IBUS_KEY_ISO_Level5_Shift:
+    case IBUS_KEY_Mode_switch:
+        event.kind = TE_KEY_MODIFIER;
+        break;
+    default: {
+        gunichar ch = ibus_keyval_to_unicode(keyval);
+        if (ch != 0 && g_unichar_isprint(ch)) {
+            event.kind = TE_KEY_CHAR;
+            event.codepoint = ch;
+        }
+        break;
+    }
+    }
+    return event;
+}
+
+static void te_ibus_engine_update_preedit(TeIbusEngine *self) {
+    const char *preedit = te_engine_preedit(self->core);
+    if (*preedit == '\0' && !self->preedit_shown)
+        return;
+
+    IBusText *text = ibus_text_new_from_string(preedit);
+    guint length = ibus_text_get_length(text);
+    if (length > 0)
+        ibus_text_append_attribute(text, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_SINGLE, 0,
+                                   length);
+    /* PREEDIT_COMMIT: IBus commits the visible preedit itself when focus leaves the client. */
+    ibus_engine_update_preedit_text_with_mode(IBUS_ENGINE(self), text, length, length > 0,
+                                              IBUS_ENGINE_PREEDIT_COMMIT);
+    self->preedit_shown = length > 0;
+}
+
+static void te_ibus_engine_update_reading(TeIbusEngine *self) {
+    const char *reading = te_engine_reading(self->core);
+    gboolean visible = *reading != '\0';
+    if (!visible && !self->reading_shown)
+        return;
+    ibus_engine_update_auxiliary_text(IBUS_ENGINE(self), ibus_text_new_from_string(reading),
+                                      visible);
+    self->reading_shown = visible;
+}
+
+static void te_ibus_engine_sync(TeIbusEngine *self) {
+    const char *commit = te_engine_commit_text(self->core);
+    if (commit != NULL)
+        ibus_engine_commit_text(IBUS_ENGINE(self), ibus_text_new_from_string(commit));
+    te_ibus_engine_update_preedit(self);
+    te_ibus_engine_update_reading(self);
+}
+
+static gboolean te_ibus_engine_process_key_event(IBusEngine *engine, guint keyval, guint keycode,
+                                                 guint modifiers) {
+    (void)keycode;
+    TeIbusEngine *self = (TeIbusEngine *)engine;
+    TeKeyEvent event = to_te_key(keyval, modifiers);
+    gboolean handled = te_engine_process_key(self->core, event);
+    if (!event.released)
+        te_ibus_engine_sync(self);
+    return handled;
+}
+
+static void te_ibus_engine_discard(IBusEngine *engine) {
+    TeIbusEngine *self = (TeIbusEngine *)engine;
+    te_engine_reset(self->core);
+    te_ibus_engine_sync(self);
+}
+
+static void te_ibus_engine_focus_out(IBusEngine *engine) {
+    te_ibus_engine_discard(engine);
+    IBUS_ENGINE_CLASS(te_ibus_engine_parent_class)->focus_out(engine);
+}
+
+static void te_ibus_engine_reset(IBusEngine *engine) {
+    te_ibus_engine_discard(engine);
+    IBUS_ENGINE_CLASS(te_ibus_engine_parent_class)->reset(engine);
+}
+
+static void te_ibus_engine_disable(IBusEngine *engine) {
+    te_ibus_engine_discard(engine);
+    IBUS_ENGINE_CLASS(te_ibus_engine_parent_class)->disable(engine);
+}
+
+static void te_ibus_engine_destroy(IBusObject *object) {
+    TeIbusEngine *self = (TeIbusEngine *)object;
+    g_clear_pointer(&self->core, te_engine_free);
+    IBUS_OBJECT_CLASS(te_ibus_engine_parent_class)->destroy(object);
+}
+
+static void te_ibus_engine_init(TeIbusEngine *self) {
+    self->core = te_engine_new();
+    self->preedit_shown = FALSE;
+    self->reading_shown = FALSE;
+}
+
+static void te_ibus_engine_class_init(TeIbusEngineClass *klass) {
+    IBusObjectClass *object_class = IBUS_OBJECT_CLASS(klass);
+    IBusEngineClass *engine_class = IBUS_ENGINE_CLASS(klass);
+
+    object_class->destroy = te_ibus_engine_destroy;
+    engine_class->process_key_event = te_ibus_engine_process_key_event;
+    engine_class->focus_out = te_ibus_engine_focus_out;
+    engine_class->reset = te_ibus_engine_reset;
+    engine_class->disable = te_ibus_engine_disable;
+}
+
+static void log_sink(uint32_t level, const char *target, const char *message, void *user_data) {
+    (void)user_data;
+    GLogLevelFlags flags;
+    switch (level) {
+    case TE_LOG_ERROR:
+        flags = G_LOG_LEVEL_CRITICAL;
+        break;
+    case TE_LOG_WARN:
+        flags = G_LOG_LEVEL_WARNING;
+        break;
+    case TE_LOG_INFO:
+        flags = G_LOG_LEVEL_INFO;
+        break;
+    default:
+        flags = G_LOG_LEVEL_DEBUG;
+        break;
+    }
+    g_log_structured(G_LOG_DOMAIN, flags, "TEIME_CATEGORY", target, "MESSAGE", "[%s] %s", target,
+                     message);
+}
+
+static uint32_t log_level_from_env(void) {
+    static const struct {
+        const char *name;
+        uint32_t level;
+    } levels[] = {
+        {"off", TE_LOG_OFF},     {"error", TE_LOG_ERROR}, {"warn", TE_LOG_WARN},
+        {"info", TE_LOG_INFO},   {"debug", TE_LOG_DEBUG}, {"trace", TE_LOG_TRACE},
+    };
+    const char *value = g_getenv("TEIME_LOG");
+    for (gsize i = 0; value != NULL && i < G_N_ELEMENTS(levels); i++) {
+        if (g_ascii_strcasecmp(value, levels[i].name) == 0)
+            return levels[i].level;
+    }
+    return TE_LOG_INFO;
+}
+
+void te_ibus_install_log_sink(void) {
+    te_log_set_callback(log_sink, NULL, log_level_from_env());
+}

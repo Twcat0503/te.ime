@@ -1,0 +1,20 @@
+[package]
+name = "te-capi"
+description = "C ABI of the te.ime core, consumed by the macOS, IBus and Fcitx5 frontends"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "te_ime"
+crate-type = ["staticlib"]
+
+[dependencies]
+log.workspace = true
+te-core.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component>
+  <name>io.github.twcat0503.teime</name>
+  <description>te.ime Zhuyin and English input method</description>
+  <exec>@TEIME_IBUS_EXEC@ --ibus</exec>
+  <version>@PROJECT_VERSION@</version>
+  <author>te.ime contributors</author>
+  <license>@TEIME_LICENSE@</license>
+  <homepage>https://github.com/Twcat0503/te.ime</homepage>
+  <textdomain>teime</textdomain>
+  <engines>
+    <engine>
+      <name>teime</name>
+      <language>zh_TW</language>
+      <license>@TEIME_LICENSE@</license>
+      <author>te.ime contributors</author>
+      <layout>us</layout>
+      <longname>te.ime 注音</longname>
+      <description>Zhuyin and English input method</description>
+      <symbol>注</symbol>
+      <rank>0</rank>
+    </engine>
+  </engines>
+</component>

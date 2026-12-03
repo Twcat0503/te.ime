@@ -1,0 +1,40 @@
+# te.ime
+
+在 macOS 與 Linux 上重現 Windows「華碩智慧輸入法」的注音＋英文體驗：預設的智慧模式不用切換就能中英混打，單按 Shift 切換純英文。
+
+> **狀態：M0 規劃與骨架。** 還不能日常使用：目前只能組注音符號，詞庫轉換與中英判斷尚未實作。
+
+## 平台
+
+| 平台 | 前端 | 狀態 |
+| --- | --- | --- |
+| Ubuntu 24.04+（GNOME） | IBus engine | 骨架：容器內建置與煙霧測試通過，未實機打字 |
+| KDE Plasma 等 | Fcitx5 addon | 骨架：容器內建置與煙霧測試通過，未實機打字 |
+| macOS 13+ | InputMethodKit | 骨架：**尚未編譯過**（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)） |
+
+## 設計
+
+- **和華碩相同的打字方式**：未完成的讀音先顯示原始按鍵（`5k`），旁邊提示讀音（ㄓㄜ），加上聲調才轉成中文；CapsLock 開啟時一律英文。
+- **共用核心**：所有輸入行為寫在 Rust（`core/`），三個平台跑同一套 golden 測試。
+- **原生薄殼**：各平台只用官方輸入法框架，不常駐額外 daemon。
+- **不連網、不記錄輸入內容**；詞庫只用授權清楚的資料。
+
+細節見 [架構總覽](docs/architecture/overview.md)、[需求規格](docs/planning/requirements.md)、[里程碑](docs/planning/roadmap.md)。
+
+## 參與開發
+
+- [CONTRIBUTING.md](CONTRIBUTING.md)：開發準則，包含各平台的環境、常用指令與工作流程。
+- [AGENTS.md](AGENTS.md)：專案規則與完成的定義，人與 AI agent 共用。
+
+最快的驗證方式（需要 Docker）：
+
+```sh
+docker compose build linux
+docker compose run --rm linux
+```
+
+文件與紀錄的索引在 [docs/README.md](docs/README.md)；待辦清單在 [TODO.md](TODO.md)；變更紀錄在 [CHANGELOG.md](CHANGELOG.md)。
+
+## 授權
+
+[Apache License 2.0](LICENSE)。詞庫等資料的授權另行標示（[資料來源登記表](docs/data-sources.md)）。

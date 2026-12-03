@@ -1,0 +1,249 @@
+//! Golden key-sequence tests: keys in, document text and preedit out.
+//!
+//! Key notation: plain characters are key presses (a literal space is the Space key);
+//! `{enter}` `{bs}` `{esc}` `{tab}` are named keys; `{shift}` / `{rshift}` tap the left /
+//! right Shift on its own, `{shift:N}` holds it for N ms first; `{S-x}` types `x` while
+//! holding left Shift; `{C-x}` presses `x` with Control held; `{K-x}` presses `x` on the
+//! numeric keypad; `{caps}` toggles Caps Lock for the keys after it. "Document" simulates
+//! the application: committed text plus the keys the engine let through.
+
+use te_core::{CapsLockCase, Engine, Key, KeyEvent, Modifiers, ShiftSide};
+
+struct Case {
+    keys: &'static str,
+    document: &'static str,
+    preedit: &'static str,
+}
+
+#[rustfmt::skip]
+const CASES: &[Case] = &[
+    // Unfinished readings show the keys as typed; a tone completes the reading
+    // (skeleton: completed readings are shown and committed as Zhuyin)
+    Case { keys: "5k", document: "", preedit: "5k" },
+    Case { keys: "5k4", document: "", preedit: "ㄓㄜˋ" },
+    Case { keys: "5k{enter}", document: "5k", preedit: "" },
+    Case { keys: "su3cl3{enter}", document: "ㄋㄧˇㄏㄠˇ", preedit: "" },
+    Case { keys: "5j/ ", document: "", preedit: "ㄓㄨㄥ" },
+    Case { keys: "5j/ {enter}", document: "ㄓㄨㄥ", preedit: "" },
+    Case { keys: "1q8 ", document: "", preedit: "ㄆㄚ" },
+    Case { keys: "su3cl{bs}{bs}", document: "", preedit: "ㄋㄧˇ" },
+    Case { keys: "su3{bs}", document: "", preedit: "" },
+    Case { keys: "su{esc}", document: "", preedit: "" },
+    Case { keys: "su3[", document: "ㄋㄧˇ[", preedit: "" },
+    Case { keys: "su33", document: "", preedit: "ㄋㄧˇ3" },
+    Case { keys: "{enter}", document: "\n", preedit: "" },
+    Case { keys: " ", document: " ", preedit: "" },
+    Case { keys: "3", document: "3", preedit: "" },
+    // Shortcuts go to the application; the composition stays
+    Case { keys: "su{C-c}", document: "", preedit: "su" },
+    Case { keys: "su3{C-c}", document: "", preedit: "ㄋㄧˇ" },
+    // Shift+letter gives uppercase English; it joins an open composition
+    Case { keys: "{S-A}", document: "A", preedit: "" },
+    Case { keys: "su3{S-A}", document: "", preedit: "ㄋㄧˇA" },
+    Case { keys: "su{S-A}", document: "", preedit: "suA" },
+    // Lone Shift toggles Smart <-> English; the composition is kept, not committed
+    Case { keys: "{shift}su3", document: "su3", preedit: "" },
+    Case { keys: "{rshift}su3", document: "su3", preedit: "" },
+    Case { keys: "{shift}{shift}su3", document: "", preedit: "ㄋㄧˇ" },
+    Case { keys: "{shift}ab cd", document: "ab cd", preedit: "" },
+    Case { keys: "su{shift}ok", document: "", preedit: "suok" },
+    Case { keys: "su3{shift}a b", document: "", preedit: "ㄋㄧˇa b" },
+    Case { keys: "su3{shift}ok{bs}", document: "", preedit: "ㄋㄧˇo" },
+    Case { keys: "su3{shift}ok{enter}", document: "ㄋㄧˇok", preedit: "" },
+    Case { keys: "su3{shift}ok{shift}cl3{enter}", document: "ㄋㄧˇokㄏㄠˇ", preedit: "" },
+    // Shift held longer than the tap timeout (default 250 ms) is not a tap
+    Case { keys: "{shift:250}su3", document: "su3", preedit: "" },
+    Case { keys: "{shift:251}su3", document: "", preedit: "ㄋㄧˇ" },
+    Case { keys: "su{rshift:1000}3", document: "", preedit: "ㄋㄧˇ" },
+    // Caps Lock: everything is English; the mode is unchanged
+    Case { keys: "{caps}su3", document: "SU3", preedit: "" },
+    Case { keys: "su3{caps}ab", document: "", preedit: "ㄋㄧˇAB" },
+    Case { keys: "{caps}ab{caps}su3", document: "AB", preedit: "ㄋㄧˇ" },
+    // A lone Shift still toggles the mode while Caps Lock is on
+    Case { keys: "{caps}{shift}{caps}su3", document: "su3", preedit: "" },
+    // Keypad keys always type their own character
+    Case { keys: "{K-1}{K-/}{K-.}", document: "1/.", preedit: "" },
+    Case { keys: "su3{K-1}", document: "", preedit: "ㄋㄧˇ1" },
+];
+
+/// macOS convention (vChewing, McBopomofo): Caps Lock types lowercase English unless Shift
+/// is held; the engine commits the letter itself because the application would uppercase it.
+#[rustfmt::skip]
+const LOWERCASE_CAPS_LOCK_CASES: &[Case] = &[
+    Case { keys: "{caps}su3", document: "su3", preedit: "" },
+    Case { keys: "{caps}5k", document: "5k", preedit: "" },
+    Case { keys: "su3{caps}ab", document: "", preedit: "ㄋㄧˇab" },
+    Case { keys: "{caps}{S-A}b", document: "Ab", preedit: "" },
+    Case { keys: "su3{caps}{S-A}b", document: "", preedit: "ㄋㄧˇAb" },
+    Case { keys: "{caps}{shift}{caps}su3", document: "su3", preedit: "" },
+];
+
+/// Keys → Zhuyin reading of the unfinished keys (the hint shown beside the preedit).
+#[rustfmt::skip]
+const READINGS: &[(&str, &str)] = &[
+    ("5k", "ㄓㄜ"),
+    ("5k4", ""),
+    ("5kd", "ㄎㄜ"),
+    ("5k{bs}", "ㄓ"),
+    ("su{shift}", "ㄋㄧ"),
+    ("su{shift}o", ""),
+    ("{caps}5k", ""),
+];
+
+fn shift(side: ShiftSide, released: bool, modifiers: Modifiers) -> KeyEvent {
+    let key = Key::Shift(side);
+    let event = if released {
+        KeyEvent::release(key)
+    } else {
+        KeyEvent::press(key)
+    };
+    event.with_modifiers(modifiers)
+}
+
+/// Keys follow each other 10 ms apart; `{shift:N}` releases Shift N ms after pressing it.
+const KEY_INTERVAL_MS: u32 = 10;
+
+#[derive(Default)]
+struct Timeline {
+    events: Vec<KeyEvent>,
+    clock: u32,
+}
+
+impl Timeline {
+    fn push(&mut self, event: KeyEvent) {
+        self.push_after(KEY_INTERVAL_MS, event);
+    }
+
+    fn push_after(&mut self, ms: u32, event: KeyEvent) {
+        self.clock += ms;
+        self.events.push(event.at(self.clock));
+    }
+}
+
+fn parse(keys: &str) -> Vec<KeyEvent> {
+    let mut timeline = Timeline::default();
+    let mut lock = Modifiers::NONE;
+    let mut chars = keys.chars();
+    while let Some(c) = chars.next() {
+        if c != '{' {
+            let key = if c == ' ' { Key::Space } else { Key::Char(c) };
+            timeline.push(KeyEvent::press(key).with_modifiers(lock));
+            continue;
+        }
+        let token: String = chars.by_ref().take_while(|&c| c != '}').collect();
+        let (token, hold) = match token.split_once(':') {
+            Some((name, ms)) => (name, ms.parse().expect("hold must be in ms")),
+            None => (token.as_str(), KEY_INTERVAL_MS),
+        };
+        match token {
+            "enter" => timeline.push(KeyEvent::press(Key::Enter).with_modifiers(lock)),
+            "bs" => timeline.push(KeyEvent::press(Key::Backspace).with_modifiers(lock)),
+            "esc" => timeline.push(KeyEvent::press(Key::Escape).with_modifiers(lock)),
+            "tab" => timeline.push(KeyEvent::press(Key::Tab).with_modifiers(lock)),
+            "caps" => {
+                timeline.push(KeyEvent::press(Key::Modifier).with_modifiers(lock));
+                lock = if lock.contains(Modifiers::CAPS_LOCK) {
+                    Modifiers::NONE
+                } else {
+                    Modifiers::CAPS_LOCK
+                };
+                timeline.push(KeyEvent::release(Key::Modifier).with_modifiers(lock));
+            }
+            "shift" | "rshift" => {
+                let side = if token == "shift" {
+                    ShiftSide::Left
+                } else {
+                    ShiftSide::Right
+                };
+                timeline.push(shift(side, false, lock));
+                timeline.push_after(hold, shift(side, true, lock));
+            }
+            t if t.starts_with("S-") => {
+                let ch = t[2..].chars().next().expect("S- needs a key");
+                timeline.push(shift(ShiftSide::Left, false, lock));
+                timeline
+                    .push(KeyEvent::press(Key::Char(ch)).with_modifiers(Modifiers::SHIFT | lock));
+                timeline.push(shift(ShiftSide::Left, true, lock));
+            }
+            t if t.starts_with("K-") => {
+                let ch = t[2..].chars().next().expect("K- needs a key");
+                timeline
+                    .push(KeyEvent::press(Key::Char(ch)).with_modifiers(Modifiers::KEYPAD | lock));
+            }
+            t if t.starts_with("C-") => {
+                let ch = t[2..].chars().next().expect("C- needs a key");
+                timeline
+                    .push(KeyEvent::press(Key::Char(ch)).with_modifiers(Modifiers::CONTROL | lock));
+            }
+            other => panic!("unknown key token {{{other}}}"),
+        }
+    }
+    timeline.events
+}
+
+/// The application side: Caps Lock uppercases letters typed without Shift.
+fn typed_by_app(c: char, modifiers: Modifiers) -> char {
+    if modifiers.contains(Modifiers::CAPS_LOCK) && !modifiers.contains(Modifiers::SHIFT) {
+        c.to_ascii_uppercase()
+    } else {
+        c
+    }
+}
+
+fn run(keys: &str) -> (String, Engine) {
+    run_on(Engine::new(), keys)
+}
+
+fn run_on(mut engine: Engine, keys: &str) -> (String, Engine) {
+    let mut document = String::new();
+    for event in parse(keys) {
+        let handled = engine.process_key(event);
+        if let Some(text) = engine.commit_text() {
+            document.push_str(text);
+        }
+        if handled || event.released || event.modifiers.has_shortcut_modifier() {
+            continue;
+        }
+        match event.key {
+            Key::Char(c) => document.push(typed_by_app(c, event.modifiers)),
+            Key::Space => document.push(' '),
+            Key::Enter => document.push('\n'),
+            _ => {}
+        }
+    }
+    (document, engine)
+}
+
+fn check(cases: &[Case], new_engine: fn() -> Engine) {
+    for case in cases {
+        let (document, engine) = run_on(new_engine(), case.keys);
+        assert_eq!(
+            (document.as_str(), engine.preedit().as_str()),
+            (case.document, case.preedit),
+            "keys: {}",
+            case.keys
+        );
+    }
+}
+
+#[test]
+fn golden_key_sequences() {
+    check(CASES, Engine::new);
+}
+
+#[test]
+fn golden_lowercase_caps_lock() {
+    check(LOWERCASE_CAPS_LOCK_CASES, || {
+        let mut engine = Engine::new();
+        engine.set_caps_lock_case(CapsLockCase::Lower);
+        engine
+    });
+}
+
+#[test]
+fn golden_readings() {
+    for &(keys, reading) in READINGS {
+        let (_, engine) = run(keys);
+        assert_eq!(engine.reading(), reading, "keys: {keys}");
+    }
+}

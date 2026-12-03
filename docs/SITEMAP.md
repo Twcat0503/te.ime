@@ -1,0 +1,98 @@
+# SITEMAP
+
+每個檔案或目錄的用途。新增、移動、刪除檔案時同步更新；`uv run scripts/logtool.py check` 會檢查每個受版控的檔案都有被涵蓋（結尾 `/` 的項目涵蓋整個目錄），也會檢查這裡列出的路徑是否存在。
+
+不進 git 的本機檔案（`AGENTS.local.md`、`CLAUDE.local.md`、`.local/`）不列在這裡，說明見 [CONTRIBUTING.md](../CONTRIBUTING.md#本機筆記不進-git)。
+
+## 根目錄
+
+| 路徑 | 用途 |
+| --- | --- |
+| `AGENTS.md` | 專案規則的單一真相來源（人與 AI agent 共用） |
+| `CLAUDE.md` | 只引用 `AGENTS.md` |
+| `CONTRIBUTING.md` | 開發準則：各平台環境、指令、工作流程、本機筆記與 commit 規範 |
+| `README.md` | 專案介紹與狀態 |
+| `CHANGELOG.md` | 變更紀錄（Keep a Changelog） |
+| `LICENSE` | Apache-2.0 原文（未修改） |
+| `NOTICE` | 版權聲明與第三方資料的標示義務 |
+| `TODO.md` | 依里程碑排列的待辦 |
+| `Cargo.toml` | Rust workspace：成員、共用依賴、lint、release profile |
+| `Cargo.lock` | Rust 依賴鎖定 |
+| `rust-toolchain.toml` | 固定 Rust 版本與元件 |
+| `CMakeLists.txt` | Linux 建置入口：以 Corrosion 匯入 `te-capi`，加入 IBus／Fcitx5 前端 |
+| `compose.yaml` | Linux 開發容器服務與 named volumes |
+| `.editorconfig` | 編碼、換行、縮排 |
+| `.gitattributes` | 統一 LF；二進位檔標記 |
+| `.gitignore` | 建置產物、編輯器與系統檔、本機筆記（`*.local.md`） |
+| `.dockerignore` | 不送進 Docker build context 的檔案 |
+| `.clang-format` | C／C++ 格式（IBus、Fcitx5） |
+| `.swift-format` | Swift 格式（macOS） |
+
+## 核心（Rust）
+
+| 路徑 | 用途 |
+| --- | --- |
+| `core/te-core/Cargo.toml` | 核心 crate 設定 |
+| `core/te-core/src/lib.rs` | 模組宣告與公開型別 |
+| `core/te-core/src/key.rs` | 平台中立按鍵：`Key`（含 `Shift`、`Modifier`）、`Modifiers`、`KeyEvent` |
+| `core/te-core/src/engine.rs` | 輸入狀態機：模式、單按 Shift 判斷、CapsLock、組字緩衝區（原始按鍵＋讀音）、送出 |
+| `core/te-core/src/zhuyin.rs` | 注音符號、聲調、標準（大千）鍵盤、音節組字 |
+| `core/te-core/src/log_target.rs` | runtime log 分類名稱 |
+| `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試 |
+| `core/te-capi/Cargo.toml` | C ABI crate（staticlib `te_ime`） |
+| `core/te-capi/cbindgen.toml` | header 產生設定 |
+| `core/te-capi/src/lib.rs` | C ABI 實作：常數、`TeKeyEvent`、`TeEngine`（組字區、讀音、送出文字）、log callback |
+| `core/te-capi/include/te_ime.h` | cbindgen 產生的 header（不可手改） |
+
+## 前端
+
+| 路徑 | 用途 |
+| --- | --- |
+| `frontends/ibus/CMakeLists.txt` | IBus engine 建置與安裝 |
+| `frontends/ibus/data/teime.xml.in` | IBus component 描述（安裝到 `share/ibus/component`） |
+| `frontends/ibus/src/main.c` | 程式進入點：`--ibus`、`--version`、註冊 factory |
+| `frontends/ibus/src/engine.h` | `TeIbusEngine` GObject 宣告 |
+| `frontends/ibus/src/engine.c` | IBus 按鍵轉換、組字顯示、讀音提示（auxiliary text）、送出、log 轉接 |
+| `frontends/fcitx5/CMakeLists.txt` | Fcitx5 addon 建置與安裝（隱藏核心符號） |
+| `frontends/fcitx5/teime-addon.conf.in` | addon 設定範本 |
+| `frontends/fcitx5/teime.conf` | 輸入法項目設定 |
+| `frontends/fcitx5/src/teime.h` | addon 類別宣告 |
+| `frontends/fcitx5/src/teime.cpp` | Fcitx5 按鍵轉換、每個輸入情境的引擎、組字顯示、讀音提示（`setAuxUp`）、log 轉接 |
+| `frontends/macos/Package.swift` | SwiftPM 設定（不使用 `.xcodeproj`） |
+| `frontends/macos/build.sh` | 建置 Rust 核心與 Swift，組成 `.app`、ad-hoc 簽章、選用安裝 |
+| `frontends/macos/Resources/Info.plist` | IMK 輸入法 bundle 設定 |
+| `frontends/macos/Sources/CTeIME/module.modulemap` | 把 `te_ime.h` 匯入 Swift |
+| `frontends/macos/Sources/TeIME/main.swift` | 啟動 `IMKServer` |
+| `frontends/macos/Sources/TeIME/InputController.swift` | IMK 控制器：按鍵處理、組字顯示、送出 |
+| `frontends/macos/Sources/TeIME/KeyMapper.swift` | `NSEvent` → `TeKeyEvent`（含所有修飾鍵的 `flagsChanged`） |
+| `frontends/macos/Sources/TeIME/CoreEngine.swift` | 核心引擎的 Swift 包裝 |
+| `frontends/macos/Sources/TeIME/Log.swift` | os_log 轉接 |
+
+## 開發環境與腳本
+
+| 路徑 | 用途 |
+| --- | --- |
+| `docker/linux-dev/Dockerfile` | Ubuntu 24.04 開發容器（Rust、cbindgen、IBus／Fcitx5 開發套件，非 root） |
+| `scripts/linux-deps.sh` | Linux 建置依賴（容器與 CI 共用） |
+| `scripts/linux-check.sh` | 一鍵驗證：fmt、clippy、test、header、建置、安裝、煙霧測試 |
+| `scripts/logtool.py` | 紀錄工具：新增 devlog／ADR／issue、重建索引、檢查 |
+| `.githooks/pre-commit` | 選用的 commit 前檢查（`git config core.hooksPath .githooks`） |
+| `.github/workflows/ci.yml` | CI：文件檢查、三平台核心測試、Linux 前端、macOS 前端 |
+| `.vscode/extensions.json` | 建議的 VS Code 擴充套件 |
+| `.vscode/settings.json` | 共用的 VS Code 設定 |
+
+## 文件
+
+| 路徑 | 用途 |
+| --- | --- |
+| `docs/README.md` | 文件索引與紀錄機制 |
+| `docs/SITEMAP.md` | 本檔 |
+| `docs/planning/requirements.md` | 需求規格：模式、功能清單、macOS 差異、非功能需求 |
+| `docs/planning/roadmap.md` | 里程碑與完成條件 |
+| `docs/architecture/overview.md` | 架構、資料流、C ABI 規則、建置與測試 |
+| `docs/architecture/logging.md` | runtime log 規格與各平台查看方式 |
+| `docs/data-sources.md` | 詞庫資料來源登記表 |
+| `docs/adr/` | 架構決策紀錄（索引在 `docs/adr/README.md`） |
+| `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
+| `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |
+| `docs/research/` | 研究報告（索引在 `docs/research/README.md`） |

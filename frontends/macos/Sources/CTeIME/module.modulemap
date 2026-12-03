@@ -1,0 +1,5 @@
+module CTeIME [system] {
+    header "../../../../core/te-capi/include/te_ime.h"
+    link "te_ime"
+    export *
+}

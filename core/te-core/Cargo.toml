@@ -1,0 +1,15 @@
+[package]
+name = "te-core"
+description = "te.ime conversion core: key handling state machine and Zhuyin composition"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+log.workspace = true
+
+[lints]
+workspace = true
