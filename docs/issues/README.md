@@ -12,7 +12,7 @@
 | 編號 | 標題 | 狀態 | 範圍 | 嚴重度 | 建立 |
 | --- | --- | --- | --- | --- | --- |
 | [ISSUE-0001](0001-project-license-undecided.md) | 專案授權尚未決定 | 已解決 | infra | 高 | 2026-12-03 |
-| [ISSUE-0002](0002-macos-frontend-unverified.md) | macOS 前端未經編譯與實機驗證 | 未處理 | macos | 高 | 2026-12-03 |
+| [ISSUE-0002](0002-macos-frontend-unverified.md) | macOS 前端未經實機驗證 | 處理中 | macos | 高 | 2026-12-03 |
 | [ISSUE-0003](0003-asus-ux-hands-on-check.md) | ASUS 智慧輸入法多項行為待實機確認（CapsLock 等） | 處理中 | core | 中 | 2026-12-03 |
 | [ISSUE-0004](0004-fcitx5-shift-trigger-conflict.md) | Fcitx5 預設左 Shift 為暫時切換鍵，可能攔截單按 Shift | 未處理 | fcitx5 | 中 | 2026-12-03 |
 | [ISSUE-0005](0005-focus-out-commit-policy.md) | 失焦／切換輸入法時的組字處理需實機確認 | 未處理 | ibus, fcitx5, macos | 中 | 2026-12-03 |

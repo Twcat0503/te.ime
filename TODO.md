@@ -8,15 +8,15 @@
 - [x] 需求規格、里程碑、ADR-0001～0006
 - [x] Rust 核心骨架：注音組字、模式與單按 Shift、C ABI、log 橋接（Linux 容器內測試通過）
 - [x] IBus、Fcitx5 前端骨架：容器內建置、安裝、煙霧測試通過
-- [ ] macOS 前端骨架編譯通過（已寫，未驗證：[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)）
+- [x] macOS 前端骨架編譯通過（CI macos-15；實機未驗證：[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)）
 - [x] Docker 開發容器、`scripts/linux-check.sh`
-- [ ] GitHub Actions CI 第一次執行（已寫，未推送）
+- [x] GitHub Actions CI 第一次執行（6 個 job 全部通過）
 - [x] 紀錄機制與 `scripts/logtool.py`（`new`、`index`、`check`）
 - [x] 專案授權 Apache-2.0（[ADR-0007](docs/adr/0007-project-license-apache-2.md)）
 - [x] Windows 上以 GNU 工具鏈跑核心測試（[ISSUE-0007](docs/issues/0007-no-local-rust-toolchain.md)）
 - [x] `.githooks/pre-commit`（以 `sh` 執行通過）
 - [x] 開發準則 `CONTRIBUTING.md`、通用的 `AGENTS.md`；本機筆記改放不進 git 的 `AGENTS.local.md`
-- [ ] 第一次 commit 與 push（新增腳本以 `git add --chmod=+x` 記錄執行權限）
+- [x] 第一次 commit 與 push（腳本以 100755 記錄）
 - [x] 華碩式組字顯示（原始按鍵＋讀音提示）、CapsLock 一律英文、快捷鍵交給 app（核心與 Linux 前端）
 - [x] 模式全域共用（`te-capi`）、數字鍵盤只輸出數字（核心與 Linux 前端；macOS 已寫未驗證）
 - [x] 研究 07：熱門輸入法行為對照（差異見 ADR-0003 對照表）

@@ -2,14 +2,14 @@
 
 每個里程碑都有「完成條件」，達成且驗證過才算完成。細項待辦在根目錄 [TODO.md](../../TODO.md)。
 
-## M0 規劃與骨架（2026-12-03，進行中）
+## M0 規劃與骨架（2026-12-03，已完成）
 
 - 研究七份（ASUS UX、Linux 框架、macOS、引擎與詞庫授權、工具鏈、macOS 鍵位與快捷鍵、熱門輸入法行為對照）
 - Rust 核心骨架：注音組字、Smart／English 模式與單按 Shift 切換、C ABI、log 橋接
 - 三個原生前端骨架：IBus、Fcitx5、macOS
 - 開發環境：Docker Linux 容器、CI、編輯器設定、Log 機制與 logtool、開發準則（CONTRIBUTING.md）
 
-完成條件：Linux 端 fmt／clippy／test／header 一致性／兩個前端建置與煙霧測試全部通過（已驗證）；macOS 前端至少在 CI 編譯通過（未驗證，[ISSUE-0002](../issues/0002-macos-frontend-unverified.md)）。
+完成條件：Linux 端 fmt／clippy／test／header 一致性／兩個前端建置與煙霧測試全部通過（已驗證）；macOS 前端至少在 CI 編譯通過（已驗證：第一次 CI 全部通過；實機見 [ISSUE-0002](../issues/0002-macos-frontend-unverified.md)）。
 
 ## M1 三平台實機打字
 

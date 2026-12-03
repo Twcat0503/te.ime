@@ -6,7 +6,7 @@
 
 在 macOS 與 Linux（Ubuntu 等）重現 Windows「華碩智慧輸入法」的注音＋英文體驗。
 
-- 目前階段：M0 規劃與骨架（[roadmap](docs/planning/roadmap.md)）
+- 目前階段：M1 三平台實機打字（M0 規劃與骨架已完成；[roadmap](docs/planning/roadmap.md)）
 - 需求：[docs/planning/requirements.md](docs/planning/requirements.md)；模式規格：[ADR-0003](docs/adr/0003-smart-and-english-modes.md)
 - 目標：輕量、維護性佳、原生相容
 - 授權：Apache-2.0（[LICENSE](LICENSE)、[NOTICE](NOTICE)、[ADR-0007](docs/adr/0007-project-license-apache-2.md)）

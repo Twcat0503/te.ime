@@ -2,7 +2,7 @@
 
 在 macOS 與 Linux 上重現 Windows「華碩智慧輸入法」的注音＋英文體驗：預設的智慧模式不用切換就能中英混打，單按 Shift 切換純英文。
 
-> **狀態：M0 規劃與骨架。** 還不能日常使用：目前只能組注音符號，詞庫轉換與中英判斷尚未實作。
+> **狀態：骨架完成（M0），進行三平台實機打字（M1）。** 還不能日常使用：目前只能組注音符號，詞庫轉換與中英判斷尚未實作。
 
 ## 平台
 
@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | Ubuntu 24.04+（GNOME） | IBus engine | 骨架：容器內建置與煙霧測試通過，未實機打字 |
 | KDE Plasma 等 | Fcitx5 addon | 骨架：容器內建置與煙霧測試通過，未實機打字 |
-| macOS 13+ | InputMethodKit | 骨架：**尚未編譯過**（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)） |
+| macOS 13+ | InputMethodKit | 骨架：CI 編譯通過，未實機打字（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)） |
 
 ## 設計
 
