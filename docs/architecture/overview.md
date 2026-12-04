@@ -47,8 +47,9 @@ Mode:   Smart ──單按 Shift──▶ English ──單按 Shift──▶ Sm
 Smart   ：注音鍵 → 加入 keys；聲調鍵（或 Space）→ 完成讀音，成為注音片段（M2 起轉中文）
           Shift+字元 → 英文（有組字時加入緩衝區，否則交給應用程式）；未完成的 keys 原樣併入英文
 English ：字元鍵 → 英文（有組字時加入緩衝區，否則交給應用程式）
-CapsLock 開啟／數字鍵盤：不論模式，字元鍵一律英文或數字（CapsLock 不影響單按 Shift）
-          沒按 Shift 的字母：預設大寫；macOS 設成小寫，由核心自己送出
+CapsLock 開啟：預設只改大小寫，Smart 照樣組注音、keys 以大寫顯示（"5K"），Shift+字母為英文小寫；
+          macOS 設成小寫時字元鍵一律英文，由核心自己送出小寫（CapsLock 都不影響單按 Shift）
+數字鍵盤：不論模式，一律數字
 Ctrl／Alt／Super 組合：交給應用程式，組字保留
 Enter → 送出看到的內容；Backspace → 刪最後一個按鍵／字；Esc → 清空
 ```

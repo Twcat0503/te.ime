@@ -55,10 +55,22 @@ const CASES: &[Case] = &[
     Case { keys: "{shift:250}su3", document: "su3", preedit: "" },
     Case { keys: "{shift:251}su3", document: "", preedit: "ㄋㄧˇ" },
     Case { keys: "su{rshift:1000}3", document: "", preedit: "ㄋㄧˇ" },
-    // Caps Lock: everything is English; the mode is unchanged
-    Case { keys: "{caps}su3", document: "SU3", preedit: "" },
-    Case { keys: "su3{caps}ab", document: "", preedit: "ㄋㄧˇAB" },
-    Case { keys: "{caps}ab{caps}su3", document: "AB", preedit: "ㄋㄧˇ" },
+    // Caps Lock only uppercases (ASUS): Zhuyin keeps working in Smart mode, the keys of an
+    // unfinished reading show in uppercase, and English is uppercase; the mode is unchanged
+    Case { keys: "{caps}5k", document: "", preedit: "5K" },
+    Case { keys: "{caps}5k4", document: "", preedit: "ㄓㄜˋ" },
+    Case { keys: "{caps}5k{enter}", document: "5K", preedit: "" },
+    Case { keys: "{caps}su3cl3{enter}", document: "ㄋㄧˇㄏㄠˇ", preedit: "" },
+    Case { keys: "{caps}5j/ ", document: "", preedit: "ㄓㄨㄥ" },
+    Case { keys: "{caps}su{caps}3", document: "", preedit: "ㄋㄧˇ" },
+    Case { keys: "su3{caps}5k", document: "", preedit: "ㄋㄧˇ5K" },
+    Case { keys: "{caps}5k{shift}ab", document: "", preedit: "5KAB" },
+    Case { keys: "{caps}{shift}ab", document: "AB", preedit: "" },
+    // ... and Shift+letter types lowercase English, in either mode
+    Case { keys: "{caps}{S-A}", document: "a", preedit: "" },
+    Case { keys: "{caps}5k{S-A}", document: "", preedit: "5Ka" },
+    Case { keys: "su3{caps}{S-A}{S-B}", document: "", preedit: "ㄋㄧˇab" },
+    Case { keys: "{caps}{shift}{S-A}b", document: "aB", preedit: "" },
     // A lone Shift still toggles the mode while Caps Lock is on
     Case { keys: "{caps}{shift}{caps}su3", document: "su3", preedit: "" },
     // Keypad keys always type their own character
@@ -66,8 +78,9 @@ const CASES: &[Case] = &[
     Case { keys: "su3{K-1}", document: "", preedit: "ㄋㄧˇ1" },
 ];
 
-/// macOS convention (vChewing, McBopomofo): Caps Lock types lowercase English unless Shift
-/// is held; the engine commits the letter itself because the application would uppercase it.
+/// macOS convention (vChewing, McBopomofo): Caps Lock types plain English in lowercase unless
+/// Shift is held; the engine commits the letter itself because the application would
+/// uppercase it.
 #[rustfmt::skip]
 const LOWERCASE_CAPS_LOCK_CASES: &[Case] = &[
     Case { keys: "{caps}su3", document: "su3", preedit: "" },
@@ -87,7 +100,9 @@ const READINGS: &[(&str, &str)] = &[
     ("5k{bs}", "ㄓ"),
     ("su{shift}", "ㄋㄧ"),
     ("su{shift}o", ""),
-    ("{caps}5k", ""),
+    ("{caps}5k", "ㄓㄜ"),
+    ("{caps}5k{bs}", "ㄓ"),
+    ("{caps}suk{bs}", "ㄋㄧ"),
 ];
 
 fn shift(side: ShiftSide, released: bool, modifiers: Modifiers) -> KeyEvent {

@@ -17,7 +17,7 @@
 - [x] `.githooks/pre-commit`（以 `sh` 執行通過）
 - [x] 開發準則 `CONTRIBUTING.md`、通用的 `AGENTS.md`；本機筆記改放不進 git 的 `AGENTS.local.md`
 - [x] 第一次 commit 與 push（腳本以 100755 記錄）
-- [x] 華碩式組字顯示（原始按鍵＋讀音提示）、CapsLock 一律英文、快捷鍵交給 app（核心與 Linux 前端）
+- [x] 華碩式組字顯示（原始按鍵＋讀音提示）、CapsLock 只鎖定大寫且照樣組注音、快捷鍵交給 app（核心與 Linux 前端）
 - [x] 模式全域共用（`te-capi`）、數字鍵盤只輸出數字（核心與 Linux 前端；macOS 已寫未驗證）
 - [x] 研究 07：熱門輸入法行為對照（差異見 ADR-0003 對照表）
 - [x] 決定研究 07 的待定項目（ADR-0003 對照表）
@@ -32,7 +32,7 @@
 - [ ] macOS 讀音提示框（自繪浮動視窗）
 - [ ] 失焦、切換輸入法時的送出規則（[ISSUE-0005](docs/issues/0005-focus-out-commit-policy.md)）
 - [ ] 加入 cargo-deny（依賴授權）與 REUSE（逐檔 SPDX）檢查
-- [ ] 單按 Shift 門檻與 Mac 小寫 CapsLock 實機確認（[ISSUE-0009](docs/issues/0009-lone-shift-hold-threshold.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)）
+- [ ] 單按 Shift 門檻與 Mac CapsLock 實機確認（[ISSUE-0009](docs/issues/0009-lone-shift-hold-threshold.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)）
 - [ ] Fcitx5 預設 Shift 熱鍵衝突（[ISSUE-0004](docs/issues/0004-fcitx5-shift-trigger-conflict.md)）
 - [ ] 模式指示：macOS 選單列或游標旁提示、IBus 屬性、Fcitx5 subMode
 - [ ] Ubuntu GNOME Wayland + IBus 實機打字

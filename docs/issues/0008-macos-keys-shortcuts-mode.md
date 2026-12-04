@@ -57,7 +57,7 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 | --- | --- | --- |
 | 全形標點 | 不沿用 Windows 的 ⌃+符號，改依 Apple 內建注音的按鍵 | 待在維護者的 Mac 上記錄 Apple 的實際按鍵（M4 實作） |
 | 組字中的 ⌘／⌥／⌃ 組合 | 交給 app，組字保留 | 核心已是此行為（golden 測試） |
-| Caps Lock | 開啟時一律英文，單按 Shift 照樣切換。Mac 特製：沒按 Shift 的字母為小寫（vChewing、McBopomofo 的慣例），由核心自己送出，因為 app 會把它轉成大寫 | 核心已實作（`TE_CAPS_LOCK_LOWERCASE`，golden 測試涵蓋）；`CoreEngine` 已設定，未在 Mac 驗證。建議關閉系統的「大寫鎖定鍵切換 ABC」，否則短按會切走 te.ime（待實機確認） |
+| Caps Lock | 開啟時一律英文，單按 Shift 照樣切換。Mac 特製：沒按 Shift 的字母為小寫（vChewing、McBopomofo 的慣例），由核心自己送出，因為 app 會把它轉成大寫。華碩規格更正為「只鎖定大寫、照樣組注音」後，維護者確認 Mac 仍維持此慣例 | 核心已實作（`TE_CAPS_LOCK_LOWERCASE`，golden 測試涵蓋）；`CoreEngine` 已設定，未在 Mac 驗證。建議關閉系統的「大寫鎖定鍵切換 ABC」，否則短按會切走 te.ime（待實機確認） |
 | 數字鍵盤 | 只輸出數字 | 核心與三個前端已實作（macOS 以 `kVK_ANSI_Keypad*` 判斷，未驗證）；需外接數字鍵盤測 |
 | 模式範圍 | 全域共用 | `te-capi` 已實作；IMK 每個 app 一個 controller，但都在同一個程序內，應為全域（待實機確認） |
 
@@ -76,3 +76,4 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 
 - 2026-12-03：使用者提出 Mac 模式、鍵位與快捷鍵需要另外確認。建立本 issue；Haiku 完成研究 06（多數項目需實機）；程式碼檢查後修正上表「已處理」四項。
 - 2026-12-03：維護者提供測試機（Apple Silicon Mac、台灣注音鍵盤），並決定全形標點依 Apple、快捷鍵交給 app、Caps Lock 一律英文。
+- 2026-12-03：維護者更正華碩的 Caps Lock 行為（只鎖定大寫、照樣組注音，ISSUE-0003）。核心預設改照華碩；維護者確認 macOS 維持一律英文、小寫（Mac 慣例），程式不變。

@@ -16,7 +16,7 @@
 | 切換時的組字 | 保留在組字區，不送出、不丟棄；之後的按鍵以新模式處理 |
 | 左右 Shift | 使用者可在設定中自訂 |
 | 智慧模式下 Shift+字母 | 輸出大寫英文 |
-| CapsLock | 開啟時一律輸入英文（同日補充確認）；只鎖定大寫，單按 Shift 照樣切換模式 |
+| CapsLock | 只鎖定大寫：智慧模式照樣組注音，英文變大寫；Shift+字母為純英文小寫；單按 Shift 照樣切換模式（同日以截圖更正，原記為「一律英文」） |
 | 模式範圍 | 全域共用，與一般輸入法相同 |
 | 數字鍵盤 | 只輸出數字（維護者預期；維護者用 TKL 鍵盤，華碩未實測） |
 | 組字中的快捷鍵（Ctrl／⌘ 組合） | 交給應用程式（同日補充確認） |
@@ -28,6 +28,7 @@
 | --- | --- | --- |
 | `5k` | `5k`（原始按鍵） | 藍框顯示讀音「ㄓㄜ」 |
 | `5k4` | 「這」（底線，仍在組字中） | 灰框顯示下一字建議「是」 |
+| CapsLock 開啟時 `5k` | `5K`（原始按鍵，大寫） | 藍框顯示讀音「ㄓㄜ」 |
 
 ## 決策
 
@@ -37,7 +38,9 @@
 - 使用者設定 `ShiftToggle::{Both, Left, Right, Off}`（預設 Both），經 `te_engine_set_shift_toggle` 開放給前端。
 - 模式經 `te_engine_mode` 查詢，供各平台顯示模式指示：macOS 選單列輸入來源圖示、IBus 引擎屬性／符號、Fcitx5 `subModeLabel`／`subModeIcon`。
 - Shift+字母：沒有組字時直接交給應用程式（大寫英文）；有組字時加入組字區的英文片段。
-- CapsLock 開啟時，字元鍵一律當英文處理（與純英文模式相同），模式本身不變；CapsLock 不影響單按 Shift 的判斷。沒有 Shift 的字母大小寫依平台慣例（`te_engine_set_caps_lock_case`）：預設大寫（Windows 華碩、Linux）；macOS 前端設成小寫，依 vChewing、McBopomofo 的慣例（維護者決定 Mac 特製）。小寫時由核心自己送出字母，因為交給 app 會變成大寫。
+- CapsLock 的行為由 `te_engine_set_caps_lock_case` 設定，模式本身都不變，也不影響單按 Shift 的判斷：
+  - `TE_CAPS_LOCK_UPPERCASE`（預設，照華碩；Linux）：只改變大小寫。智慧模式照樣組注音，未完成讀音的原始按鍵以大寫顯示（`5K`，因為當英文送出時就是大寫），讀音提示不變；Shift+字母為英文小寫（兩種模式皆同），由核心決定大小寫，因為 macOS 的 app 在 CapsLock 下按 Shift 仍打大寫，不能交給 app。注音鍵不分大小寫查表，因為 Linux 前端在 CapsLock 下收到的是大寫字元。
+  - `TE_CAPS_LOCK_LOWERCASE`（macOS 前端，依 vChewing、McBopomofo 的慣例，維護者決定 Mac 特製）：字元鍵一律當英文，沒按 Shift 的字母為小寫，由核心自己送出，因為交給 app 會變成大寫。華碩規格更正為「只鎖定大寫、照樣組注音」後，維護者確認 Mac 仍維持這個慣例（[ISSUE-0008](../issues/0008-macos-keys-shortcuts-mode.md)）。
 - 模式由同一個程序內的所有引擎共用：`te-capi` 以一個全域值保存，每次處理按鍵前套用、處理後寫回；`te_engine_set_mode` 供選單等介面切換。三個平台的前端都是一個程序服務所有視窗，因此等於全域。核心 `Engine` 本身不含全域狀態（`set_mode` 由外部設定），測試不受影響。
 - 數字鍵盤的按鍵帶 `TE_MOD_KEYPAD`，一律當英文字元處理（有組字時加入組字區，否則交給應用程式），不會被當成注音鍵。
 - 組字中按 Ctrl／Alt／Super（⌘）組合：組字保留不送出，按鍵交給應用程式。
@@ -64,7 +67,8 @@
 | 項目 | 主流做法 | te.ime | 決定 |
 | --- | --- | --- | --- |
 | 模式範圍 | 預設每個視窗或每個 app 各自（Fcitx5 `ShareInputState` 預設 No、vChewing 預設依 bundle ID），全域是選項 | 全域共用 | 維持全域；M4 加「每個 app 各自」設定 |
-| CapsLock 下沒按 Shift 的字母 | vChewing、McBopomofo（macOS）送出**小寫** | Linux 大寫、macOS 小寫 | Mac 特製，已實作 |
+| CapsLock 下沒按 Shift 的字母 | vChewing、McBopomofo（macOS）送出**小寫** | Linux 大寫、macOS 小寫 | Mac 特製，已實作；華碩規格更正後，維護者確認 Mac 維持一律英文、小寫 |
+| CapsLock 下的注音 | McBopomofo（Fcitx5）預設停用中文，選項 `capsLockAllowChineseInput` 可開；vChewing、McBopomofo（macOS）直接送英文 | 照樣組注音（華碩截圖） | 照華碩，已實作 |
 | 單按 Shift 的按住門檻 | 200–500 ms | 250 ms，可設定 | 已實作（[ISSUE-0009](../issues/0009-lone-shift-hold-threshold.md)） |
 | 單按 Shift 時同按 Ctrl／Alt／⌘ | 多數不排除或只排除一部分 | 全部排除 | 刻意（避免 macOS 截圖快捷鍵誤切） |
 | 組字區顯示 | 顯示轉換後的文字，注音放在獨立區域 | 顯示原始按鍵，讀音放提示框 | 刻意，照華碩（截圖） |

@@ -168,9 +168,12 @@ bool te_engine_set_shift_toggle(struct TeEngine *engine, uint32_t toggle);
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 bool te_engine_set_shift_tap_timeout(struct TeEngine *engine, uint32_t ms);
 
-// Letter case typed with Caps Lock on and Shift up (`TE_CAPS_LOCK_*`). Uppercase by default;
-// the macOS frontend selects lowercase, the convention of Mac Zhuyin input methods. Returns
-// false and changes nothing for NULL or an unknown value.
+// What Caps Lock does (`TE_CAPS_LOCK_*`). `TE_CAPS_LOCK_UPPERCASE` (default, as ASUS Smart
+// Input) only changes the letter case: Zhuyin keeps working in Smart mode, unfinished readings
+// show their keys in uppercase, and Shift+letter types lowercase English.
+// `TE_CAPS_LOCK_LOWERCASE`, the convention of Mac Zhuyin input methods, types plain English:
+// lowercase, or uppercase with Shift. Returns false and changes nothing for NULL or an unknown
+// value.
 //
 // # Safety
 // `engine` must be NULL or a live pointer from `te_engine_new`.

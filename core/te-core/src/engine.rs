@@ -33,13 +33,16 @@ impl ShiftToggle {
     }
 }
 
-/// Letter case typed with Caps Lock on and Shift up. A platform convention: applications on
-/// Windows and Linux type uppercase, while macOS Zhuyin input methods (vChewing, McBopomofo)
-/// type lowercase (docs/research/07-popular-ime-behaviors.md).
+/// What Caps Lock does (docs/adr/0003-smart-and-english-modes.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CapsLockCase {
+    /// ASUS Smart Input: only the letter case changes. Zhuyin keeps working in Smart mode,
+    /// and the keys of an unfinished reading show in uppercase because that is what they
+    /// would commit as English. Shift+letter types lowercase English.
     #[default]
     Upper,
+    /// macOS Zhuyin input methods (vChewing, McBopomofo): plain English in lowercase, or
+    /// uppercase with Shift.
     Lower,
 }
 
@@ -244,15 +247,17 @@ impl Engine {
             return false;
         }
         let composing = self.is_composing();
+        let caps_lock = event.modifiers.contains(Modifiers::CAPS_LOCK);
         let english = self.mode == Mode::English
-            || event.modifiers.contains(Modifiers::CAPS_LOCK)
-            || event.modifiers.contains(Modifiers::KEYPAD);
+            || event.modifiers.contains(Modifiers::KEYPAD)
+            || (caps_lock && self.settings.caps_lock_case == CapsLockCase::Lower);
         match event.key {
             Key::Char(c) if english || event.modifiers.contains(Modifiers::SHIFT) => {
                 self.input_english(c, event.modifiers)
             }
-            Key::Char(c) => match zhuyin::standard_layout(c) {
-                Some(symbol) => self.input_symbol(c, symbol),
+            Key::Char(c) => match layout(c) {
+                Some(symbol) if caps_lock => self.input_symbol(c.to_ascii_uppercase(), symbol),
+                Some(symbol) => self.input_symbol(c.to_ascii_lowercase(), symbol),
                 None => self.commit_and_pass_through(),
             },
             Key::Space if english => self.input_latin(' '),
@@ -291,24 +296,24 @@ impl Engine {
         true
     }
 
-    /// Caps Lock without Shift gives letters in the [`CapsLockCase`] setting. Applications
-    /// apply Caps Lock as uppercase themselves, so a lowercase letter must be committed here.
+    /// Letters typed with Caps Lock on follow the [`CapsLockCase`] setting. A lowercase letter
+    /// is committed here, because applications on different platforms disagree on what Caps
+    /// Lock with or without Shift types (macOS keeps Shift+letter uppercase).
     fn input_english(&mut self, c: char, modifiers: Modifiers) -> bool {
-        let caps_lock =
-            modifiers.contains(Modifiers::CAPS_LOCK) && !modifiers.contains(Modifiers::SHIFT);
-        if !caps_lock || !c.is_ascii_alphabetic() {
+        if !modifiers.contains(Modifiers::CAPS_LOCK) || !c.is_ascii_alphabetic() {
             return self.input_latin(c);
         }
-        match self.settings.caps_lock_case {
-            CapsLockCase::Upper => self.input_latin(c.to_ascii_uppercase()),
-            CapsLockCase::Lower => {
-                let letter = c.to_ascii_lowercase();
-                if !self.input_latin(letter) {
-                    self.commit = Some(letter.to_string());
-                }
-                true
+        let shift = modifiers.contains(Modifiers::SHIFT);
+        let letter = match (self.settings.caps_lock_case, shift) {
+            (CapsLockCase::Upper, false) | (CapsLockCase::Lower, true) => {
+                return self.input_latin(c.to_ascii_uppercase());
             }
+            (CapsLockCase::Upper, true) | (CapsLockCase::Lower, false) => c.to_ascii_lowercase(),
+        };
+        if !self.input_latin(letter) {
+            self.commit = Some(letter.to_string());
         }
+        true
     }
 
     /// English text joins the composition when one is open; otherwise the application
@@ -376,9 +381,16 @@ impl Engine {
     }
 }
 
+/// Caps Lock changes the character a frontend reports (Linux keysyms become uppercase), not
+/// the key position, so the layout is looked up case-insensitively. Shift+letter never
+/// gets here: it is English.
+fn layout(c: char) -> Option<Symbol> {
+    zhuyin::standard_layout(c.to_ascii_lowercase())
+}
+
 fn replay(keys: &str) -> Syllable {
     let mut syllable = Syllable::default();
-    for symbol in keys.chars().filter_map(zhuyin::standard_layout) {
+    for symbol in keys.chars().filter_map(layout) {
         syllable.push(symbol);
     }
     syllable
@@ -546,15 +558,21 @@ mod tests {
     }
 
     #[test]
-    fn caps_lock_types_english_without_changing_mode() {
-        let mut engine = Engine::new();
-        press(&mut engine, "su3");
-        for c in "ab".chars() {
-            let key = KeyEvent::press(Key::Char(c)).with_modifiers(Modifiers::CAPS_LOCK);
-            assert!(engine.process_key(key));
+    fn caps_lock_keeps_zhuyin_and_shows_keys_in_uppercase() {
+        // Linux frontends report uppercase characters while Caps Lock is on; macOS may not.
+        for keys in ["5k", "5K"] {
+            let mut engine = Engine::new();
+            for c in keys.chars() {
+                let key = KeyEvent::press(Key::Char(c)).with_modifiers(Modifiers::CAPS_LOCK);
+                assert!(engine.process_key(key));
+            }
+            assert_eq!(
+                (engine.preedit().as_str(), engine.reading().as_str()),
+                ("5K", "ㄓㄜ"),
+                "keys: {keys}"
+            );
+            assert_eq!(engine.mode(), Mode::Smart);
         }
-        assert_eq!(engine.preedit(), "ㄋㄧˇAB");
-        assert_eq!(engine.mode(), Mode::Smart);
     }
 
     #[test]

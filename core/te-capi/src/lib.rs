@@ -296,9 +296,12 @@ pub unsafe extern "C" fn te_engine_set_shift_tap_timeout(engine: *mut TeEngine, 
     true
 }
 
-/// Letter case typed with Caps Lock on and Shift up (`TE_CAPS_LOCK_*`). Uppercase by default;
-/// the macOS frontend selects lowercase, the convention of Mac Zhuyin input methods. Returns
-/// false and changes nothing for NULL or an unknown value.
+/// What Caps Lock does (`TE_CAPS_LOCK_*`). `TE_CAPS_LOCK_UPPERCASE` (default, as ASUS Smart
+/// Input) only changes the letter case: Zhuyin keeps working in Smart mode, unfinished readings
+/// show their keys in uppercase, and Shift+letter types lowercase English.
+/// `TE_CAPS_LOCK_LOWERCASE`, the convention of Mac Zhuyin input methods, types plain English:
+/// lowercase, or uppercase with Shift. Returns false and changes nothing for NULL or an unknown
+/// value.
 ///
 /// # Safety
 /// `engine` must be NULL or a live pointer from `te_engine_new`.
@@ -636,11 +639,16 @@ mod tests {
         };
         // SAFETY: `engine` is live until te_engine_free below.
         unsafe {
-            assert!(!te_engine_process_key(engine, caps_a));
+            assert!(te_engine_process_key(engine, caps_a));
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("A"));
+            assert_eq!(read(te_engine_reading(engine)).as_deref(), Some("ㄇ"));
+            te_engine_reset(engine);
+
             assert!(!te_engine_set_caps_lock_case(engine, 9));
             assert!(te_engine_set_caps_lock_case(engine, TE_CAPS_LOCK_LOWERCASE));
             assert!(te_engine_process_key(engine, caps_a));
             assert_eq!(read(te_engine_commit_text(engine)).as_deref(), Some("a"));
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some(""));
             te_engine_free(engine);
         }
     }
