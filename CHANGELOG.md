@@ -14,6 +14,7 @@
 - 單按 Shift 防誤切：按著 Ctrl／Alt／Super（⌘）時不切換；單獨的修飾鍵（`TE_KEY_MODIFIER`）會取消待定的 Shift，且永不攔截。
 - 單按 Shift 的按住時間門檻：超過 250 ms 不切換，可經 `te_engine_set_shift_tap_timeout` 設定（0 為不限）。`TeKeyEvent` 新增 `time_ms`，前端必須填入。
 - CapsLock 行為可設定（`te_engine_set_caps_lock_case`）：預設 `TE_CAPS_LOCK_UPPERCASE`（照華碩）；`TE_CAPS_LOCK_LOWERCASE` 依 Mac 輸入法慣例一律英文、字母小寫，由 macOS 前端使用。
+- 失焦、切換輸入法、滑鼠點擊時，組字區看到的內容送出一次：IBus 由框架送出；Fcitx5 切換輸入法時由前端送出（原本會遺失）；macOS 在 `commitComposition` 送出。`te_engine_flush` 送出的內容一定等於組字區，並會取消待定的單按 Shift。
 - C ABI `te-capi`（`te_ime.h`）：引擎生命週期、按鍵處理、組字與送出文字、模式查詢、Shift 設定、log callback。
 - IBus engine、Fcitx5 addon、macOS InputMethodKit 前端骨架。
 - 跨平台 runtime log：macOS os_log、IBus GLib structured log、Fcitx5 log category，皆不記錄輸入內容。

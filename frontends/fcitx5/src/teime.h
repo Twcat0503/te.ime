@@ -19,6 +19,7 @@ public:
     State &operator=(const State &) = delete;
 
     void keyEvent(fcitx::KeyEvent &event);
+    void flush();
     void reset();
 
 private:
@@ -33,6 +34,8 @@ public:
     explicit Engine(fcitx::Instance *instance);
 
     void keyEvent(const fcitx::InputMethodEntry &entry, fcitx::KeyEvent &keyEvent) override;
+    void deactivate(const fcitx::InputMethodEntry &entry,
+                    fcitx::InputContextEvent &event) override;
     void reset(const fcitx::InputMethodEntry &entry, fcitx::InputContextEvent &event) override;
 
 private:

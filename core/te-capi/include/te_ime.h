@@ -126,14 +126,16 @@ void te_engine_free(struct TeEngine *engine);
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 bool te_engine_process_key(struct TeEngine *engine, struct TeKeyEvent event);
 
-// Commits the whole composition into the commit text (use on focus-out). Returns true if
-// there was anything to commit.
+// Moves the whole composition into the commit text exactly as `te_engine_preedit` shows it,
+// for when focus leaves the text field and the framework does not commit the preedit itself.
+// Repeated calls commit nothing more. Returns true if there was anything to commit.
 //
 // # Safety
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 bool te_engine_flush(struct TeEngine *engine);
 
-// Discards the composition without committing.
+// Discards the composition without committing, for when the framework has already committed
+// the visible preedit.
 //
 // # Safety
 // `engine` must be NULL or a live pointer from `te_engine_new`.

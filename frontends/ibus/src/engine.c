@@ -146,6 +146,9 @@ static gboolean te_ibus_engine_process_key_event(IBusEngine *engine, guint keyva
     return handled;
 }
 
+/* IBus commits the visible PREEDIT_COMMIT preedit before focus_out, reset (GTK client, mutter)
+ * and disable (daemon) reach the engine; committing here would be dropped or duplicated
+ * (docs/research/08-focus-out-commit.md). */
 static void te_ibus_engine_discard(IBusEngine *engine) {
     TeIbusEngine *self = (TeIbusEngine *)engine;
     te_engine_reset(self->core);

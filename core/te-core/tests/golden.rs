@@ -2,10 +2,13 @@
 //!
 //! Key notation: plain characters are key presses (a literal space is the Space key);
 //! `{enter}` `{bs}` `{esc}` `{tab}` are named keys; `{shift}` / `{rshift}` tap the left /
-//! right Shift on its own, `{shift:N}` holds it for N ms first; `{S-x}` types `x` while
-//! holding left Shift; `{C-x}` presses `x` with Control held; `{K-x}` presses `x` on the
-//! numeric keypad; `{caps}` toggles Caps Lock for the keys after it. "Document" simulates
-//! the application: committed text plus the keys the engine let through.
+//! right Shift on its own, `{shift:N}` holds it for N ms first; `{shift-down}` /
+//! `{shift-up}` press and release left Shift separately; `{S-x}` types `x` while holding left
+//! Shift; `{C-x}` presses `x` with Control held; `{K-x}` presses `x` on the numeric keypad;
+//! `{caps}` toggles Caps Lock for the keys after it; `{blur}` is focus leaving the text field
+//! (another window, an input method switch, a mouse click), where the frontend ends the
+//! composition with `Engine::flush`. "Document" simulates the application: committed text
+//! plus the keys the engine let through.
 
 use te_core::{CapsLockCase, Engine, Key, KeyEvent, Modifiers, ShiftSide};
 
@@ -76,6 +79,18 @@ const CASES: &[Case] = &[
     // Keypad keys always type their own character
     Case { keys: "{K-1}{K-/}{K-.}", document: "1/.", preedit: "" },
     Case { keys: "su3{K-1}", document: "", preedit: "ㄋㄧˇ1" },
+    // Focus leaving commits the composition exactly as shown, once (never lost, as ASUS users
+    // report on mouse clicks); the mode is kept and a held Shift no longer counts as a tap
+    Case { keys: "5k{blur}", document: "5k", preedit: "" },
+    Case { keys: "{caps}5k{blur}", document: "5K", preedit: "" },
+    Case { keys: "su3cl{blur}", document: "ㄋㄧˇcl", preedit: "" },
+    Case { keys: "su3{shift}ok{blur}", document: "ㄋㄧˇok", preedit: "" },
+    Case { keys: "su3{blur}{blur}", document: "ㄋㄧˇ", preedit: "" },
+    Case { keys: "{blur}", document: "", preedit: "" },
+    Case { keys: "su3{blur}cl3", document: "ㄋㄧˇ", preedit: "ㄏㄠˇ" },
+    Case { keys: "su{shift}{blur}ok", document: "suok", preedit: "" },
+    Case { keys: "su{shift-down}{blur}{shift-up}cl3", document: "su", preedit: "ㄏㄠˇ" },
+    Case { keys: "{shift-down}{blur}{shift-up}su3", document: "", preedit: "ㄋㄧˇ" },
 ];
 
 /// macOS convention (vChewing, McBopomofo): Caps Lock types plain English in lowercase unless
@@ -103,6 +118,7 @@ const READINGS: &[(&str, &str)] = &[
     ("{caps}5k", "ㄓㄜ"),
     ("{caps}5k{bs}", "ㄓ"),
     ("{caps}suk{bs}", "ㄋㄧ"),
+    ("5k{blur}", ""),
 ];
 
 fn shift(side: ShiftSide, released: bool, modifiers: Modifiers) -> KeyEvent {
@@ -118,9 +134,14 @@ fn shift(side: ShiftSide, released: bool, modifiers: Modifiers) -> KeyEvent {
 /// Keys follow each other 10 ms apart; `{shift:N}` releases Shift N ms after pressing it.
 const KEY_INTERVAL_MS: u32 = 10;
 
+enum Step {
+    Key(KeyEvent),
+    Blur,
+}
+
 #[derive(Default)]
 struct Timeline {
-    events: Vec<KeyEvent>,
+    steps: Vec<Step>,
     clock: u32,
 }
 
@@ -131,11 +152,11 @@ impl Timeline {
 
     fn push_after(&mut self, ms: u32, event: KeyEvent) {
         self.clock += ms;
-        self.events.push(event.at(self.clock));
+        self.steps.push(Step::Key(event.at(self.clock)));
     }
 }
 
-fn parse(keys: &str) -> Vec<KeyEvent> {
+fn parse(keys: &str) -> Vec<Step> {
     let mut timeline = Timeline::default();
     let mut lock = Modifiers::NONE;
     let mut chars = keys.chars();
@@ -173,6 +194,9 @@ fn parse(keys: &str) -> Vec<KeyEvent> {
                 timeline.push(shift(side, false, lock));
                 timeline.push_after(hold, shift(side, true, lock));
             }
+            "shift-down" => timeline.push(shift(ShiftSide::Left, false, lock)),
+            "shift-up" => timeline.push(shift(ShiftSide::Left, true, lock)),
+            "blur" => timeline.steps.push(Step::Blur),
             t if t.starts_with("S-") => {
                 let ch = t[2..].chars().next().expect("S- needs a key");
                 timeline.push(shift(ShiftSide::Left, false, lock));
@@ -193,7 +217,7 @@ fn parse(keys: &str) -> Vec<KeyEvent> {
             other => panic!("unknown key token {{{other}}}"),
         }
     }
-    timeline.events
+    timeline.steps
 }
 
 /// The application side: Caps Lock uppercases letters typed without Shift.
@@ -211,7 +235,17 @@ fn run(keys: &str) -> (String, Engine) {
 
 fn run_on(mut engine: Engine, keys: &str) -> (String, Engine) {
     let mut document = String::new();
-    for event in parse(keys) {
+    for step in parse(keys) {
+        let event = match step {
+            Step::Key(event) => event,
+            Step::Blur => {
+                engine.flush();
+                if let Some(text) = engine.commit_text() {
+                    document.push_str(text);
+                }
+                continue;
+            }
+        };
         let handled = engine.process_key(event);
         if let Some(text) = engine.commit_text() {
             document.push_str(text);
@@ -246,13 +280,15 @@ fn golden_key_sequences() {
     check(CASES, Engine::new);
 }
 
+fn lowercase_caps_lock_engine() -> Engine {
+    let mut engine = Engine::new();
+    engine.set_caps_lock_case(CapsLockCase::Lower);
+    engine
+}
+
 #[test]
 fn golden_lowercase_caps_lock() {
-    check(LOWERCASE_CAPS_LOCK_CASES, || {
-        let mut engine = Engine::new();
-        engine.set_caps_lock_case(CapsLockCase::Lower);
-        engine
-    });
+    check(LOWERCASE_CAPS_LOCK_CASES, lowercase_caps_lock_engine);
 }
 
 #[test]
@@ -261,4 +297,28 @@ fn golden_readings() {
         let (_, engine) = run(keys);
         assert_eq!(engine.reading(), reading, "keys: {keys}");
     }
+}
+
+/// Some frameworks commit the visible preedit themselves when focus leaves (IBus
+/// `PREEDIT_COMMIT`), others leave it to `Engine::flush`; both must commit the same text.
+fn check_focus_out(cases: &[Case], new_engine: fn() -> Engine) {
+    for case in cases {
+        let (_, mut engine) = run_on(new_engine(), case.keys);
+        let shown = engine.preedit();
+        assert_eq!(engine.flush(), !shown.is_empty(), "keys: {}", case.keys);
+        let committed = engine.commit_text().unwrap_or("");
+        assert_eq!(committed, shown, "keys: {}", case.keys);
+        assert_eq!(
+            (engine.preedit().as_str(), engine.reading().as_str()),
+            ("", ""),
+            "keys: {}",
+            case.keys
+        );
+    }
+}
+
+#[test]
+fn focus_out_commits_what_is_shown() {
+    check_focus_out(CASES, Engine::new);
+    check_focus_out(LOWERCASE_CAPS_LOCK_CASES, lowercase_caps_lock_engine);
 }

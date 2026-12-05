@@ -197,8 +197,9 @@ pub unsafe extern "C" fn te_engine_process_key(engine: *mut TeEngine, event: TeK
     handled
 }
 
-/// Commits the whole composition into the commit text (use on focus-out). Returns true if
-/// there was anything to commit.
+/// Moves the whole composition into the commit text exactly as `te_engine_preedit` shows it,
+/// for when focus leaves the text field and the framework does not commit the preedit itself.
+/// Repeated calls commit nothing more. Returns true if there was anything to commit.
 ///
 /// # Safety
 /// `engine` must be NULL or a live pointer from `te_engine_new`.
@@ -213,7 +214,8 @@ pub unsafe extern "C" fn te_engine_flush(engine: *mut TeEngine) -> bool {
     flushed
 }
 
-/// Discards the composition without committing.
+/// Discards the composition without committing, for when the framework has already committed
+/// the visible preedit.
 ///
 /// # Safety
 /// `engine` must be NULL or a live pointer from `te_engine_new`.

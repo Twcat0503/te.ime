@@ -173,9 +173,12 @@ impl Engine {
         handled
     }
 
-    /// Moves the whole composition, including an unfinished reading, into the commit text.
+    /// Moves the whole composition into the commit text exactly as [`Engine::preedit`] shows
+    /// it, unfinished keys included. Frontends call it when focus leaves the text field; a
+    /// Shift held across that is no longer a tap (e.g. Shift+click to extend a selection).
     pub fn flush(&mut self) -> bool {
         self.commit = None;
+        self.pending_shift = None;
         if !self.is_composing() {
             return false;
         }

@@ -34,6 +34,8 @@
 3. 前端依序：若 `te_engine_commit_text` 非 NULL 先送出 → 依 `te_engine_preedit` 更新組字區 → 依 `te_engine_reading` 顯示或隱藏讀音提示框（IBus auxiliary text、Fcitx5 `setAuxUp`、macOS 尚未實作）→ （之後）依 `te_engine_mode` 更新模式指示。
 4. 回傳 false 時，按鍵交還給應用程式（例如閒置時的 Enter、Ctrl 快捷鍵）。
 
+失焦、切換輸入法、滑鼠點擊時，組字要送出一次（[ADR-0003](../adr/0003-smart-and-english-modes.md)）。框架會自己送出顯示中的組字時，前端呼叫 `te_engine_reset`；不會時呼叫 `te_engine_flush`，再照第 3 步處理。IBus 一律 reset（組字以 `PREEDIT_COMMIT` 顯示）；Fcitx5 只在 `deactivate` 收到切換輸入法時 flush，其他 reset；macOS 在 `commitComposition` flush。依據見[研究 08](../research/08-focus-out-commit.md)。
+
 前端必須讓按鍵以 US 鍵位解讀：macOS 用 `overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.US")`，IBus component 與 Fcitx5 以 `us` layout 註冊。
 
 ## 核心狀態機

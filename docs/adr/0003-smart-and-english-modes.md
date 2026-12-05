@@ -46,6 +46,7 @@
 - 組字中按 Ctrl／Alt／Super（⌘）組合：組字保留不送出，按鍵交給應用程式。
 - 組字區的顯示：未完成的讀音在組字區顯示原始按鍵（`5k`），因為它可能是英文；讀音另由 `te_engine_reading` 提供（`ㄓㄜ`），前端顯示在浮動提示框（IBus auxiliary text、Fcitx5 `setAuxUp`、macOS 需自繪）。聲調鍵完成讀音後才轉成中文（骨架階段先顯示注音）。在未完成讀音時打英文，讀音以原始按鍵併入英文片段。
 - 下一字建議（灰框）屬於自動完成（需求 F-06），M3 實作。
+- 失焦、切換輸入法、滑鼠點擊（2026-12-04 補充）：組字區看到的內容送出一次，不遺失、不重複，避開華碩使用者回報的「點擊後未按 Enter 的文字消失」（[ISSUE-0005](../issues/0005-focus-out-commit-policy.md)）。`te_engine_flush` 送出的一定等於 `te_engine_preedit`，並取消待定的單按 Shift（例如按著 Shift 點滑鼠）。框架已經自己送出組字時，前端改用 `te_engine_reset` 丟棄。依[研究 08](../research/08-focus-out-commit.md)：IBus 三種情況都由框架送出，引擎一律丟棄；Fcitx5 失焦與點擊由框架或 client 送出，切換輸入法時由前端 `flush`；macOS 在 `commitComposition` 時 `flush`。
 
 ## 考慮過的選項
 

@@ -122,6 +122,11 @@ void State::keyEvent(fcitx::KeyEvent &event) {
         event.filterAndAccept();
 }
 
+void State::flush() {
+    te_engine_flush(engine_);
+    sync();
+}
+
 void State::reset() {
     te_engine_reset(engine_);
     sync();
@@ -162,8 +167,17 @@ void Engine::keyEvent(const fcitx::InputMethodEntry & /*entry*/, fcitx::KeyEvent
     keyEvent.inputContext()->propertyFor(&factory_)->keyEvent(keyEvent);
 }
 
-// Focus-out commit is left to Fcitx5 (it commits the client preedit); resetting here avoids a
-// double commit.
+// Nobody commits the preedit on an input method switch, so the engine does; on focus out Fcitx5
+// or the client already has (docs/research/08-focus-out-commit.md).
+void Engine::deactivate(const fcitx::InputMethodEntry &entry, fcitx::InputContextEvent &event) {
+    if (event.type() == fcitx::EventType::InputContextSwitchInputMethod)
+        event.inputContext()->propertyFor(&factory_)->flush();
+    else
+        reset(entry, event);
+}
+
+// GTK and Qt commit the client preedit before asking for a reset, and Fcitx5 does before
+// resetting on InvokeAction, so a commit here would be a duplicate.
 void Engine::reset(const fcitx::InputMethodEntry & /*entry*/, fcitx::InputContextEvent &event) {
     event.inputContext()->propertyFor(&factory_)->reset();
 }
