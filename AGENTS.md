@@ -4,16 +4,16 @@
 
 ## 專案概要
 
-在 macOS 與 Linux（Ubuntu 等）重現 Windows「華碩智慧輸入法」的注音＋英文體驗。
+在 Windows、macOS 與 Linux（Ubuntu 等）提供一致的「華碩智慧輸入法」式注音＋英文體驗（Windows 版的定位見 [ADR-0008](docs/adr/0008-windows-tsf-frontend.md)）。
 
-- 目前階段：M1 三平台實機打字（M0 規劃與骨架已完成；[roadmap](docs/planning/roadmap.md)）
+- 目前階段：M1 實機打字（Windows、Linux、macOS；M0 規劃與骨架已完成；[roadmap](docs/planning/roadmap.md)）
 - 需求：[docs/planning/requirements.md](docs/planning/requirements.md)；模式規格：[ADR-0003](docs/adr/0003-smart-and-english-modes.md)
 - 目標：輕量、維護性佳、原生相容
 - 授權：Apache-2.0（[LICENSE](LICENSE)、[NOTICE](NOTICE)、[ADR-0007](docs/adr/0007-project-license-apache-2.md)）
 
 ## 架構與目錄
 
-Rust 共用核心 + C ABI + 各平台原生薄殼前端（[架構總覽](docs/architecture/overview.md)）。
+Rust 共用核心 + C ABI + 各平台原生薄殼前端；Windows 前端是 Rust，直接使用核心（[架構總覽](docs/architecture/overview.md)）。
 
 | 路徑 | 內容 |
 | --- | --- |
@@ -22,6 +22,7 @@ Rust 共用核心 + C ABI + 各平台原生薄殼前端（[架構總覽](docs/ar
 | `frontends/macos/` | Swift + InputMethodKit（SwiftPM，`build.sh` 組成 `.app`） |
 | `frontends/ibus/` | IBus engine（C／GObject） |
 | `frontends/fcitx5/` | Fcitx5 addon（C++17） |
+| `frontends/windows/` | Windows TSF 輸入法（Rust + windows-rs 的行程內 DLL；`build.ps1`、`install.ps1`） |
 | `CMakeLists.txt` | Linux 前端建置入口（Corrosion 匯入 Rust） |
 | `docker/`、`compose.yaml` | Linux 開發容器（Ubuntu 24.04） |
 | `scripts/` | `linux-check.sh`（一鍵驗證）、`linux-deps.sh`（apt 依賴）、`logtool.py`（Log 工具） |
@@ -36,8 +37,10 @@ Rust 共用核心 + C ABI + 各平台原生薄殼前端（[架構總覽](docs/ar
 | Rust | 1.100.1，edition 2024 | `rust-toolchain.toml`、`Cargo.toml` |
 | cbindgen | 0.29.4 | Dockerfile、CI |
 | Corrosion | v0.6.1 | `CMakeLists.txt` |
+| windows-rs | `windows`、`windows-core` 0.101.0 | `frontends/windows/Cargo.toml` |
+| Windows 建置工具 | Visual Studio Build Tools 2026（MSVC 與 Windows SDK） | CONTRIBUTING、CI 的 `windows-2025` |
 | 容器／CI 基底 | `ubuntu:24.04`、`ubuntu-24.04`、`macos-15`、`windows-2025` | Dockerfile、`.github/workflows/ci.yml` |
-| 最低執行環境 | macOS 13；Ubuntu 24.04（IBus ≥ 1.5.29、Fcitx5 ≥ 5.1.7） | `Package.swift`、`frontends/*/CMakeLists.txt` |
+| 最低執行環境 | Windows 10 22H2／Windows 11（x64，含 x86 app）；macOS 13；Ubuntu 24.04（IBus ≥ 1.5.29、Fcitx5 ≥ 5.1.7） | ADR-0008、`Package.swift`、`frontends/*/CMakeLists.txt` |
 | Python（工具） | ≥ 3.11，以 `uv run` 執行，只用標準函式庫 | `scripts/logtool.py` |
 
 升級任一版本：同一個 commit 內更新上表、相關設定與 CHANGELOG。
@@ -51,19 +54,21 @@ cargo test --workspace                 # 核心（需要 rustup）
 docker compose run --rm linux          # 完整驗證：fmt、clippy、test、header、IBus／Fcitx5 建置、安裝、煙霧測試
 uv run scripts/logtool.py check        # 紀錄索引、欄位、SITEMAP 涵蓋
 sh frontends/macos/build.sh            # macOS 前端（只能在 Mac 上）
+frontends/windows/build.ps1            # Windows 前端 x64＋x86（只能在 Windows 上，需要 MSVC）
 ```
 
-新增 devlog、ADR、issue 一律用 `uv run scripts/logtool.py new ...`，不要手動編號；scope 只能是 `core`、`dict`、`macos`、`ibus`、`fcitx5`、`infra`、`docs`。
+新增 devlog、ADR、issue 一律用 `uv run scripts/logtool.py new ...`，不要手動編號；scope 只能是 `core`、`dict`、`macos`、`ibus`、`fcitx5`、`windows`、`infra`、`docs`。
 
 ## 程式規則
 
-- **所有輸入行為只寫在 `te-core`**。前端只做事件轉換、顯示組字與送出，不判斷注音或英文。
+- **所有輸入行為只寫在 `te-core`**。前端只做事件轉換、顯示組字與送出，不判斷注音或英文。Windows 前端直接呼叫 `te-core`，其他前端經 C ABI。
 - 行為改動先加 golden 測試（`core/te-core/tests/golden.rs`），再改核心。
 - C ABI：只用 C 型別；列舉用整數常數；收到未知值不可 UB；字串由引擎持有、有效到下一次可變呼叫。
 - 改了 `core/te-capi/src/lib.rs` 的公開介面，就重新產生 `te_ime.h` 並一起提交；**不可手改 header**（CI 會 `--verify`）。
 - 前端必須把左右 Shift 與其他修飾鍵的按下／放開都送進核心，並在 `TeKeyEvent.time_ms` 填單調時鐘毫秒，單按 Shift 的判斷才不會誤切。
 - 每次處理按鍵後，前端依序：送出 `te_engine_commit_text` → 顯示 `te_engine_preedit`（組字區）→ 顯示 `te_engine_reading`（讀音提示框，空字串時隱藏）。沒有組字、組字區也沒顯示時，不要送出空的組字區更新（macOS 會因此取代 app 的選取內容）。
 - 每個 `unsafe` 區塊上方要有 `// SAFETY:` 說明；clippy 以 `-D warnings` 執行。
+- Windows 前端跑在每個 app 的行程裡：COM 方法的內容都用 `com::guard` 包住（panic 轉成錯誤，不可打掛 app）；持有 `RefCell` 借用時不可呼叫 TSF（edit session 與 compartment 會同步回呼）。
 - 隱私：log 與測試不可含使用者輸入內容（[logging](docs/architecture/logging.md)）。
 - 註解只寫「為什麼」；檔案用途記在 SITEMAP，變更記在 CHANGELOG／devlog，不寫在程式註解裡。
 - 新增依賴前先說明理由（Rust crate、apt 套件、Swift package 都算）；能用標準函式庫或平台原生 API 就不加。
@@ -111,5 +116,6 @@ sh frontends/macos/build.sh            # macOS 前端（只能在 Mac 上）
 1. `docker compose run --rm linux` 全部通過（Rust 或 Linux 前端有改動時）
 2. `uv run scripts/logtool.py check` 通過
 3. macOS 前端有改動：在 Mac 上 `build.sh` 成功並實機打字；做不到就在 devlog 與 [ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md) 標「未驗證」
-4. 輸入行為改動：在實機（IBus／Fcitx5／macOS）打過；做不到就標「未驗證」
-5. CHANGELOG、devlog、SITEMAP（有新增檔案時）已更新
+4. Windows 前端有改動：在 Windows（MSVC）上 `cargo clippy`、`cargo test`、`build.ps1` 通過，`install.ps1` 安裝後實機打字；做不到就在 devlog 與 [ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md) 標「未驗證」
+5. 輸入行為改動：在實機（Windows／IBus／Fcitx5／macOS）打過；做不到就標「未驗證」
+6. CHANGELOG、devlog、SITEMAP（有新增檔案時）已更新

@@ -1,6 +1,8 @@
 # 需求規格
 
-目標：在 macOS 與 Linux 重現**華碩智慧輸入法**（ASUS Smart Input，Windows）的注音＋英文體驗。使用者原本的習慣多來自微軟注音，當華碩行為未知時以微軟注音為參考基準。
+目標：在 Windows、macOS 與 Linux 提供一致的**華碩智慧輸入法**（ASUS Smart Input，Windows）式注音＋英文體驗。使用者原本的習慣多來自微軟注音，當華碩行為未知時以微軟注音為參考基準。
+
+華碩智慧輸入法在 Windows 上已可從 Microsoft Store 免費安裝，所以 te.ime 的 Windows 版定位是：三個平台行為一致、開源、不連網，並避開下方「要避免的已知問題」（[ADR-0008](../adr/0008-windows-tsf-frontend.md)，維護者 2026-12-05 決定）。
 
 - 依據：[研究 01](../research/01-asus-ime-ux.md)、維護者實機經驗（2026-12-03）、[ADR-0003](../adr/0003-smart-and-english-modes.md)
 - 可信度：**確認**＝維護者實機確認或官方多來源一致；**來源**＝單一媒體／官方宣傳；**待確認**＝需實機觀察（[ISSUE-0003](../issues/0003-asus-ux-hands-on-check.md)）
@@ -19,10 +21,23 @@
 | 模式範圍 | 全域共用：一個視窗切換，所有視窗一起變；組字區各視窗獨立。之後加「每個 app 各自」設定（主流輸入法的預設） | 骨架（C ABI 測試涵蓋）；設定待 M4 |
 | 數字鍵盤 | 只輸出數字，不當注音鍵（維護者決定，華碩未實測）；組字中按下時加入組字區（與 libchewing 相同） | 骨架（golden 測試涵蓋；前端以 keypad 旗標標記） |
 | 組字中的快捷鍵 | Ctrl／Alt／⌘ 組合交給 app，組字保留 | 骨架（golden 測試涵蓋） |
-| 組字區顯示 | 未完成的讀音顯示原始按鍵（`5k`），讀音（`ㄓㄜ`）顯示在浮動提示框；聲調鍵完成後轉成中文；Enter 送出看到的內容 | 骨架（IBus／Fcitx5 已顯示提示框；macOS 未做；轉中文需 M2 詞庫） |
+| 組字區顯示 | 未完成的讀音顯示原始按鍵（`5k`），讀音（`ㄓㄜ`）顯示在浮動提示框；聲調鍵完成後轉成中文；Enter 送出看到的內容 | 骨架（IBus／Fcitx5 已顯示提示框；macOS、Windows 未做；轉中文需 M2 詞庫） |
 | 下一字建議 | 轉成中文後以灰框建議下一字（例：「這」→「是」） | —（M3，F-06） |
-| 模式指示 | 各平台顯示目前模式：macOS 選單列、IBus 引擎屬性、Fcitx5 subMode | —（`te_engine_mode` 已可查詢） |
+| 模式指示 | 各平台顯示目前模式：Windows 工作列的輸入指示器（`GUID_LBI_INPUTMODE`）、macOS 選單列、IBus 引擎屬性、Fcitx5 subMode | —（`te_engine_mode` 已可查詢） |
 | 不誤切 | Shift 按下或放開時同時按著 Ctrl／Alt／Super（⌘），或中間按過任何鍵（含單獨的修飾鍵），都不切換 | 骨架（核心單元測試涵蓋） |
+
+## 平台差異：Windows（[ISSUE-0010](../issues/0010-windows-frontend-hands-on.md)）
+
+Windows 是華碩規格原本的平台，鍵位與快捷鍵照華碩與微軟注音，不另做對應。實作方式的差異（[ADR-0008](../adr/0008-windows-tsf-frontend.md)、[研究 09](../research/09-windows-tsf.md)）：
+
+| 項目 | 規格／目前做法 | 待確認 |
+| --- | --- | --- |
+| 鍵位 | virtual-key 以 US 配置解讀（profile 為中文（台灣）0x0404）；左右 Shift 以掃描碼區分 | 非 US 硬體配置 |
+| 模式範圍 | TSF global compartment 讓所有 app 共用模式 | 實機確認 |
+| 失焦、切換輸入法 | 組字文字本來就在文件裡：結束組字、文字留下 | 各類 app 是否遺失或重複（[ISSUE-0005](../issues/0005-focus-out-commit-policy.md)） |
+| 讀音提示框、模式圖示、組字底線 | 尚未實作 | — |
+| 觸控鍵盤、全螢幕遊戲（UI-less）、安全桌面 | 尚未實作 | — |
+| 32 位元 app | 同時安裝 x64 與 x86 DLL | 實機確認 |
 
 ## 平台差異：macOS（[ISSUE-0008](../issues/0008-macos-keys-shortcuts-mode.md)）
 
@@ -74,8 +89,8 @@
 | 類別 | 需求 |
 | --- | --- |
 | 輕量 | 每個按鍵在核心內處理時間目標 P99 < 5 ms（暫定，M2 以 benchmark 校正）；不常駐額外 daemon；前端只做轉接 |
-| 原生相容 | macOS 13+；Ubuntu 24.04+（IBus ≥ 1.5.29、Fcitx5 ≥ 5.1.7），GNOME Wayland 與 KDE Plasma；不以 Flatpak／Snap 發佈輸入法本體 |
+| 原生相容 | Windows 10 22H2／Windows 11（TSF，x64 與 x86 app）；macOS 13+；Ubuntu 24.04+（IBus ≥ 1.5.29、Fcitx5 ≥ 5.1.7），GNOME Wayland 與 KDE Plasma；不以 Flatpak／Snap 發佈輸入法本體 |
 | 隱私 | 初版完全不連網；log 不記錄任何輸入內容（[ADR-0005](../adr/0005-runtime-logging.md)） |
 | 授權 | 專案 Apache-2.0（[ADR-0007](../adr/0007-project-license-apache-2.md)）；程式自寫；詞庫來源逐項登記（[ADR-0004](../adr/0004-license-clean-data.md)、[data-sources](../data-sources.md)） |
-| 一致性 | 所有輸入行為只在核心實作，三個平台跑同一套 golden 測試 |
+| 一致性 | 所有輸入行為只在核心實作，所有平台跑同一套 golden 測試 |
 | 可維護 | 純文字建置設定（無 `.xcodeproj`）、版本全部固定、CI 涵蓋三平台 |

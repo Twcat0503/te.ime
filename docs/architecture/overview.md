@@ -1,20 +1,20 @@
 # 架構總覽
 
-決策背景見 [ADR-0001](../adr/0001-rust-core-c-abi.md)、[ADR-0002](../adr/0002-native-thin-frontends.md)、[ADR-0003](../adr/0003-smart-and-english-modes.md)。
+決策背景見 [ADR-0001](../adr/0001-rust-core-c-abi.md)、[ADR-0002](../adr/0002-native-thin-frontends.md)、[ADR-0003](../adr/0003-smart-and-english-modes.md)、[ADR-0008](../adr/0008-windows-tsf-frontend.md)。
 
 ## 分層
 
 ```text
 ┌────────────── 原生前端（薄殼，只做轉接）──────────────┐
 │ macOS: Swift + InputMethodKit   frontends/macos/      │
-│ Linux: IBus engine (C)          frontends/ibus/       │
-│ Linux: Fcitx5 addon (C++)       frontends/fcitx5/     │
-└──────────────┬─────────────────────────────────────────┘
-               │ C ABI：te_ime.h（cbindgen 產生，進版控）
-┌──────────────▼─────────────────────────────────────────┐
-│ core/te-capi   staticlib libte_ime.a                   │
-│   TeEngine 不透明指標、整數常數、UTF-8 字串、log callback │
-├────────────────────────────────────────────────────────┤
+│ Linux: IBus engine (C)          frontends/ibus/       │   Windows: TSF 輸入法 (Rust)
+│ Linux: Fcitx5 addon (C++)       frontends/fcitx5/     │   frontends/windows/
+└──────────────┬─────────────────────────────────────────┘   行程內 DLL，windows-rs
+               │ C ABI：te_ime.h（cbindgen 產生，進版控）           │
+┌──────────────▼─────────────────────────────────────────┐          │ 直接呼叫
+│ core/te-capi   staticlib libte_ime.a                   │          │ te-core
+│   TeEngine 不透明指標、整數常數、UTF-8 字串、log callback │          │
+├────────────────────────────────────────────────────────┤◀─────────┘
 │ core/te-core   純 Rust、同步、無平台依賴                 │
 │   key       平台中立按鍵（US QWERTY 鍵位、左右 Shift）   │
 │   engine    狀態機：Mode（Smart／English）× 組字緩衝區    │
@@ -36,7 +36,17 @@
 
 失焦、切換輸入法、滑鼠點擊時，組字要送出一次（[ADR-0003](../adr/0003-smart-and-english-modes.md)）。框架會自己送出顯示中的組字時，前端呼叫 `te_engine_reset`；不會時呼叫 `te_engine_flush`，再照第 3 步處理。IBus 一律 reset（組字以 `PREEDIT_COMMIT` 顯示）；Fcitx5 只在 `deactivate` 收到切換輸入法時 flush，其他 reset；macOS 在 `commitComposition` flush。依據見[研究 08](../research/08-focus-out-commit.md)。
 
-前端必須讓按鍵以 US 鍵位解讀：macOS 用 `overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.US")`，IBus component 與 Fcitx5 以 `us` layout 註冊。
+前端必須讓按鍵以 US 鍵位解讀：macOS 用 `overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.US")`，IBus component 與 Fcitx5 以 `us` layout 註冊，Windows 以 US 配置解讀 virtual-key（`frontends/windows/src/keymap.rs`）。
+
+### Windows（TSF）
+
+Windows 前端直接使用 `te-core` 的 `Engine`（每個 TSF 執行緒一個），流程對應上面的步驟，但有三點不同：
+
+- TSF 先以 `OnTestKeyDown` 詢問會不會處理，只有回答「會」的按鍵才會再收到 `OnKeyDown`。前端用不改變狀態的 `Engine::wants_key` 回答；核心不要的按鍵當下就送進引擎（讓單按 Shift 的判斷看得到）。會先送出組字再放行的按鍵在 `OnKeyDown` 送出後回傳「未處理」，app 照樣收到。放開事件在 `OnTestKeyUp` 處理。
+- 組字文字就在文件裡（edit session 寫入 composition range）。失焦（`ITfThreadMgrEventSink::OnSetFocus`）與停用時結束組字，文字留下；app 終止組字（`OnCompositionTerminated`）時只清空引擎。
+- 模式以 TSF global compartment 跨 app 共用；`te-capi` 的程序內全域值只涵蓋單一行程。
+
+DLL 跑在每個 app 的行程裡：COM 方法以 `com::guard` 攔下 panic，release 建置用 `release-windows` profile（`panic = "unwind"`）。
 
 ## 核心狀態機
 
@@ -74,8 +84,9 @@ Enter → 送出看到的內容；Backspace → 刪最後一個按鍵／字；Es
 | 核心（任何 OS） | `cargo test --workspace` | — | Docker 容器（Windows）／Ubuntu |
 | Linux | 根目錄 `CMakeLists.txt` + Corrosion v0.6.1 | `ibus-engine-teime`、`libteime.so`、設定檔 | `docker compose run --rm linux` |
 | macOS | `frontends/macos/build.sh`（cargo → SwiftPM → .app → ad-hoc 簽章） | `dist/macos/TeIME.app` | 需 Mac 或 CI |
+| Windows | `frontends/windows/build.ps1`（cargo，MSVC，`release-windows` profile，x64 與 x86） | `dist/windows/<arch>/teime.dll` | Windows（`install.ps1` 註冊後實機打字）或 CI |
 
-版本固定：Rust 1.100.1（`rust-toolchain.toml`）、cbindgen 0.29.4、Corrosion v0.6.1、最低 Ubuntu 24.04、macOS 13。
+版本固定：Rust 1.100.1（`rust-toolchain.toml`）、cbindgen 0.29.4、Corrosion v0.6.1、windows-rs 0.101.0、最低 Windows 10 22H2、Ubuntu 24.04、macOS 13。
 
 ## 測試策略
 
@@ -85,6 +96,8 @@ Enter → 送出看到的內容；Backspace → 刪最後一個按鍵／字；Es
 | Golden（主力） | 按鍵序列 → 文件內容＋組字區 | `core/te-core/tests/golden.rs` |
 | C ABI | 透過 C 介面的往返、NULL 與非法值 | `core/te-capi/src/lib.rs` 測試 |
 | 前端建置與煙霧 | 編譯、安裝檔案清單、執行 `--version`、符號匯出檢查 | `scripts/linux-check.sh` |
+| Windows 鍵位對應 | virtual-key → 按鍵事件（不依賴 Windows，所有平台都會跑） | `frontends/windows/src/keymap.rs` 測試 |
+| Windows 註冊 | 建置、安裝、`regsvr32` 註冊與移除 | CI 的 `windows / TSF DLL` job |
 | 實機 | 各平台手動檢查清單 | M1 建立 |
 
 之後加入：proptest（不變式）、cargo-fuzz（Linux）、criterion（延遲）。

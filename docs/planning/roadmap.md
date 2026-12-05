@@ -11,23 +11,25 @@
 
 完成條件：Linux 端 fmt／clippy／test／header 一致性／兩個前端建置與煙霧測試全部通過（已驗證）；macOS 前端至少在 CI 編譯通過（已驗證：第一次 CI 全部通過；實機見 [ISSUE-0002](../issues/0002-macos-frontend-unverified.md)）。
 
-## M1 三平台實機打字
+## M1 實機打字（Windows、Linux、macOS）
 
+- Windows TSF 實機（2026-12-05 加入，[ADR-0008](../adr/0008-windows-tsf-frontend.md)）：能打注音、Enter 送出、單按 Shift 切英文，x64 與 x86 app 都能用，並跑完 [ISSUE-0010](../issues/0010-windows-frontend-hands-on.md) 的檢查清單；同一台電腦和華碩智慧輸入法並排比對（[ISSUE-0003](../issues/0003-asus-ux-hands-on-check.md)）
 - Ubuntu（GNOME Wayland）IBus 實機：能打注音、Enter 送出、單按 Shift 切英文
 - KDE Plasma + Fcitx5 實機：同上，並處理 [ISSUE-0004](../issues/0004-fcitx5-shift-trigger-conflict.md)
 - macOS 實機：同上，並跑完 [ISSUE-0008](../issues/0008-macos-keys-shortcuts-mode.md) 的鍵位與快捷鍵檢查清單（需取得 Mac 或可用的遠端 Mac）
 - 模式全域共用、數字鍵盤只輸出數字：骨架已實作，實機確認
-- 模式指示：三平台都能看到目前模式
+- 模式指示：每個前端都能看到目前模式
+- 讀音提示框：Windows 與 macOS 自繪浮動視窗
 - 確認失焦／切換輸入法時不遺失、不重複（[ISSUE-0005](../issues/0005-focus-out-commit-policy.md)）
 
-完成條件：三平台各有一份實機驗證紀錄（devlog），golden 測試對應的行為在實機上一致。
+完成條件：四個前端（Windows、IBus、Fcitx5、macOS）各有一份實機驗證紀錄（devlog），golden 測試對應的行為在實機上一致。
 
 ## M2 詞庫與轉換引擎
 
 - 詞庫資料管線：只用 [data-sources](../data-sources.md) 審過的來源；建置期轉成唯讀二進位格式（mmap）
 - 轉換：音節 → 詞圖（DAG）→ 最佳路徑（unigram／bigram）；逐字修正
-- C ABI 擴充：候選清單、游標、選字
-- 三個前端的候選窗
+- C ABI 與 `te-core` API 擴充：候選清單、游標、選字
+- 四個前端的候選窗
 - criterion benchmark，校正延遲目標
 
 完成條件：常用句子轉換正確率有可重現的評測集與數字；P99 延遲達標。
@@ -49,10 +51,12 @@
 
 ## M5 發佈
 
-- Linux：.deb（PPA）、AUR；macOS：Developer ID 簽章 + 公證的 .pkg、Homebrew cask
+- Linux：.deb（PPA）、AUR；macOS：Developer ID 簽章 + 公證的 .pkg、Homebrew cask；Windows：程式碼簽章的安裝程式（x64、x86，之後 ARM64）、winget
+- 使用者詞庫跨 app 寫入時，評估 Windows 改為行程外伺服器（ADR-0008 的考慮選項）
 - 授權與 REUSE 檢查、cargo-deny
 
 ## M6 打磨
 
 - 自動刪除贅字、修正替換選單
 - 隱私與效能審查、無障礙與多螢幕、Electron／Chromium／終端機相容性清單
+- Windows：觸控鍵盤、全螢幕遊戲的 UI-less 模式、UAC 安全桌面

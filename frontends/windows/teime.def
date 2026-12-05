@@ -1,0 +1,6 @@
+; COM and regsvr32 look these up by name; PRIVATE keeps them out of the import library.
+EXPORTS
+    DllCanUnloadNow PRIVATE
+    DllGetClassObject PRIVATE
+    DllRegisterServer PRIVATE
+    DllUnregisterServer PRIVATE

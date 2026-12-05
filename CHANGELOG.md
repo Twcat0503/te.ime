@@ -17,6 +17,8 @@
 - 失焦、切換輸入法、滑鼠點擊時，組字區看到的內容送出一次：IBus 由框架送出；Fcitx5 切換輸入法時由前端送出（原本會遺失）；macOS 在 `commitComposition` 送出。`te_engine_flush` 送出的內容一定等於組字區，並會取消待定的單按 Shift。
 - C ABI `te-capi`（`te_ime.h`）：引擎生命週期、按鍵處理、組字與送出文字、模式查詢、Shift 設定、log callback。
 - IBus engine、Fcitx5 addon、macOS InputMethodKit 前端骨架。
+- Windows TSF 輸入法前端骨架（`frontends/windows`，Rust + windows-rs）：x64 與 x86 的 `teime.dll`、`build.ps1`、`install.ps1`（安裝到 Program Files 並以 regsvr32 註冊）；注音組字、單按 Shift、模式以 TSF global compartment 跨 app 共用。讀音提示框、模式圖示尚未實作。
+- `te-core`：`Engine::wants_key`，不改變狀態地預測按鍵會不會被處理（Windows TSF 用）；`Engine` 可 `Clone`。
 - 跨平台 runtime log：macOS os_log、IBus GLib structured log、Fcitx5 log category，皆不記錄輸入內容。
 - 開發環境：Ubuntu 24.04 Docker 容器、一鍵驗證腳本、GitHub Actions CI、編輯器設定。
 - 紀錄機制：ADR、issue、devlog、研究報告、SITEMAP、TODO，以及 `scripts/logtool.py`。

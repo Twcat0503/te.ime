@@ -15,9 +15,10 @@
 | [ISSUE-0002](0002-macos-frontend-unverified.md) | macOS 前端未經實機驗證 | 處理中 | macos | 高 | 2026-12-03 |
 | [ISSUE-0003](0003-asus-ux-hands-on-check.md) | ASUS 智慧輸入法多項行為待實機確認（CapsLock 等） | 處理中 | core | 中 | 2026-12-03 |
 | [ISSUE-0004](0004-fcitx5-shift-trigger-conflict.md) | Fcitx5 預設左 Shift 為暫時切換鍵，可能攔截單按 Shift | 未處理 | fcitx5 | 中 | 2026-12-03 |
-| [ISSUE-0005](0005-focus-out-commit-policy.md) | 失焦／切換輸入法時的組字處理需實機確認 | 處理中 | ibus, fcitx5, macos | 中 | 2026-12-03 |
+| [ISSUE-0005](0005-focus-out-commit-policy.md) | 失焦／切換輸入法時的組字處理需實機確認 | 處理中 | ibus, fcitx5, macos, windows | 中 | 2026-12-03 |
 | [ISSUE-0006](0006-corrosion-root-workspace.md) | Corrosion v0.6.1 在根目錄下一層的 workspace 算錯 target-dir | 已解決 | infra | 低 | 2026-12-03 |
 | [ISSUE-0007](0007-no-local-rust-toolchain.md) | Windows 上沒有 MSVC Build Tools 時無法在本機建置核心 | 已解決 | infra | 中 | 2026-12-03 |
 | [ISSUE-0008](0008-macos-keys-shortcuts-mode.md) | macOS 鍵位、快捷鍵與模式行為待確認 | 處理中 | macos | 高 | 2026-12-03 |
 | [ISSUE-0009](0009-lone-shift-hold-threshold.md) | 單按 Shift 缺少按住時間門檻 | 處理中 | core | 中 | 2026-12-03 |
+| [ISSUE-0010](0010-windows-frontend-hands-on.md) | Windows 前端的實機檢查與待補功能 | 處理中 | windows | 中 | 2026-12-05 |
 <!-- logtool:index:end -->

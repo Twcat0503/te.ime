@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["core/te-core", "core/te-capi"]
+members = ["core/te-core", "core/te-capi", "frontends/windows"]
 
 [workspace.package]
 version = "0.1.0"
@@ -26,3 +26,9 @@ undocumented_unsafe_blocks = "warn"
 lto = true
 codegen-units = 1
 panic = "abort"
+
+# The Windows text service runs inside every application: a panic has to unwind to the COM
+# boundary and become an error there instead of aborting the host process.
+[profile.release-windows]
+inherits = "release"
+panic = "unwind"

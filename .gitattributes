@@ -1,4 +1,4 @@
-# 目標平台為 macOS / Linux：所有文字檔在 repo 與工作目錄一律 LF（覆蓋 Windows 上常見的 core.autocrlf=true）
+# 所有文字檔在 repo 與工作目錄一律 LF（覆蓋 Windows 上常見的 core.autocrlf=true）；PowerShell 5.1 也能執行 LF 的 .ps1
 * text=auto eol=lf
 
 *.bat text eol=crlf

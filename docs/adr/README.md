@@ -18,4 +18,5 @@
 | [ADR-0005](0005-runtime-logging.md) | Runtime log：log facade + C callback 橋接各平台原生 log，預設不記錄輸入內容 | 已接受 | 2026-12-03 |
 | [ADR-0006](0006-project-records.md) | 開發紀錄分類與 logtool 自動檢查 | 已接受 | 2026-12-03 |
 | [ADR-0007](0007-project-license-apache-2.md) | 專案授權採用 Apache-2.0 | 已接受 | 2026-12-03 |
+| [ADR-0008](0008-windows-tsf-frontend.md) | Windows 前端：Rust + windows-rs 的 TSF 輸入法（行程內 DLL） | 已接受 | 2026-12-05 |
 <!-- logtool:index:end -->

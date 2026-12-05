@@ -56,3 +56,19 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: sh frontends/macos/build.sh
+
+  windows-frontend:
+    name: windows / TSF DLL
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: ./frontends/windows/build.ps1
+      - name: register and unregister (runner is elevated)
+        run: |
+          $tip = 'HKLM:\SOFTWARE\Microsoft\CTF\TIP\{972603EF-AB30-49CD-A4C8-989217204B0D}\LanguageProfile\0x00000404\{D908FED2-36AA-4663-A498-150E3F99C3F4}'
+          ./frontends/windows/install.ps1
+          if (-not (Test-Path $tip)) { throw 'TSF profile was not registered' }
+          ./frontends/windows/install.ps1 -Uninstall
+          if (Test-Path $tip) { throw 'TSF profile was not removed' }

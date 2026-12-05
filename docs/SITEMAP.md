@@ -69,6 +69,18 @@
 | `frontends/macos/Sources/TeIME/KeyMapper.swift` | `NSEvent` → `TeKeyEvent`（含所有修飾鍵的 `flagsChanged`） |
 | `frontends/macos/Sources/TeIME/CoreEngine.swift` | 核心引擎的 Swift 包裝 |
 | `frontends/macos/Sources/TeIME/Log.swift` | os_log 轉接 |
+| `frontends/windows/Cargo.toml` | Windows TSF 前端 crate（cdylib `teime.dll`；windows-rs 只在 Windows 啟用） |
+| `frontends/windows/build.rs` | MSVC 連結時套用 `teime.def` |
+| `frontends/windows/teime.def` | DLL 匯出表（COM 進入點標為 PRIVATE） |
+| `frontends/windows/build.ps1` | 建置 x64 與 x86 的 `teime.dll` 到 `dist/windows/<arch>/` |
+| `frontends/windows/install.ps1` | 安裝到 Program Files 並以 regsvr32 註冊，或 `-Uninstall` 移除 |
+| `frontends/windows/src/lib.rs` | 模組宣告；鍵位對應以外的模組只在 Windows 編譯 |
+| `frontends/windows/src/keymap.rs` | virtual-key → `KeyEvent`（US 鍵位、左右 Shift、數字鍵盤）與測試 |
+| `frontends/windows/src/com.rs` | DLL 進入點、class factory、panic 攔截（`guard`）、`Apartment` 包裝 |
+| `frontends/windows/src/guids.rs` | CLSID、profile、模式 compartment 的 GUID 與語言代碼 |
+| `frontends/windows/src/register.rs` | `regsvr32` 註冊：COM 伺服器、TSF profile、類別 |
+| `frontends/windows/src/edit.rs` | edit session 與組字操作（送出、顯示、清除、結束） |
+| `frontends/windows/src/tip.rs` | TSF text service：啟用、按鍵、焦點、組字終止、模式 compartment |
 
 ## 開發環境與腳本
 
@@ -79,7 +91,7 @@
 | `scripts/linux-check.sh` | 一鍵驗證：fmt、clippy、test、header、建置、安裝、煙霧測試 |
 | `scripts/logtool.py` | 紀錄工具：新增 devlog／ADR／issue、重建索引、檢查 |
 | `.githooks/pre-commit` | 選用的 commit 前檢查（`git config core.hooksPath .githooks`） |
-| `.github/workflows/ci.yml` | CI：文件檢查、三平台核心測試、Linux 前端、macOS 前端 |
+| `.github/workflows/ci.yml` | CI：文件檢查、三平台核心測試、Linux 前端、macOS 前端、Windows 前端（建置與註冊） |
 | `.github/ISSUE_TEMPLATE/` | GitHub issue 表單（問題回報、功能建議）與聯絡連結（安全漏洞、開發準則） |
 | `.github/pull_request_template.md` | PR 範本：做了什麼、驗證狀態、未驗證項目、檢查清單 |
 | `.vscode/extensions.json` | 建議的 VS Code 擴充套件 |

@@ -84,7 +84,7 @@ enum Segment {
 ///
 /// Skeleton stage: a completed reading is shown and committed as Zhuyin; dictionary
 /// conversion, candidates and Zhuyin/English detection come next (docs/planning/roadmap.md).
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Engine {
     mode: Mode,
     settings: Settings,
@@ -171,6 +171,15 @@ impl Engine {
             self.is_composing()
         );
         handled
+    }
+
+    /// Whether [`Engine::process_key`] would consume `event` or produce commit text, without
+    /// changing any state. Windows TSF asks before it delivers a key and only hands the keys
+    /// answered `true` back to the input method, which must then commit before the app sees
+    /// a key that is passed through.
+    pub fn wants_key(&self, event: KeyEvent) -> bool {
+        let mut probe = self.clone();
+        probe.process_key(event) || probe.commit.is_some()
     }
 
     /// Moves the whole composition into the commit text exactly as [`Engine::preedit`] shows
@@ -428,6 +437,26 @@ mod tests {
         assert!(!engine.process_key(KeyEvent::press(Key::Char('['))));
         assert_eq!(engine.commit_text(), Some("ㄋㄧˇ"));
         assert!(!engine.flush());
+        assert_eq!(engine.commit_text(), None);
+    }
+
+    #[test]
+    fn wants_key_predicts_process_key_without_changing_state() {
+        let mut engine = Engine::new();
+        assert!(engine.wants_key(KeyEvent::press(Key::Char('j'))));
+        assert!(!engine.wants_key(KeyEvent::press(Key::Enter)));
+
+        engine.process_key(KeyEvent::press(Key::Shift(ShiftSide::Left)));
+        assert!(engine.wants_key(KeyEvent::press(Key::Char('j'))));
+        engine.process_key(KeyEvent::release(Key::Shift(ShiftSide::Left)));
+        assert_eq!(engine.mode(), Mode::English);
+        assert!(!engine.wants_key(KeyEvent::press(Key::Char('a'))));
+
+        engine.set_mode(Mode::Smart);
+        press(&mut engine, "su3");
+        // Not consumed, but the composition has to be committed before the app gets the key.
+        assert!(engine.wants_key(KeyEvent::press(Key::Char('['))));
+        assert_eq!(engine.preedit(), "ㄋㄧˇ");
         assert_eq!(engine.commit_text(), None);
     }
 

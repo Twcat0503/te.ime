@@ -3,16 +3,17 @@
 [![CI](https://github.com/Twcat0503/te.ime/actions/workflows/ci.yml/badge.svg)](https://github.com/Twcat0503/te.ime/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-*Zhuyin + English smart input method for macOS and Linux, modeled on the typing experience of ASUS Smart Input on Windows. Work in progress; documentation is in Traditional Chinese.*
+*Zhuyin + English smart input method for Windows, macOS and Linux, modeled on the typing experience of ASUS Smart Input on Windows. Work in progress; documentation is in Traditional Chinese.*
 
-在 macOS 與 Linux 上重現 Windows「華碩智慧輸入法」的注音＋英文體驗：預設的智慧模式不用切換就能中英混打，單按 Shift 切換純英文。
+在 Windows、macOS 與 Linux 上提供一致的「華碩智慧輸入法」式注音＋英文體驗：預設的智慧模式不用切換就能中英混打，單按 Shift 切換純英文。
 
-> **狀態：骨架完成（M0），進行三平台實機打字（M1）。** 還不能日常使用：目前只能組注音符號，詞庫轉換與中英判斷尚未實作。
+> **狀態：骨架完成（M0），進行實機打字（M1）。** 還不能日常使用：目前只能組注音符號，詞庫轉換與中英判斷尚未實作。
 
 ## 平台
 
 | 平台 | 前端 | 狀態 |
 | --- | --- | --- |
+| Windows 10 22H2+／11 | TSF 輸入法（Rust） | 骨架：建置與註冊通過，未實機打字（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)） |
 | Ubuntu 24.04+（GNOME） | IBus engine | 骨架：容器內建置與煙霧測試通過，未實機打字 |
 | KDE Plasma 等 | Fcitx5 addon | 骨架：容器內建置與煙霧測試通過，未實機打字 |
 | macOS 13+ | InputMethodKit | 骨架：CI 編譯通過，未實機打字（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)） |

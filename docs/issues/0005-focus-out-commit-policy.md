@@ -1,7 +1,7 @@
 # ISSUE-0005: 失焦／切換輸入法時的組字處理需實機確認
 
 - 狀態：處理中
-- 範圍：ibus, fcitx5, macos
+- 範圍：ibus, fcitx5, macos, windows
 - 嚴重度：中
 - 建立：2026-12-03
 - 解決：—
@@ -33,9 +33,11 @@
 | IBus | 失焦、點擊、切換引擎都由 IBus 先送出（GTK client、mutter、daemon） | 維持原本做法，三個回呼都只清空核心 | GTK3 非左鍵點擊、Qt、組字顯示在面板的 app 可能遺失或重複 |
 | Fcitx5 | 失焦由框架或 client 送出；點擊由 GTK、Qt client 送出；**切換輸入法沒有人送出** | `deactivate` 收到切換輸入法時 `te_engine_flush`，其他情況清空 | 組字顯示在面板的 app（gvim、wps 等）失焦或點擊時遺失；5.1.7 在 KDE Wayland 可能遺失 |
 | macOS | 未研究 | `commitComposition` 時 flush | 全部待實機 |
+| Windows（TSF） | 組字文字本來就在文件裡（[研究 09](../research/09-windows-tsf.md)） | 失焦、停用時結束組字並留下文字；app 終止組字時只清空引擎（[ADR-0008](../adr/0008-windows-tsf-frontend.md)） | 全部待實機，含 app 終止組字時是否清掉文字 |
 
 ## 處理紀錄
 
 - 2026-12-03：建立。
 - 2026-12-03：維護者決定組字中的快捷鍵交給 app、保留組字；核心原本就是這個行為，補上 golden 測試。
 - 2026-12-04：定案為「看到什麼送什麼、送一次」。golden 測試新增 `{blur}`（失焦）案例，以及「送出內容等於組字區」的不變式；修正 `flush` 沒有取消待定的單按 Shift（按著 Shift 失焦再放開會切換模式）。研究 08 確認 IBus 前端不用改；Fcitx5 切換輸入法時原本會遺失組字，改為在 `deactivate` 送出。實機仍待驗證，維持處理中。
+- 2026-12-05：Linux 容器驗證通過（`te_ime.h` 已重新產生）。加入 Windows TSF 前端的做法（ADR-0008）；實機仍待驗證。

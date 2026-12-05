@@ -24,13 +24,17 @@
 - [x] 單按 Shift 按住門檻、CapsLock 大小寫設定（核心與 Linux 前端；macOS 已寫未驗證）
 - [x] 社群文件（行為準則、安全政策、issue／PR 範本）與 GitHub repo 設定（About、topics、`main` 保護、私下漏洞回報）
 
-## M1 三平台實機打字
+## M1 實機打字（Windows、Linux、macOS）
 
-- [ ] 華碩實機確認：智慧判斷規則、候選窗細節（[ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md)）
+- [x] Windows TSF 前端骨架：x64＋x86 建置、鍵位對應測試、`regsvr32` 註冊（[ADR-0008](docs/adr/0008-windows-tsf-frontend.md)；實機打字未驗證）
+- [ ] Windows 實機打字與檢查清單（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)），含 32 位元 app
+- [ ] Windows 讀音提示框、模式指示（`GUID_LBI_INPUTMODE`）、組字底線、圖示
+- [ ] CI 的 Windows 前端 job 第一次執行
+- [ ] 華碩實機確認：智慧判斷規則、候選窗細節（[ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md)），可在 Windows 上與 te.ime 並排比對
 - [ ] macOS 鍵位、快捷鍵與模式檢查清單，在 Apple Silicon Mac（台灣注音鍵盤）上執行（[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)）
 - [ ] 記錄 Apple 內建注音的全形標點按鍵，作為 Mac 規格
 - [ ] macOS 讀音提示框（自繪浮動視窗）
-- [ ] 失焦、切換輸入法時的送出規則（[ISSUE-0005](docs/issues/0005-focus-out-commit-policy.md)）
+- [ ] 失焦、切換輸入法時的送出規則實機確認（[ISSUE-0005](docs/issues/0005-focus-out-commit-policy.md)；核心與 Linux 前端已在容器驗證）
 - [ ] 加入 cargo-deny（依賴授權）與 REUSE（逐檔 SPDX）檢查
 - [ ] 單按 Shift 門檻與 Mac CapsLock 實機確認（[ISSUE-0009](docs/issues/0009-lone-shift-hold-threshold.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)）
 - [ ] Fcitx5 預設 Shift 熱鍵衝突（[ISSUE-0004](docs/issues/0004-fcitx5-shift-trigger-conflict.md)）

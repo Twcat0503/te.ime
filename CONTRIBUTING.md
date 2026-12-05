@@ -13,6 +13,7 @@
 | [rustup](https://rustup.rs/) | 核心開發；版本由 `rust-toolchain.toml` 自動安裝 | 想在容器外跑 `cargo`、或要編輯器即時檢查時 |
 | [uv](https://docs.astral.sh/uv/)（或 Python ≥ 3.11） | `scripts/logtool.py`（只用標準函式庫） | 改文件或紀錄時 |
 | Xcode Command Line Tools | macOS 前端（Swift、InputMethodKit） | 改 macOS 前端時，只能在 Mac 上 |
+| Visual Studio Build Tools（C++ 建置工具，含 Windows SDK） | Windows 前端（MSVC 連結器）；Windows 上跑 `cargo` 也需要 | 在 Windows 上開發時 |
 
 編輯器設定已放在 repo：`.editorconfig`、`.clang-format`（C／C++）、`.swift-format`、`.vscode/`（建議的擴充套件與共用設定）。
 
@@ -56,10 +57,21 @@ sh frontends/macos/build.sh --install   # 安裝到 ~/Library/Input Methods
 
 ### Windows
 
-Windows 不是目標平台，只能開發與測試 Rust 核心；前端交給 Docker 與 CI。
+Windows 前端是 TSF 輸入法（`frontends/windows/`，[ADR-0008](docs/adr/0008-windows-tsf-frontend.md)），Linux 前端照樣交給 Docker。
 
-- 有 Visual Studio Build Tools：照 rustup 預設安裝（MSVC，與 CI 相同）。
-- 沒有：以 GNU 工具鏈安裝 `rustup-init --default-host x86_64-pc-windows-gnu --default-toolchain none`，核心照樣能編譯與測試（[ISSUE-0007](docs/issues/0007-no-local-rust-toolchain.md)）。
+```powershell
+winget install --id Microsoft.VisualStudio.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+rustup set default-host x86_64-pc-windows-msvc   # 已用 GNU host 安裝過 rustup 時
+rustup toolchain install                          # 依 rust-toolchain.toml
+frontends/windows/build.ps1                       # x64 與 x86 的 teime.dll → dist/windows/<arch>/
+frontends/windows/install.ps1                     # 系統管理員權限：複製到 Program Files 並以 regsvr32 註冊
+frontends/windows/install.ps1 -Uninstall          # 移除
+```
+
+- 一定要用 MSVC 工具鏈：rustup 的 GNU 工具鏈編不出 windows-rs（[ISSUE-0007](docs/issues/0007-no-local-rust-toolchain.md)），`cargo test --workspace` 會失敗；只改核心時可以用 `cargo test -p te-core -p te-capi` 暫代。
+- 安裝後到「設定 → 時間與語言 → 語言與地區 → 中文（台灣）→ 語言選項 → 新增鍵盤」加入 te.ime，用 Win+Space 切換。實機檢查清單見 [ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)。
+- 重新安裝時，已載入舊 DLL 的 app 會繼續用舊版，要重開那個 app 才會載入新版。
+- `build.ps1`、`install.ps1` 要能在 Windows PowerShell 5.1 執行，內容只用 ASCII（5.1 會用系統字碼頁讀沒有 BOM 的檔案）。
 - Windows PowerShell 5.1 沒有 `&&`，指令要分開執行；傳給 `sh -c` 的參數用單引號包住，裡面不要再用雙引號（會被吃掉）。
 - 不需要改 `core.autocrlf`：`.gitattributes` 會讓 repo 內的文字檔一律是 LF。
 
@@ -81,7 +93,7 @@ docker compose run --rm linux cargo fmt --all # 在容器內格式化
 docker compose run --rm linux sh -c 'cbindgen --config core/te-capi/cbindgen.toml --crate te-capi --output core/te-capi/include/te_ime.h'
 ```
 
-紀錄工具（scope 只能是 `core`、`dict`、`macos`、`ibus`、`fcitx5`、`infra`、`docs`）：
+紀錄工具（scope 只能是 `core`、`dict`、`macos`、`ibus`、`fcitx5`、`windows`、`infra`、`docs`）：
 
 ```sh
 uv run scripts/logtool.py new devlog                                 # 今天的開發日誌
@@ -106,12 +118,13 @@ uv run scripts/logtool.py check                                      # 檢查索
 
 1. 只用 C 型別；未知的整數值要回傳 false 或當作 `TE_KEY_OTHER`。
 2. 重新產生 `core/te-capi/include/te_ime.h`（上面的 cbindgen 指令），跟程式一起提交；不要手改 header。
-3. 三個前端都要跟著改（`frontends/ibus`、`frontends/fcitx5`、`frontends/macos`），再跑完整驗證。
+3. 使用 C ABI 的三個前端都要跟著改（`frontends/ibus`、`frontends/fcitx5`、`frontends/macos`），再跑完整驗證。Windows 前端直接使用 `te-core`，`te-core` 的公開 API 改了才需要跟著改。
 
 ### 改前端
 
 - 前端只做事件轉換、顯示組字與送出，規則見 AGENTS.md 的「程式規則」。
 - macOS 前端只能在 Mac 上或 CI 編譯；沒辦法驗證時，在 devlog 與 [ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md) 標「未驗證」。
+- Windows 前端只能在 Windows 上或 CI 編譯；鍵位對應（`frontends/windows/src/keymap.rs`）不依賴 Windows，任何平台的 `cargo test` 都會測到。沒辦法實機打字時，在 devlog 與 [ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md) 標「未驗證」。
 
 ### 新增依賴或資料
 

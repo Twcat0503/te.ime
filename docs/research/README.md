@@ -17,3 +17,4 @@
 | [06](06-macos-keys-and-shortcuts.md) | macOS 鍵位、修飾鍵與快捷鍵 | Apple 內建注音用 ⌥⇧ 系列；ISO 鍵盤 `` ` `` 與 `§` 互換；多數項目需實機 | [ISSUE-0008](../issues/0008-macos-keys-shortcuts-mode.md) |
 | [07](07-popular-ime-behaviors.md) | 熱門輸入法行為對照 | 數字鍵盤、快捷鍵一致；模式範圍、CapsLock 大小寫、Shift 門檻、原始按鍵顯示與主流不同 | [ADR-0003](../adr/0003-smart-and-english-modes.md)、[ISSUE-0009](../issues/0009-lone-shift-hold-threshold.md) |
 | [08](08-focus-out-commit.md) | 失焦、切換輸入法、滑鼠點擊時的組字送出（2026-12-04，Sonnet） | IBus 由框架送出，引擎只能丟棄；Fcitx5 切換輸入法時沒人送出，引擎要自己送 | [ADR-0003](../adr/0003-smart-and-english-modes.md)、[ISSUE-0005](../issues/0005-focus-out-commit-policy.md)、[ISSUE-0004](../issues/0004-fcitx5-shift-trigger-conflict.md) |
+| [09](09-windows-tsf.md) | Windows TSF 輸入法（2026-12-05，子代理讀 Microsoft Learn＋本機實測） | 必須用 TSF；`RegisterProfile` 與 immersive 類別；global compartment 跨行程；GNU 工具鏈編不出 windows-rs，改用 MSVC | [ADR-0008](../adr/0008-windows-tsf-frontend.md)、[ISSUE-0010](../issues/0010-windows-frontend-hands-on.md) |

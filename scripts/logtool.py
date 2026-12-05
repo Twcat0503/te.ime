@@ -30,7 +30,7 @@ SITEMAP = DOCS / "SITEMAP.md"
 INDEX_START = "<!-- logtool:index:start -->"
 INDEX_END = "<!-- logtool:index:end -->"
 
-SCOPES = ("core", "dict", "macos", "ibus", "fcitx5", "infra", "docs")
+SCOPES = ("core", "dict", "macos", "ibus", "fcitx5", "windows", "infra", "docs")
 NUMBERED_RE = re.compile(r"^(\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$")
 DEVLOG_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\.md$")
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
