@@ -3,10 +3,12 @@
 //! Contract for frontends:
 //! - One `TeEngine` per input context; not thread-safe, call from one thread. The input
 //!   mode is shared by all engines in the process (`te_engine_mode`).
-//! - After `te_engine_process_key` / `te_engine_flush`, commit `te_engine_commit_text` (if not
-//!   NULL) first, then render `te_engine_preedit` and show `te_engine_reading` in a hint
-//!   popup (hidden when empty). Returned strings are UTF-8, owned by the engine and valid
-//!   until the next call that takes a mutable engine pointer.
+//! - After `te_engine_process_key` / `te_engine_flush` / `te_engine_choose_candidate`, commit
+//!   `te_engine_commit_text` (if not NULL) first, then render `te_engine_preedit` with the
+//!   caret at `te_engine_cursor`, show `te_engine_reading` in a hint popup (hidden when
+//!   empty), and show the candidate window while `te_engine_candidates_open`
+//!   (docs/adr/0014-candidates-and-correction.md). Returned strings are UTF-8, owned by the
+//!   engine and valid until the next call that takes a mutable engine pointer.
 //! - Every engine converts completed readings with the built-in dictionary (`te-data`,
 //!   docs/adr/0013-builtin-dictionary.md); frontends load nothing themselves.
 //! - Only C types cross this boundary.
@@ -62,6 +64,9 @@ pub const TE_LOG_WARN: u32 = 2;
 pub const TE_LOG_INFO: u32 = 3;
 pub const TE_LOG_DEBUG: u32 = 4;
 pub const TE_LOG_TRACE: u32 = 5;
+
+/// Most candidates on one page; the digit key `n` chooses candidate `n - 1` of the open page.
+pub const TE_CANDIDATES_PER_PAGE: usize = 9;
 
 /// A key event in US-QWERTY terms. `kind` is a `TE_KEY_*` value; `codepoint` is the Unicode
 /// scalar the key produces when `kind == TE_KEY_CHAR`; `modifiers` is a set of `TE_MOD_*` bits.
@@ -128,8 +133,20 @@ fn mode_from_c(value: u32) -> Option<Mode> {
 pub struct TeEngine {
     engine: Engine,
     preedit: CString,
+    /// UTF-8 byte offset of the caret in `preedit`.
+    cursor: usize,
     reading: CString,
     commit: Option<CString>,
+    candidates: Option<Candidates>,
+}
+
+/// The open candidate page, copied so the strings outlive the core's borrow.
+#[derive(Debug)]
+struct Candidates {
+    texts: Vec<CString>,
+    highlighted: usize,
+    page: usize,
+    page_count: usize,
 }
 
 impl TeEngine {
@@ -139,15 +156,27 @@ impl TeEngine {
         Self {
             engine,
             preedit: CString::default(),
+            cursor: 0,
             reading: CString::default(),
             commit: None,
+            candidates: None,
         }
     }
 
     fn sync(&mut self) {
-        self.preedit = to_c_string(&self.engine.preedit());
+        let preedit = self.engine.preedit();
+        let cursor = byte_offset(&preedit, self.engine.cursor());
+        self.preedit = to_c_string(&preedit);
+        // A preedit dropped for containing NUL is "", and the caret must stay inside it.
+        self.cursor = cursor.min(self.preedit.as_bytes().len());
         self.reading = to_c_string(&self.engine.reading());
         self.commit = self.engine.commit_text().map(to_c_string);
+        self.candidates = self.engine.candidates().map(|page| Candidates {
+            texts: page.texts.into_iter().map(to_c_string).collect(),
+            highlighted: page.highlighted,
+            page: page.page,
+            page_count: page.page_count,
+        });
     }
 }
 
@@ -156,6 +185,13 @@ fn to_c_string(text: &str) -> CString {
         log::warn!(target: te_core::log_target::FFI, "dropped text containing NUL");
         CString::default()
     })
+}
+
+/// Byte offset of character `chars` in `text`, or its length past the end.
+fn byte_offset(text: &str, chars: usize) -> usize {
+    text.char_indices()
+        .nth(chars)
+        .map_or(text.len(), |(i, _)| i)
 }
 
 /// Returns the library version, e.g. "0.1.0". The string is static.
@@ -342,8 +378,8 @@ pub unsafe extern "C" fn te_engine_preedit(engine: *const TeEngine) -> *const c_
     }
 }
 
-/// Zhuyin reading of the unfinished keys at the end of the preedit (e.g. "ㄓㄜ" while the
-/// preedit shows "5k"); show it in a hint popup. Never NULL; "" when there is none.
+/// Zhuyin reading of the unfinished keys at the cursor (e.g. "ㄓㄜ" while the preedit shows
+/// "5k"); show it in a hint popup. Never NULL; "" when there is none.
 ///
 /// # Safety
 /// `engine` must be NULL or a live pointer from `te_engine_new`.
@@ -366,6 +402,117 @@ pub unsafe extern "C" fn te_engine_commit_text(engine: *const TeEngine) -> *cons
     unsafe { engine.as_ref() }
         .and_then(|engine| engine.commit.as_ref())
         .map_or(std::ptr::null(), |text| text.as_ptr())
+}
+
+/// Caret position in `te_engine_preedit` as a UTF-8 byte offset: always on a character
+/// boundary, at most the preedit's length in bytes, and after the unfinished keys at the
+/// cursor. ←→ move it while composing, so draw the caret here rather than at the end.
+/// Returns 0 for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_cursor(engine: *const TeEngine) -> usize {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { engine.as_ref() }.map_or(0, |engine| engine.cursor)
+}
+
+/// Whether a candidate list is open (↓ opens it); show the candidate window while it is.
+/// Returns false for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_candidates_open(engine: *const TeEngine) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { engine.as_ref() }.is_some_and(|engine| engine.candidates.is_some())
+}
+
+/// Number of candidates on the open page, from 1 to `TE_CANDIDATES_PER_PAGE`; 0 when no
+/// list is open or for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_candidate_count(engine: *const TeEngine) -> usize {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { engine.as_ref() }
+        .and_then(|engine| engine.candidates.as_ref())
+        .map_or(0, |page| page.texts.len())
+}
+
+/// Candidate `index` (from 0) on the open page; label it with the digit `index + 1`, which
+/// chooses it. NULL when no list is open, `index` is not below `te_engine_candidate_count`,
+/// or for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_candidate(
+    engine: *const TeEngine,
+    index: usize,
+) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { engine.as_ref() }
+        .and_then(|engine| engine.candidates.as_ref())
+        .and_then(|page| page.texts.get(index))
+        .map_or(std::ptr::null(), |text| text.as_ptr())
+}
+
+/// Index on the open page of the highlighted candidate, which Enter chooses; ↑↓←→ move it
+/// across pages. 0 when no list is open or for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_candidate_highlighted(engine: *const TeEngine) -> usize {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { engine.as_ref() }
+        .and_then(|engine| engine.candidates.as_ref())
+        .map_or(0, |page| page.highlighted)
+}
+
+/// The open page, counted from 0; Space turns to the next one and wraps around to 0.
+/// 0 when no list is open or for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_candidate_page(engine: *const TeEngine) -> usize {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { engine.as_ref() }
+        .and_then(|engine| engine.candidates.as_ref())
+        .map_or(0, |page| page.page)
+}
+
+/// Number of pages in the open list, at least 1; 0 when no list is open or for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_candidate_page_count(engine: *const TeEngine) -> usize {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { engine.as_ref() }
+        .and_then(|engine| engine.candidates.as_ref())
+        .map_or(0, |page| page.page_count)
+}
+
+/// Chooses candidate `index` on the open page exactly as its digit key does, e.g. for a mouse
+/// click: the word stays fixed and the list closes. Render the composition again afterwards;
+/// there is no commit text. Returns false and leaves the list as it was when no list is open,
+/// `index` is not below `te_engine_candidate_count`, or for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_choose_candidate(engine: *mut TeEngine, index: usize) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(engine) = (unsafe { engine.as_mut() }) else {
+        return false;
+    };
+    let chosen = engine.engine.choose_candidate(index);
+    engine.sync();
+    chosen
 }
 
 /// Receives core log records. `level` is a `TE_LOG_*` value, `target` a category such as
@@ -487,6 +634,19 @@ mod tests {
         }
     }
 
+    fn special(kind: u32) -> TeKeyEvent {
+        TeKeyEvent { kind, ..key('\0') }
+    }
+
+    /// # Safety
+    /// `engine` must be a live pointer from `te_engine_new`.
+    unsafe fn type_keys(engine: *mut TeEngine, keys: &str) {
+        for c in keys.chars() {
+            // SAFETY: guaranteed by the caller contract above.
+            assert!(unsafe { te_engine_process_key(engine, key(c)) });
+        }
+    }
+
     fn read(ptr: *const c_char) -> Option<String> {
         if ptr.is_null() {
             return None;
@@ -560,7 +720,140 @@ mod tests {
                 Some("")
             );
             assert_eq!(read(te_engine_commit_text(std::ptr::null())), None);
+            assert_eq!(te_engine_cursor(std::ptr::null()), 0);
+            assert!(!te_engine_candidates_open(std::ptr::null()));
+            assert_eq!(te_engine_candidate_count(std::ptr::null()), 0);
+            assert!(te_engine_candidate(std::ptr::null(), 0).is_null());
+            assert_eq!(te_engine_candidate_highlighted(std::ptr::null()), 0);
+            assert_eq!(te_engine_candidate_page(std::ptr::null()), 0);
+            assert_eq!(te_engine_candidate_page_count(std::ptr::null()), 0);
+            assert!(!te_engine_choose_candidate(std::ptr::null_mut(), 0));
             te_engine_free(std::ptr::null_mut());
+        }
+    }
+
+    #[test]
+    fn closed_list_and_out_of_range_index() {
+        let _mode = exclusive_smart_mode();
+        let engine = te_engine_new();
+        // SAFETY: `engine` is live until te_engine_free below.
+        unsafe {
+            assert!(!te_engine_candidates_open(engine));
+            assert_eq!(te_engine_candidate_count(engine), 0);
+            assert!(te_engine_candidate(engine, 0).is_null());
+            assert_eq!(te_engine_candidate_page_count(engine), 0);
+            assert!(!te_engine_choose_candidate(engine, 0));
+
+            type_keys(engine, "su3");
+            assert!(!te_engine_candidates_open(engine));
+            assert!(te_engine_process_key(engine, special(TE_KEY_DOWN)));
+            assert!(te_engine_candidates_open(engine));
+            let count = te_engine_candidate_count(engine);
+            assert!(te_engine_candidate(engine, count).is_null());
+            assert!(te_engine_candidate(engine, usize::MAX).is_null());
+            assert!(!te_engine_choose_candidate(engine, count));
+            assert!(!te_engine_choose_candidate(engine, usize::MAX));
+            assert!(te_engine_candidates_open(engine));
+            assert_eq!(te_engine_candidate_count(engine), count);
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("你"));
+            te_engine_free(engine);
+        }
+    }
+
+    #[test]
+    fn candidates_of_the_builtin_dictionary() {
+        let _mode = exclusive_smart_mode();
+        let engine = te_engine_new();
+        // SAFETY: `engine` is live until te_engine_free below.
+        unsafe {
+            type_keys(engine, "su3");
+            assert!(te_engine_process_key(engine, special(TE_KEY_DOWN)));
+            let count = te_engine_candidate_count(engine);
+            assert!((2..=TE_CANDIDATES_PER_PAGE).contains(&count));
+            assert_eq!(te_engine_candidate_page(engine), 0);
+            assert!(te_engine_candidate_page_count(engine) >= 1);
+            let highlighted = te_engine_candidate_highlighted(engine);
+            assert_eq!(
+                read(te_engine_candidate(engine, highlighted)).as_deref(),
+                Some("你"),
+                "the current conversion is highlighted"
+            );
+
+            let other = (highlighted + 1) % count;
+            if other > highlighted {
+                assert!(te_engine_process_key(engine, special(TE_KEY_DOWN)));
+                assert_eq!(te_engine_candidate_highlighted(engine), other);
+            }
+            let chosen = read(te_engine_candidate(engine, other)).expect("candidate on the page");
+            assert_ne!(chosen, "你");
+            assert!(te_engine_choose_candidate(engine, other));
+            assert!(!te_engine_candidates_open(engine));
+            assert_eq!(te_engine_candidate_count(engine), 0);
+            assert_eq!(read(te_engine_preedit(engine)), Some(chosen));
+            assert_eq!(read(te_engine_commit_text(engine)), None);
+
+            assert!(te_engine_process_key(engine, special(TE_KEY_DOWN)));
+            assert!(te_engine_candidates_open(engine));
+            te_engine_reset(engine);
+            assert!(!te_engine_candidates_open(engine));
+            assert!(te_engine_candidate(engine, 0).is_null());
+            te_engine_free(engine);
+        }
+    }
+
+    #[test]
+    fn space_turns_candidate_pages() {
+        let _mode = exclusive_smart_mode();
+        let engine = te_engine_new();
+        // SAFETY: `engine` is live until te_engine_free below.
+        unsafe {
+            type_keys(engine, "u4");
+            assert!(te_engine_process_key(engine, special(TE_KEY_DOWN)));
+            let pages = te_engine_candidate_page_count(engine);
+            assert!(pages >= 2, "ㄧˋ fills more than one page");
+            assert_eq!(te_engine_candidate_count(engine), TE_CANDIDATES_PER_PAGE);
+
+            assert!(te_engine_process_key(engine, special(TE_KEY_SPACE)));
+            assert_eq!(te_engine_candidate_page(engine), 1);
+            assert_eq!(te_engine_candidate_highlighted(engine), 0);
+            for _ in 1..pages {
+                assert!(te_engine_process_key(engine, special(TE_KEY_SPACE)));
+            }
+            assert_eq!(te_engine_candidate_page(engine), 0);
+            assert_eq!(te_engine_candidate_page_count(engine), pages);
+            te_engine_free(engine);
+        }
+    }
+
+    #[test]
+    fn cursor_is_a_byte_offset_that_follows_the_arrows() {
+        let _mode = exclusive_smart_mode();
+        let engine = te_engine_new();
+        let (left, right) = (special(TE_KEY_LEFT), special(TE_KEY_RIGHT));
+        // SAFETY: `engine` is live until te_engine_free below.
+        unsafe {
+            assert_eq!(te_engine_cursor(engine), 0);
+            type_keys(engine, "su3cl3");
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("你好"));
+            assert_eq!(te_engine_cursor(engine), 6);
+            assert!(te_engine_process_key(engine, left));
+            assert_eq!(te_engine_cursor(engine), 3);
+            assert!(te_engine_process_key(engine, left));
+            assert_eq!(te_engine_cursor(engine), 0);
+            assert!(te_engine_process_key(engine, left));
+            assert_eq!(te_engine_cursor(engine), 0);
+            assert!(te_engine_process_key(engine, right));
+            assert_eq!(te_engine_cursor(engine), 3);
+
+            type_keys(engine, "s");
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("你s好"));
+            assert_eq!(te_engine_cursor(engine), 4);
+            assert!(te_engine_process_key(engine, left));
+            assert_eq!(te_engine_cursor(engine), 4);
+
+            te_engine_reset(engine);
+            assert_eq!(te_engine_cursor(engine), 0);
+            te_engine_free(engine);
         }
     }
 
@@ -685,6 +978,11 @@ mod tests {
         assert_eq!(TE_MOD_SUPER, Modifiers::SUPER.bits());
         assert_eq!(TE_MOD_CAPS_LOCK, Modifiers::CAPS_LOCK.bits());
         assert_eq!(TE_MOD_KEYPAD, Modifiers::KEYPAD.bits());
+    }
+
+    #[test]
+    fn candidates_per_page_matches_core() {
+        assert_eq!(TE_CANDIDATES_PER_PAGE, te_core::CANDIDATES_PER_PAGE);
     }
 
     #[test]

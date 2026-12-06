@@ -81,6 +81,9 @@
 
 #define TE_LOG_TRACE 5
 
+// Most candidates on one page; the digit key `n` chooses candidate `n - 1` of the open page.
+#define TE_CANDIDATES_PER_PAGE 9
+
 // Opaque engine handle.
 typedef struct TeEngine TeEngine;
 
@@ -187,8 +190,8 @@ bool te_engine_set_caps_lock_case(struct TeEngine *engine, uint32_t letter_case)
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 const char *te_engine_preedit(const struct TeEngine *engine);
 
-// Zhuyin reading of the unfinished keys at the end of the preedit (e.g. "ㄓㄜ" while the
-// preedit shows "5k"); show it in a hint popup. Never NULL; "" when there is none.
+// Zhuyin reading of the unfinished keys at the cursor (e.g. "ㄓㄜ" while the preedit shows
+// "5k"); show it in a hint popup. Never NULL; "" when there is none.
 //
 // # Safety
 // `engine` must be NULL or a live pointer from `te_engine_new`.
@@ -199,6 +202,66 @@ const char *te_engine_reading(const struct TeEngine *engine);
 // # Safety
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 const char *te_engine_commit_text(const struct TeEngine *engine);
+
+// Caret position in `te_engine_preedit` as a UTF-8 byte offset: always on a character
+// boundary, at most the preedit's length in bytes, and after the unfinished keys at the
+// cursor. ←→ move it while composing, so draw the caret here rather than at the end.
+// Returns 0 for NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+size_t te_engine_cursor(const struct TeEngine *engine);
+
+// Whether a candidate list is open (↓ opens it); show the candidate window while it is.
+// Returns false for NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+bool te_engine_candidates_open(const struct TeEngine *engine);
+
+// Number of candidates on the open page, from 1 to `TE_CANDIDATES_PER_PAGE`; 0 when no
+// list is open or for NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+size_t te_engine_candidate_count(const struct TeEngine *engine);
+
+// Candidate `index` (from 0) on the open page; label it with the digit `index + 1`, which
+// chooses it. NULL when no list is open, `index` is not below `te_engine_candidate_count`,
+// or for NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+const char *te_engine_candidate(const struct TeEngine *engine, size_t index);
+
+// Index on the open page of the highlighted candidate, which Enter chooses; ↑↓←→ move it
+// across pages. 0 when no list is open or for NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+size_t te_engine_candidate_highlighted(const struct TeEngine *engine);
+
+// The open page, counted from 0; Space turns to the next one and wraps around to 0.
+// 0 when no list is open or for NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+size_t te_engine_candidate_page(const struct TeEngine *engine);
+
+// Number of pages in the open list, at least 1; 0 when no list is open or for NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+size_t te_engine_candidate_page_count(const struct TeEngine *engine);
+
+// Chooses candidate `index` on the open page exactly as its digit key does, e.g. for a mouse
+// click: the word stays fixed and the list closes. Render the composition again afterwards;
+// there is no commit text. Returns false and leaves the list as it was when no list is open,
+// `index` is not below `te_engine_candidate_count`, or for NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+bool te_engine_choose_candidate(struct TeEngine *engine, size_t index);
 
 // Routes core logs to `callback` up to `max_level` (a `TE_LOG_*` value). Pass a NULL
 // callback or `TE_LOG_OFF` to disable. Process-wide; call once at frontend start-up.
