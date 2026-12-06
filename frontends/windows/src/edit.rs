@@ -5,15 +5,19 @@
 use std::cell::RefCell;
 use std::mem::ManuallyDrop;
 
+use windows::Win32::Foundation::RECT;
 use windows::Win32::UI::TextServices::{
     INSERT_TEXT_AT_SELECTION_FLAGS, ITfComposition, ITfCompositionSink, ITfContext,
     ITfContextComposition, ITfEditSession, ITfEditSession_Impl, ITfInsertAtSelection, ITfRange,
-    TF_AE_NONE, TF_ANCHOR_END, TF_CONTEXT_EDIT_CONTEXT_FLAGS, TF_IAS_QUERYONLY, TF_SELECTION,
-    TF_SELECTIONSTYLE,
+    TF_AE_NONE, TF_ANCHOR_END, TF_CONTEXT_EDIT_CONTEXT_FLAGS, TF_DEFAULT_SELECTION,
+    TF_IAS_QUERYONLY, TF_SELECTION, TF_SELECTIONSTYLE,
 };
 use windows::core::{BOOL, Interface, Result, implement};
 
 use crate::com::{Apartment, guard};
+use crate::display;
+use crate::hint::Anchor;
+use crate::logger::APP;
 
 type Action = Box<dyn FnOnce(u32) -> Result<()>>;
 
@@ -72,18 +76,37 @@ fn caret_after(cookie: u32, context: &ITfContext, range: &ITfRange) -> Result<()
     }
 }
 
+/// Removes the composition underline, so the text reads as typed text. Also needed when the
+/// application ends the composition, or the underline stays on committed text.
+pub fn plain(cookie: u32, composition: &ITfComposition) {
+    // SAFETY: called inside an edit session with its cookie; the composition is live.
+    unsafe {
+        if let Ok(range) = composition.GetRange()
+            && let Ok(context) = range.GetContext()
+        {
+            let _ = display::clear(cookie, &context, &range);
+        }
+    }
+}
+
+fn end(cookie: u32, composition: &ITfComposition) -> Result<()> {
+    plain(cookie, composition);
+    // SAFETY: called inside an edit session with its cookie; the composition is live.
+    unsafe { composition.EndComposition(cookie) }
+}
+
 /// Writes committed text: over the composition when there is one (ending it), otherwise at
-/// the selection.
+/// the selection. An error means the composition, if any, is still open.
 pub fn commit(
     cookie: u32,
     context: &ITfContext,
-    composition: Option<ITfComposition>,
+    composition: Option<&ITfComposition>,
     text: &str,
 ) -> Result<()> {
     let text = utf16(text);
     // SAFETY: called inside an edit session with its cookie; all objects are live.
-    unsafe {
-        let range = match &composition {
+    let range = unsafe {
+        match composition {
             Some(composition) => {
                 let range = composition.GetRange()?;
                 range.SetText(cookie, 0, &text)?;
@@ -92,27 +115,33 @@ pub fn commit(
             None => context
                 .cast::<ITfInsertAtSelection>()?
                 .InsertTextAtSelection(cookie, INSERT_TEXT_AT_SELECTION_FLAGS(0), &text)?,
-        };
-        caret_after(cookie, context, &range)?;
-        if let Some(composition) = composition {
-            composition.EndComposition(cookie)?;
         }
+    };
+    // Once the text is in, the composition has to end even if the caret cannot follow:
+    // left open, the next update would overwrite the committed text.
+    if let Err(error) = caret_after(cookie, context, &range) {
+        log::warn!(target: APP, "caret not moved after committed text: {error}");
+    }
+    if let Some(composition) = composition {
+        end(cookie, composition)?;
     }
     Ok(())
 }
 
-/// Shows `text` as the composition, starting one at the selection if needed.
+/// Shows `text` as the composition, starting one at the selection if needed, and marks it
+/// with the display attribute `atom`.
 pub fn show(
     cookie: u32,
     context: &ITfContext,
-    composition: Option<ITfComposition>,
+    composition: Option<&ITfComposition>,
     sink: &ITfCompositionSink,
     text: &str,
+    atom: Option<u32>,
 ) -> Result<ITfComposition> {
     // SAFETY: called inside an edit session with its cookie; all objects are live.
     unsafe {
         let composition = match composition {
-            Some(composition) => composition,
+            Some(composition) => composition.clone(),
             None => {
                 let start = context
                     .cast::<ITfInsertAtSelection>()?
@@ -124,22 +153,68 @@ pub fn show(
         };
         let range = composition.GetRange()?;
         range.SetText(cookie, 0, &utf16(text))?;
+        if let Some(atom) = atom {
+            // Without the underline the composition still works, so this may fail.
+            let _ = display::apply(cookie, context, &range, atom);
+        }
         caret_after(cookie, context, &range)?;
         Ok(composition)
     }
 }
 
 /// Removes the composition text and ends the composition (the composition became empty).
-pub fn clear(cookie: u32, composition: ITfComposition) -> Result<()> {
+pub fn clear(cookie: u32, composition: &ITfComposition) -> Result<()> {
     // SAFETY: called inside an edit session with its cookie; the composition is live.
-    unsafe {
-        composition.GetRange()?.SetText(cookie, 0, &[])?;
-        composition.EndComposition(cookie)
-    }
+    unsafe { composition.GetRange()?.SetText(cookie, 0, &[])? };
+    end(cookie, composition)
 }
 
 /// Ends the composition and keeps its text: the user sees it committed as it was shown.
 pub fn finish(cookie: u32, composition: ITfComposition) -> Result<()> {
+    end(cookie, &composition)
+}
+
+/// Screen position of `range` and the window showing it. Fails while the application has
+/// no layout for the text yet.
+fn anchor(cookie: u32, context: &ITfContext, range: &ITfRange) -> Option<Anchor> {
+    // SAFETY: called inside an edit session with its cookie; all objects are live.
+    unsafe {
+        let view = context.GetActiveView().ok()?;
+        let mut rect = RECT::default();
+        let mut clipped = BOOL::default();
+        view.GetTextExt(cookie, range, &mut rect, &mut clipped)
+            .ok()?;
+        if rect == RECT::default() {
+            return None;
+        }
+        let owner = view.GetWnd().unwrap_or_default();
+        Some(Anchor { rect, owner })
+    }
+}
+
+pub fn composition_anchor(
+    cookie: u32,
+    context: &ITfContext,
+    composition: &ITfComposition,
+) -> Option<Anchor> {
     // SAFETY: called inside an edit session with its cookie; the composition is live.
-    unsafe { composition.EndComposition(cookie) }
+    let range = unsafe { composition.GetRange() }.ok()?;
+    anchor(cookie, context, &range)
+}
+
+pub fn selection_anchor(cookie: u32, context: &ITfContext) -> Option<Anchor> {
+    let mut selection = [TF_SELECTION::default()];
+    let mut fetched = 0;
+    // SAFETY: called inside an edit session with its cookie; the returned range is owned
+    // and released when `range` drops.
+    let range = unsafe {
+        context
+            .GetSelection(cookie, TF_DEFAULT_SELECTION, &mut selection, &mut fetched)
+            .ok()?;
+        ManuallyDrop::take(&mut selection[0].range)
+    };
+    if fetched == 0 {
+        return None;
+    }
+    anchor(cookie, context, range.as_ref()?)
 }

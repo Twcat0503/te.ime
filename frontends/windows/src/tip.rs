@@ -5,32 +5,57 @@
 //! fed to it during the test call (a letter typed while Shift is held is not a lone Shift
 //! tap), and keys that commit text before passing through are answered yes, committed in
 //! `OnKeyDown`, then returned as not eaten so the application still receives them.
+//!
+//! Releases are never eaten, so a conforming host sends only `OnTestKeyUp`. Some hosts call
+//! `OnKeyDown`/`OnKeyUp` directly or after the test call; both callbacks therefore run the
+//! same gate-aware handling, which is safe to see twice: the core takes the pending Shift
+//! on the first release and keeps the first press time of a repeated press.
+//!
+//! A closed keyboard (`GUID_COMPARTMENT_KEYBOARD_OPENCLOSE` = 0, set by something outside
+//! this service) passes every key to the application but still tracks Shift. The indicator
+//! then looks like English mode, so a lone Shift tap or a click reopens the keyboard in
+//! smart mode instead of toggling a mode the user cannot see.
+//!
+//! The mode lives in a global compartment: a Shift tap or a click on the mode button writes
+//! it, and every text service (one per thread, in every application) follows its change
+//! event. Focus changes re-read it and make the taskbar fetch the button again, so a
+//! button that went missing while another thread had the focus comes back.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
 
-use te_core::{Engine, KeyEvent, Mode};
+use te_core::{Engine, Key, KeyEvent, Mode};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::SystemInformation::GetTickCount64;
-use windows::Win32::System::Variant::{VARIANT, VT_I4};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::TextServices::{
-    ITfCompartment, ITfCompartmentEventSink, ITfCompartmentEventSink_Impl, ITfComposition,
-    ITfCompositionSink, ITfCompositionSink_Impl, ITfContext, ITfDocumentMgr, ITfKeyEventSink,
-    ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfSource, ITfTextInputProcessor_Impl,
+    GUID_COMPARTMENT_EMPTYCONTEXT, GUID_COMPARTMENT_KEYBOARD_DISABLED,
+    GUID_COMPARTMENT_KEYBOARD_OPENCLOSE, IEnumTfDisplayAttributeInfo, ITfCompartment,
+    ITfCompartmentEventSink, ITfCompartmentEventSink_Impl, ITfComposition, ITfCompositionSink,
+    ITfCompositionSink_Impl, ITfContext, ITfDisplayAttributeInfo, ITfDisplayAttributeProvider,
+    ITfDisplayAttributeProvider_Impl, ITfDocumentMgr, ITfKeyEventSink, ITfKeyEventSink_Impl,
+    ITfKeystrokeMgr, ITfLangBarItem, ITfLangBarItemMgr, ITfSource, ITfTextInputProcessor_Impl,
     ITfTextInputProcessorEx, ITfTextInputProcessorEx_Impl, ITfThreadMgr, ITfThreadMgrEventSink,
-    ITfThreadMgrEventSink_Impl, TF_ES_ASYNCDONTCARE, TF_ES_READWRITE, TF_ES_SYNC,
+    ITfThreadMgrEventSink_Impl, TF_ES_ASYNCDONTCARE, TF_ES_READ, TF_ES_READWRITE, TF_ES_SYNC,
+    TF_INVALID_COOKIE, TF_SD_READONLY,
 };
-use windows::core::{BOOL, GUID, IUnknownImpl, Interface, Ref, Result, implement};
+use windows::core::{BOOL, ComObject, GUID, IUnknownImpl, Interface, Ref, Result, implement};
 
 use crate::com::{Apartment, guard};
+use crate::compartment;
+use crate::display;
 use crate::edit;
 use crate::guids::GUID_MODE_COMPARTMENT;
+use crate::hint::{Anchor, Hint, Placement};
 use crate::keymap::{self, KeyState};
+use crate::langbar::{Command, Indicator, ModeButton};
+use crate::logger::{self, APP};
 
-const TF_INVALID_COOKIE: u32 = u32::MAX;
+const READING_POINTS: i32 = 12;
+const NOTICE_POINTS: i32 = 16;
+const NOTICE_MS: u32 = 1200;
 
 struct State {
     engine: Engine,
@@ -39,7 +64,13 @@ struct State {
     thread_mgr_cookie: u32,
     mode_compartment: Option<ITfCompartment>,
     mode_cookie: u32,
+    open_compartment: Option<ITfCompartment>,
+    open_cookie: u32,
+    attribute: Option<u32>,
+    button: Option<ComObject<ModeButton>>,
     composition: Option<ITfComposition>,
+    /// Set once `activate` has finished: TSF may report focus while sinks are being advised.
+    active: bool,
 }
 
 impl Default for State {
@@ -51,9 +82,31 @@ impl Default for State {
             thread_mgr_cookie: TF_INVALID_COOKIE,
             mode_compartment: None,
             mode_cookie: TF_INVALID_COOKIE,
+            open_compartment: None,
+            open_cookie: TF_INVALID_COOKIE,
+            attribute: None,
+            button: None,
             composition: None,
+            active: false,
         }
     }
+}
+
+/// Popups, kept apart from `State` so showing one never overlaps a borrow of it.
+struct Ui {
+    reading: Hint,
+    notice: Rc<Hint>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Gate {
+    Open,
+    /// The context takes no typing (read-only, keyboard disabled, no context): only Shift
+    /// reaches the engine, so a lone Shift still switches the mode.
+    ShiftOnly,
+    /// The keyboard is closed (e.g. Ctrl+Space): every key belongs to the application, but
+    /// Shift is still tracked so a lone tap can reopen it.
+    Closed,
 }
 
 /// Never hold a borrow of `state` across a call into TSF: edit sessions and compartment
@@ -64,16 +117,23 @@ impl Default for State {
     ITfKeyEventSink,
     ITfCompositionSink,
     ITfCompartmentEventSink,
+    ITfDisplayAttributeProvider,
     Agile = false
 )]
 pub(crate) struct TextService {
     state: Apartment<Rc<RefCell<State>>>,
+    ui: Apartment<Ui>,
 }
 
 impl TextService {
     pub fn new() -> Self {
+        logger::init();
         Self {
             state: Apartment(Rc::new(RefCell::new(State::default()))),
+            ui: Apartment(Ui {
+                reading: Hint::new(READING_POINTS),
+                notice: Rc::new(Hint::new(NOTICE_POINTS)),
+            }),
         }
     }
 }
@@ -105,6 +165,17 @@ fn read_key(wparam: WPARAM, lparam: LPARAM, released: bool) -> KeyEvent {
     )
 }
 
+/// Shift is logged with its side; other keys only with what happened to them (logging.md).
+fn log_key(stage: &str, event: KeyEvent, gate: Gate, has_context: bool) {
+    match event.key {
+        Key::Shift(side) => log::debug!(
+            target: APP,
+            "{stage} shift {side:?} gate={gate:?} context={has_context}"
+        ),
+        _ => log::trace!(target: APP, "{stage} gate={gate:?} context={has_context}"),
+    }
+}
+
 fn mode_value(mode: Mode) -> i32 {
     match mode {
         Mode::Smart => 0,
@@ -112,19 +183,135 @@ fn mode_value(mode: Mode) -> i32 {
     }
 }
 
-fn read_mode(compartment: &ITfCompartment) -> Option<Mode> {
-    // SAFETY: the compartment is live; the union member read matches the checked type.
-    unsafe {
-        let value = compartment.GetValue().ok()?;
-        let inner = &value.Anonymous.Anonymous;
-        if inner.vt != VT_I4 {
-            return None;
+fn mode_from(value: i32) -> Option<Mode> {
+    match value {
+        0 => Some(Mode::Smart),
+        1 => Some(Mode::English),
+        _ => None,
+    }
+}
+
+fn other_mode(mode: Mode) -> Mode {
+    match mode {
+        Mode::Smart => Mode::English,
+        Mode::English => Mode::Smart,
+    }
+}
+
+fn mode_indicator(mode: Mode) -> Indicator {
+    match mode {
+        Mode::Smart => Indicator::Smart,
+        Mode::English => Indicator::English,
+    }
+}
+
+fn mode_notice(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Smart => "中",
+        Mode::English => "英",
+    }
+}
+
+/// What one key leaves to show in the document.
+#[derive(Debug, Clone)]
+struct Update {
+    commit: Option<String>,
+    preedit: String,
+    atom: Option<u32>,
+}
+
+/// Applies `update` inside an edit session. `composition` always ends up holding the
+/// composition still open in the document, whether or not an edit fails.
+fn apply_update(
+    cookie: u32,
+    context: &ITfContext,
+    sink: &ITfCompositionSink,
+    update: &Update,
+    composition: &mut Option<ITfComposition>,
+    anchor: Option<&Cell<Option<Anchor>>>,
+) -> Result<()> {
+    if let Some(text) = &update.commit {
+        edit::commit(cookie, context, composition.as_ref(), text)?;
+        *composition = None;
+    }
+    if !update.preedit.is_empty() {
+        let shown = edit::show(
+            cookie,
+            context,
+            composition.as_ref(),
+            sink,
+            &update.preedit,
+            update.atom,
+        )?;
+        if let Some(anchor) = anchor {
+            anchor.set(edit::composition_anchor(cookie, context, &shown));
         }
-        match inner.Anonymous.lVal {
-            0 => Some(Mode::Smart),
-            1 => Some(Mode::English),
-            _ => None,
+        *composition = Some(shown);
+    } else if let Some(open) = composition.as_ref() {
+        edit::clear(cookie, open)?;
+        *composition = None;
+    }
+    Ok(())
+}
+
+fn unadvise(compartment: Option<&ITfCompartment>, cookie: u32) {
+    if let Some(compartment) = compartment
+        && cookie != TF_INVALID_COOKIE
+    {
+        // SAFETY: removes a sink this service advised; failure leaves nothing to undo.
+        unsafe {
+            if let Ok(source) = compartment.cast::<ITfSource>() {
+                let _ = source.UnadviseSink(cookie);
+            }
         }
+    }
+}
+
+/// A click on the mode button. Writing the compartments notifies every text service; this
+/// one is also updated directly in case TSF does not notify the writer. A closed keyboard
+/// looks like English, so a click on it opens it in smart mode, as a Shift tap does.
+fn run_command(state: &Weak<RefCell<State>>, command: Command) {
+    let Some(state) = state.upgrade() else {
+        return;
+    };
+    let (shared, open, client_id, mode) = {
+        let state = state.borrow();
+        (
+            state.mode_compartment.clone(),
+            state.open_compartment.clone(),
+            state.client_id,
+            state.engine.mode(),
+        )
+    };
+    let closed = open.as_ref().and_then(compartment::read) == Some(0);
+    let target = match command {
+        Command::Toggle if closed => Mode::Smart,
+        Command::Toggle => other_mode(mode),
+        Command::Set(mode) => mode,
+    };
+    log::debug!(target: APP, "command {command:?} closed={closed} mode={mode:?} -> {target:?}");
+    // The engine first, so the notifications the writes below trigger already show `target`.
+    state.borrow_mut().engine.set_mode(target);
+    let mut still_closed = false;
+    if closed
+        && let Some(open) = &open
+        && let Err(error) = compartment::write(open, client_id, 1)
+    {
+        log::warn!(target: APP, "opening the keyboard failed: {error}");
+        still_closed = true;
+    }
+    if let Some(shared) = &shared
+        && let Err(error) = compartment::write(shared, client_id, mode_value(target))
+    {
+        log::warn!(target: APP, "mode compartment write failed: {error}");
+    }
+    let button = state.borrow().button.clone();
+    if let Some(button) = button {
+        button.set_indicator(if still_closed {
+            Indicator::Closed
+        } else {
+            mode_indicator(target)
+        });
     }
 }
 
@@ -138,8 +325,52 @@ impl TextService_Impl {
         (result, changed)
     }
 
+    fn is_open(&self) -> bool {
+        let open = self.state.borrow().open_compartment.clone();
+        open.as_ref().and_then(compartment::read) != Some(0)
+    }
+
+    /// Whether keys in `context` go through the engine. Applications mark contexts that take
+    /// no typing (password boxes, read-only views); SampleIME and chewing pass keys there.
+    fn gate(&self, context: Option<&ITfContext>) -> Gate {
+        if !self.is_open() {
+            return Gate::Closed;
+        }
+        let Some(context) = context else {
+            return Gate::ShiftOnly;
+        };
+        if compartment::is_on(context, &GUID_COMPARTMENT_KEYBOARD_DISABLED)
+            || compartment::is_on(context, &GUID_COMPARTMENT_EMPTYCONTEXT)
+        {
+            return Gate::ShiftOnly;
+        }
+        // SAFETY: the context is live.
+        let read_only = unsafe { context.GetStatus() }
+            .is_ok_and(|status| status.dwDynamicFlags & TF_SD_READONLY != 0);
+        if read_only {
+            Gate::ShiftOnly
+        } else {
+            Gate::Open
+        }
+    }
+
+    fn indicator(&self) -> Indicator {
+        if !self.is_open() {
+            return Indicator::Closed;
+        }
+        mode_indicator(self.state.borrow().engine.mode())
+    }
+
+    fn refresh_button(&self) {
+        let indicator = self.indicator();
+        let button = self.state.borrow().button.clone();
+        if let Some(button) = button {
+            button.set_indicator(indicator);
+        }
+    }
+
     fn publish_mode(&self) {
-        let (compartment, client_id, mode) = {
+        let (shared, client_id, mode) = {
             let state = self.state.borrow();
             (
                 state.mode_compartment.clone(),
@@ -147,55 +378,221 @@ impl TextService_Impl {
                 state.engine.mode(),
             )
         };
-        let Some(compartment) = compartment else {
-            return;
-        };
-        let mut value = VARIANT::default();
-        // SAFETY: writes the I4 member of a zeroed VARIANT and passes it to a live object.
-        unsafe {
-            let inner = &mut *value.Anonymous.Anonymous;
-            inner.vt = VT_I4;
-            inner.Anonymous.lVal = mode_value(mode);
-            let _ = compartment.SetValue(client_id, &value);
+        if let Some(shared) = shared
+            && let Err(error) = compartment::write(&shared, client_id, mode_value(mode))
+        {
+            log::warn!(target: APP, "mode compartment write failed: {error}");
         }
     }
 
-    /// Shows the engine's commit text and preedit in `context`.
-    fn render(&self, context: &ITfContext) -> Result<()> {
-        let (commit, preedit, client_id) = {
+    /// The caret position in `context`. Synchronous sessions are granted while a key is
+    /// handled; otherwise the popup falls back to the system caret.
+    fn caret_anchor(&self, context: &ITfContext) -> Option<Anchor> {
+        let client_id = self.state.borrow().client_id;
+        let found = Rc::new(Cell::new(None));
+        let slot = Rc::clone(&found);
+        let target = context.clone();
+        edit::request(context, client_id, TF_ES_SYNC | TF_ES_READ, move |cookie| {
+            slot.set(edit::selection_anchor(cookie, &target));
+            Ok(())
+        })
+        .ok()?;
+        found.get()
+    }
+
+    /// The engine switched modes on a key: every application follows, and the user sees the
+    /// new mode next to the text. Above the text, so it does not cover the reading.
+    fn mode_changed(&self, context: Option<&ITfContext>) {
+        let mode = self.state.borrow().engine.mode();
+        log::debug!(target: APP, "mode changed by a key -> {mode:?}");
+        self.publish_mode();
+        self.refresh_button();
+        let published = mode;
+        let mode = self.state.borrow().engine.mode();
+        if mode != published {
+            log::warn!(target: APP, "mode reverted to {mode:?} while publishing");
+        }
+        let anchor = context.and_then(|context| self.caret_anchor(context));
+        self.ui
+            .notice
+            .flash(mode_notice(mode), anchor, Placement::Above, NOTICE_MS);
+    }
+
+    /// Outside an editable context, or while the keyboard is closed, only Shift reaches the
+    /// engine; another key press cancels a pending lone Shift, as it would while typing.
+    fn track_shift_only(&self, event: KeyEvent, context: Option<&ITfContext>, gate: Gate) {
+        let (_, changed) = self.with_engine(|engine| {
+            if matches!(event.key, Key::Shift(_)) {
+                engine.process_key(event);
+            } else if !event.released {
+                // Seen as a modifier, the key disarms Shift without touching a composition.
+                engine.process_key(KeyEvent {
+                    key: Key::Modifier,
+                    ..event
+                });
+            }
+        });
+        if !changed {
+            return;
+        }
+        if gate == Gate::Closed {
+            self.reopen_keyboard(context);
+        } else {
+            self.mode_changed(context);
+        }
+    }
+
+    /// A lone Shift tap on a closed keyboard. The closed indicator looks like English, so
+    /// the tap means 中 whatever mode the engine held when the keyboard was closed.
+    fn reopen_keyboard(&self, context: Option<&ITfContext>) {
+        let (open, client_id) = {
             let state = self.state.borrow();
-            (
-                state.engine.commit_text().map(str::to_owned),
-                state.engine.preedit(),
-                state.client_id,
-            )
+            (state.open_compartment.clone(), state.client_id)
         };
+        self.state.borrow_mut().engine.set_mode(Mode::Smart);
+        if let Some(open) = &open
+            && let Err(error) = compartment::write(open, client_id, 1)
+        {
+            log::warn!(target: APP, "opening the keyboard failed: {error}");
+            return;
+        }
+        log::debug!(target: APP, "closed keyboard reopened by a Shift tap");
+        self.mode_changed(context);
+    }
+
+    /// A key release from `OnTestKeyUp` or `OnKeyUp`; releases are never eaten.
+    fn key_released(
+        &self,
+        stage: &str,
+        context: Option<&ITfContext>,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) {
+        let event = read_key(wparam, lparam, true);
+        let gate = self.gate(context);
+        log_key(stage, event, gate, context.is_some());
+        if gate == Gate::Open {
+            let (_, changed) = self.with_engine(|engine| engine.process_key(event));
+            if changed {
+                self.mode_changed(context);
+            }
+        } else {
+            self.track_shift_only(event, context, gate);
+        }
+    }
+
+    /// Focus came back to this thread. Another thread may have changed the mode meanwhile,
+    /// and the taskbar may have lost the button, so it is asked for the icon again, or the
+    /// button is added again if adding it failed earlier.
+    fn sync_on_focus(&self) {
+        let (active, shared) = {
+            let state = self.state.borrow();
+            (state.active, state.mode_compartment.clone())
+        };
+        if !active {
+            return;
+        }
+        if let Some(mode) = shared
+            .as_ref()
+            .and_then(compartment::read)
+            .and_then(mode_from)
+        {
+            let mut state = self.state.borrow_mut();
+            if state.engine.mode() != mode {
+                log::debug!(target: APP, "mode followed on focus -> {mode:?}");
+                state.engine.set_mode(mode);
+            }
+        }
+        let (button, thread_mgr) = {
+            let state = self.state.borrow();
+            (state.button.clone(), state.thread_mgr.clone())
+        };
+        match (button, thread_mgr) {
+            (Some(button), _) => {
+                button.set_indicator(self.indicator());
+                button.resend();
+            }
+            (None, Some(thread_mgr)) => self.add_button(&thread_mgr),
+            (None, None) => {}
+        }
+    }
+
+    /// Shows the engine's commit text, preedit and reading, in that order (AGENTS.md). The
+    /// engine has already given up the commit text, so when the application refuses a
+    /// synchronous session the update is queued instead of dropped.
+    fn render(&self, context: &ITfContext) -> Result<()> {
+        let (update, reading, client_id) = {
+            let state = self.state.borrow();
+            let update = Update {
+                commit: state
+                    .engine
+                    .commit_text()
+                    .filter(|text| !text.is_empty())
+                    .map(str::to_owned),
+                preedit: state.engine.preedit(),
+                atom: state.attribute,
+            };
+            (update, state.engine.reading(), state.client_id)
+        };
+        let anchor = Rc::new(Cell::new(None));
+        let ran = Rc::new(Cell::new(false));
+        let found = (!reading.is_empty()).then(|| Rc::clone(&anchor));
+        let action = self.edit_action(context, update.clone(), found, Rc::clone(&ran));
+        let mut result = edit::request(context, client_id, TF_ES_SYNC | TF_ES_READWRITE, action);
+        if result.is_err() && !ran.get() {
+            log::warn!(target: APP, "synchronous edit refused, queueing the update");
+            let action = self.edit_action(context, update, None, ran);
+            result = edit::request(
+                context,
+                client_id,
+                TF_ES_ASYNCDONTCARE | TF_ES_READWRITE,
+                action,
+            );
+        }
+        if reading.is_empty() {
+            self.ui.reading.hide();
+        } else {
+            self.ui
+                .reading
+                .show(&reading, anchor.get(), Placement::Below);
+        }
+        result
+    }
+
+    /// The edit session body of one update. `ran` tells the caller the session was entered,
+    /// so a failure inside it is not retried (the commit may already be in the document).
+    fn edit_action(
+        &self,
+        context: &ITfContext,
+        update: Update,
+        anchor: Option<Rc<Cell<Option<Anchor>>>>,
+        ran: Rc<Cell<bool>>,
+    ) -> impl FnOnce(u32) -> Result<()> + 'static {
         let state = Rc::clone(&self.state.0);
         let sink: ITfCompositionSink = self.to_interface();
         let target = context.clone();
-        edit::request(
-            context,
-            client_id,
-            TF_ES_SYNC | TF_ES_READWRITE,
-            move |cookie| {
-                let mut composition = state.borrow_mut().composition.take();
-                if let Some(text) = commit.filter(|text| !text.is_empty()) {
-                    edit::commit(cookie, &target, composition.take(), &text)?;
-                }
-                if !preedit.is_empty() {
-                    composition = Some(edit::show(cookie, &target, composition, &sink, &preedit)?);
-                } else if let Some(open) = composition.take() {
-                    edit::clear(cookie, open)?;
-                }
-                state.borrow_mut().composition = composition;
-                Ok(())
-            },
-        )
+        move |cookie| {
+            ran.set(true);
+            let mut composition = state.borrow_mut().composition.take();
+            let result = apply_update(
+                cookie,
+                &target,
+                &sink,
+                &update,
+                &mut composition,
+                anchor.as_deref(),
+            );
+            // Kept on failure too: an open composition that is forgotten keeps its underline
+            // in the document, and the next key would start a second one beside it.
+            state.borrow_mut().composition = composition;
+            result
+        }
     }
 
     /// Focus moved away or the service is switched off: what the user sees stays in the
     /// document as typed, exactly once (ADR-0003), and the engine starts over.
     fn finish_composition(&self) {
+        self.ui.reading.hide();
         let (composition, client_id) = {
             let mut state = self.state.borrow_mut();
             state.engine.reset();
@@ -216,6 +613,48 @@ impl TextService_Impl {
         }
     }
 
+    /// Text services open the keyboard when they start, as SampleIME and chewing do; the
+    /// user can close it again to type straight into the application.
+    fn open_keyboard(
+        &self,
+        thread_mgr: &ITfThreadMgr,
+        client_id: u32,
+        sink: &ITfCompartmentEventSink,
+    ) {
+        let Some(open) = compartment::get(thread_mgr, &GUID_COMPARTMENT_KEYBOARD_OPENCLOSE) else {
+            return;
+        };
+        let _ = compartment::write(&open, client_id, 1);
+        // SAFETY: live objects; the cookie is kept for Deactivate.
+        let cookie = unsafe {
+            open.cast::<ITfSource>()
+                .and_then(|source| source.AdviseSink(&ITfCompartmentEventSink::IID, sink))
+        };
+        let mut state = self.state.borrow_mut();
+        state.open_cookie = cookie.unwrap_or(TF_INVALID_COOKIE);
+        state.open_compartment = Some(open);
+    }
+
+    /// Typing works without the button (e.g. where there is no language bar), so a failure
+    /// here is not an activation failure.
+    fn add_button(&self, thread_mgr: &ITfThreadMgr) {
+        let weak = Rc::downgrade(&self.state.0);
+        let button = ComObject::new(ModeButton::new(self.indicator(), move |command| {
+            run_command(&weak, command)
+        }));
+        let item: ITfLangBarItem = button.to_interface();
+        // SAFETY: live objects; the item is removed in Deactivate.
+        let added = unsafe {
+            thread_mgr
+                .cast::<ITfLangBarItemMgr>()
+                .and_then(|items| items.AddItem(&item))
+        };
+        match added {
+            Ok(()) => self.state.borrow_mut().button = Some(button),
+            Err(error) => log::warn!(target: APP, "adding the mode button failed: {error}"),
+        }
+    }
+
     fn activate(&self, thread_mgr: &ITfThreadMgr, client_id: u32) -> Result<()> {
         {
             let mut state = self.state.borrow_mut();
@@ -224,7 +663,7 @@ impl TextService_Impl {
         }
         let thread_sink: ITfThreadMgrEventSink = self.to_interface();
         let key_sink: ITfKeyEventSink = self.to_interface();
-        let mode_sink: ITfCompartmentEventSink = self.to_interface();
+        let compartment_sink: ITfCompartmentEventSink = self.to_interface();
         // SAFETY: all objects are live COM interfaces; cookies are stored for Deactivate.
         unsafe {
             let cookie = thread_mgr
@@ -234,38 +673,66 @@ impl TextService_Impl {
             thread_mgr
                 .cast::<ITfKeystrokeMgr>()?
                 .AdviseKeyEventSink(client_id, &key_sink, true)?;
-            let compartment = thread_mgr
+            let shared = thread_mgr
                 .GetGlobalCompartment()?
                 .GetCompartment(&GUID_MODE_COMPARTMENT)?;
-            let cookie = compartment
+            let cookie = shared
                 .cast::<ITfSource>()?
-                .AdviseSink(&ITfCompartmentEventSink::IID, &mode_sink)?;
-            let shared = read_mode(&compartment);
+                .AdviseSink(&ITfCompartmentEventSink::IID, &compartment_sink)?;
+            let mode = compartment::read(&shared).and_then(mode_from);
             let mut state = self.state.borrow_mut();
             state.mode_cookie = cookie;
-            if let Some(mode) = shared {
+            if let Some(mode) = mode {
                 state.engine.set_mode(mode);
             }
-            state.mode_compartment = Some(compartment);
+            state.mode_compartment = Some(shared);
         }
+        self.open_keyboard(thread_mgr, client_id, &compartment_sink);
+        self.state.borrow_mut().attribute = display::register_atom().ok();
+        self.add_button(thread_mgr);
+        self.state.borrow_mut().active = true;
+        let state = self.state.borrow();
+        log::info!(
+            target: APP,
+            "activated version={} mode={:?} open={} attribute={} button={}",
+            te_core::VERSION,
+            state.engine.mode(),
+            state.open_compartment.is_some(),
+            state.attribute.is_some(),
+            state.button.is_some()
+        );
         Ok(())
     }
 
     fn deactivate(&self) {
+        log::info!(target: APP, "deactivated");
         self.finish_composition();
-        let (thread_mgr, client_id, thread_cookie, compartment, mode_cookie) = {
+        self.ui.reading.destroy();
+        self.ui.notice.destroy();
+        let (thread_mgr, client_id, thread_cookie, shared, mode_cookie, open, open_cookie, button) = {
             let mut state = self.state.borrow_mut();
+            state.attribute = None;
+            state.active = false;
             (
                 state.thread_mgr.take(),
                 state.client_id,
                 std::mem::replace(&mut state.thread_mgr_cookie, TF_INVALID_COOKIE),
                 state.mode_compartment.take(),
                 std::mem::replace(&mut state.mode_cookie, TF_INVALID_COOKIE),
+                state.open_compartment.take(),
+                std::mem::replace(&mut state.open_cookie, TF_INVALID_COOKIE),
+                state.button.take(),
             )
         };
-        // SAFETY: unadvises the sinks registered in `activate`; failures leave nothing to do.
+        // SAFETY: removes what `activate` registered; failures leave nothing to do.
         unsafe {
             if let Some(thread_mgr) = &thread_mgr {
+                if let Some(button) = &button
+                    && let Ok(items) = thread_mgr.cast::<ITfLangBarItemMgr>()
+                {
+                    let item: ITfLangBarItem = button.to_interface();
+                    let _ = items.RemoveItem(&item);
+                }
                 if let Ok(keystrokes) = thread_mgr.cast::<ITfKeystrokeMgr>() {
                     let _ = keystrokes.UnadviseKeyEventSink(client_id);
                 }
@@ -275,13 +742,9 @@ impl TextService_Impl {
                     let _ = source.UnadviseSink(thread_cookie);
                 }
             }
-            if let Some(compartment) = &compartment
-                && mode_cookie != TF_INVALID_COOKIE
-                && let Ok(source) = compartment.cast::<ITfSource>()
-            {
-                let _ = source.UnadviseSink(mode_cookie);
-            }
         }
+        unadvise(shared.as_ref(), mode_cookie);
+        unadvise(open.as_ref(), open_cookie);
     }
 }
 
@@ -320,13 +783,14 @@ impl ITfThreadMgrEventSink_Impl for TextService_Impl {
         Ok(())
     }
 
-    fn OnSetFocus(
-        &self,
-        _focus: Ref<ITfDocumentMgr>,
-        _previous: Ref<ITfDocumentMgr>,
-    ) -> Result<()> {
+    fn OnSetFocus(&self, focus: Ref<ITfDocumentMgr>, _previous: Ref<ITfDocumentMgr>) -> Result<()> {
         guard(|| {
+            log::debug!(target: APP, "document focus document={}", focus.is_some());
             self.finish_composition();
+            self.ui.notice.hide();
+            if focus.is_some() {
+                self.sync_on_focus();
+            }
             Ok(())
         })
     }
@@ -341,18 +805,33 @@ impl ITfThreadMgrEventSink_Impl for TextService_Impl {
 }
 
 impl ITfKeyEventSink_Impl for TextService_Impl {
-    fn OnSetFocus(&self, _foreground: BOOL) -> Result<()> {
-        Ok(())
+    fn OnSetFocus(&self, foreground: BOOL) -> Result<()> {
+        guard(|| {
+            log::debug!(target: APP, "key sink foreground={}", foreground.as_bool());
+            if foreground.as_bool() {
+                self.sync_on_focus();
+            } else {
+                self.ui.reading.hide();
+                self.ui.notice.hide();
+            }
+            Ok(())
+        })
     }
 
     fn OnTestKeyDown(
         &self,
-        _context: Ref<ITfContext>,
+        context: Ref<ITfContext>,
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> Result<BOOL> {
         guard(|| {
             let event = read_key(wparam, lparam, false);
+            let gate = self.gate(context.as_ref());
+            log_key("test down", event, gate, context.is_some());
+            if gate != Gate::Open {
+                self.track_shift_only(event, context.as_ref(), gate);
+                return Ok(BOOL::from(false));
+            }
             let (wanted, changed) = self.with_engine(|engine| {
                 if engine.wants_key(event) {
                     return true;
@@ -361,46 +840,57 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 false
             });
             if changed {
-                self.publish_mode();
+                self.mode_changed(context.as_ref());
             }
             Ok(BOOL::from(wanted))
         })
     }
 
+    /// Reached for keys answered yes in the test call, and for hosts that skip the test.
     fn OnKeyDown(&self, context: Ref<ITfContext>, wparam: WPARAM, lparam: LPARAM) -> Result<BOOL> {
         guard(|| {
             let event = read_key(wparam, lparam, false);
+            let gate = self.gate(context.as_ref());
+            log_key("down", event, gate, context.is_some());
+            if gate != Gate::Open {
+                self.track_shift_only(event, context.as_ref(), gate);
+                return Ok(BOOL::from(false));
+            }
             let (handled, changed) = self.with_engine(|engine| engine.process_key(event));
-            if let Some(context) = context.as_ref() {
-                self.render(context)?;
+            // The engine has moved on either way: an error here must not hand the key to
+            // the application as well.
+            if let Some(context) = context.as_ref()
+                && let Err(error) = self.render(context)
+            {
+                log::warn!(target: APP, "composition update failed: {error}");
             }
             if changed {
-                self.publish_mode();
+                self.mode_changed(context.as_ref());
             }
             Ok(BOOL::from(handled))
         })
     }
 
-    /// Releases are never consumed, so OnKeyUp is not called; a Shift release toggles the
-    /// mode here.
+    /// Releases are never consumed, so a conforming host never calls OnKeyUp; a Shift
+    /// release toggles the mode here.
     fn OnTestKeyUp(
         &self,
-        _context: Ref<ITfContext>,
+        context: Ref<ITfContext>,
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> Result<BOOL> {
         guard(|| {
-            let event = read_key(wparam, lparam, true);
-            let (_, changed) = self.with_engine(|engine| engine.process_key(event));
-            if changed {
-                self.publish_mode();
-            }
+            self.key_released("test up", context.as_ref(), wparam, lparam);
             Ok(BOOL::from(false))
         })
     }
 
-    fn OnKeyUp(&self, _context: Ref<ITfContext>, _wparam: WPARAM, _lparam: LPARAM) -> Result<BOOL> {
-        Ok(BOOL::from(false))
+    /// For hosts that skip the test call.
+    fn OnKeyUp(&self, context: Ref<ITfContext>, wparam: WPARAM, lparam: LPARAM) -> Result<BOOL> {
+        guard(|| {
+            self.key_released("up", context.as_ref(), wparam, lparam);
+            Ok(BOOL::from(false))
+        })
     }
 
     fn OnPreservedKey(&self, _context: Ref<ITfContext>, _guid: *const GUID) -> Result<BOOL> {
@@ -410,16 +900,18 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
 
 impl ITfCompositionSink_Impl for TextService_Impl {
     /// The application ended the composition (e.g. a click elsewhere); its text stays as
-    /// shown, so the engine only forgets it.
-    fn OnCompositionTerminated(
-        &self,
-        _cookie: u32,
-        _composition: Ref<ITfComposition>,
-    ) -> Result<()> {
+    /// shown, without the underline, and the engine forgets it.
+    fn OnCompositionTerminated(&self, cookie: u32, composition: Ref<ITfComposition>) -> Result<()> {
         guard(|| {
-            let mut state = self.state.borrow_mut();
-            state.composition = None;
-            state.engine.reset();
+            if let Some(composition) = composition.as_ref() {
+                edit::plain(cookie, composition);
+            }
+            {
+                let mut state = self.state.borrow_mut();
+                state.composition = None;
+                state.engine.reset();
+            }
+            self.ui.reading.hide();
             Ok(())
         })
     }
@@ -428,15 +920,39 @@ impl ITfCompositionSink_Impl for TextService_Impl {
 impl ITfCompartmentEventSink_Impl for TextService_Impl {
     fn OnChange(&self, guid: *const GUID) -> Result<()> {
         guard(|| {
-            // SAFETY: TSF passes a valid GUID pointer.
-            if guid.is_null() || unsafe { *guid } != GUID_MODE_COMPARTMENT {
+            if guid.is_null() {
                 return Ok(());
             }
-            let compartment = self.state.borrow().mode_compartment.clone();
-            if let Some(mode) = compartment.as_ref().and_then(read_mode) {
-                self.state.borrow_mut().engine.set_mode(mode);
+            // SAFETY: checked non-null; TSF passes a valid GUID.
+            let guid = unsafe { *guid };
+            if guid == GUID_MODE_COMPARTMENT {
+                let shared = self.state.borrow().mode_compartment.clone();
+                let value = shared.as_ref().and_then(compartment::read);
+                log::debug!(target: APP, "mode compartment changed value={value:?}");
+                if let Some(mode) = value.and_then(mode_from) {
+                    self.state.borrow_mut().engine.set_mode(mode);
+                }
+                self.refresh_button();
+            } else if guid == GUID_COMPARTMENT_KEYBOARD_OPENCLOSE {
+                log::debug!(target: APP, "keyboard open={}", self.is_open());
+                if !self.is_open() {
+                    self.finish_composition();
+                    self.ui.notice.hide();
+                }
+                self.refresh_button();
             }
             Ok(())
         })
+    }
+}
+
+/// TSF creates a separate instance to ask for display attributes; it is never activated.
+impl ITfDisplayAttributeProvider_Impl for TextService_Impl {
+    fn EnumDisplayAttributeInfo(&self) -> Result<IEnumTfDisplayAttributeInfo> {
+        Ok(display::AttributeEnum::new().into())
+    }
+
+    fn GetDisplayAttributeInfo(&self, guid: *const GUID) -> Result<ITfDisplayAttributeInfo> {
+        guard(|| display::info(guid))
     }
 }

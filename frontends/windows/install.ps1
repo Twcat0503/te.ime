@@ -26,6 +26,90 @@ function Invoke-Regsvr32([string]$exe, [string[]]$arguments) {
     }
 }
 
+# A replaced DLL stays loaded, under its new .old name, in every application that had it
+# open, and a loaded DLL cannot be deleted: the .old files left after cleanup are the ones
+# still in use. Process.Modules would not do here: it keeps the original path and, from a
+# 64-bit host, hides the modules of 32-bit processes. So each process's module list is read
+# with EnumProcessModulesEx and the file name every module is mapped from is compared with
+# the leftovers. Best effort: protected processes refuse access and are skipped.
+function Write-StaleProcessReport([string]$dir) {
+    $leftover = @(Get-ChildItem $dir -Recurse -Filter '*.old' -ErrorAction SilentlyContinue |
+        ForEach-Object { $_.Name })
+    if ($leftover.Count -eq 0) { return }
+    if (-not ('TeIme.Modules' -as [type])) {
+        Add-Type -Namespace TeIme -Name Modules -MemberDefinition @'
+[DllImport("kernel32.dll")]
+private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+[DllImport("kernel32.dll")]
+private static extern bool CloseHandle(IntPtr handle);
+[DllImport("psapi.dll")]
+private static extern bool EnumProcessModulesEx(IntPtr process, IntPtr[] modules, uint size, out uint needed, uint filter);
+[DllImport("psapi.dll", CharSet = CharSet.Unicode)]
+private static extern uint GetMappedFileNameW(IntPtr process, IntPtr address, System.Text.StringBuilder name, uint size);
+
+public static bool MapsAny(int pid, string[] fileNames) {
+    // PROCESS_QUERY_INFORMATION | PROCESS_VM_READ
+    IntPtr process = OpenProcess(0x0410, false, pid);
+    if (process == IntPtr.Zero) return false;
+    try {
+        IntPtr[] modules = new IntPtr[4096];
+        uint needed;
+        // LIST_MODULES_ALL: 32-bit and 64-bit modules.
+        if (!EnumProcessModulesEx(process, modules, (uint)(modules.Length * IntPtr.Size), out needed, 3)) return false;
+        int count = (int)Math.Min(needed / (uint)IntPtr.Size, (uint)modules.Length);
+        System.Text.StringBuilder name = new System.Text.StringBuilder(1024);
+        for (int i = 0; i < count; i++) {
+            name.Length = 0;
+            if (GetMappedFileNameW(process, modules[i], name, (uint)name.Capacity) == 0) continue;
+            string path = name.ToString();
+            string leaf = path.Substring(path.LastIndexOf('\\') + 1);
+            foreach (string candidate in fileNames) {
+                if (string.Equals(leaf, candidate, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+        }
+        return false;
+    } finally {
+        CloseHandle(process);
+    }
+}
+'@
+    }
+    $holders = @{}
+    foreach ($process in Get-Process) {
+        try {
+            if ([TeIme.Modules]::MapsAny($process.Id, [string[]]$leftover)) {
+                $holders[$process.ProcessName] += @($process.Id)
+            }
+        } catch {
+            # A process that exits while it is inspected is no longer a problem.
+        }
+    }
+    if ($holders.Count -eq 0) {
+        Write-Host "Old te.ime DLL files are still in use under $dir; sign out and back in, then run this script again to remove them."
+        return
+    }
+    Write-Host '==> applications still using the previous te.ime DLL (restart them or sign out to load the new one):'
+    foreach ($name in ($holders.Keys | Sort-Object)) {
+        Write-Host "    $name (PID $($holders[$name] -join ', '))"
+    }
+}
+
+# Registration only makes te.ime available; InstallLayoutOrTip adds it to (or removes it
+# from) the keyboard list of the user running this script, as Settings would. Must match
+# LANGID_ZH_TW, CLSID_TEXT_SERVICE and GUID_PROFILE in src/guids.rs.
+$tip = '0404:{972603EF-AB30-49CD-A4C8-989217204B0D}{D908FED2-36AA-4663-A498-150E3F99C3F4}'
+Add-Type -Namespace TeIme -Name Input -MemberDefinition @'
+[DllImport("input.dll", CharSet = CharSet.Unicode)]
+public static extern bool InstallLayoutOrTip(string psz, uint dwFlags);
+'@
+$ILOT_UNINSTALL = 0x1
+
+if ($Uninstall) {
+    if ([TeIme.Input]::InstallLayoutOrTip($tip, $ILOT_UNINSTALL)) {
+        Write-Host "==> removed te.ime from the keyboard list"
+    }
+}
+
 foreach ($arch in $regsvr32.Keys) {
     $dll = Join-Path $installDir "$arch\teime.dll"
     if ($Uninstall) {
@@ -40,18 +124,44 @@ foreach ($arch in $regsvr32.Keys) {
         throw "Missing $built; run frontends/windows/build.ps1 first."
     }
     New-Item -ItemType Directory -Force (Split-Path $dll) | Out-Null
+    # Copied beside the registered file first, so a failed copy leaves the old DLL in place.
+    $incoming = "$dll.new"
+    Copy-Item $built $incoming -Force
     if (Test-Path $dll) {
         # Applications that loaded the old DLL keep it open; a loaded DLL can still be renamed.
         $stale = "$dll.$(Get-Date -Format 'yyyyMMddHHmmss').old"
         Move-Item $dll $stale
+        try {
+            Move-Item $incoming $dll
+        } catch {
+            Move-Item $stale $dll
+            throw
+        }
+    } else {
+        Move-Item $incoming $dll
     }
-    Copy-Item $built $dll
     Invoke-Regsvr32 $regsvr32[$arch] @('/s', "`"$dll`"")
     Write-Host "==> registered $dll"
 }
 
+if (-not $Uninstall) {
+    if ([TeIme.Input]::InstallLayoutOrTip($tip, 0)) {
+        Write-Host "==> added te.ime to the keyboard list (switch with Win+Space)"
+    } else {
+        Write-Host "Could not add te.ime to the keyboard list; add it in Settings > Time & language."
+    }
+}
+
 Get-ChildItem $installDir -Recurse -Filter '*.old' -ErrorAction SilentlyContinue |
     ForEach-Object { Remove-Item $_.FullName -ErrorAction SilentlyContinue }
+
+if (-not $Uninstall) {
+    try {
+        Write-StaleProcessReport $installDir
+    } catch {
+        Write-Host "Could not list applications that still use the previous te.ime DLL: $($_.Exception.Message)"
+    }
+}
 
 if ($Uninstall -and (Test-Path $installDir)) {
     Remove-Item -Recurse -Force $installDir -ErrorAction SilentlyContinue

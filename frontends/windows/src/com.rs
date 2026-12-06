@@ -11,6 +11,7 @@ use windows::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
 use windows::core::{BOOL, GUID, HRESULT, IUnknown, Interface, Ref, Result, implement};
 
 use crate::guids::CLSID_TEXT_SERVICE;
+use crate::logger::APP;
 use crate::tip::TextService;
 
 static MODULE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
@@ -42,7 +43,15 @@ pub fn module() -> HMODULE {
 /// Runs a COM method body, turning a panic into `E_UNEXPECTED`. The DLL lives inside other
 /// people's processes: a panic must never unwind into them or abort them.
 pub fn guard<T>(body: impl FnOnce() -> Result<T>) -> Result<T> {
-    catch_unwind(AssertUnwindSafe(body)).unwrap_or_else(|_| Err(E_UNEXPECTED.into()))
+    catch_unwind(AssertUnwindSafe(body)).unwrap_or_else(|payload| {
+        let reason = payload
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("unknown");
+        log::error!(target: APP, "panic in a COM method: {reason}");
+        Err(E_UNEXPECTED.into())
+    })
 }
 
 #[implement(IClassFactory)]

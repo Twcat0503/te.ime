@@ -2,49 +2,119 @@
 
 - 狀態：處理中
 - 範圍：windows
-- 嚴重度：中
+- 嚴重度：高
 - 建立：2026-12-05
 - 解決：—
 
 ## 現象
 
-Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已能建置、註冊，但還沒實機打字，也缺幾個 M1 需要的功能。
+Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已能建置、註冊，但缺少 M1 需要的 UI 元件。
+
+2026-12-05 維護者實測（**失敗**，評估為完全無法日常使用）：
+
+- 打字時看不到注音，只看到英文字母；要按 Enter 才出現注音，沒有繁體中文字，也沒有自動選字或候選窗。
+- 看不到智慧／英文模式，無法確定單按 Shift 是否切換。
+- 點托盤圖示沒有反應、沒有選單，也沒有常見的中／英圖示；無法設定任何東西。
+
+逐項原因、參考實作（SampleIME、新酷音、PIME）的做法，以及好用的注音輸入法需要的基礎功能，見[研究 10](../research/10-windows-ime-baseline.md)。
 
 ## 重現／驗證方式
 
-1. `frontends/windows/build.ps1`，再以系統管理員執行 `frontends/windows/install.ps1`。
-2. 設定 → 時間與語言 → 語言與地區 → 中文（台灣）→ 語言選項 → 新增鍵盤 → te.ime。
+1. `frontends/windows/build.ps1`，再以系統管理員執行 `frontends/windows/install.ps1`（會把 te.ime 加入執行者的鍵盤清單）。已開著的 app 仍載入舊 DLL：`install.ps1` 結束時會列出仍載入舊 DLL 的 app，重開那些 app，或登出再登入，之後才開始測。
+2. 沒有自動加入時：設定 → 時間與語言 → 語言與地區 → 中文（台灣）→ 語言選項 → 新增鍵盤 → te.ime。
 3. 用 Win+Space 切到 te.ime，在記事本、Word、瀏覽器、Windows Terminal、Store app（例如設定的搜尋框）逐項測試：
 
 | 項目 | 預期 |
 | --- | --- |
-| 注音組字 | `5k` 顯示原始按鍵，加聲調（例如 `5k4`）轉成注音，Enter 送出 |
-| 單按 Shift | 左右 Shift 單按切換智慧／英文，組字保留；Shift+字母不切換；按住超過 250 ms 不切換 |
+| 注音組字 | `5k` 顯示原始按鍵（點狀底線），讀音提示框在組字下方顯示「ㄓㄜ」；加聲調（例如 `5k4`）轉成注音、提示框消失，Enter 送出 |
+| 單按 Shift | 左右 Shift 單按切換智慧／英文，組字保留，游標上方短暫顯示「中」／「英」；Shift+字母不切換；按住超過 250 ms 不切換；在記事本與第二個 app 都各測左、右 Shift |
+| 工作列圖示 | 輸入指示器顯示「中」／「英」，跟著切換；深色／淺色工作列都看得清楚 |
+| 工作列左鍵 | 左鍵點圖示切換智慧／英文，圖示跟著變 |
+| 工作列右鍵 | 右鍵出現選單（智慧注音、英文、設定〔灰色〕），可選模式；點選單外面會關閉 |
+| 圖示留存 | 切到檔案總管、Edge 再切回記事本，te.ime 圖示都還在工作列，左鍵與右鍵仍可用 |
+| 輸入法關閉 | 在記事本按 Ctrl+Space 關閉後，按鍵直接進 app，圖示為「英」、提示為「英文（已關閉）」；單按 Shift 或左鍵點圖示重新開啟並回到「中」（智慧注音，[ADR-0009](../adr/0009-windows-closed-keyboard.md)） |
+| 不攔截的欄位 | 密碼框、網頁非輸入區、唯讀文件：按鍵照常交給 app，單按 Shift 仍切換 |
 | 模式全域共用 | 在記事本切到英文，切到另一個 app 也是英文 |
 | 數字鍵盤 | 一律輸出數字 |
 | 組字中的快捷鍵 | Ctrl+C 等交給 app，組字保留 |
 | 組字中按 `[` | 先送出組字，再輸入 `[` |
 | 失焦、點擊、切換輸入法 | 組字看到什麼送什麼、只送一次（[ISSUE-0005](0005-focus-out-commit-policy.md)） |
-| 32 位元 app | 在 32 位元程式中能打字（x86 DLL） |
+| 32 位元 app | 在 32 位元程式中能打字（x86 DLL）；單按 Shift 與工作列按鈕也正常 |
+| profile 圖示 | 設定 → 時間與語言 → 語言與地區、語言選項的鍵盤清單裡，te.ime 顯示深色圓角方塊的「te」圖示（不是預設圖示） |
 | 華碩對照 | 同一台電腦的華碩智慧輸入法逐項比對（[ISSUE-0003](0003-asus-ux-hands-on-check.md)） |
 
 ## 分析
 
-骨架尚未實作、會影響 M1 的項目：
+實測的症狀分三層（[研究 10](../research/10-windows-ime-baseline.md)）：
 
-- 讀音提示框：需求要求讀音（ㄓㄜ）顯示在浮動提示框；要用 `ITfContextView::GetTextExt` 取得位置並自繪視窗。
-- 模式指示：以 `GUID_LBI_INPUTMODE` 提供工作列的模式圖示（[研究 09](../research/09-windows-tsf.md)）。
-- 組字底線：沒有 display attribute provider，部分 app 的組字文字沒有底線。
-- 圖示：DLL 沒有圖示資源，設定與工作列顯示預設圖示。
+1. Windows 前端缺 UI 元件（本 issue 處理）。
+2. 核心沒有詞庫轉換與候選，所以沒有中文字也沒有選字（M2，與平台無關）。
+3. 沒有設定的儲存與介面（M4、F-15）。
 
-之後的項目：觸控鍵盤（`VK_PACKET`、`ITfFnGetPreferredTouchKeyboardLayout`）、UI-less 模式（全螢幕遊戲，對應華碩「遊戲中彈出候選窗」的問題）、UAC 安全桌面與鎖定畫面、ARM64、安裝程式與程式碼簽章（M5）。
+前端缺的 M1 元件，2026-12-05 第二輪已補上（建置與單元測試通過，**實機未驗證**）：
+
+- 讀音提示框：`render` 依序送出、顯示組字、顯示 `Engine::reading()`；位置取自組字範圍的 `ITfContextView::GetTextExt`，取不到時用系統游標。自繪 GDI 視窗，不搶焦點、不接滑鼠，依 app 深淺色主題或高對比配色，藍框照華碩。
+- 組字底線：`ITfDisplayAttributeProvider` 與點狀底線屬性；送出或 app 終止組字前清除，送出的字不留底線。
+- 模式指示：`GUID_LBI_INPUTMODE` 按鈕，左鍵切換、右鍵選單（智慧注音、英文、設定〔開發中，灰色〕）；單按 Shift 切換時在游標上方顯示「中」／「英」約 1.2 秒。
+- 圖示：執行時以 GDI 畫「中」／「英」，依工作列深淺色與系統 DPI；設定裡的 profile 圖示當時仍是預設圖示（2026-12-06 已改為建置時內嵌，見下一節）。
+- 按鍵過濾：輸入法關閉時全部放行；鍵盤停用、空 context、唯讀文件只追蹤 Shift。啟用時把 `GUID_COMPARTMENT_KEYBOARD_OPENCLOSE` 設為開啟（照 SampleIME）。
+- 註冊：新增 `GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER`、`GUID_TFCAT_TIPCAP_COMLESS`；`install.ps1` 以 `InstallLayoutOrTip` 加入（`-Uninstall` 時移除）執行者的鍵盤清單。
+
+刻意先不做：`GUID_TFCAT_TIPCAP_UIELEMENTENABLED`（宣告後所有 UI 都要經 `ITfUIElementMgr`，屬 UI-less 模式）、`GUID_TFCAT_TIPCAP_INPUTMODECOMPARTMENT`（效果未查證）。
+
+之後的項目：觸控鍵盤（`VK_PACKET`、`ITfFnGetPreferredTouchKeyboardLayout`）、UI-less 模式（全螢幕遊戲，對應華碩「遊戲中彈出候選窗」的問題）、版面變動時重新定位提示框（`ITfTextLayoutSink`）、UAC 安全桌面與鎖定畫面、ARM64、安裝程式與程式碼簽章（M5）。
 
 需要實機確認的假設：
 
 - TSF 只在 `OnTestKeyDown` 回答 TRUE 時才呼叫 `OnKeyDown`，且 `OnKeyDown` 回傳 FALSE 時按鍵會交給 app。
 - 按鍵 sink 會收到 Shift 等修飾鍵的按下與放開。
 - `OnTestKeyDown` 對同一個按鍵被呼叫多次時，對不要的按鍵重複處理沒有副作用（只會取消待定的單按 Shift）。
+- `OnTestKeyUp` 內可以取得同步的唯讀 edit session（切換通知的位置）；取不到時退回系統游標。
+- 工作列的右鍵選單：TSF 從工作列呼叫 `OnClick` 時 app 不是前景，選單可能點外面不會關閉（新酷音的做法相同）。2026-12-06 的修正改變了選單的擁有者，要重新確認。
+- 輸入法關閉、唯讀等情況下，TSF 仍會把 Shift 送進按鍵 sink。
+
+## 2026-12-06：第二輪實測後仍失效
+
+維護者在 Windows 11 的記事本實測第二輪（含 debug log 的版本），以下四項**全部仍然失效**（**失敗**）：
+
+1. 單按左或右 Shift 都不切換模式。
+2. 左鍵點工作列中／英圖示沒有反應。
+3. 右鍵沒有選單。
+4. 焦點離開記事本後，te.ime 圖示從工作列消失。
+
+這一輪沒有收集 log，所以下面的診斷來自讀程式碼與文件，**根因沒有在實機確認**，也可能不只一個原因。
+
+診斷：
+
+- 輸入法關閉（`GUID_COMPARTMENT_KEYBOARD_OPENCLOSE` 為 0）時，te.ime 把所有按鍵交給 app、完全忽略 Shift，圖示畫的「英」與英文模式相同，點圖示又以先前的模式重新開啟。外部（Ctrl+Space、系統、同一個執行緒上的其他輸入法）都能把這個值設成 0，所以使用者看到的是「英文模式，Shift 和點擊都沒反應」。這是目前最可能的原因（[ADR-0009](../adr/0009-windows-closed-keyboard.md)）。
+- 放開事件：`OnKeyUp` 什麼都不處理，`OnKeyDown` 在開關不是開啟時不追蹤 Shift；不先呼叫 `Test` 版本、直接呼叫 `ITfKeystrokeMgr::KeyDown`／`KeyUp` 的 host，送不出能用的 Shift 放開。
+- 工作列按鈕只在 `Activate` 設定一次，焦點換到別的 app 或回來時不會重新同步；而且只接受一個 `ITfLangBarItemSink`，第二次 `AdviseSink` 會回 `CONNECT_E_ADVISELIMIT`。
+- 右鍵選單的擁有者是通知視窗（`WS_EX_NOACTIVATE`，不會成為前景），選單可能出不來或點外面不關閉。
+- 文件（[研究 10](../research/10-windows-ime-baseline.md) 的 2026-12-06 補充）：`TF_LBI_STYLE_BTN_BUTTON` 只呼叫 `OnClick`，`OnClick` 的參數說明是哪個滑鼠鍵；右鍵選單要自己在 `OnClick` 裡做。沒有找到 Windows 在點擊時自己切換 `OPENCLOSE` 的說明，也沒有找到 Windows 11 改變點擊行為的說明（缺口）。
+
+修正（`frontends/windows`，`te-core` 今天沒有改）：
+
+- 輸入法關閉時仍追蹤 Shift；單按 Shift 或點按鈕以智慧注音重新開啟；選單、提示與文字顯示「英文（已關閉）」（ADR-0009）。
+- `OnTestKeyUp`、`OnKeyUp` 共用依開關狀態處理的放開邏輯（永不攔截），`OnKeyDown` 在任何狀態都追蹤 Shift；重複送達無害，因為核心第一次放開就取走待定的 Shift。
+- 文件取得焦點與按鍵 sink 取得前景時，重讀共用的模式 compartment、重送按鈕（圖示、提示、文字、狀態），加入失敗過就重新加入；`Activate` 還沒做完時不提前加入。
+- 按鈕接受任意數量的 sink，以 cookie 移除。
+- 右鍵選單的擁有者改為該執行緒的焦點視窗（`GetFocus`），沒有焦點視窗才用暫時的隱形擁有者視窗加 `SetForegroundWindow`；另實作 `InitMenu`／`OnMenuSelect` 作為備援（樣式維持 `BTN_BUTTON`，不加 `BTN_MENU`）。
+- 按鈕的 COM 方法都用 `com::guard` 包住；`icon.rs` 失敗路徑不再洩漏 GDI 物件。
+- profile 圖示：`teime.dll` 內嵌 `RT_GROUP_ICON` #1（9 個尺寸，16–128 px），建置時由 `build.rs` 畫出，不加 crate、不需要 `rc.exe`；微軟的 IME 需求頁要求 IME 圖示放在 DLL 或 EXE 的資源裡。
+- `install.ps1` 結束時列出仍載入舊 DLL 的 app，建議重開或登出（盡力而為，不會讓安裝失敗）。
+
+驗證狀態：`cargo fmt --check`、`cargo clippy -D warnings`、`cargo test --workspace`（te-windows 11 個，其中 6 個是新的 langbar 測試）、`build.ps1`（x64、x86）與 `docker compose run --rm linux` **已驗證**；DLL 內有圖示資源（`ExtractIconExW`、`FindResource`、`PrivateExtractIcons`）**已驗證**；`install.ps1` 的舊 DLL 報告只以模擬情境驗證，完整安裝**未驗證**。所有行為修正（Shift、左鍵、右鍵、圖示留存、輸入法關閉）、Windows 設定裡的 profile 圖示都**未驗證**，維護者表示這一輪先不實測。
+
+待實機確認的假設：
+
+- 外部關閉輸入法確實是 Shift 與點擊失效的原因；若檢查清單的「輸入法關閉」項目通過、其餘項目仍失效，原因在別處，要用 `LogLevel` 收 log（[logging.md](../architecture/logging.md)）。
+- Windows 11 工作列上 `GUID_LBI_INPUTMODE` 按鈕的點擊何時送到 `OnClick`。第三方 PR（可信度中）描述：`msctf` 在該執行緒建立 message-only 視窗，點擊在執行緒重新取得焦點或約 500 ms 後才送到 `OnClick`；沒有重現。
+- 焦點離開後圖示消失是按鈕被移除，還是只是 Windows 11 工作列的顯示；重新同步是否足以讓它回來。
 
 ## 處理紀錄
 
 - 2026-12-05：建立。骨架建置、單元測試、`regsvr32` 註冊已驗證；實機打字未驗證。
+- 2026-12-05：維護者實測失敗（見「現象」）。對照 SampleIME、新酷音、PIME 後整理原因與基礎功能清單（研究 10）；修正計畫待維護者確認後再動程式。
+- 2026-12-05：維護者決定先補 Windows 前端。補上讀音提示框、組字底線、工作列中／英按鈕、切換通知、按鍵過濾、註冊類別與自動加入鍵盤清單（見「分析」）。clippy、單元測試、`build.ps1` 已驗證；重新安裝與實機打字未驗證。中文字與選字仍要等 M2。
+- 2026-12-06：維護者第二輪實測（記事本）四項全部仍失效，沒有收集 log。依程式碼與文件修正輸入法關閉時的行為（[ADR-0009](../adr/0009-windows-closed-keyboard.md)）、放開事件、工作列按鈕的焦點同步與 sink、右鍵選單擁有者，並內嵌 profile 圖示、`install.ps1` 列出舊 DLL 的 app（見上一節）。建置、lint、單元測試與容器驗證已驗證；根因與行為修正未在實機確認，檢查清單已擴充。
+- 2026-12-06：依維護者要求重新安裝（UAC 提權執行 `install.ps1`）：x64、x86 註冊成功並加入鍵盤清單，安裝後的 DLL 與 `build.ps1` 的產出雜湊相同（**已驗證**）。安裝程式列出幾個仍載入舊 DLL 的 app，要重開或登出後才會載入新版。檢查清單還沒重跑（**未驗證**）。同日之後的 `te-core` 改動（詞庫與轉換）不影響 Windows 前端的行為（前端沒有掛詞庫），所以沒有再安裝一次。

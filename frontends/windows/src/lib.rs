@@ -13,10 +13,24 @@ mod keymap;
 #[cfg(windows)]
 mod com;
 #[cfg(windows)]
+mod compartment;
+#[cfg(windows)]
+mod display;
+#[cfg(windows)]
 mod edit;
 #[cfg(windows)]
 mod guids;
 #[cfg(windows)]
+mod hint;
+#[cfg(windows)]
+mod icon;
+#[cfg(windows)]
+mod langbar;
+#[cfg(windows)]
+mod logger;
+#[cfg(windows)]
 mod register;
 #[cfg(windows)]
 mod tip;
+#[cfg(windows)]
+mod variant;

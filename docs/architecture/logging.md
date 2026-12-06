@@ -39,5 +39,6 @@
 | macOS | Unified Logging：subsystem `io.github.twcat0503.inputmethod.TeIME`，category = target | Release: info、Debug: debug | `log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmethod.TeIME"'` 或 Console.app |
 | IBus | `g_log_structured`，log domain `teime`，journald 欄位 `TEIME_CATEGORY` | info | 環境變數 `TEIME_LOG=off\|error\|warn\|info\|debug\|trace`；GLib 的 debug／info 需另設 `G_MESSAGES_DEBUG=teime`；`journalctl --user -f TEIME_CATEGORY=te::engine` |
 | Fcitx5 | log category `teime`，訊息前綴 `[target]` | info | `fcitx5 -r --verbose=teime=5` |
+| Windows | `OutputDebugString`，每行 `te.ime tid=<執行緒> <等級> <target>: <訊息>`；DLL 不寫檔 | warn（只寫警告與錯誤） | 以 DebugView 或偵錯器查看。等級由目前使用者的 `HKCU\Software\te.ime` 值 `LogLevel`（DWORD）設定：0 off、1 error、2 warn、3 info、4 debug、5 trace；沒有這個值時為 2。等級在 app 第一次載入 DLL 時讀取，修改後要重開 app 才會生效。隱私規則照樣適用，除錯時也只能記計數、狀態與錯誤碼 |
 
-核心的等級上限在前端啟動時以 `te_log_set_callback(callback, user_data, max_level)` 設定；callback 為 NULL 或 `TE_LOG_OFF` 時完全關閉。log 檔的保存與輪替交給 os_log／journald，不自行寫檔。
+核心的等級上限在前端啟動時以 `te_log_set_callback(callback, user_data, max_level)` 設定；callback 為 NULL 或 `TE_LOG_OFF` 時完全關閉。log 檔的保存與輪替交給 os_log／journald，不自行寫檔。Windows 前端與核心同為 Rust，直接以 `log` 輸出到 `OutputDebugString`，不經 C ABI 的 callback；DLL 跑在別人的 app 裡，所以不寫檔、也不讀 app 的環境變數。

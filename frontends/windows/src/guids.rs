@@ -10,6 +10,10 @@ pub const GUID_PROFILE: GUID = GUID::from_u128(0xd908fed2_36aa_4663_a498_150e3f9
 /// (`te_core::Mode`: 0 = Smart, 1 = English).
 pub const GUID_MODE_COMPARTMENT: GUID = GUID::from_u128(0xaf0cc9b6_1166_423b_a929_0a5e911ce0b0);
 
+/// Display attribute of the composition text (dotted underline).
+pub const GUID_DISPLAY_ATTRIBUTE_INPUT: GUID =
+    GUID::from_u128(0x6ee50891_ea9a_4dec_9f81_9474d9e88033);
+
 /// Traditional Chinese (Taiwan).
 pub const LANGID_ZH_TW: u16 = 0x0404;
 

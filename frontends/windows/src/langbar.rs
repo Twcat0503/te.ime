@@ -1,0 +1,695 @@
+//! The input mode button. Windows 8 and later show the `GUID_LBI_INPUTMODE` item as the
+//! 中/英 icon in the taskbar's input indicator. A left click toggles the mode. A right click
+//! arrives in `OnClick`, which shows the menu itself with `TrackPopupMenuEx`, owned by the
+//! focused window of the thread (a transient invisible window only when there is none); a
+//! host that builds the menu from the item instead calls `InitMenu` and `OnMenuSelect`. Both
+//! paths use the same item table.
+
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use te_core::Mode;
+use windows::Win32::Foundation::{
+    E_INVALIDARG, ERROR_CLASS_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HWND, LPARAM, LRESULT,
+    POINT, RECT, SetLastError, WPARAM,
+};
+use windows::Win32::Graphics::Gdi::HBITMAP;
+use windows::Win32::System::Ole::{CONNECT_E_CANNOTCONNECT, CONNECT_E_NOCONNECTION};
+use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
+use windows::Win32::UI::TextServices::{
+    GUID_LBI_INPUTMODE, ITfLangBarItem, ITfLangBarItem_Impl, ITfLangBarItemButton,
+    ITfLangBarItemButton_Impl, ITfLangBarItemSink, ITfMenu, ITfSource, ITfSource_Impl,
+    TF_LANGBARITEMINFO, TF_LBI_CLK_RIGHT, TF_LBI_ICON, TF_LBI_STATUS, TF_LBI_STYLE_BTN_BUTTON,
+    TF_LBI_STYLE_SHOWNINTRAY, TF_LBI_TEXT, TF_LBI_TOOLTIP, TF_LBMENUF_CHECKED, TF_LBMENUF_GRAYED,
+    TF_LBMENUF_SEPARATOR, TfLBIClick,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
+    GetCursorPos, GetSystemMetrics, HICON, HMENU, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING,
+    PostMessageW, RegisterClassExW, SM_MENUDROPALIGNMENT, SetForegroundWindow, TPM_BOTTOMALIGN,
+    TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TrackPopupMenuEx,
+    WM_NULL, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_POPUP,
+};
+use windows::core::{
+    BOOL, BSTR, GUID, HSTRING, IUnknown, Interface, PCWSTR, Ref, Result, implement, w,
+};
+
+use crate::com::{Apartment, guard, module};
+use crate::guids::CLSID_TEXT_SERVICE;
+use crate::icon;
+use crate::logger::APP;
+
+const ID_SMART: u32 = 1;
+const ID_ENGLISH: u32 = 2;
+const ID_SETTINGS: u32 = 3;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Indicator {
+    Smart,
+    English,
+    /// The keyboard is closed (`GUID_COMPARTMENT_KEYBOARD_OPENCLOSE`): every key goes to the
+    /// application.
+    Closed,
+}
+
+impl Indicator {
+    fn glyph(self) -> char {
+        match self {
+            Self::Smart => '中',
+            Self::English | Self::Closed => '英',
+        }
+    }
+
+    fn text(self) -> &'static str {
+        match self {
+            Self::Smart => "智慧注音",
+            Self::English => "英文",
+            Self::Closed => "英文（已關閉）",
+        }
+    }
+
+    fn tooltip(self) -> &'static str {
+        match self {
+            Self::Smart => "te.ime：智慧注音（按一下或單按 Shift 切換為英文）",
+            Self::English => "te.ime：英文（按一下或單按 Shift 切換為智慧注音）",
+            Self::Closed => "te.ime：英文（輸入法已關閉；按一下或單按 Shift 開啟智慧注音）",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Command {
+    Toggle,
+    Set(Mode),
+}
+
+#[derive(Clone, Copy)]
+enum Entry {
+    Item {
+        id: u32,
+        label: &'static str,
+        checked: bool,
+        enabled: bool,
+    },
+    Separator,
+}
+
+/// The one menu both paths show. A closed keyboard types English, so it checks 英文.
+fn entries(indicator: Indicator) -> [Entry; 4] {
+    [
+        Entry::Item {
+            id: ID_SMART,
+            label: "智慧注音",
+            checked: indicator == Indicator::Smart,
+            enabled: true,
+        },
+        Entry::Item {
+            id: ID_ENGLISH,
+            label: "英文",
+            checked: matches!(indicator, Indicator::English | Indicator::Closed),
+            enabled: true,
+        },
+        Entry::Separator,
+        Entry::Item {
+            id: ID_SETTINGS,
+            label: "設定（開發中）",
+            checked: false,
+            enabled: false,
+        },
+    ]
+}
+
+fn command_for(id: u32) -> Option<Command> {
+    match id {
+        ID_SMART => Some(Command::Set(Mode::Smart)),
+        ID_ENGLISH => Some(Command::Set(Mode::English)),
+        _ => None,
+    }
+}
+
+struct Inner {
+    indicator: Cell<Indicator>,
+    /// TSF and the taskbar may each advise a sink, and again after the taskbar restarts.
+    sinks: RefCell<Vec<(u32, ITfLangBarItemSink)>>,
+    next_cookie: Cell<u32>,
+    on_command: Box<dyn Fn(Command)>,
+}
+
+#[implement(ITfLangBarItem, ITfLangBarItemButton, ITfSource, Agile = false)]
+pub(crate) struct ModeButton {
+    inner: Apartment<Inner>,
+}
+
+impl ModeButton {
+    /// `on_command` runs for clicks and menu choices.
+    pub fn new(indicator: Indicator, on_command: impl Fn(Command) + 'static) -> Self {
+        Self {
+            inner: Apartment(Inner {
+                indicator: Cell::new(indicator),
+                sinks: RefCell::new(Vec::new()),
+                next_cookie: Cell::new(1),
+                on_command: Box::new(on_command),
+            }),
+        }
+    }
+
+    pub fn set_indicator(&self, indicator: Indicator) {
+        if self.inner.indicator.replace(indicator) == indicator {
+            return;
+        }
+        log::debug!(
+            target: APP,
+            "indicator {indicator:?} sinks={}",
+            self.inner.sinks.borrow().len()
+        );
+        self.notify(TF_LBI_ICON | TF_LBI_TOOLTIP | TF_LBI_TEXT);
+    }
+
+    /// Asks the taskbar to fetch the icon, text and status again even if nothing changed,
+    /// e.g. after focus returns to this thread.
+    pub fn resend(&self) {
+        self.notify(TF_LBI_ICON | TF_LBI_TOOLTIP | TF_LBI_TEXT | TF_LBI_STATUS);
+    }
+
+    fn notify(&self, flags: u32) {
+        // A sink may ask for the icon right away, so no borrow is held while it runs.
+        let sinks: Vec<ITfLangBarItemSink> = self
+            .inner
+            .sinks
+            .borrow()
+            .iter()
+            .map(|(_, sink)| sink.clone())
+            .collect();
+        for sink in sinks {
+            // SAFETY: the sink is a live object handed to AdviseSink.
+            if let Err(error) = unsafe { sink.OnUpdate(flags) } {
+                log::warn!(target: APP, "button update failed: {error}");
+            }
+        }
+    }
+
+    fn run(&self, id: u32) {
+        if let Some(command) = command_for(id) {
+            (self.inner.on_command)(command);
+        }
+    }
+
+    fn show_menu(&self) {
+        let Some(owner) = MenuOwner::acquire() else {
+            log::warn!(target: APP, "no window to own the menu");
+            return;
+        };
+        let menu = match build_menu(self.inner.indicator.get()) {
+            Ok(menu) => menu,
+            Err(error) => {
+                log::warn!(target: APP, "building the menu failed: {error}");
+                return;
+            }
+        };
+        // The point TSF passes is in the taskbar's DPI context; the cursor position is in
+        // this thread's, which is what TrackPopupMenuEx expects.
+        let mut cursor = POINT::default();
+        // SAFETY: the menu and the owner window are live locals of this thread.
+        let (chosen, error) = unsafe {
+            let _ = GetCursorPos(&mut cursor);
+            let align = if GetSystemMetrics(SM_MENUDROPALIGNMENT) == 0 {
+                TPM_LEFTALIGN
+            } else {
+                TPM_RIGHTALIGN
+            };
+            let flags =
+                (TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | align).0;
+            SetLastError(ERROR_SUCCESS);
+            let chosen = TrackPopupMenuEx(menu.0, flags, cursor.x, cursor.y, owner.handle(), None);
+            (chosen.0, GetLastError())
+        };
+        // Both are gone before the command runs: it may show windows of its own.
+        drop(menu);
+        drop(owner);
+        match (chosen, error) {
+            (0, ERROR_SUCCESS) => log::debug!(target: APP, "menu closed without a choice"),
+            (0, error) => log::warn!(target: APP, "showing the menu failed: error {}", error.0),
+            (id, _) => {
+                log::debug!(target: APP, "menu choice {id}");
+                self.run(id as u32);
+            }
+        }
+    }
+}
+
+struct PopupMenu(HMENU);
+
+impl Drop for PopupMenu {
+    fn drop(&mut self) {
+        // SAFETY: the menu was created by `build_menu` and is destroyed once.
+        let _ = unsafe { DestroyMenu(self.0) };
+    }
+}
+
+fn build_menu(indicator: Indicator) -> Result<PopupMenu> {
+    // SAFETY: the menu is owned by the returned guard from here on.
+    let menu = PopupMenu(unsafe { CreatePopupMenu() }?);
+    for entry in entries(indicator) {
+        let (flags, id, label) = match entry {
+            Entry::Separator => (MF_SEPARATOR, 0, HSTRING::new()),
+            Entry::Item {
+                id,
+                label,
+                checked,
+                enabled,
+            } => {
+                let mut flags = MF_STRING;
+                if checked {
+                    flags |= MF_CHECKED;
+                }
+                if !enabled {
+                    flags |= MF_GRAYED;
+                }
+                (flags, id, HSTRING::from(label))
+            }
+        };
+        // SAFETY: `menu` is live and `label` outlives the call, which copies it.
+        unsafe { AppendMenuW(menu.0, flags, id as usize, &label) }?;
+    }
+    Ok(menu)
+}
+
+/// The window that owns the menu. The taskbar's click reaches `OnClick` in the thread of the
+/// application once it has focus again, so its focused window is the owner: nothing is
+/// activated, which keeps the application's focus and TSF's focus events undisturbed.
+enum MenuOwner {
+    Focused(HWND),
+    Transient(TransientOwner),
+}
+
+impl MenuOwner {
+    fn acquire() -> Option<Self> {
+        // SAFETY: GetFocus has no preconditions.
+        let focus = unsafe { GetFocus() };
+        if !focus.is_invalid() {
+            return Some(Self::Focused(focus));
+        }
+        let window = TransientOwner::create()?;
+        // Without foreground rights the menu would not close when the user clicks elsewhere.
+        // SAFETY: the window was just created by this thread.
+        let _ = unsafe { SetForegroundWindow(window.0) };
+        Some(Self::Transient(window))
+    }
+
+    fn handle(&self) -> HWND {
+        match self {
+            Self::Focused(window) => *window,
+            Self::Transient(window) => window.0,
+        }
+    }
+}
+
+/// An invisible top-level window of this thread, for when the thread has no focused window.
+/// The popup used for notices (`WS_EX_NOACTIVATE`) cannot take this role: it can never become
+/// the foreground window.
+struct TransientOwner(HWND);
+
+const OWNER_CLASS: PCWSTR = w!("te.ime.menu");
+
+unsafe extern "system" fn owner_proc(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: forwards the message unchanged to the default procedure.
+    unsafe { DefWindowProcW(window, message, wparam, lparam) }
+}
+
+fn register_owner_class() -> bool {
+    // Only success is remembered, so a failure in one moment is retried later.
+    static REGISTERED: AtomicBool = AtomicBool::new(false);
+    if REGISTERED.load(Ordering::Relaxed) {
+        return true;
+    }
+    let class = WNDCLASSEXW {
+        cbSize: size_of::<WNDCLASSEXW>() as u32,
+        lpfnWndProc: Some(owner_proc),
+        hInstance: module().into(),
+        lpszClassName: OWNER_CLASS,
+        ..Default::default()
+    };
+    // SAFETY: the class structure is complete; the DLL is never unloaded, so the window
+    // procedure outlives the class.
+    let registered =
+        unsafe { RegisterClassExW(&class) != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS };
+    REGISTERED.store(registered, Ordering::Relaxed);
+    registered
+}
+
+impl TransientOwner {
+    fn create() -> Option<Self> {
+        if !register_owner_class() {
+            return None;
+        }
+        // SAFETY: the class is registered above; the window is destroyed in `drop` on this
+        // thread.
+        unsafe {
+            CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                OWNER_CLASS,
+                PCWSTR::null(),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                Some(module().into()),
+                None,
+            )
+        }
+        .ok()
+        .map(Self)
+    }
+}
+
+impl Drop for TransientOwner {
+    fn drop(&mut self) {
+        // SAFETY: the window belongs to this thread, which also destroys it. The null message
+        // goes to the thread's queue, not the window, so it survives the window and wakes the
+        // message loop that the menu's foreground change may have stalled.
+        unsafe {
+            let _ = DestroyWindow(self.0);
+            let _ = PostMessageW(None, WM_NULL, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+fn description() -> [u16; 32] {
+    let mut text = [0u16; 32];
+    for (slot, unit) in text
+        .iter_mut()
+        .take(31)
+        .zip("te.ime 輸入模式".encode_utf16())
+    {
+        *slot = unit;
+    }
+    text
+}
+
+impl ITfLangBarItem_Impl for ModeButton_Impl {
+    fn GetInfo(&self, info: *mut TF_LANGBARITEMINFO) -> Result<()> {
+        guard(|| {
+            if info.is_null() {
+                return Err(E_INVALIDARG.into());
+            }
+            // SAFETY: checked non-null; TSF passes a writable structure.
+            unsafe {
+                info.write(TF_LANGBARITEMINFO {
+                    clsidService: CLSID_TEXT_SERVICE,
+                    guidItem: GUID_LBI_INPUTMODE,
+                    dwStyle: TF_LBI_STYLE_BTN_BUTTON | TF_LBI_STYLE_SHOWNINTRAY,
+                    ulSort: 0,
+                    szDescription: description(),
+                })
+            };
+            Ok(())
+        })
+    }
+
+    fn GetStatus(&self) -> Result<u32> {
+        guard(|| Ok(0))
+    }
+
+    fn Show(&self, _show: BOOL) -> Result<()> {
+        guard(|| Ok(()))
+    }
+
+    fn GetTooltipString(&self) -> Result<BSTR> {
+        guard(|| Ok(BSTR::from(self.inner.indicator.get().tooltip())))
+    }
+}
+
+impl ITfLangBarItemButton_Impl for ModeButton_Impl {
+    fn OnClick(&self, click: TfLBIClick, _point: &POINT, _area: *const RECT) -> Result<()> {
+        guard(|| {
+            log::debug!(target: APP, "button click right={}", click == TF_LBI_CLK_RIGHT);
+            if click == TF_LBI_CLK_RIGHT {
+                self.show_menu();
+            } else {
+                (self.inner.on_command)(Command::Toggle);
+            }
+            Ok(())
+        })
+    }
+
+    fn InitMenu(&self, menu: Ref<ITfMenu>) -> Result<()> {
+        guard(|| {
+            let menu = menu.ok()?;
+            log::debug!(target: APP, "button menu requested by the host");
+            for entry in entries(self.inner.indicator.get()) {
+                let (id, flags, label) = match entry {
+                    Entry::Separator => (0, TF_LBMENUF_SEPARATOR, ""),
+                    Entry::Item {
+                        id,
+                        label,
+                        checked,
+                        enabled,
+                    } => {
+                        let mut flags = 0;
+                        if checked {
+                            flags |= TF_LBMENUF_CHECKED;
+                        }
+                        if !enabled {
+                            flags |= TF_LBMENUF_GRAYED;
+                        }
+                        (id, flags, label)
+                    }
+                };
+                let label: Vec<u16> = label.encode_utf16().collect();
+                // SAFETY: `menu` is live for the call; no bitmaps and no submenu are asked for.
+                unsafe {
+                    menu.AddMenuItem(
+                        id,
+                        flags,
+                        HBITMAP::default(),
+                        HBITMAP::default(),
+                        &label,
+                        std::ptr::null_mut(),
+                    )
+                }?;
+            }
+            Ok(())
+        })
+    }
+
+    fn OnMenuSelect(&self, id: u32) -> Result<()> {
+        guard(|| {
+            log::debug!(target: APP, "host menu choice {id}");
+            self.run(id);
+            Ok(())
+        })
+    }
+
+    /// The caller destroys the icon, so a new one is drawn each time.
+    fn GetIcon(&self) -> Result<HICON> {
+        guard(|| {
+            icon::mode_icon(self.inner.indicator.get().glyph(), icon::taskbar_is_dark())
+                .inspect_err(|error| log::warn!(target: APP, "drawing the icon failed: {error}"))
+        })
+    }
+
+    fn GetText(&self) -> Result<BSTR> {
+        guard(|| Ok(BSTR::from(self.inner.indicator.get().text())))
+    }
+}
+
+impl ITfSource_Impl for ModeButton_Impl {
+    fn AdviseSink(&self, iid: *const GUID, sink: Ref<IUnknown>) -> Result<u32> {
+        guard(|| {
+            // SAFETY: TSF passes a valid GUID pointer or null.
+            if iid.is_null() || unsafe { *iid } != ITfLangBarItemSink::IID {
+                return Err(CONNECT_E_CANNOTCONNECT.into());
+            }
+            let sink = sink.ok()?.cast::<ITfLangBarItemSink>()?;
+            let cookie = self.inner.next_cookie.get();
+            self.inner.next_cookie.set(cookie.wrapping_add(1).max(1));
+            let mut sinks = self.inner.sinks.borrow_mut();
+            sinks.push((cookie, sink));
+            log::debug!(target: APP, "button sink advised cookie={cookie} sinks={}", sinks.len());
+            Ok(cookie)
+        })
+    }
+
+    fn UnadviseSink(&self, cookie: u32) -> Result<()> {
+        guard(|| {
+            let mut sinks = self.inner.sinks.borrow_mut();
+            let Some(position) = sinks.iter().position(|(known, _)| *known == cookie) else {
+                return Err(CONNECT_E_NOCONNECTION.into());
+            };
+            sinks.remove(position);
+            log::debug!(target: APP, "button sink removed cookie={cookie} sinks={}", sinks.len());
+            Ok(())
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    use windows::Win32::UI::TextServices::{ITfLangBarItemSink_Impl, ITfMenu_Impl};
+    use windows::core::{ComObject, OutRef};
+
+    use super::*;
+
+    #[implement(ITfLangBarItemSink)]
+    struct CountingSink(Arc<AtomicU32>);
+
+    impl ITfLangBarItemSink_Impl for CountingSink_Impl {
+        fn OnUpdate(&self, _flags: u32) -> Result<()> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        }
+    }
+
+    #[implement(ITfMenu)]
+    struct RecordingMenu(Mutex<Vec<(u32, u32, String)>>);
+
+    impl ITfMenu_Impl for RecordingMenu_Impl {
+        fn AddMenuItem(
+            &self,
+            uid: u32,
+            flags: u32,
+            _bitmap: HBITMAP,
+            _mask: HBITMAP,
+            text: &PCWSTR,
+            len: u32,
+            _submenu: OutRef<ITfMenu>,
+        ) -> Result<()> {
+            let label = if len == 0 {
+                String::new()
+            } else {
+                // SAFETY: the caller passes `len` UTF-16 units at `text`.
+                String::from_utf16_lossy(unsafe {
+                    std::slice::from_raw_parts(text.0, len as usize)
+                })
+            };
+            self.0.lock().unwrap().push((uid, flags, label));
+            Ok(())
+        }
+    }
+
+    fn button(indicator: Indicator) -> ComObject<ModeButton> {
+        ComObject::new(ModeButton::new(indicator, |_| {}))
+    }
+
+    fn advise(source: &ITfSource) -> (u32, Arc<AtomicU32>) {
+        let updates = Arc::new(AtomicU32::new(0));
+        let sink: ITfLangBarItemSink = CountingSink(Arc::clone(&updates)).into();
+        // SAFETY: live objects; the IID matches the sink.
+        let cookie = unsafe { source.AdviseSink(&ITfLangBarItemSink::IID, &sink) }.unwrap();
+        (cookie, updates)
+    }
+
+    #[test]
+    fn every_advised_sink_is_updated() {
+        let button = button(Indicator::Smart);
+        let source: ITfSource = button.to_interface();
+        let (first, first_updates) = advise(&source);
+        let (second, second_updates) = advise(&source);
+        assert_ne!(first, 0);
+        assert_ne!(second, 0);
+        assert_ne!(first, second);
+
+        button.set_indicator(Indicator::Smart);
+        assert_eq!(first_updates.load(Ordering::Relaxed), 0);
+
+        button.set_indicator(Indicator::English);
+        assert_eq!(first_updates.load(Ordering::Relaxed), 1);
+        assert_eq!(second_updates.load(Ordering::Relaxed), 1);
+
+        button.resend();
+        assert_eq!(first_updates.load(Ordering::Relaxed), 2);
+        assert_eq!(second_updates.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn unadvise_removes_only_that_sink() {
+        let button = button(Indicator::Smart);
+        let source: ITfSource = button.to_interface();
+        let (first, first_updates) = advise(&source);
+        let (second, second_updates) = advise(&source);
+
+        // SAFETY: live object and a cookie it handed out.
+        unsafe { source.UnadviseSink(first) }.unwrap();
+        button.resend();
+        assert_eq!(first_updates.load(Ordering::Relaxed), 0);
+        assert_eq!(second_updates.load(Ordering::Relaxed), 1);
+
+        // SAFETY: as above; the cookie is already gone.
+        let again = unsafe { source.UnadviseSink(first) };
+        assert_eq!(again.unwrap_err().code(), CONNECT_E_NOCONNECTION);
+        // SAFETY: as above.
+        unsafe { source.UnadviseSink(second) }.unwrap();
+    }
+
+    #[test]
+    fn advise_rejects_other_interfaces() {
+        let button = button(Indicator::Smart);
+        let source: ITfSource = button.to_interface();
+        let sink: ITfLangBarItemSink = CountingSink(Arc::default()).into();
+        // SAFETY: live objects; the IID deliberately does not match.
+        let result = unsafe { source.AdviseSink(&ITfSource::IID, &sink) };
+        assert_eq!(result.unwrap_err().code(), CONNECT_E_CANNOTCONNECT);
+    }
+
+    #[test]
+    fn host_menu_lists_the_shared_items() {
+        for (indicator, smart, english) in [
+            (Indicator::Smart, TF_LBMENUF_CHECKED, 0),
+            (Indicator::English, 0, TF_LBMENUF_CHECKED),
+            (Indicator::Closed, 0, TF_LBMENUF_CHECKED),
+        ] {
+            let button = button(indicator);
+            let item: ITfLangBarItemButton = button.to_interface();
+            let menu = ComObject::new(RecordingMenu(Mutex::default()));
+            let interface: ITfMenu = menu.to_interface();
+            // SAFETY: live objects.
+            unsafe { item.InitMenu(&interface) }.unwrap();
+            let items = menu.0.lock().unwrap().clone();
+            assert_eq!(
+                items,
+                [
+                    (ID_SMART, smart, "智慧注音".to_string()),
+                    (ID_ENGLISH, english, "英文".to_string()),
+                    (0, TF_LBMENUF_SEPARATOR, String::new()),
+                    (ID_SETTINGS, TF_LBMENUF_GRAYED, "設定（開發中）".to_string()),
+                ],
+                "{indicator:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn host_menu_choices_run_commands() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let record = Arc::clone(&seen);
+        let button = ComObject::new(ModeButton::new(Indicator::Smart, move |command| {
+            record.lock().unwrap().push(format!("{command:?}"));
+        }));
+        let item: ITfLangBarItemButton = button.to_interface();
+        for id in [ID_ENGLISH, ID_SETTINGS, ID_SMART, 99] {
+            // SAFETY: live object.
+            unsafe { item.OnMenuSelect(id) }.unwrap();
+        }
+        assert_eq!(
+            *seen.lock().unwrap(),
+            ["Set(English)".to_string(), "Set(Smart)".to_string()]
+        );
+    }
+
+    #[test]
+    fn closed_reads_as_english() {
+        assert_eq!(Indicator::Closed.glyph(), '英');
+        assert_eq!(Indicator::Closed.text(), "英文（已關閉）");
+    }
+}

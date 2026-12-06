@@ -21,9 +21,9 @@
 | 模式範圍 | 全域共用：一個視窗切換，所有視窗一起變；組字區各視窗獨立。之後加「每個 app 各自」設定（主流輸入法的預設） | 骨架（C ABI 測試涵蓋）；設定待 M4 |
 | 數字鍵盤 | 只輸出數字，不當注音鍵（維護者決定，華碩未實測）；組字中按下時加入組字區（與 libchewing 相同） | 骨架（golden 測試涵蓋；前端以 keypad 旗標標記） |
 | 組字中的快捷鍵 | Ctrl／Alt／⌘ 組合交給 app，組字保留 | 骨架（golden 測試涵蓋） |
-| 組字區顯示 | 未完成的讀音顯示原始按鍵（`5k`），讀音（`ㄓㄜ`）顯示在浮動提示框；聲調鍵完成後轉成中文；Enter 送出看到的內容 | 骨架（IBus／Fcitx5 已顯示提示框；macOS、Windows 未做；轉中文需 M2 詞庫） |
+| 組字區顯示 | 未完成的讀音顯示原始按鍵（`5k`），讀音（`ㄓㄜ`）顯示在浮動提示框；聲調鍵完成後轉成中文；Enter 送出看到的內容 | 骨架（IBus／Fcitx5 已顯示提示框；Windows 已實作、實機未驗證；macOS 未做；轉中文需 M2 詞庫） |
 | 下一字建議 | 轉成中文後以灰框建議下一字（例：「這」→「是」） | —（M3，F-06） |
-| 模式指示 | 各平台顯示目前模式：Windows 工作列的輸入指示器（`GUID_LBI_INPUTMODE`）、macOS 選單列、IBus 引擎屬性、Fcitx5 subMode | —（`te_engine_mode` 已可查詢） |
+| 模式指示 | 各平台顯示目前模式：Windows 工作列的輸入指示器（`GUID_LBI_INPUTMODE`）、macOS 選單列、IBus 引擎屬性、Fcitx5 subMode | Windows 已實作（中／英圖示、切換通知）、實機未驗證；其他平台 —（`te_engine_mode` 已可查詢） |
 | 不誤切 | Shift 按下或放開時同時按著 Ctrl／Alt／Super（⌘），或中間按過任何鍵（含單獨的修飾鍵），都不切換 | 骨架（核心單元測試涵蓋） |
 
 ## 平台差異：Windows（[ISSUE-0010](../issues/0010-windows-frontend-hands-on.md)）
@@ -35,7 +35,8 @@ Windows 是華碩規格原本的平台，鍵位與快捷鍵照華碩與微軟注
 | 鍵位 | virtual-key 以 US 配置解讀（profile 為中文（台灣）0x0404）；左右 Shift 以掃描碼區分 | 非 US 硬體配置 |
 | 模式範圍 | TSF global compartment 讓所有 app 共用模式 | 實機確認 |
 | 失焦、切換輸入法 | 組字文字本來就在文件裡：結束組字、文字留下 | 各類 app 是否遺失或重複（[ISSUE-0005](../issues/0005-focus-out-commit-policy.md)） |
-| 讀音提示框、模式圖示、組字底線 | 尚未實作 | — |
+| 讀音提示框、模式圖示、組字底線 | 自繪浮動視窗（位置取自 `ITfContextView::GetTextExt`，owner 為該 view 的視窗）；`GUID_LBI_INPUTMODE` 按鈕，執行時繪製中／英圖示；點狀底線的顯示屬性 | 各類 app（含 Store app、Windows Terminal、瀏覽器）的位置與底線；右鍵選單點外面能否關閉 |
+| 按鍵過濾 | 輸入法關閉時全部放行；唯讀、停用鍵盤、空 context 只追蹤 Shift（照 SampleIME、新酷音） | 密碼框、網頁非輸入區實測 |
 | 觸控鍵盤、全螢幕遊戲（UI-less）、安全桌面 | 尚未實作 | — |
 | 32 位元 app | 同時安裝 x64 與 x86 DLL | 實機確認 |
 
