@@ -68,7 +68,14 @@
 
 - [ ] 智慧注音／英文判斷、英文詞表、自動完成（M3）
 - [ ] 下一字建議（灰框，→／Tab 接受）、自動完成（M3）
+- [ ] 聯想詞：送出後列出以該字開頭的詞，從內建詞庫推導（不需新資料來源）、預設關閉，與下一字建議一起設計（M3；[研究 12](docs/research/12-advanced-features-reference.md)）
 - [ ] 使用者詞庫、符號選單、全形標點（Mac 依 Apple 內建注音）、設定介面（M4）
 - [ ] 設定：Ctrl＋符號全形標點（預設關閉）、模式「每個 app 各自」、Shift 門檻、左右 Shift（M4）
+- [ ] 簡繁輸出切換：核心在送出端轉換，預設繁體；資料（OpenCC 字典或 Unihan）先登記 data-sources（M4；研究 12）
+- [ ] emoji：以候選提供，與符號選單一起設計；資料（小麥注音 `Symbols.txt` 或 Unicode CLDR）先登記 data-sources（M4；研究 12）
+- [ ] 使用者詞庫的編輯與匯出：純文字格式、以編輯器開啟並自動重新載入、匯出同一格式；Windows 多行程寫入先寫 ADR（M4；研究 12）
+- [ ] 候選窗字型大小設定（M4）；高 DPI 與混合 DPI 多螢幕隨各前端的候選窗一起做（研究 12）
 - [ ] 發佈：.deb／AUR、Developer ID 簽章與公證（M5）
+- [ ] 自動更新政策 ADR：初版不連網，更新交給 winget／Homebrew／發行版套件；之後的更新提醒只能預設關閉、在獨立行程（M5；研究 12）
+- [ ] 當機處理政策 ADR：panic 不穿過 COM 與 C ABI 邊界、崩潰資訊只留本機、使用者資料原子寫入與 `.bak`、連續失敗時的安全模式（M5；研究 12）
 - [ ] 安裝與發佈時附上 `LICENSE`、`NOTICE`、`data/mcbopomofo/LICENSE.txt`：二進位內嵌小麥注音衍生的詞庫（MIT 標示義務，ADR-0013）；目前 `install.ps1`、CMake install、`build.sh` 都沒有附上
