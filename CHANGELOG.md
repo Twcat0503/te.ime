@@ -22,9 +22,10 @@
 - Windows 前端的 profile 圖示：`teime.dll` 內嵌 9 個尺寸（16–128 px）的圖示資源，由 `build.rs` 在建置時畫出，不需要 `rc.exe`，也不加新的 crate。
 - `install.ps1` 安裝結束時列出仍載入舊 `teime.dll` 的應用程式，提示重新開啟或登出。
 - `te-core`：`Engine::wants_key`，不改變狀態地預測按鍵會不會被處理（Windows TSF 用）；`Engine` 可 `Clone`。
-- `te-core` 詞庫與轉換（ADR-0011）：唯讀二進位詞庫 `Dictionary`（載入時整份驗證，壞檔回傳錯誤、不會 panic）、`dict::Builder`、unigram 最佳切分 `convert`；`Engine::set_dictionary` 掛上詞庫後，組字區連續的注音轉成中文並照樣送出，查不到的音節保留注音，英文片段切斷轉換。沒有掛詞庫時行為不變；目前所有前端都還沒有掛詞庫，也還沒有候選與選字。
+- `te-core` 詞庫與轉換（ADR-0011）：唯讀二進位詞庫 `Dictionary`（載入時整份驗證，壞檔回傳錯誤、不會 panic）、`dict::Builder`、unigram 最佳切分 `convert`；`Engine::set_dictionary` 掛上詞庫後，組字區連續的注音轉成中文並照樣送出，查不到的音節保留注音，英文片段切斷轉換。沒有掛詞庫時行為不變；還沒有候選與選字。
 - 詞庫工具 `te-dict`（`core/te-dict`）：`build` 把「詞 TAB 讀音 TAB 次數」的來源文字建成詞庫（同樣的來源在任何平台建出相同的位元組），`lookup`、`convert` 用來查詢；`import-mcbopomofo` 把小麥注音的資料檔轉成來源文字（ADR-0012：多音字依詞裡的讀法分配次數，長詞依長度加權）。
-- 詞庫資料：小麥注音的 `BPMFBase.txt`、`BPMFMappings.txt`、`phrase.occ`（MIT，原樣放在 `data/mcbopomofo/`，`NOTICE` 已標示），建成約 17 萬筆詞條的詞庫；前端尚未載入。
+- 詞庫資料：小麥注音的 `BPMFBase.txt`、`BPMFMappings.txt`、`phrase.occ`（MIT，原樣放在 `data/mcbopomofo/`，`NOTICE` 已標示），建成約 17 萬筆詞條的詞庫。
+- 內建詞庫（`core/te-data`，ADR-0013）：建置時把小麥注音資料轉成詞庫並嵌入二進位；`te_engine_new` 建立的引擎（macOS、IBus、Fcitx5）與 Windows 前端都預設掛上，打完聲調的注音轉成中文並照樣送出。每個行程第一次建立引擎時驗證一次（release 約 3.5 ms），之後共用；`teime.dll` 因此增加約 5.8 MB。C ABI 與 `te_ime.h` 不變。
 - 跨平台 runtime log：macOS os_log、IBus GLib structured log、Fcitx5 log category、Windows `OutputDebugString`（等級由登錄值 `LogLevel` 設定），皆不記錄輸入內容。
 - 開發環境：Ubuntu 24.04 Docker 容器、一鍵驗證腳本、GitHub Actions CI、編輯器設定。
 - 紀錄機制：ADR、issue、devlog、研究報告、SITEMAP、TODO，以及 `scripts/logtool.py`。

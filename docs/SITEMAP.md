@@ -44,12 +44,16 @@
 | `core/te-core/src/log_target.rs` | runtime log 分類名稱 |
 | `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試（含掛上測試詞庫的轉換案例） |
 | `core/te-core/tests/fixtures/mini-dict.tsv` | golden 測試用的手寫小型詞庫（自編次數，不取自任何詞典或語料） |
-| `core/te-dict/Cargo.toml` | 詞庫工具 crate（只依賴 `te-core`） |
+| `core/te-dict/Cargo.toml` | 詞庫工具 crate（lib＋bin，只依賴 `te-core`） |
+| `core/te-dict/src/lib.rs` | library：公開匯入程式，供 `te-dict` 指令與 `te-data` 的 build script 共用 |
 | `core/te-dict/src/main.rs` | `te-dict` 指令：`build`（來源文字 → 詞庫）、`lookup`、`convert`、`import-mcbopomofo` |
-| `core/te-dict/src/mcbopomofo.rs` | 小麥注音資料檔 → 來源文字的匯入規則與測試（含以 `data/mcbopomofo/` 建詞庫並抽查轉換；ADR-0012） |
+| `core/te-dict/src/mcbopomofo.rs` | 小麥注音資料檔 → 來源文字的匯入規則（`import`、讀目錄的 `import_dir`）與測試（ADR-0012） |
+| `core/te-data/Cargo.toml` | 內建詞庫 crate（建置依賴 `te-dict`、`te-core`；ADR-0013） |
+| `core/te-data/build.rs` | 建置時把 `data/mcbopomofo/` 匯入並建成詞庫，寫到 `OUT_DIR` 前先載入驗證 |
+| `core/te-data/src/lib.rs` | 以 `include_bytes!` 嵌入詞庫；`dictionary()` 第一次呼叫時驗證，同一行程共用；以真實資料抽查轉換的測試 |
 | `core/te-capi/Cargo.toml` | C ABI crate（staticlib `te_ime`） |
 | `core/te-capi/cbindgen.toml` | header 產生設定 |
-| `core/te-capi/src/lib.rs` | C ABI 實作：常數、`TeKeyEvent`、`TeEngine`（組字區、讀音、送出文字）、log callback |
+| `core/te-capi/src/lib.rs` | C ABI 實作：常數、`TeKeyEvent`、`TeEngine`（掛上內建詞庫；組字區、讀音、送出文字）、log callback |
 | `core/te-capi/include/te_ime.h` | cbindgen 產生的 header（不可手改） |
 
 ## 前端
@@ -87,7 +91,7 @@
 | `frontends/windows/src/guids.rs` | CLSID、profile、模式 compartment、組字顯示屬性的 GUID 與語言代碼 |
 | `frontends/windows/src/register.rs` | `regsvr32` 註冊：COM 伺服器、TSF profile、類別 |
 | `frontends/windows/src/edit.rs` | edit session 與組字操作（送出、顯示、清除、結束、組字底線）、組字與游標的螢幕位置 |
-| `frontends/windows/src/tip.rs` | TSF text service：啟用、按鍵過濾與處理、焦點、組字終止、模式與開關 compartment、顯示屬性 provider |
+| `frontends/windows/src/tip.rs` | TSF text service：引擎（掛上內建詞庫）、啟用、按鍵過濾與處理、焦點、組字終止、模式與開關 compartment、顯示屬性 provider |
 | `frontends/windows/src/compartment.rs` | 整數 compartment 的讀寫（模式、鍵盤開關、停用旗標） |
 | `frontends/windows/src/variant.rs` | `VT_I4` VARIANT 的建立與讀取 |
 | `frontends/windows/src/display.rs` | 組字底線的顯示屬性（info、列舉、atom、套用與清除） |
@@ -101,7 +105,7 @@
 | 路徑 | 用途 |
 | --- | --- |
 | `data/mcbopomofo/` | 小麥注音 `Source/Data` 的資料檔，原樣保存（MIT，commit `d2ab27f`；ADR-0010） |
-| `data/mcbopomofo/README.md` | 來源、commit、取得日期、各檔 SHA-256 與轉成詞庫的指令 |
+| `data/mcbopomofo/README.md` | 來源、commit、取得日期、各檔 SHA-256、轉成詞庫的指令與更新步驟 |
 | `data/mcbopomofo/LICENSE.txt` | 上游的 MIT 授權全文 |
 | `data/mcbopomofo/BPMFBase.txt` | 字級讀音 |
 | `data/mcbopomofo/BPMFMappings.txt` | 詞與注音 |
@@ -137,6 +141,7 @@
 | `docs/adr/0010-m2-dictionary-sources.md` | ADR-0010：M2 詞庫來源，採小麥注音三個資料檔（MIT）與 CNS11643 屬性資料（OGDL），不採用的來源與殘留風險 |
 | `docs/adr/0011-dictionary-format-and-conversion.md` | ADR-0011（提議中）：音節編碼、來源格式、唯讀二進位詞庫、unigram 最佳路徑、引擎整合、`te-dict` |
 | `docs/adr/0012-mcbopomofo-import.md` | ADR-0012：小麥注音資料的匯入規則（讀音正規化、長度權重、多音字依詞分配次數） |
+| `docs/adr/0013-builtin-dictionary.md` | ADR-0013（提議中）：內建詞庫在建置時轉換並嵌入二進位，`te_engine_new` 與 Windows 前端預設掛上 |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |
 | `docs/research/` | 研究報告（索引在 `docs/research/README.md`） |

@@ -54,9 +54,11 @@
 - [x] 建置期詞庫轉換工具 `te-dict` 與唯讀二進位格式（[ADR-0011](docs/adr/0011-dictionary-format-and-conversion.md) 提議中；測試詞庫）
 - [x] 小麥注音資料的匯入工具（`te-dict import-mcbopomofo`，[ADR-0012](docs/adr/0012-mcbopomofo-import.md) 已接受），資料與 `NOTICE` 一起進 repo
 - [ ] 以 CNS11643 校對小麥注音的字音、補沒有讀音的字
-- [x] 音節 → 最佳切分（unigram）、`Engine::set_dictionary`（golden 測試；前端尚未掛詞庫）
+- [x] 音節 → 最佳切分（unigram）、`Engine::set_dictionary`（golden 測試）
 - [ ] 逐字修正、候選清單（核心）
-- [ ] 前端載入詞庫：檔案位置、C ABI、Windows 前端
+- [x] 前端載入詞庫：建置時嵌入二進位，`te_engine_new` 與 Windows 前端預設掛上（[ADR-0013](docs/adr/0013-builtin-dictionary.md) 提議中）
+  - [ ] 實機打字確認轉換：Windows（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)）、IBus、Fcitx5、macOS（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)）
+  - [ ] Docker 恢復後跑 `docker compose run --rm linux`（含 `cbindgen --verify` 與 IBus／Fcitx5 建置）
 - [ ] C ABI 候選清單；三個前端的候選窗（含 Mac 筆電的翻頁鍵）
 - [ ] criterion benchmark 與延遲目標
 
@@ -67,3 +69,4 @@
 - [ ] 使用者詞庫、符號選單、全形標點（Mac 依 Apple 內建注音）、設定介面（M4）
 - [ ] 設定：Ctrl＋符號全形標點（預設關閉）、模式「每個 app 各自」、Shift 門檻、左右 Shift（M4）
 - [ ] 發佈：.deb／AUR、Developer ID 簽章與公證（M5）
+- [ ] 安裝與發佈時附上 `LICENSE`、`NOTICE`、`data/mcbopomofo/LICENSE.txt`：二進位內嵌小麥注音衍生的詞庫（MIT 標示義務，ADR-0013）；目前 `install.ps1`、CMake install、`build.sh` 都沒有附上

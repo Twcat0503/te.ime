@@ -26,6 +26,10 @@
 └────────────────────────────────────────────────────────┘
 ```
 
+### 內建詞庫
+
+`core/te-data` 在建置時把 `data/mcbopomofo/` 轉成詞庫並以 `include_bytes!` 嵌入二進位（[ADR-0013](../adr/0013-builtin-dictionary.md)）。`te_engine_new` 建立的引擎與 Windows 前端的引擎都掛上它：同一行程第一次建立引擎時驗證一次（release 約 3.5 ms），之後所有引擎共用；驗證失敗時記錯誤 log，引擎改為顯示注音。前端不用找檔案，也不用呼叫額外的函式。建置依賴是 `te-data` → `te-dict`（匯入規則）→ `te-core`。
+
 ## 按鍵資料流
 
 1. 前端收到原生事件（`NSEvent`、IBus keyval、Fcitx5 `KeyEvent`），轉成 `TeKeyEvent`：
@@ -96,7 +100,8 @@ Enter → 送出看到的內容；Backspace → 刪最後一個按鍵／字；Es
 | --- | --- | --- |
 | 單元 | `cargo test` | 各 crate 的 `#[cfg(test)]` |
 | Golden（主力） | 按鍵序列 → 文件內容＋組字區 | `core/te-core/tests/golden.rs` |
-| C ABI | 透過 C 介面的往返、NULL 與非法值 | `core/te-capi/src/lib.rs` 測試 |
+| C ABI | 透過 C 介面的往返（含內建詞庫的轉換）、NULL 與非法值 | `core/te-capi/src/lib.rs` 測試 |
+| 內建詞庫 | 以 repo 裡的小麥注音資料抽查讀音與句子的轉換 | `core/te-data/src/lib.rs` 測試 |
 | 前端建置與煙霧 | 編譯、安裝檔案清單、執行 `--version`、符號匯出檢查 | `scripts/linux-check.sh` |
 | Windows 鍵位對應 | virtual-key → 按鍵事件（不依賴 Windows，所有平台都會跑） | `frontends/windows/src/keymap.rs` 測試 |
 | Windows 註冊 | 建置、安裝、`regsvr32` 註冊與移除 | CI 的 `windows / TSF DLL` job |

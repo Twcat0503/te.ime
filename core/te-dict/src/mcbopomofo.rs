@@ -4,12 +4,14 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::fmt::Write as _;
+use std::path::Path;
 
 use te_core::zhuyin::Syllable;
 
 pub const BASE: &str = "BPMFBase.txt";
 pub const MAPPINGS: &str = "BPMFMappings.txt";
 pub const OCCURRENCES: &str = "phrase.occ";
+pub const FILES: [&str; 3] = [BASE, MAPPINGS, OCCURRENCES];
 
 /// `phrase.occ` counts every occurrence of a word as a substring of the corpus, so short
 /// words also count the longer words that contain them. Each character after the first
@@ -105,6 +107,15 @@ fn scaled(count: u32, chars: usize) -> u32 {
         None if count == 0 => 0,
         None => u32::MAX,
     }
+}
+
+/// Reads [`FILES`] from `directory` and imports them.
+pub fn import_dir(directory: &Path) -> Result<Import, String> {
+    let read = |name: &str| {
+        let path = directory.join(name);
+        std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    import(&read(BASE)?, &read(MAPPINGS)?, &read(OCCURRENCES)?).map_err(|e| e.to_string())
 }
 
 pub fn import(base: &str, mappings: &str, occurrences: &str) -> Result<Import, ImportError> {
@@ -216,9 +227,6 @@ pub fn import(base: &str, mappings: &str, occurrences: &str) -> Result<Import, I
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
-    use te_core::convert::convert;
     use te_core::dict::{Builder, Dictionary};
 
     use super::*;
@@ -350,43 +358,5 @@ mod tests {
         builder.add_source(&a.to_source()).unwrap();
         let dictionary = Dictionary::from_bytes(builder.build().unwrap()).unwrap();
         assert_eq!(dictionary.len(), 6);
-    }
-
-    fn reading(text: &str) -> Vec<u16> {
-        text.split(' ')
-            .map(|s| s.parse::<Syllable>().unwrap().code().unwrap())
-            .collect()
-    }
-
-    fn converted(dictionary: &Dictionary, text: &str) -> String {
-        convert(dictionary, &reading(text))
-            .into_iter()
-            .map(|p| p.text)
-            .collect()
-    }
-
-    /// The data checked into the repository, end to end: import, build, load, convert.
-    #[test]
-    fn repository_data_converts_common_readings() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/mcbopomofo");
-        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
-        let import = import(&read(BASE), &read(MAPPINGS), &read(OCCURRENCES)).unwrap();
-        assert_eq!(import.uncounted, 0);
-        let mut builder = Builder::new();
-        builder.add_source(&import.to_source()).unwrap();
-        let dictionary = Dictionary::from_bytes(builder.build().unwrap()).unwrap();
-        for (text, expected) in [
-            ("ㄉㄧˋ", "地"),
-            ("ㄉㄜ˙", "的"),
-            ("ㄏㄨㄢˊ", "環"),
-            ("ㄕㄨ ㄖㄨˋ ㄈㄚˇ", "輸入法"),
-            ("ㄐㄧㄣ ㄊㄧㄢ ㄊㄧㄢ ㄑㄧˋ ㄏㄣˇ ㄏㄠˇ", "今天天氣很好"),
-            (
-                "ㄓㄜˋ ㄍㄜ˙ ㄨㄣˋ ㄊㄧˊ ㄏㄣˇ ㄓㄨㄥˋ ㄧㄠˋ",
-                "這個問題很重要",
-            ),
-        ] {
-            assert_eq!(converted(&dictionary, text), expected, "{text}");
-        }
     }
 }

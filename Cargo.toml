@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["core/te-core", "core/te-capi", "core/te-dict", "frontends/windows"]
+members = ["core/te-core", "core/te-capi", "core/te-data", "core/te-dict", "frontends/windows"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,6 +13,8 @@ repository = "https://github.com/Twcat0503/te.ime"
 [workspace.dependencies]
 log = "0.4.35"
 te-core = { path = "core/te-core" }
+te-data = { path = "core/te-data" }
+te-dict = { path = "core/te-dict" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

@@ -87,7 +87,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-詞庫工具（來源格式見 [ADR-0011](docs/adr/0011-dictionary-format-and-conversion.md)）：
+內建詞庫在建置 `te-data` 時自動從 `data/mcbopomofo/` 產生並嵌入，不用另外準備檔案（[ADR-0013](docs/adr/0013-builtin-dictionary.md)）。要單獨檢查詞庫時用詞庫工具（來源格式見 [ADR-0011](docs/adr/0011-dictionary-format-and-conversion.md)）：
 
 ```sh
 cargo run -p te-dict -- build -o target/mini.dict core/te-core/tests/fixtures/mini-dict.tsv

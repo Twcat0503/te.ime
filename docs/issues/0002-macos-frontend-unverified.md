@@ -13,7 +13,7 @@
 ## 重現／驗證方式
 
 1. 在 Mac 或 CI（macos-15）執行 `sh frontends/macos/build.sh`，應產生 `dist/macos/TeIME.app` 並通過 `codesign --verify`。
-2. 有 Mac 時：`sh frontends/macos/build.sh --install`，到「系統設定 → 鍵盤 → 輸入方式」加入 te.ime，在 TextEdit 打 `su3cl3` + Enter 應出現 `ㄋㄧˇㄏㄠˇ`；單按 Shift 後打 `abc` 應直接輸出英文。
+2. 有 Mac 時：`sh frontends/macos/build.sh --install`，到「系統設定 → 鍵盤 → 輸入方式」加入 te.ime，在 TextEdit 打 `su3cl3` + Enter 應出現「你好」（內建詞庫，[ADR-0013](../adr/0013-builtin-dictionary.md)）；單按 Shift 後打 `abc` 應直接輸出英文。
 3. `log stream --predicate 'subsystem == "io.github.twcat0503.inputmethod.TeIME"'` 應看到 `te.ime started`。
 
 ## 分析
@@ -32,3 +32,4 @@
 - 2026-12-03：同日修改 `KeyMapper.swift`（所有修飾鍵送進核心）與 `InputController.swift`（未組字時不碰標記文字），同樣未編譯。行為面的檢查清單在 [ISSUE-0008](0008-macos-keys-shortcuts-mode.md)。
 - 2026-12-03：維護者有 Apple Silicon Mac（台灣注音鍵盤）可以實機測試；建置步驟寫在 [CONTRIBUTING.md](../../CONTRIBUTING.md#macos)，檢查清單在 ISSUE-0008。
 - 2026-12-03：第一次 CI（run 47118407322）的 `macos / InputMethodKit bundle` job 通過：Rust 核心 → `swift build`（沒有警告）→ `.app` 組裝 → `plutil -lint` → ad-hoc 簽章與 `codesign --verify`。「編譯」已驗證；在 Mac 上註冊為輸入法、實際打字仍未驗證。
+- 2026-12-06：`te_engine_new` 建立的引擎改為掛上內建詞庫，macOS 前端不用改程式，但 `libte_ime.a` 增加約 5.8 MB；驗證步驟 2 的預期結果改為「你好」。Mac 上的建置與打字仍**未驗證**。

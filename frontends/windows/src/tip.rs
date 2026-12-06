@@ -75,8 +75,10 @@ struct State {
 
 impl Default for State {
     fn default() -> Self {
+        let mut engine = Engine::new();
+        engine.set_dictionary(te_data::dictionary());
         Self {
-            engine: Engine::new(),
+            engine,
             thread_mgr: None,
             client_id: 0,
             thread_mgr_cookie: TF_INVALID_COOKIE,

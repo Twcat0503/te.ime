@@ -7,6 +7,8 @@
 //!   NULL) first, then render `te_engine_preedit` and show `te_engine_reading` in a hint
 //!   popup (hidden when empty). Returned strings are UTF-8, owned by the engine and valid
 //!   until the next call that takes a mutable engine pointer.
+//! - Every engine converts completed readings with the built-in dictionary (`te-data`,
+//!   docs/adr/0013-builtin-dictionary.md); frontends load nothing themselves.
 //! - Only C types cross this boundary.
 
 use std::ffi::{CString, c_char, c_void};
@@ -132,8 +134,10 @@ pub struct TeEngine {
 
 impl TeEngine {
     fn new() -> Self {
+        let mut engine = Engine::new();
+        engine.set_dictionary(te_data::dictionary());
         Self {
-            engine: Engine::new(),
+            engine,
             preedit: CString::default(),
             reading: CString::default(),
             commit: None,
@@ -501,6 +505,7 @@ mod tests {
         guard
     }
 
+    /// Also shows that engines come with the built-in dictionary attached.
     #[test]
     fn round_trip_through_c_abi() {
         let _mode = exclusive_smart_mode();
@@ -513,7 +518,7 @@ mod tests {
             assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("su"));
             assert_eq!(read(te_engine_reading(engine)).as_deref(), Some("ㄋㄧ"));
             assert!(te_engine_process_key(engine, key('3')));
-            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("ㄋㄧˇ"));
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("你"));
             assert_eq!(read(te_engine_reading(engine)).as_deref(), Some(""));
             assert_eq!(read(te_engine_commit_text(engine)), None);
 
@@ -522,10 +527,7 @@ mod tests {
                 ..key('\0')
             };
             assert!(te_engine_process_key(engine, enter));
-            assert_eq!(
-                read(te_engine_commit_text(engine)).as_deref(),
-                Some("ㄋㄧˇ")
-            );
+            assert_eq!(read(te_engine_commit_text(engine)).as_deref(), Some("你"));
             assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some(""));
             te_engine_free(engine);
         }

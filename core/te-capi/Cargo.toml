@@ -15,6 +15,7 @@ crate-type = ["staticlib"]
 [dependencies]
 log.workspace = true
 te-core.workspace = true
+te-data.workspace = true
 
 [lints]
 workspace = true

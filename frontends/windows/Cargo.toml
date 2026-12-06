@@ -17,6 +17,7 @@ te-core.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 log.workspace = true
+te-data.workspace = true
 windows = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

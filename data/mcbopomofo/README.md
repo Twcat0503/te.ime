@@ -17,11 +17,11 @@ te.ime 詞庫的字音、詞表、詞讀音與初始詞頻（[ADR-0010](../../do
 
 ## 轉成詞庫
 
-匯入規則見 [ADR-0012](../../docs/adr/0012-mcbopomofo-import.md)。
+匯入規則見 [ADR-0012](../../docs/adr/0012-mcbopomofo-import.md)。建置 `te-data` 時會自動轉換並嵌入二進位，各前端預設使用（[ADR-0013](../../docs/adr/0013-builtin-dictionary.md)）；要單獨產生詞庫檔時：
 
 ```sh
 cargo run --release -p te-dict -- import-mcbopomofo -o target/mcbopomofo.tsv data/mcbopomofo
 cargo run --release -p te-dict -- build -o target/mcbopomofo.dict target/mcbopomofo.tsv
 ```
 
-更新到新的上游 commit 時，替換三個檔案、更新這份表格與 [data-sources](../../docs/data-sources.md)，再跑 `cargo test -p te-dict`（會用這些檔案建詞庫並抽查轉換）。
+更新到新的上游 commit 時，替換三個檔案、更新這份表格與 [data-sources](../../docs/data-sources.md)，再跑 `cargo test -p te-data`（會用這些檔案建詞庫並抽查轉換）。

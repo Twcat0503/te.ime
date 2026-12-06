@@ -1,14 +1,13 @@
 //! `te-dict`: builds te.ime's read-only dictionary from source text and looks words up in it
 //! (docs/adr/0011-dictionary-format-and-conversion.md).
 
-mod mcbopomofo;
-
 use std::path::Path;
 use std::process::ExitCode;
 
 use te_core::convert::convert;
 use te_core::dict::{Builder, Dictionary};
 use te_core::zhuyin::Syllable;
+use te_dict::mcbopomofo;
 
 const USAGE: &str = "\
 usage:
@@ -87,16 +86,7 @@ fn import_mcbopomofo(args: &[String]) -> Result<(), String> {
         [flag, output, directory] if flag == "-o" => (output, Path::new(directory)),
         _ => return Err(USAGE.to_owned()),
     };
-    let read = |name: &str| {
-        let path = directory.join(name);
-        std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
-    };
-    let import = mcbopomofo::import(
-        &read(mcbopomofo::BASE)?,
-        &read(mcbopomofo::MAPPINGS)?,
-        &read(mcbopomofo::OCCURRENCES)?,
-    )
-    .map_err(|e| e.to_string())?;
+    let import = mcbopomofo::import_dir(directory)?;
     std::fs::write(output, import.to_source()).map_err(|e| format!("{output}: {e}"))?;
     eprintln!(
         "{output}: {} entries from {} characters and {} words; {} rows without a Zhuyin \
