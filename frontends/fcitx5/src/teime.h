@@ -1,5 +1,6 @@
 #pragma once
 
+#include <fcitx/action.h>
 #include <fcitx/addonfactory.h>
 #include <fcitx/addonmanager.h>
 #include <fcitx/inputcontextproperty.h>
@@ -10,10 +11,12 @@
 
 namespace teime {
 
+class Engine;
+
 // Per input-context composition state; owns one core engine.
 class State final : public fcitx::InputContextProperty {
 public:
-    explicit State(fcitx::InputContext *ic);
+    State(fcitx::InputContext *ic, Engine *owner);
     ~State() override;
     State(const State &) = delete;
     State &operator=(const State &) = delete;
@@ -23,11 +26,15 @@ public:
     void reset();
     // Chooses candidate `index` of the open page, e.g. on a mouse click in the candidate window.
     void chooseCandidate(size_t index);
+    // The mode (`TE_MODE_*`), shared by every input context.
+    uint32_t mode() const;
+    void setMode(uint32_t mode);
 
 private:
     void sync();
 
     fcitx::InputContext *ic_;
+    Engine *owner_;
     TeEngine *engine_;
 };
 
@@ -35,14 +42,25 @@ class Engine final : public fcitx::InputMethodEngineV2 {
 public:
     explicit Engine(fcitx::Instance *instance);
 
+    void activate(const fcitx::InputMethodEntry &entry, fcitx::InputContextEvent &event) override;
     void keyEvent(const fcitx::InputMethodEntry &entry, fcitx::KeyEvent &keyEvent) override;
     void deactivate(const fcitx::InputMethodEntry &entry,
                     fcitx::InputContextEvent &event) override;
     void reset(const fcitx::InputMethodEntry &entry, fcitx::InputContextEvent &event) override;
+    std::string subMode(const fcitx::InputMethodEntry &entry, fcitx::InputContext &ic) override;
+    std::string subModeLabelImpl(const fcitx::InputMethodEntry &entry,
+                                 fcitx::InputContext &ic) override;
+
+    // Shows the mode after it changed in `ic`, by a key or a click.
+    void modeChanged(fcitx::InputContext *ic);
 
 private:
+    void toggleMode(fcitx::InputContext *ic);
+    void updateModeAction(fcitx::InputContext *ic);
+
     fcitx::Instance *instance_;
     fcitx::FactoryFor<State> factory_;
+    fcitx::SimpleAction modeAction_;
 };
 
 class EngineFactory final : public fcitx::AddonFactory {

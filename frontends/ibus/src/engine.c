@@ -2,9 +2,16 @@
 
 #include <te_ime.h>
 
+/* GNOME Shell shows the symbol of the property with this key in its input source indicator,
+ * as it does for other engines with modes of their own. */
+#define TE_IBUS_MODE_PROPERTY "InputMode"
+
 typedef struct {
     IBusEngine parent;
     TeEngine *core;
+    IBusPropList *properties;
+    IBusProperty *mode_property;
+    uint32_t shown_mode;
     gboolean preedit_shown;
     gboolean reading_shown;
     gboolean candidates_shown;
@@ -161,6 +168,24 @@ static void te_ibus_engine_sync(TeIbusEngine *self) {
     te_ibus_engine_update_candidates(self);
 }
 
+static void te_ibus_engine_set_mode_texts(TeIbusEngine *self, uint32_t mode) {
+    gboolean english = mode == TE_MODE_ENGLISH;
+    const char *label = english ? "英文模式" : "智慧模式";
+    const char *symbol = english ? "英" : "中";
+    ibus_property_set_label(self->mode_property, ibus_text_new_from_static_string(label));
+    ibus_property_set_symbol(self->mode_property, ibus_text_new_from_static_string(symbol));
+    self->shown_mode = mode;
+}
+
+/* The mode is shared by every engine in the process; this one may still show an old one. */
+static void te_ibus_engine_update_mode(TeIbusEngine *self) {
+    uint32_t mode = te_engine_mode(self->core);
+    if (mode == self->shown_mode)
+        return;
+    te_ibus_engine_set_mode_texts(self, mode);
+    ibus_engine_update_property(IBUS_ENGINE(self), self->mode_property);
+}
+
 static gboolean te_ibus_engine_process_key_event(IBusEngine *engine, guint keyval, guint keycode,
                                                  guint modifiers) {
     (void)keycode;
@@ -169,7 +194,28 @@ static gboolean te_ibus_engine_process_key_event(IBusEngine *engine, guint keyva
     gboolean handled = te_engine_process_key(self->core, event);
     if (!event.released)
         te_ibus_engine_sync(self);
+    /* A lone Shift tap changes the mode on its release. */
+    te_ibus_engine_update_mode(self);
     return handled;
+}
+
+/* A click on the mode in the panel or the GNOME indicator menu. */
+static void te_ibus_engine_property_activate(IBusEngine *engine, const gchar *name, guint state) {
+    (void)state;
+    TeIbusEngine *self = (TeIbusEngine *)engine;
+    if (g_strcmp0(name, TE_IBUS_MODE_PROPERTY) != 0)
+        return;
+    uint32_t mode = te_engine_mode(self->core) == TE_MODE_ENGLISH ? TE_MODE_SMART : TE_MODE_ENGLISH;
+    te_engine_set_mode(self->core, mode);
+    te_ibus_engine_update_mode(self);
+}
+
+/* Properties belong to the focused engine, so each one registers its own on focus in. */
+static void te_ibus_engine_focus_in(IBusEngine *engine) {
+    TeIbusEngine *self = (TeIbusEngine *)engine;
+    te_ibus_engine_set_mode_texts(self, te_engine_mode(self->core));
+    ibus_engine_register_properties(engine, self->properties);
+    IBUS_ENGINE_CLASS(te_ibus_engine_parent_class)->focus_in(engine);
 }
 
 /* The index is within the open page because the table never holds more than that page. */
@@ -209,11 +255,22 @@ static void te_ibus_engine_disable(IBusEngine *engine) {
 static void te_ibus_engine_destroy(IBusObject *object) {
     TeIbusEngine *self = (TeIbusEngine *)object;
     g_clear_pointer(&self->core, te_engine_free);
+    g_clear_object(&self->properties);
+    g_clear_object(&self->mode_property);
     IBUS_OBJECT_CLASS(te_ibus_engine_parent_class)->destroy(object);
 }
 
 static void te_ibus_engine_init(TeIbusEngine *self) {
     self->core = te_engine_new();
+    self->mode_property = ibus_property_new(
+        TE_IBUS_MODE_PROPERTY, PROP_TYPE_NORMAL, ibus_text_new_from_static_string(""), "",
+        ibus_text_new_from_static_string("切換智慧模式／英文模式"), TRUE, TRUE,
+        PROP_STATE_UNCHECKED, NULL);
+    g_object_ref_sink(self->mode_property);
+    te_ibus_engine_set_mode_texts(self, te_engine_mode(self->core));
+    self->properties = ibus_prop_list_new();
+    g_object_ref_sink(self->properties);
+    ibus_prop_list_append(self->properties, self->mode_property);
     self->preedit_shown = FALSE;
     self->reading_shown = FALSE;
     self->candidates_shown = FALSE;
@@ -226,6 +283,8 @@ static void te_ibus_engine_class_init(TeIbusEngineClass *klass) {
     object_class->destroy = te_ibus_engine_destroy;
     engine_class->process_key_event = te_ibus_engine_process_key_event;
     engine_class->candidate_clicked = te_ibus_engine_candidate_clicked;
+    engine_class->property_activate = te_ibus_engine_property_activate;
+    engine_class->focus_in = te_ibus_engine_focus_in;
     engine_class->focus_out = te_ibus_engine_focus_out;
     engine_class->reset = te_ibus_engine_reset;
     engine_class->disable = te_ibus_engine_disable;

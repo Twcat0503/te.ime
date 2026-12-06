@@ -6,8 +6,10 @@
 #include <fcitx/inputcontext.h>
 #include <fcitx/inputcontextmanager.h>
 #include <fcitx/inputpanel.h>
+#include <fcitx/statusarea.h>
 #include <fcitx/text.h>
 #include <fcitx/userinterface.h>
+#include <fcitx/userinterfacemanager.h>
 
 #include <chrono>
 #include <cstddef>
@@ -110,6 +112,12 @@ TeKeyEvent toTeKey(const fcitx::KeyEvent &event) {
     return te;
 }
 
+// The tray and panels show the label; the name appears with the input method's name.
+const char *modeLabel(uint32_t mode) { return mode == TE_MODE_ENGLISH ? "英" : "中"; }
+const char *modeName(uint32_t mode) {
+    return mode == TE_MODE_ENGLISH ? "英文模式" : "智慧模式";
+}
+
 class Candidate final : public fcitx::CandidateWord {
 public:
     Candidate(State *state, size_t index, const char *text)
@@ -141,15 +149,20 @@ std::unique_ptr<fcitx::CommonCandidateList> candidatePage(State *state, TeEngine
 
 } // namespace
 
-State::State(fcitx::InputContext *ic) : ic_(ic), engine_(te_engine_new()) {}
+State::State(fcitx::InputContext *ic, Engine *owner)
+    : ic_(ic), owner_(owner), engine_(te_engine_new()) {}
 
 State::~State() { te_engine_free(engine_); }
 
 void State::keyEvent(fcitx::KeyEvent &event) {
     const TeKeyEvent key = toTeKey(event);
+    const uint32_t before = mode();
     const bool handled = te_engine_process_key(engine_, key);
     if (!key.released)
         sync();
+    // A lone Shift tap changes the mode on its release.
+    if (mode() != before)
+        owner_->modeChanged(ic_);
     if (handled)
         event.filterAndAccept();
 }
@@ -168,6 +181,10 @@ void State::chooseCandidate(size_t index) {
     if (te_engine_choose_candidate(engine_, index))
         sync();
 }
+
+uint32_t State::mode() const { return te_engine_mode(engine_); }
+
+void State::setMode(uint32_t mode) { te_engine_set_mode(engine_, mode); }
 
 void State::sync() {
     if (const char *commit = te_engine_commit_text(engine_))
@@ -195,12 +212,23 @@ void State::sync() {
 
 Engine::Engine(fcitx::Instance *instance)
     : instance_(instance),
-      factory_([](fcitx::InputContext &ic) { return new State(&ic); }) {
+      factory_([this](fcitx::InputContext &ic) { return new State(&ic, this); }) {
     instance_->inputContextManager().registerProperty("teimeState", &factory_);
+    modeAction_.setLongText("切換智慧模式／英文模式");
+    modeAction_.connect<fcitx::SimpleAction::Activated>(
+        [this](fcitx::InputContext *ic) { toggleMode(ic); });
+    instance_->userInterfaceManager().registerAction("teime-mode", &modeAction_);
     const uint32_t level =
         teime_log().checkLogLevel(fcitx::LogLevel::Debug) ? TE_LOG_DEBUG : TE_LOG_INFO;
     te_log_set_callback(&logSink, nullptr, level);
     FCITX_LOGC(teime_log, Info) << "te.ime core " << te_version() << " loaded";
+}
+
+// Fcitx5 clears the input method's status group before every activate.
+void Engine::activate(const fcitx::InputMethodEntry & /*entry*/, fcitx::InputContextEvent &event) {
+    fcitx::InputContext *ic = event.inputContext();
+    updateModeAction(ic);
+    ic->statusArea().addAction(fcitx::StatusGroup::InputMethod, &modeAction_);
 }
 
 void Engine::keyEvent(const fcitx::InputMethodEntry & /*entry*/, fcitx::KeyEvent &keyEvent) {
@@ -220,6 +248,34 @@ void Engine::deactivate(const fcitx::InputMethodEntry &entry, fcitx::InputContex
 // resetting on InvokeAction, so a commit here would be a duplicate.
 void Engine::reset(const fcitx::InputMethodEntry & /*entry*/, fcitx::InputContextEvent &event) {
     event.inputContext()->propertyFor(&factory_)->reset();
+}
+
+std::string Engine::subMode(const fcitx::InputMethodEntry & /*entry*/, fcitx::InputContext &ic) {
+    return modeName(ic.propertyFor(&factory_)->mode());
+}
+
+std::string Engine::subModeLabelImpl(const fcitx::InputMethodEntry & /*entry*/,
+                                     fcitx::InputContext &ic) {
+    return modeLabel(ic.propertyFor(&factory_)->mode());
+}
+
+// The mode is shared, so the action shows the mode of whichever context asks last.
+void Engine::updateModeAction(fcitx::InputContext *ic) {
+    modeAction_.setShortText(modeName(ic->propertyFor(&factory_)->mode()));
+    modeAction_.update(ic);
+}
+
+// Like the Windows notice, the new mode is shown next to the text.
+void Engine::modeChanged(fcitx::InputContext *ic) {
+    updateModeAction(ic);
+    ic->updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
+    instance_->showInputMethodInformation(ic);
+}
+
+void Engine::toggleMode(fcitx::InputContext *ic) {
+    State *state = ic->propertyFor(&factory_);
+    state->setMode(state->mode() == TE_MODE_ENGLISH ? TE_MODE_SMART : TE_MODE_ENGLISH);
+    modeChanged(ic);
 }
 
 fcitx::AddonInstance *EngineFactory::create(fcitx::AddonManager *manager) {
