@@ -58,7 +58,7 @@
 - [x] 逐字修正、候選清單（核心；[ADR-0014](docs/adr/0014-candidates-and-correction.md) 提議中，golden 測試）
 - [x] 前端載入詞庫：建置時嵌入二進位，`te_engine_new` 與 Windows 前端預設掛上（[ADR-0013](docs/adr/0013-builtin-dictionary.md) 提議中）
   - [ ] 實機打字確認轉換：Windows（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)）、IBus、Fcitx5、macOS（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)）
-  - [ ] Docker 恢復後跑 `docker compose run --rm linux`（含 `cbindgen --verify` 與 IBus／Fcitx5 建置）
+  - [x] Docker 恢復後跑 `docker compose run --rm linux`（含 `cbindgen --verify` 與 IBus／Fcitx5 建置；2026-12-06 通過，詞庫在 Windows 與 Linux 的 SHA-256 相同）
 - [ ] C ABI 候選清單與游標位置；四個前端的候選窗與組字游標（含 Mac 筆電的翻頁鍵）；完成前前端按 ↓ 會打開看不見的清單
 - [ ] 華碩候選窗實測後確認或修改 ADR-0014（[ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md) 第 6 項）；Space 打開候選、Delete／Home／End／PageUp／PageDown
 - [ ] criterion benchmark 與延遲目標
