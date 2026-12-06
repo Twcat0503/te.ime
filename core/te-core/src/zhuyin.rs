@@ -1,6 +1,42 @@
 //! Zhuyin (Bopomofo) symbols, the standard (大千) keyboard layout and syllable composition.
 
 use std::fmt;
+use std::str::FromStr;
+
+const INITIALS: [char; 21] = [
+    'ㄅ', 'ㄆ', 'ㄇ', 'ㄈ', 'ㄉ', 'ㄊ', 'ㄋ', 'ㄌ', 'ㄍ', 'ㄎ', 'ㄏ', 'ㄐ', 'ㄑ', 'ㄒ', 'ㄓ', 'ㄔ',
+    'ㄕ', 'ㄖ', 'ㄗ', 'ㄘ', 'ㄙ',
+];
+const MEDIALS: [char; 3] = ['ㄧ', 'ㄨ', 'ㄩ'];
+const RIMES: [char; 13] = [
+    'ㄚ', 'ㄛ', 'ㄜ', 'ㄝ', 'ㄞ', 'ㄟ', 'ㄠ', 'ㄡ', 'ㄢ', 'ㄣ', 'ㄤ', 'ㄥ', 'ㄦ',
+];
+const TONES: [Tone; 5] = [
+    Tone::First,
+    Tone::Second,
+    Tone::Third,
+    Tone::Fourth,
+    Tone::Neutral,
+];
+
+/// 1-based position of `c` in `table`, 0 for none; `None` when `c` is not in the table.
+fn slot_index(table: &[char], c: Option<char>) -> Option<u16> {
+    match c {
+        None => Some(0),
+        Some(c) => table
+            .iter()
+            .position(|&t| t == c)
+            .and_then(|i| u16::try_from(i + 1).ok()),
+    }
+}
+
+/// Inverse of [`slot_index`]: `Ok(None)` for 0, `Err` for an index past the table.
+fn slot_char(table: &[char], index: u16) -> Result<Option<char>, ()> {
+    match index {
+        0 => Ok(None),
+        i => table.get(usize::from(i) - 1).copied().map(Some).ok_or(()),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
@@ -20,6 +56,10 @@ impl Tone {
             Tone::Fourth => "ˋ",
             Tone::Neutral => "˙",
         }
+    }
+
+    fn from_mark(c: char) -> Option<Tone> {
+        TONES[1..].iter().copied().find(|t| t.mark().starts_with(c))
     }
 }
 
@@ -125,6 +165,72 @@ impl Syllable {
             || self.medial.take().is_some()
             || self.initial.take().is_some()
     }
+
+    /// Compact code of a complete syllable, as stored in dictionaries
+    /// (docs/adr/0011-dictionary-format-and-conversion.md): `initial << 9 | medial << 7 |
+    /// rime << 3 | tone`, each slot 1-based with 0 for empty. `None` when incomplete.
+    pub fn code(&self) -> Option<u16> {
+        if !self.is_complete() {
+            return None;
+        }
+        let tone = TONES.iter().position(|&t| Some(t) == self.tone)?;
+        let tone = u16::try_from(tone + 1).ok()?;
+        Some(
+            (slot_index(&INITIALS, self.initial)? << 9)
+                | (slot_index(&MEDIALS, self.medial)? << 7)
+                | (slot_index(&RIMES, self.rime)? << 3)
+                | tone,
+        )
+    }
+
+    /// Inverse of [`Syllable::code`]; `None` for codes no complete syllable has.
+    pub fn from_code(code: u16) -> Option<Self> {
+        let tone = code & 0b111;
+        let syllable = Self {
+            initial: slot_char(&INITIALS, (code >> 9) & 0b1_1111).ok()?,
+            medial: slot_char(&MEDIALS, (code >> 7) & 0b11).ok()?,
+            rime: slot_char(&RIMES, (code >> 3) & 0b1111).ok()?,
+            tone: Some(*TONES.get(usize::from(tone).checked_sub(1)?)?),
+        };
+        (code >> 14 == 0 && syllable.has_phonetic()).then_some(syllable)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParseSyllableError;
+
+impl fmt::Display for ParseSyllableError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("not a Zhuyin syllable")
+    }
+}
+
+impl std::error::Error for ParseSyllableError {}
+
+/// Parses a complete syllable as dictionaries write it: symbols in initial, medial, rime
+/// order, the first tone unmarked, and the neutral tone mark either before (as in CNS11643
+/// and the Ministry of Education's dictionaries) or after the symbols.
+impl FromStr for Syllable {
+    type Err = ParseSyllableError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let mut chars = s.chars().peekable();
+        let mut syllable = Syllable::default();
+        if chars.next_if_eq(&'˙').is_some() {
+            syllable.tone = Some(Tone::Neutral);
+        }
+        syllable.initial = chars.next_if(|c| INITIALS.contains(c));
+        syllable.medial = chars.next_if(|c| MEDIALS.contains(c));
+        syllable.rime = chars.next_if(|c| RIMES.contains(c));
+        if syllable.tone.is_none() {
+            let mark = chars.next_if(|&c| Tone::from_mark(c).is_some());
+            syllable.tone = Some(mark.and_then(Tone::from_mark).unwrap_or(Tone::First));
+        }
+        if chars.next().is_some() || !syllable.has_phonetic() {
+            return Err(ParseSyllableError);
+        }
+        Ok(syllable)
+    }
 }
 
 impl fmt::Display for Syllable {
@@ -179,6 +285,68 @@ mod tests {
         assert!(s.pop() && s.pop());
         assert!(s.is_empty());
         assert!(!s.pop());
+    }
+
+    #[test]
+    fn code_round_trips_every_complete_syllable() {
+        let mut seen = std::collections::HashSet::new();
+        for initial in std::iter::once(None).chain(INITIALS.map(Some)) {
+            for medial in std::iter::once(None).chain(MEDIALS.map(Some)) {
+                for rime in std::iter::once(None).chain(RIMES.map(Some)) {
+                    for tone in TONES {
+                        let s = Syllable {
+                            initial,
+                            medial,
+                            rime,
+                            tone: Some(tone),
+                        };
+                        let Some(code) = s.code() else {
+                            assert!(!s.has_phonetic());
+                            continue;
+                        };
+                        assert!(seen.insert(code), "duplicate code {code}");
+                        assert_eq!(Syllable::from_code(code), Some(s));
+                    }
+                }
+            }
+        }
+        assert_eq!(seen.len(), (22 * 4 * 14 - 1) * 5);
+    }
+
+    #[test]
+    fn invalid_codes_and_incomplete_syllables_have_no_code() {
+        assert_eq!(syllable("su").code(), None);
+        assert_eq!(Syllable::from_code(0), None);
+        assert_eq!(Syllable::from_code(1), None);
+        assert_eq!(Syllable::from_code(22 << 9 | 1), None);
+        assert_eq!(Syllable::from_code(14 << 3 | 1), None);
+        assert_eq!(Syllable::from_code(1 << 3 | 6), None);
+        assert_eq!(Syllable::from_code(1 << 14 | 1 << 3 | 1), None);
+    }
+
+    #[test]
+    fn parses_dictionary_notation() {
+        let parse = |s: &str| s.parse::<Syllable>().map(|s| s.to_string());
+        assert_eq!(parse("ㄓㄜˋ"), Ok("ㄓㄜˋ".into()));
+        let mut first_tone = syllable("gj");
+        first_tone.push(Symbol::Tone(Tone::First));
+        assert_eq!("ㄕㄨ".parse::<Syllable>(), Ok(first_tone));
+        assert_eq!(parse("˙ㄍㄜ"), Ok("ㄍㄜ˙".into()));
+        assert_eq!(parse("ㄍㄜ˙"), Ok("ㄍㄜ˙".into()));
+        assert_eq!(parse("ㄦˊ"), Ok("ㄦˊ".into()));
+        for bad in [
+            "",
+            "ˋ",
+            "˙",
+            "ㄜㄓ",
+            "ㄓㄜˋˋ",
+            "˙ㄍㄜ˙",
+            "ㄓㄜ4",
+            "a",
+            "ㄓ ㄜ",
+        ] {
+            assert_eq!(bad.parse::<Syllable>(), Err(ParseSyllableError), "{bad:?}");
+        }
     }
 
     #[test]

@@ -1,0 +1,99 @@
+//! `te-dict`: builds te.ime's read-only dictionary from source text and looks words up in it
+//! (docs/adr/0011-dictionary-format-and-conversion.md).
+
+use std::path::Path;
+use std::process::ExitCode;
+
+use te_core::convert::convert;
+use te_core::dict::{Builder, Dictionary};
+use te_core::zhuyin::Syllable;
+
+const USAGE: &str = "\
+usage:
+  te-dict build -o <output> <source>...   build a dictionary from source files
+  te-dict lookup <dictionary> <reading>   words of exactly this reading, most frequent first
+  te-dict convert <dictionary> <reading>  best conversion of a reading
+
+A source line is `word<TAB>reading<TAB>count`; a reading is space-separated Zhuyin
+syllables with the first tone unmarked, e.g. `ㄓㄜˋ ㄍㄜ˙`.";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match run(&args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("te-dict: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(args: &[String]) -> Result<(), String> {
+    match args {
+        [command, rest @ ..] if command == "build" => build(rest),
+        [command, dictionary, reading @ ..] if command == "lookup" && !reading.is_empty() => {
+            let dictionary = open(dictionary)?;
+            for entry in dictionary.lookup(&parse_reading(reading)?) {
+                println!("{}\t{}", entry.text, entry.count);
+            }
+            Ok(())
+        }
+        [command, dictionary, reading @ ..] if command == "convert" && !reading.is_empty() => {
+            let dictionary = open(dictionary)?;
+            let phrases = convert(&dictionary, &parse_reading(reading)?);
+            let text: Vec<&str> = phrases.iter().map(|p| p.text.as_str()).collect();
+            println!("{}", text.join(" "));
+            Ok(())
+        }
+        _ => Err(USAGE.to_owned()),
+    }
+}
+
+fn build(args: &[String]) -> Result<(), String> {
+    let (output, sources) = match args {
+        [flag, output, sources @ ..] if flag == "-o" && !sources.is_empty() => (output, sources),
+        _ => return Err(USAGE.to_owned()),
+    };
+    let mut builder = Builder::new();
+    for source in sources {
+        let text = std::fs::read_to_string(source).map_err(|e| format!("{source}: {e}"))?;
+        builder
+            .add_source(&text)
+            .map_err(|e| format!("{source}: {e}"))?;
+    }
+    let bytes = builder.build().map_err(|e| e.to_string())?;
+    let size = bytes.len();
+    // Load what was built before writing it, so a builder bug never ships a file the engine
+    // would reject.
+    let dictionary = Dictionary::from_bytes(bytes.clone()).map_err(|e| e.to_string())?;
+    std::fs::write(output, bytes).map_err(|e| format!("{output}: {e}"))?;
+    eprintln!(
+        "{}: {} readings, {} entries, {size} bytes",
+        Path::new(output).display(),
+        dictionary.reading_count(),
+        dictionary.len()
+    );
+    Ok(())
+}
+
+fn open(path: &str) -> Result<Dictionary, String> {
+    Dictionary::open(path).map_err(|e| format!("{path}: {e}"))
+}
+
+/// Accepts the syllables as separate arguments or as one quoted argument.
+fn parse_reading(args: &[String]) -> Result<Vec<u16>, String> {
+    let reading = args
+        .iter()
+        .flat_map(|arg| arg.split_whitespace())
+        .map(|s| {
+            s.parse::<Syllable>()
+                .ok()
+                .and_then(|s| s.code())
+                .ok_or_else(|| format!("not a Zhuyin syllable: {s}"))
+        })
+        .collect::<Result<Vec<u16>, String>>()?;
+    if reading.is_empty() {
+        return Err("the reading is empty".to_owned());
+    }
+    Ok(reading)
+}

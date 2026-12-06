@@ -10,6 +10,9 @@
 //! composition with `Engine::flush`. "Document" simulates the application: committed text
 //! plus the keys the engine let through.
 
+use std::sync::{Arc, OnceLock};
+
+use te_core::dict::{Builder, Dictionary};
 use te_core::{CapsLockCase, Engine, Key, KeyEvent, Modifiers, ShiftSide};
 
 struct Case {
@@ -20,8 +23,8 @@ struct Case {
 
 #[rustfmt::skip]
 const CASES: &[Case] = &[
-    // Unfinished readings show the keys as typed; a tone completes the reading
-    // (skeleton: completed readings are shown and committed as Zhuyin)
+    // Unfinished readings show the keys as typed; a tone completes the reading. Without a
+    // dictionary, completed readings are shown and committed as Zhuyin
     Case { keys: "5k", document: "", preedit: "5k" },
     Case { keys: "5k4", document: "", preedit: "ㄓㄜˋ" },
     Case { keys: "5k{enter}", document: "5k", preedit: "" },
@@ -104,6 +107,34 @@ const LOWERCASE_CAPS_LOCK_CASES: &[Case] = &[
     Case { keys: "{caps}{S-A}b", document: "Ab", preedit: "" },
     Case { keys: "su3{caps}{S-A}b", document: "", preedit: "ㄋㄧˇAb" },
     Case { keys: "{caps}{shift}{caps}su3", document: "su3", preedit: "" },
+];
+
+/// With a dictionary, completed readings show and commit as the best conversion
+/// (docs/adr/0011-dictionary-format-and-conversion.md) of `tests/fixtures/mini-dict.tsv`.
+#[rustfmt::skip]
+const DICTIONARY_CASES: &[Case] = &[
+    Case { keys: "5k4", document: "", preedit: "這" },
+    Case { keys: "5k3", document: "", preedit: "者" },
+    Case { keys: "5k4ek7", document: "", preedit: "這個" },
+    Case { keys: "gj ", document: "", preedit: "書" },
+    // A longer word beats the characters that make it up, but only where it fits
+    Case { keys: "gj bj4", document: "", preedit: "輸入" },
+    Case { keys: "gj bj4z83", document: "", preedit: "輸入法" },
+    Case { keys: "gj bj4z83{enter}", document: "輸入法", preedit: "" },
+    Case { keys: "su3cl3{enter}", document: "你好", preedit: "" },
+    // Unfinished keys stay as typed after the converted text
+    Case { keys: "gj bj", document: "", preedit: "書bj" },
+    // Backspace removes the last syllable and the rest is converted again
+    Case { keys: "gj bj4{bs}", document: "", preedit: "書" },
+    // A reading the dictionary does not know stays Zhuyin
+    Case { keys: "5j/ ", document: "", preedit: "ㄓㄨㄥ" },
+    Case { keys: "su35j/ ", document: "", preedit: "你ㄓㄨㄥ" },
+    // English splits the conversion
+    Case { keys: "gj {shift}ok{shift}bj4", document: "", preedit: "書ok入" },
+    // Committing before a key the application receives, and focus leaving, commit the
+    // conversion
+    Case { keys: "su3[", document: "你[", preedit: "" },
+    Case { keys: "gj bj4{blur}", document: "輸入", preedit: "" },
 ];
 
 /// Keys → Zhuyin reading of the unfinished keys (the hint shown beside the preedit).
@@ -291,6 +322,26 @@ fn golden_lowercase_caps_lock() {
     check(LOWERCASE_CAPS_LOCK_CASES, lowercase_caps_lock_engine);
 }
 
+fn dictionary_engine() -> Engine {
+    static DICTIONARY: OnceLock<Arc<Dictionary>> = OnceLock::new();
+    let dictionary = DICTIONARY.get_or_init(|| {
+        let mut builder = Builder::new();
+        builder
+            .add_source(include_str!("fixtures/mini-dict.tsv"))
+            .expect("fixture parses");
+        let bytes = builder.build().expect("fixture builds");
+        Arc::new(Dictionary::from_bytes(bytes).expect("fixture loads"))
+    });
+    let mut engine = Engine::new();
+    engine.set_dictionary(Some(Arc::clone(dictionary)));
+    engine
+}
+
+#[test]
+fn golden_dictionary_conversion() {
+    check(DICTIONARY_CASES, dictionary_engine);
+}
+
 #[test]
 fn golden_readings() {
     for &(keys, reading) in READINGS {
@@ -321,4 +372,5 @@ fn check_focus_out(cases: &[Case], new_engine: fn() -> Engine) {
 fn focus_out_commits_what_is_shown() {
     check_focus_out(CASES, Engine::new);
     check_focus_out(LOWERCASE_CAPS_LOCK_CASES, lowercase_caps_lock_engine);
+    check_focus_out(DICTIONARY_CASES, dictionary_engine);
 }

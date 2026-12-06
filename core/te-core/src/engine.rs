@@ -1,3 +1,7 @@
+use std::sync::Arc;
+
+use crate::convert::convert;
+use crate::dict::Dictionary;
 use crate::key::{Key, KeyEvent, Modifiers, ShiftSide};
 use crate::log_target;
 use crate::zhuyin::{self, Syllable, Symbol, Tone};
@@ -82,12 +86,14 @@ enum Segment {
 /// typed (`5k`), because they may still turn out to be English; their Zhuyin reading
 /// (`ㄓㄜ`) is exposed separately for a hint popup. A tone key completes the reading.
 ///
-/// Skeleton stage: a completed reading is shown and committed as Zhuyin; dictionary
-/// conversion, candidates and Zhuyin/English detection come next (docs/planning/roadmap.md).
+/// Completed readings in a row convert to text through the attached [`Dictionary`] and are
+/// shown and committed that way; without one they stay Zhuyin. Candidates and Zhuyin/English
+/// detection come next (docs/planning/roadmap.md).
 #[derive(Debug, Clone, Default)]
 pub struct Engine {
     mode: Mode,
     settings: Settings,
+    dictionary: Option<Arc<Dictionary>>,
     /// Shift pressed on its own so far, and when.
     pending_shift: Option<(ShiftSide, u32)>,
     segments: Vec<Segment>,
@@ -129,20 +135,49 @@ impl Engine {
         self.settings.caps_lock_case = case;
     }
 
+    /// Attaches the dictionary completed readings convert with; `None` shows them as Zhuyin.
+    /// Engines can share one dictionary.
+    pub fn set_dictionary(&mut self, dictionary: Option<Arc<Dictionary>>) {
+        self.dictionary = dictionary;
+    }
+
     pub fn is_composing(&self) -> bool {
         !self.keys.is_empty() || !self.segments.is_empty()
     }
 
     pub fn preedit(&self) -> String {
         let mut text = String::new();
+        let mut run = Vec::new();
         for segment in &self.segments {
             match segment {
-                Segment::Zhuyin(syllable) => text.push_str(&syllable.to_string()),
-                Segment::Latin(latin) => text.push_str(latin),
+                Segment::Zhuyin(syllable) => run.push(syllable),
+                Segment::Latin(latin) => {
+                    self.render_zhuyin(&run, &mut text);
+                    run.clear();
+                    text.push_str(latin);
+                }
             }
         }
+        self.render_zhuyin(&run, &mut text);
         text.push_str(&self.keys);
         text
+    }
+
+    /// Completed readings next to each other convert together, so words can span them.
+    fn render_zhuyin(&self, run: &[&Syllable], text: &mut String) {
+        let codes: Option<Vec<u16>> = run.iter().map(|s| s.code()).collect();
+        match (&self.dictionary, codes) {
+            (Some(dictionary), Some(codes)) => {
+                for phrase in convert(dictionary, &codes) {
+                    text.push_str(&phrase.text);
+                }
+            }
+            _ => {
+                for syllable in run {
+                    text.push_str(&syllable.to_string());
+                }
+            }
+        }
     }
 
     /// Zhuyin reading of the unfinished keys at the end of the preedit; empty when none.
@@ -223,18 +258,28 @@ impl Engine {
                 true
             }
             (Key::Shift(side), true) => {
-                if let Some((pending, pressed)) = self.pending_shift.take()
-                    && pending == side
-                    && !shortcut
-                    && self.settings.shift_toggle.accepts(side)
-                    && self.is_tap(pressed, event.time_ms)
-                {
+                let armed = self.pending_shift.take();
+                let tap = armed.is_some_and(|(pending, pressed)| {
+                    pending == side
+                        && !shortcut
+                        && self.settings.shift_toggle.accepts(side)
+                        && self.is_tap(pressed, event.time_ms)
+                });
+                if tap {
                     self.toggle_mode();
+                } else {
+                    log::debug!(
+                        target: log_target::ENGINE,
+                        "shift release kept the mode armed={} shortcut={shortcut}",
+                        armed.is_some()
+                    );
                 }
                 true
             }
             (_, false) => {
-                self.pending_shift = None;
+                if self.pending_shift.take().is_some() {
+                    log::debug!(target: log_target::ENGINE, "lone shift cancelled by a key");
+                }
                 false
             }
             (_, true) => false,

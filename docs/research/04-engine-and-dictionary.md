@@ -18,6 +18,8 @@
    - vChewing 的詞頻資料經 NAER 授權 **僅限非商業用途**，不可使用。
    - libchewing-data、McBopomofo 的資料檔目前**找不到明確授權聲明**，不可直接複製。
    - 較可用的基礎：CNS11643 全字庫（data.gov.tw 上可擇一選 OGDv1 或 OFL-1.1）、OpenCC（Apache-2.0，但字典資料授權未明）、英文詞表（SCOWL / ESDB 宣稱 MIT-like，需看 Copyright 檔）。
+
+> 補註（2026-12-06）：[研究 11](11-dictionary-sources.md) 補查後，本點三項授權的說法已更新：小麥注音的資料檔授權是 MIT（`Source/Data/` 沒有另外的授權聲明），剩下的是詞頻語料與部分詞表的來源風險；libchewing-data 的 `tsi.csv` 檔頭寫 LGPL-2.1-or-later，仍不可用；OpenCC 的 `TWPhrases.txt` 檔頭寫 Apache-2.0。原文不改，決定見 [ADR-0010](../adr/0010-m2-dictionary-sources.md)。
 4. **建議的詞庫策略**：自建詞庫與詞頻，來源以授權清楚者為主（例如全字庫屬性、自行標註或取得明確授權的語料），並在發布前逐項留下來源與授權紀錄（建議放在 `docs/` 下的資料來源清單）。
 
 **建議的核心技術路線**：Rust core + 內部狀態機（composition buffer / candidate list / commit）+ C ABI，Swift 與 C/C++ 皆為薄包裝層。
@@ -71,6 +73,8 @@
 | Google Books Ngram | CC BY 3.0 Unported（AWS Open Data registry、MIT Libraries 記錄）【已驗證】；Google 另有 "acknowledgement appreciated" 說明【已驗證】 | 是 | 是 | 通常可（CC BY 3.0 允許商用，須標示）【推論】 | 以英文為主；中文資料不在 wordfreq 的 Google Books 部分（見上）。 |
 | SCOWL（en-wl/wordlist；已更名為 ESDB） | 宣稱「源自多來源的 BSD 相容授權，整體為 MIT-like」【已驗證，抓取摘要】；Copyright 檔未抓到 | 需看 Copyright 檔 | 需看 Copyright 檔 | 「MIT-like」通常可 | 英文詞表首選候選；發布前需讀 Copyright 檔確認各子來源。 |
 | 通用規範漢字表（教育部） | 政府公告；授權未確認 | 未確認 | 未確認 | 未確認 | 字表本身多為事實性資料，但讀音與排序的派生需再查。 |
+
+> 補註（2026-12-06）：[研究 11](11-dictionary-sources.md) 對本表三列的更新如下。（1）libchewing-data 列：`dict/chewing/tsi.csv` 檔頭有 `dc:license` 寫 LGPL-2.1-or-later，repo 根目錄仍沒有 LICENSE 檔、已封存；授權不再是「未確認」，但仍不可用。（2）McBopomofo 資料檔列：repo 根目錄只有一份 MIT 的 `LICENSE.txt`，資料實際在 `Source/Data/`、沒有另外的授權聲明，授權本身是 MIT；剩下的是詞頻語料與部分詞表的來源風險。（3）OpenCC 列：`data/dictionary/TWPhrases.txt` 檔頭寫 `License: Apache-2.0`，字典授權不再是「未明」；但它是用語轉換對照，沒有注音與詞頻。表格原文不改，決定見 [ADR-0010](../adr/0010-m2-dictionary-sources.md)。
 
 ---
 

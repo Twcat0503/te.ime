@@ -1,12 +1,14 @@
 # 資料來源登記表
 
-依 [ADR-0004](adr/0004-license-clean-data.md)：任何詞庫、語言模型、字表、英文詞表在進入 `data/` 之前，必須先在這裡登記並審過。依據研究 [04](research/04-engine-and-dictionary.md)；本表不是法律意見。
+依 [ADR-0004](adr/0004-license-clean-data.md)：任何詞庫、語言模型、字表、英文詞表在進入 `data/` 之前，必須先在這裡登記並審過。依據研究 [04](research/04-engine-and-dictionary.md)；M2 詞庫來源的查證見研究 [11](research/11-dictionary-sources.md)，採用方案見 [ADR-0010](adr/0010-m2-dictionary-sources.md)。本表不是法律意見。
 
 ## 已採用
 
-尚無（M2 開始建立詞庫時填寫）。
+| 來源 | 版本／取得日期 | 授權（SPDX） | 可再散布 | 可修改 | 可商用 | 標示義務 | 用途 | 處理方式 | 審查人／日期 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| McBopomofo `Source/Data/BPMFBase.txt`、`BPMFMappings.txt`、`phrase.occ` | commit `d2ab27f4cb637307ec19cb0ac0ec04c8869f5439`（2026-12-05）；檔案大小 720,858／5,079,997／1,787,685 位元組；尚未取得 | MIT | 是 | 是 | 是 | 保留版權聲明（Copyright (c) 2011-2026 Mengjuei Hsieh et al.）與 MIT 全文 | 字級讀音、詞表、詞讀音、初始詞頻 | 轉成 `te-dict` 的來源格式再建成唯讀二進位詞庫（[ADR-0011](adr/0011-dictionary-format-and-conversion.md)）；尚未放進 repo，放入時一併更新 `NOTICE`；殘留風險見 ADR-0010 | 維護者／2026-12-06 |
 
-欄位：來源｜版本／取得日期｜授權（SPDX）｜可再散布｜可修改｜可商用｜標示義務｜用途｜處理方式｜審查人／日期
+`bpmfvs-*.txt`、`heterophony*.list` 等小麥注音的其他檔案不在本列，仍依下方禁止表或另外審查。
 
 專案程式碼為 Apache-2.0（[ADR-0007](adr/0007-project-license-apache-2.md)）；資料的標示義務寫進根目錄 `NOTICE`。
 
@@ -14,23 +16,30 @@
 
 | 來源 | 授權 | 備註 |
 | --- | --- | --- |
-| CNS11643 中文標準交換碼全字庫 | 政府資料開放授權條款第 1 版（OGDL-Taiwan-1.0）或 OFL-1.1 擇一 | 可商用、可改作；需依附件格式標示提供機關、年份、名稱、版本 |
-| LibTaBE | BSD-3-Clause | 保留版權聲明；只取 BSD 部分 |
+| CNS11643 中文標準交換碼全字庫 | 政府資料開放授權條款第 1 版（OGDL-Taiwan-1.0）或 OFL-1.1 擇一 | 可商用、可改作；需依附件格式標示提供機關、年份、名稱、版本；ADR-0010 決策 3 採用 `Properties.zip` 的 `CNS_phonetic.txt` 與 `MapingTables.zip` 的 Unicode 對照（研究 11，2026-12-06 檢查）：讀音是聯集（台灣審音、又讀、變調都列，沒有主讀音），只用來校對與補小麥注音沒有的字；對到私用區（第 15 字面）的字碼排除；資料進 repo 時移到「已採用」 |
+| LibTaBE | BSD-3-Clause | 保留版權聲明；只取 BSD 部分；詞表與頻率的上游來源授權未查，只當交叉比對（研究 11） |
 | SCOWL／ESDB 英文詞表 | 宣稱 MIT-like | 需讀完整 Copyright 檔，逐一確認子來源 |
 | Google Books Ngram（英文） | CC BY 3.0 | 需標示；只用英文部分 |
-| Wikipedia 語料 | CC BY-SA 4.0 | 衍生詞頻也必須 CC BY-SA，需有意識決定 |
+| Wikipedia 語料 | CC BY-SA 4.0 | 衍生詞頻也必須 CC BY-SA，需有意識決定；列為詞頻重算的選項（ADR-0010） |
 | wordfreq 資料 | CC BY-SA 4.0 | 同上 |
-| OpenCC 字典 | 程式碼 Apache-2.0；字典授權未明 | 先確認字典授權 |
+| OpenCC 字典 | Apache-2.0（字典檔頭標示） | 台灣用語轉換對照，沒有注音與詞頻；只當語料正規化工具（研究 11） |
+| Unicode Unihan（`kMandarin`） | Unicode-3.0 | 只有漢語拼音、偏大陸審音，只當字音交叉比對 |
+| 政府公開文字（法規、公文、新聞稿） | 不受著作權保護（著作權法第 9 條） | 詞頻重算的首選語料；各網站服務條款另行確認 |
+| 教育部國語一字多音審訂表 | 未查到 | 授權不明，需書面詢問教育部 |
 
 ## 禁止使用
 
 | 來源 | 原因 |
 | --- | --- |
 | 教育部《重編國語辭典修訂本》及其衍生詞表 | CC BY-ND 3.0 TW（禁止改作） |
-| 教育部《國語辭典簡編本》 | 授權未確認，比照修訂本處理 |
+| 教育部《國語辭典簡編本》 | CC BY-ND 3.0 TW（教育部頁面明載，研究 11；《國語小字典》《成語典》亦同） |
 | 萌典（moedict）資料 | 授權未確認，且源自教育部辭典 |
 | vChewing 詞頻資料 | 經 NAER 授權僅限非商業用途 |
-| libchewing-data（tsi／word） | 已封存、無授權聲明，且含 ND 與未標授權來源 |
-| McBopomofo 資料檔 | 授權未確認（程式碼為 MIT，資料另計） |
+| libchewing-data（tsi／word） | 已封存；檔頭宣告 LGPL-2.1-or-later（研究 11），且含 ND 與未標授權來源 |
+| 中研院平衡語料庫詞頻、中文詞彙網路、廣義知網 | 限非營利學術研究，衍生詞頻不得用於商業產品 |
+| bpmfvs `phonetic/` 讀音表、小麥注音的 `bpmfvs-*.txt` | 讀音表授權未明，來源含《重編國語辭典》 |
+| 小麥注音的 `heterophony1/2/3.list` | 來源未確認（ADR-0010 決策 2） |
+| Rime `rime-essay` | LGPL-3.0，且參考萌典與新酷音 |
+| jieba 詞典檔 | 無資料授權，來源含未授權語料 |
 
 解除禁止需取得權利人書面同意或可查證的授權變更，並另開 ADR。

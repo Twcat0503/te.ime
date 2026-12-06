@@ -1,0 +1,19 @@
+# Hand-written dictionary for the golden tests: a few everyday words with made-up counts.
+# Not taken from any dictionary or corpus (docs/data-sources.md).
+# word	reading	count
+這	ㄓㄜˋ	100
+者	ㄓㄜˇ	50
+個	ㄍㄜ˙	80
+哥	ㄍㄜ	30
+這個	ㄓㄜˋ ㄍㄜ˙	60
+書	ㄕㄨ	60
+輸	ㄕㄨ	20
+入	ㄖㄨˋ	30
+如	ㄖㄨˊ	40
+輸入	ㄕㄨ ㄖㄨˋ	40
+法	ㄈㄚˇ	50
+發	ㄈㄚ	45
+輸入法	ㄕㄨ ㄖㄨˋ ㄈㄚˇ	30
+你	ㄋㄧˇ	90
+好	ㄏㄠˇ	70
+你好	ㄋㄧˇ ㄏㄠˇ	50
