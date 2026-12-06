@@ -1,6 +1,6 @@
 //! Small popups next to the text: the zhuyin reading while a syllable is typed (the blue box
-//! of ADR-0003) and a short notice when the mode changes. They never take focus or clicks, so
-//! typing stays in the application.
+//! of ADR-0003), the list of candidates, and a short notice when the mode changes. They never
+//! take focus or clicks, so typing stays in the application.
 //!
 //! The windows are created in the application's thread and DPI context: the positions TSF
 //! reports are in that context, and declaring a different DPI awareness from inside someone
@@ -14,12 +14,13 @@ use windows::Win32::Foundation::{
     COLORREF, ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_WINDOW, COLOR_WINDOWTEXT,
-    ClientToScreen, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_PITCH, DT_CALCRECT,
-    DT_CENTER, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, EndPaint,
-    FF_DONTCARE, FW_NORMAL, FillRect, GetDC, GetMonitorInfoW, GetSysColor, HDC, HFONT,
-    InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, OUT_DEFAULT_PRECIS,
-    PAINTSTRUCT, ReleaseDC, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT,
+    COLOR_WINDOW, COLOR_WINDOWTEXT, ClientToScreen, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET,
+    DEFAULT_PITCH, DRAW_TEXT_FORMAT, DT_CALCRECT, DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_RIGHT,
+    DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, EndPaint, FF_DONTCARE, FW_NORMAL, FillRect,
+    GetDC, GetMonitorInfoW, GetSysColor, HDC, HFONT, InvalidateRect, MONITOR_DEFAULTTONEAREST,
+    MONITORINFO, MonitorFromRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, SelectObject,
+    SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW, NotifyWinEvent};
@@ -29,12 +30,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, CS_DROPSHADOW, CreateWindowExW, DefWindowProcW, DestroyWindow,
     EVENT_OBJECT_IME_CHANGE, EVENT_OBJECT_IME_HIDE, EVENT_OBJECT_IME_SHOW, GUITHREADINFO,
     GWLP_USERDATA, GetClientRect, GetCursorPos, GetGUIThreadInfo, GetWindowLongPtrW, GetWindowRect,
-    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, HTTRANSPARENT, HWND_TOPMOST,
-    IsWindow, IsWindowVisible, KillTimer, MA_NOACTIVATE, OBJID_CLIENT, PostMessageW,
-    RegisterClassExW, SPI_GETHIGHCONTRAST, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
-    ShowWindow, SystemParametersInfoW, WM_CLOSE, WM_MOUSEACTIVATE, WM_NCHITTEST, WM_PAINT,
-    WM_TIMER, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    GetWindowThreadProcessId, HTTRANSPARENT, HWND_TOPMOST, IsWindow, IsWindowVisible, KillTimer,
+    MA_NOACTIVATE, OBJID_CLIENT, PostMessageW, RegisterClassExW, SPI_GETHIGHCONTRAST, SW_HIDE,
+    SWP_NOACTIVATE, SWP_SHOWWINDOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetTimer,
+    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW, WM_CLOSE,
+    WM_MOUSEACTIVATE, WM_NCDESTROY, WM_NCHITTEST, WM_PAINT, WM_TIMER, WNDCLASSEXW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -110,10 +111,139 @@ pub enum Placement {
     Above,
 }
 
+/// The open page of the candidate list, copied out of the engine so no borrow of it is held
+/// while the popup is drawn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CandidateView {
+    pub texts: Vec<String>,
+    pub highlighted: usize,
+    pub page: usize,
+    pub page_count: usize,
+}
+
+/// A candidate row: the digit key that chooses it, then the text.
+fn row_label(index: usize, text: &str) -> String {
+    format!("{}. {text}", index + 1)
+}
+
+/// The page counter below a list of several pages.
+fn footer_text(page: usize, page_count: usize) -> Option<String> {
+    (page_count > 1).then(|| format!("{}/{page_count}", page + 1))
+}
+
+/// What a screen reader gets as the popup's name: the rows in order.
+fn accessible_name(view: &CandidateView) -> String {
+    view.texts
+        .iter()
+        .enumerate()
+        .map(|(index, text)| row_label(index, text))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn units(text: &str) -> Vec<u16> {
+    text.encode_utf16().collect()
+}
+
+/// What a popup draws. It is kept in the window's user data so `WM_PAINT` needs nothing from
+/// the caller.
+struct Content {
+    points: i32,
+    body: Body,
+}
+
+enum Body {
+    Line(Vec<u16>),
+    List(List),
+}
+
+struct List {
+    rows: Vec<Vec<u16>>,
+    highlighted: usize,
+    footer: Option<Vec<u16>>,
+}
+
+impl List {
+    /// `None` for a page without candidates: there is nothing to list.
+    fn new(view: &CandidateView) -> Option<Self> {
+        if view.texts.is_empty() {
+            return None;
+        }
+        Some(Self {
+            rows: view
+                .texts
+                .iter()
+                .enumerate()
+                .map(|(index, text)| units(&row_label(index, text)))
+                .collect(),
+            highlighted: view.highlighted,
+            footer: footer_text(view.page, view.page_count).map(|text| units(&text)),
+        })
+    }
+
+    fn lines(&self) -> impl Iterator<Item = &[u16]> {
+        self.rows
+            .iter()
+            .map(Vec::as_slice)
+            .chain(self.footer.as_deref())
+    }
+
+    fn line_count(&self) -> usize {
+        self.rows.len() + usize::from(self.footer.is_some())
+    }
+}
+
+/// Pixel sizes of a candidate list at one DPI, apart from the measured text. Every line, the
+/// footer included, takes one row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Frame {
+    border: i32,
+    pad_x: i32,
+    row_height: i32,
+}
+
+impl Frame {
+    fn new(dpi: u32, text_height: i32) -> Self {
+        Self {
+            border: scale(1, dpi),
+            pad_x: scale(8, dpi),
+            row_height: text_height + scale(4, dpi),
+        }
+    }
+
+    fn window_size(&self, text_width: i32, lines: usize) -> (i32, i32) {
+        (
+            text_width + 2 * self.pad_x + 2 * self.border,
+            lines as i32 * self.row_height + 2 * self.border,
+        )
+    }
+
+    /// Row `index` of a window whose client area is `client`; the highlight fills all of it.
+    fn row(&self, index: usize, client: &RECT) -> RECT {
+        let top = client.top + self.border + index as i32 * self.row_height;
+        RECT {
+            left: client.left + self.border,
+            top,
+            right: client.right - self.border,
+            bottom: top + self.row_height,
+        }
+    }
+
+    fn text_area(&self, row: RECT) -> RECT {
+        RECT {
+            left: row.left + self.pad_x,
+            right: row.right - self.pad_x,
+            ..row
+        }
+    }
+}
+
 struct Palette {
     background: COLORREF,
     text: COLORREF,
     border: COLORREF,
+    highlight: COLORREF,
+    highlight_text: COLORREF,
 }
 
 fn high_contrast() -> bool {
@@ -134,30 +264,37 @@ fn high_contrast() -> bool {
 }
 
 /// High contrast uses the user's colours; otherwise the popup follows the app theme with a
-/// blue frame like the ASUS reading box.
+/// blue frame like the ASUS reading box, and the highlighted candidate is filled with it.
 fn palette() -> Palette {
     if high_contrast() {
         // SAFETY: GetSysColor has no preconditions.
-        let (background, text) =
-            unsafe { (GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_WINDOWTEXT)) };
+        let (background, text, highlight, highlight_text) = unsafe {
+            (
+                GetSysColor(COLOR_WINDOW),
+                GetSysColor(COLOR_WINDOWTEXT),
+                GetSysColor(COLOR_HIGHLIGHT),
+                GetSysColor(COLOR_HIGHLIGHTTEXT),
+            )
+        };
         return Palette {
             background: COLORREF(background),
             text: COLORREF(text),
             border: COLORREF(text),
+            highlight: COLORREF(highlight),
+            highlight_text: COLORREF(highlight_text),
         };
     }
-    if icon::apps_are_dark() {
-        Palette {
-            background: COLORREF(0x002B_2B2B),
-            text: COLORREF(0x00FF_FFFF),
-            border: COLORREF(0x00FF_C24C),
-        }
+    let (background, text, accent) = if icon::apps_are_dark() {
+        (0x002B_2B2B, 0x00FF_FFFF, 0x00FF_C24C)
     } else {
-        Palette {
-            background: COLORREF(0x00FF_FFFF),
-            text: COLORREF(0x001A_1A1A),
-            border: COLORREF(0x00C0_6700),
-        }
+        (0x00FF_FFFF, 0x001A_1A1A, 0x00C0_6700)
+    };
+    Palette {
+        background: COLORREF(background),
+        text: COLORREF(text),
+        border: COLORREF(accent),
+        highlight: COLORREF(accent),
+        highlight_text: COLORREF(background),
     }
 }
 
@@ -195,53 +332,170 @@ fn create_font(points: i32, dpi: u32) -> HFONT {
     }
 }
 
-/// Draws or measures `text` in the popup font of `window`.
-fn draw_text(dc: HDC, window: HWND, text: &mut [u16], rect: &mut RECT, measure: bool) {
-    // SAFETY: GWLP_USERDATA of our own windows holds the font size set at creation.
-    let points = unsafe { GetWindowLongPtrW(window, GWLP_USERDATA) } as i32;
-    let font = create_font(points.max(1), window_dpi(window));
-    let format = DT_SINGLELINE
-        | DT_NOPREFIX
-        | if measure {
-            DT_CALCRECT
-        } else {
-            DT_CENTER | DT_VCENTER
-        };
-    // SAFETY: the font is selected out and deleted before returning.
+/// Runs `body` with the popup font selected into `dc`.
+fn with_font<T>(dc: HDC, points: i32, dpi: u32, body: impl FnOnce() -> T) -> T {
+    let font = create_font(points.max(1), dpi);
+    // SAFETY: the font is selected out and deleted below, before it can be used again.
+    let old = unsafe { SelectObject(dc, font.into()) };
+    let result = body();
+    // SAFETY: restores what was selected before and deletes the font created above.
     unsafe {
-        let old = SelectObject(dc, font.into());
-        DrawTextW(dc, text, rect, format);
         SelectObject(dc, old);
         let _ = DeleteObject(font.into());
+    }
+    result
+}
+
+/// Draws `text` in `rect`, or measures it with `DT_CALCRECT`, in the font selected into `dc`.
+fn draw(dc: HDC, text: &[u16], rect: &mut RECT, format: DRAW_TEXT_FORMAT) {
+    // DrawTextW takes a mutable buffer because some flags edit the text.
+    let mut buffer = text.to_vec();
+    // SAFETY: the buffer and the rectangle are live locals.
+    unsafe { DrawTextW(dc, &mut buffer, rect, DT_SINGLELINE | DT_NOPREFIX | format) };
+}
+
+fn text_size(dc: HDC, text: &[u16]) -> (i32, i32) {
+    let mut rect = RECT::default();
+    draw(dc, text, &mut rect, DT_CALCRECT);
+    (rect.right - rect.left, rect.bottom - rect.top)
+}
+
+/// Frame and window size of `list`, measured in the font selected into `dc`.
+fn list_layout(dc: HDC, list: &List, dpi: u32) -> (Frame, i32, i32) {
+    let (mut text_width, mut text_height) = (0, 0);
+    for line in list.lines() {
+        let (width, height) = text_size(dc, line);
+        text_width = text_width.max(width);
+        text_height = text_height.max(height);
+    }
+    let frame = Frame::new(dpi, text_height);
+    let (width, height) = frame.window_size(text_width, list.line_count());
+    (frame, width, height)
+}
+
+/// Window size that fits `content`.
+fn measure(window: HWND, content: &Content, dpi: u32) -> (i32, i32) {
+    // SAFETY: the DC is released below.
+    let dc = unsafe { GetDC(Some(window)) };
+    let size = with_font(dc, content.points, dpi, || match &content.body {
+        Body::Line(text) => {
+            let (width, height) = text_size(dc, text);
+            (width + scale(16, dpi), height + scale(8, dpi))
+        }
+        Body::List(list) => {
+            let (_, width, height) = list_layout(dc, list, dpi);
+            (width, height)
+        }
+    });
+    // SAFETY: releases the DC acquired above.
+    unsafe { ReleaseDC(Some(window), dc) };
+    size
+}
+
+fn fill(dc: HDC, rect: &RECT, color: COLORREF) {
+    // SAFETY: plain GDI calls; the brush is deleted after use.
+    unsafe {
+        let brush = CreateSolidBrush(color);
+        FillRect(dc, rect, brush);
+        let _ = DeleteObject(brush.into());
+    }
+}
+
+fn paint_list(dc: HDC, client: &RECT, list: &List, colors: &Palette, dpi: u32) {
+    let (frame, ..) = list_layout(dc, list, dpi);
+    for (index, line) in list.rows.iter().enumerate() {
+        let row = frame.row(index, client);
+        let chosen = index == list.highlighted;
+        if chosen {
+            fill(dc, &row, colors.highlight);
+        }
+        // SAFETY: plain GDI call on the paint DC.
+        unsafe {
+            SetTextColor(
+                dc,
+                if chosen {
+                    colors.highlight_text
+                } else {
+                    colors.text
+                },
+            )
+        };
+        draw(dc, line, &mut frame.text_area(row), DT_LEFT | DT_VCENTER);
+    }
+    if let Some(footer) = &list.footer {
+        let row = frame.row(list.rows.len(), client);
+        // SAFETY: plain GDI call on the paint DC.
+        unsafe { SetTextColor(dc, colors.text) };
+        draw(dc, footer, &mut frame.text_area(row), DT_RIGHT | DT_VCENTER);
+    }
+}
+
+/// Runs `body` on the content of `window`, if it has any. `body` must not replace it.
+fn with_content<T>(window: HWND, body: impl FnOnce(&Content) -> T) -> Option<T> {
+    // SAFETY: GWLP_USERDATA of our own windows is 0 or the box leaked in `Hint::ensure`.
+    let content = unsafe { GetWindowLongPtrW(window, GWLP_USERDATA) } as *const Content;
+    // SAFETY: the box lives until WM_NCDESTROY and is only touched from the window's thread;
+    // the reference ends with `body`, which cannot reach `set_content`.
+    unsafe { content.as_ref() }.map(body)
+}
+
+fn set_content(window: HWND, content: Content) {
+    // SAFETY: GWLP_USERDATA of our own windows is 0 or the box leaked in `Hint::ensure`.
+    let slot = unsafe { GetWindowLongPtrW(window, GWLP_USERDATA) } as *mut Content;
+    // SAFETY: called from the window's thread outside of painting, so no reference to the
+    // old content is alive while it is replaced; dropping it calls nothing back.
+    if let Some(slot) = unsafe { slot.as_mut() } {
+        *slot = content;
+    }
+}
+
+fn release_content(window: HWND) {
+    // SAFETY: clearing the slot first makes sure the box leaked in `Hint::ensure` is freed
+    // once; nothing reads it after WM_NCDESTROY.
+    let content = unsafe { SetWindowLongPtrW(window, GWLP_USERDATA, 0) } as *mut Content;
+    if !content.is_null() {
+        // SAFETY: the pointer came from `Box::into_raw` and was just taken out of the slot.
+        drop(unsafe { Box::from_raw(content) });
     }
 }
 
 fn paint(window: HWND) {
     let mut paint = PAINTSTRUCT::default();
-    let mut rect = RECT::default();
+    let mut client = RECT::default();
     let colors = palette();
-    let border = scale(1, window_dpi(window));
-    // SAFETY: standard WM_PAINT handling on our own window; brushes are deleted after use.
-    unsafe {
-        let mut text = vec![0u16; GetWindowTextLengthW(window).max(0) as usize + 1];
-        let len = GetWindowTextW(window, &mut text).max(0) as usize;
+    let dpi = window_dpi(window);
+    let border = scale(1, dpi);
+    // SAFETY: standard WM_PAINT handling on our own window; EndPaint closes what BeginPaint
+    // opened.
+    let dc = unsafe {
         let dc = BeginPaint(window, &mut paint);
-        let _ = GetClientRect(window, &mut rect);
-        let frame = CreateSolidBrush(colors.border);
-        FillRect(dc, &rect, frame);
-        let _ = DeleteObject(frame.into());
-        let mut inner = RECT {
-            left: rect.left + border,
-            top: rect.top + border,
-            right: rect.right - border,
-            bottom: rect.bottom - border,
-        };
-        let fill = CreateSolidBrush(colors.background);
-        FillRect(dc, &inner, fill);
-        let _ = DeleteObject(fill.into());
+        let _ = GetClientRect(window, &mut client);
+        dc
+    };
+    fill(dc, &client, colors.border);
+    let inner = RECT {
+        left: client.left + border,
+        top: client.top + border,
+        right: client.right - border,
+        bottom: client.bottom - border,
+    };
+    fill(dc, &inner, colors.background);
+    // SAFETY: plain GDI calls on the paint DC.
+    unsafe {
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, colors.text);
-        draw_text(dc, window, &mut text[..len], &mut inner, false);
+    }
+    with_content(window, |content| {
+        with_font(dc, content.points, dpi, || match &content.body {
+            Body::Line(text) => {
+                let mut area = inner;
+                draw(dc, text, &mut area, DT_CENTER | DT_VCENTER);
+            }
+            Body::List(list) => paint_list(dc, &client, list, &colors, dpi),
+        });
+    });
+    // SAFETY: closes the paint started above.
+    unsafe {
         let _ = EndPaint(window, &paint);
     }
 }
@@ -279,6 +533,10 @@ unsafe extern "system" fn window_proc(
         WM_TIMER if wparam.0 == HIDE_TIMER => {
             hide_window(window);
             Some(LRESULT(0))
+        }
+        WM_NCDESTROY => {
+            release_content(window);
+            None
         }
         _ => None,
     }));
@@ -325,6 +583,7 @@ pub struct Hint {
 }
 
 impl Hint {
+    /// `points` is the font size of the text shown with [`Hint::show`].
     pub fn new(points: i32) -> Self {
         Self {
             window: Cell::new(HWND::default()),
@@ -376,8 +635,12 @@ impl Hint {
             )
         }
         .ok()?;
-        // SAFETY: stores the font size in our own window's user data.
-        unsafe { SetWindowLongPtrW(window, GWLP_USERDATA, self.points as _) };
+        let empty = Box::new(Content {
+            points: self.points,
+            body: Body::Line(Vec::new()),
+        });
+        // SAFETY: stores the content in our own window's user data; WM_NCDESTROY frees it.
+        unsafe { SetWindowLongPtrW(window, GWLP_USERDATA, Box::into_raw(empty) as _) };
         self.window.set(window);
         self.owner.set(owner);
         Some(window)
@@ -391,6 +654,34 @@ impl Hint {
 
     /// Shows `text` next to `anchor`; with no anchor a visible popup keeps its place.
     pub fn show(&self, text: &str, anchor: Option<Anchor>, placement: Placement) {
+        let content = Content {
+            points: self.points,
+            body: Body::Line(units(text)),
+        };
+        self.present(content, text, anchor, placement);
+    }
+
+    /// Shows a page of candidates in a font of `points`, next to `anchor`.
+    pub fn show_candidates(
+        &self,
+        view: &CandidateView,
+        points: i32,
+        anchor: Option<Anchor>,
+        placement: Placement,
+    ) {
+        let Some(list) = List::new(view) else {
+            self.hide();
+            return;
+        };
+        let content = Content {
+            points,
+            body: Body::List(list),
+        };
+        self.present(content, &accessible_name(view), anchor, placement);
+    }
+
+    /// Puts `content` in the popup, named `name` for screen readers, and shows it.
+    fn present(&self, content: Content, name: &str, anchor: Option<Anchor>, placement: Placement) {
         let (anchor, keep_place) = match anchor {
             Some(anchor) => (anchor, false),
             None if self.is_visible() => (
@@ -406,25 +697,23 @@ impl Hint {
             return;
         };
         let was_visible = self.is_visible();
-        let mut units: Vec<u16> = text.encode_utf16().collect();
         let dpi = window_dpi(window);
-        let mut size = RECT::default();
-        // SAFETY: the DC is released below; the text buffer is a live local.
-        unsafe {
-            let _ = SetWindowTextW(window, &HSTRING::from(text));
-            let dc = GetDC(Some(window));
-            draw_text(dc, window, &mut units, &mut size, true);
-            ReleaseDC(Some(window), dc);
-        }
-        let width = size.right - size.left + scale(16, dpi);
-        let height = size.bottom - size.top + scale(8, dpi);
+        let (width, height) = measure(window, &content, dpi);
+        set_content(window, content);
         let (x, y) = if keep_place {
-            (anchor.rect.left, anchor.rect.top)
+            clamp_to_work(
+                anchor.rect.left,
+                anchor.rect.top,
+                width,
+                height,
+                anchor.rect,
+            )
         } else {
             place(anchor.rect, width, height, scale(2, dpi), placement)
         };
-        // SAFETY: positions our own window without activating it.
+        // SAFETY: names and positions our own window without activating it.
         unsafe {
+            let _ = SetWindowTextW(window, &HSTRING::from(name));
             let _ = SetWindowPos(
                 window,
                 Some(HWND_TOPMOST),
@@ -495,15 +784,15 @@ impl Drop for Hint {
     }
 }
 
-/// Puts a `width` x `height` popup next to `anchor`, inside the work area of its monitor.
-fn place(anchor: RECT, width: i32, height: i32, gap: i32, placement: Placement) -> (i32, i32) {
+/// The work area of the monitor nearest to `reference`.
+fn work_area(reference: RECT) -> RECT {
     let mut monitor = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
     // SAFETY: the structure is a live local with its size set.
-    let work = unsafe {
-        let handle = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
+    unsafe {
+        let handle = MonitorFromRect(&reference, MONITOR_DEFAULTTONEAREST);
         if GetMonitorInfoW(handle, &mut monitor).as_bool() {
             monitor.rcWork
         } else {
@@ -514,7 +803,28 @@ fn place(anchor: RECT, width: i32, height: i32, gap: i32, placement: Placement) 
                 bottom: i32::MAX / 2,
             }
         }
-    };
+    }
+}
+
+/// Moves the top-left corner `(x, y)` of a `width` x `height` window so it lies inside `work`;
+/// a window larger than `work` keeps its top-left edge visible.
+fn clamp_into(work: RECT, x: i32, y: i32, width: i32, height: i32) -> (i32, i32) {
+    (
+        x.clamp(work.left, (work.right - width).max(work.left)),
+        y.clamp(work.top, (work.bottom - height).max(work.top)),
+    )
+}
+
+/// Keeps a window of `width` x `height` at `(x, y)` inside the work area of the monitor
+/// nearest to `reference`. The popup changes size with its content, so a popup that stays
+/// where it was could otherwise grow past the screen edge.
+fn clamp_to_work(x: i32, y: i32, width: i32, height: i32, reference: RECT) -> (i32, i32) {
+    clamp_into(work_area(reference), x, y, width, height)
+}
+
+/// Puts a `width` x `height` popup next to `anchor`, inside the work area of its monitor.
+fn place(anchor: RECT, width: i32, height: i32, gap: i32, placement: Placement) -> (i32, i32) {
+    let work = work_area(anchor);
     let below = anchor.bottom + gap;
     let above = anchor.top - gap - height;
     let fits_below = below + height <= work.bottom;
@@ -525,9 +835,115 @@ fn place(anchor: RECT, width: i32, height: i32, gap: i32, placement: Placement) 
         Placement::Below => above,
         Placement::Above => below,
     };
-    let x = anchor
-        .left
-        .clamp(work.left, (work.right - width).max(work.left));
-    let y = y.clamp(work.top, (work.bottom - height).max(work.top));
-    (x, y)
+    clamp_into(work, anchor.left, y, width, height)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view(texts: &[&str], highlighted: usize, page: usize, page_count: usize) -> CandidateView {
+        CandidateView {
+            texts: texts.iter().map(|&text| text.to_owned()).collect(),
+            highlighted,
+            page,
+            page_count,
+        }
+    }
+
+    #[test]
+    fn rows_are_numbered_from_one() {
+        assert_eq!(row_label(0, "的"), "1. 的");
+        assert_eq!(row_label(8, "得到"), "9. 得到");
+    }
+
+    #[test]
+    fn footer_only_for_several_pages() {
+        assert_eq!(footer_text(0, 0), None);
+        assert_eq!(footer_text(0, 1), None);
+        assert_eq!(footer_text(0, 3).as_deref(), Some("1/3"));
+        assert_eq!(footer_text(2, 3).as_deref(), Some("3/3"));
+    }
+
+    #[test]
+    fn name_lists_the_rows() {
+        assert_eq!(
+            accessible_name(&view(&["的", "地", "得"], 1, 0, 1)),
+            "1. 的 2. 地 3. 得"
+        );
+    }
+
+    #[test]
+    fn list_keeps_rows_highlight_and_footer() {
+        let list = List::new(&view(&["的", "地"], 1, 1, 4)).unwrap();
+        assert_eq!(list.rows, [units("1. 的"), units("2. 地")]);
+        assert_eq!(list.highlighted, 1);
+        assert_eq!(list.footer, Some(units("2/4")));
+        assert_eq!(list.line_count(), 3);
+        assert_eq!(list.lines().count(), 3);
+    }
+
+    #[test]
+    fn single_page_list_has_no_footer() {
+        let list = List::new(&view(&["的"], 0, 0, 1)).unwrap();
+        assert_eq!(list.footer, None);
+        assert_eq!(list.line_count(), 1);
+    }
+
+    #[test]
+    fn empty_page_is_not_listed() {
+        assert!(List::new(&view(&[], 0, 0, 0)).is_none());
+    }
+
+    #[test]
+    fn scale_rounds_to_the_nearest_pixel() {
+        assert_eq!(scale(8, 96), 8);
+        assert_eq!(scale(1, 96), 1);
+        assert_eq!(scale(8, 192), 16);
+        assert_eq!(scale(1, 144), 2);
+    }
+
+    #[test]
+    fn clamp_keeps_a_grown_popup_on_the_work_area() {
+        let work = RECT {
+            left: 0,
+            top: 0,
+            right: 1000,
+            bottom: 800,
+        };
+        assert_eq!(clamp_into(work, 100, 100, 200, 300), (100, 100));
+        assert_eq!(clamp_into(work, 900, 700, 200, 300), (800, 500));
+        assert_eq!(clamp_into(work, -50, -20, 200, 300), (0, 0));
+        assert_eq!(clamp_into(work, 100, 100, 2000, 1600), (0, 0));
+    }
+
+    #[test]
+    fn frame_stacks_rows_inside_the_border() {
+        let frame = Frame::new(96, 20);
+        assert_eq!(
+            frame,
+            Frame {
+                border: 1,
+                pad_x: 8,
+                row_height: 24
+            }
+        );
+        assert_eq!(frame.window_size(50, 3), (68, 74));
+        let client = RECT {
+            left: 0,
+            top: 0,
+            right: 68,
+            bottom: 74,
+        };
+        let second = frame.row(1, &client);
+        assert_eq!(
+            (second.left, second.top, second.right, second.bottom),
+            (1, 25, 67, 49)
+        );
+        let text = frame.text_area(second);
+        assert_eq!((text.left, text.right), (9, 59));
+        assert_eq!((text.top, text.bottom), (25, 49));
+        let last = frame.row(2, &client);
+        assert_eq!(last.bottom, client.bottom - frame.border);
+    }
 }

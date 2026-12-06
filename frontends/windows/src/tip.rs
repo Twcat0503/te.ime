@@ -24,7 +24,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
-use te_core::{Engine, Key, KeyEvent, Mode};
+use te_core::{CandidatePage, Engine, Key, KeyEvent, Mode};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -48,12 +48,13 @@ use crate::compartment;
 use crate::display;
 use crate::edit;
 use crate::guids::GUID_MODE_COMPARTMENT;
-use crate::hint::{Anchor, Hint, Placement};
+use crate::hint::{Anchor, CandidateView, Hint, Placement};
 use crate::keymap::{self, KeyState};
 use crate::langbar::{Command, Indicator, ModeButton};
 use crate::logger::{self, APP};
 
 const READING_POINTS: i32 = 12;
+const CANDIDATE_POINTS: i32 = 14;
 const NOTICE_POINTS: i32 = 16;
 const NOTICE_MS: u32 = 1200;
 
@@ -96,7 +97,8 @@ impl Default for State {
 
 /// Popups, kept apart from `State` so showing one never overlaps a borrow of it.
 struct Ui {
-    reading: Hint,
+    /// The reading of an unfinished syllable or the candidate list; the engine never has both.
+    composition: Hint,
     notice: Rc<Hint>,
 }
 
@@ -133,7 +135,7 @@ impl TextService {
         Self {
             state: Apartment(Rc::new(RefCell::new(State::default()))),
             ui: Apartment(Ui {
-                reading: Hint::new(READING_POINTS),
+                composition: Hint::new(READING_POINTS),
                 notice: Rc::new(Hint::new(NOTICE_POINTS)),
             }),
         }
@@ -219,7 +221,24 @@ fn mode_notice(mode: Mode) -> &'static str {
 struct Update {
     commit: Option<String>,
     preedit: String,
+    /// Where the caret goes in `preedit`, in UTF-16 units: the unit TSF counts text in.
+    caret: usize,
     atom: Option<u32>,
+}
+
+/// The engine counts its cursor in characters; TSF positions are UTF-16 units, which differ
+/// for characters outside the Basic Multilingual Plane. A cursor past the end stays at the end.
+fn utf16_caret(preedit: &str, cursor: usize) -> usize {
+    preedit.chars().take(cursor).map(char::len_utf16).sum()
+}
+
+fn candidate_view(page: CandidatePage<'_>) -> CandidateView {
+    CandidateView {
+        texts: page.texts.into_iter().map(str::to_owned).collect(),
+        highlighted: page.highlighted,
+        page: page.page,
+        page_count: page.page_count,
+    }
 }
 
 /// Applies `update` inside an edit session. `composition` always ends up holding the
@@ -244,6 +263,7 @@ fn apply_update(
             sink,
             &update.preedit,
             update.atom,
+            update.caret,
         )?;
         if let Some(anchor) = anchor {
             anchor.set(edit::composition_anchor(cookie, context, &shown));
@@ -519,26 +539,33 @@ impl TextService_Impl {
         }
     }
 
-    /// Shows the engine's commit text, preedit and reading, in that order (AGENTS.md). The
-    /// engine has already given up the commit text, so when the application refuses a
-    /// synchronous session the update is queued instead of dropped.
+    /// Shows the engine's commit text, preedit and reading or candidate list, in that order
+    /// (AGENTS.md). The engine has already given up the commit text, so when the application
+    /// refuses a synchronous session the update is queued instead of dropped.
     fn render(&self, context: &ITfContext) -> Result<()> {
-        let (update, reading, client_id) = {
+        let (update, reading, candidates, client_id) = {
             let state = self.state.borrow();
+            let preedit = state.engine.preedit();
             let update = Update {
                 commit: state
                     .engine
                     .commit_text()
                     .filter(|text| !text.is_empty())
                     .map(str::to_owned),
-                preedit: state.engine.preedit(),
+                caret: utf16_caret(&preedit, state.engine.cursor()),
+                preedit,
                 atom: state.attribute,
             };
-            (update, state.engine.reading(), state.client_id)
+            (
+                update,
+                state.engine.reading(),
+                state.engine.candidates().map(candidate_view),
+                state.client_id,
+            )
         };
         let anchor = Rc::new(Cell::new(None));
         let ran = Rc::new(Cell::new(false));
-        let found = (!reading.is_empty()).then(|| Rc::clone(&anchor));
+        let found = (!reading.is_empty() || candidates.is_some()).then(|| Rc::clone(&anchor));
         let action = self.edit_action(context, update.clone(), found, Rc::clone(&ran));
         let mut result = edit::request(context, client_id, TF_ES_SYNC | TF_ES_READWRITE, action);
         if result.is_err() && !ran.get() {
@@ -551,12 +578,18 @@ impl TextService_Impl {
                 action,
             );
         }
-        if reading.is_empty() {
-            self.ui.reading.hide();
-        } else {
-            self.ui
-                .reading
-                .show(&reading, anchor.get(), Placement::Below);
+        match &candidates {
+            Some(view) => self.ui.composition.show_candidates(
+                view,
+                CANDIDATE_POINTS,
+                anchor.get(),
+                Placement::Below,
+            ),
+            None if reading.is_empty() => self.ui.composition.hide(),
+            None => self
+                .ui
+                .composition
+                .show(&reading, anchor.get(), Placement::Below),
         }
         result
     }
@@ -594,7 +627,7 @@ impl TextService_Impl {
     /// Focus moved away or the service is switched off: what the user sees stays in the
     /// document as typed, exactly once (ADR-0003), and the engine starts over.
     fn finish_composition(&self) {
-        self.ui.reading.hide();
+        self.ui.composition.hide();
         let (composition, client_id) = {
             let mut state = self.state.borrow_mut();
             state.engine.reset();
@@ -709,7 +742,7 @@ impl TextService_Impl {
     fn deactivate(&self) {
         log::info!(target: APP, "deactivated");
         self.finish_composition();
-        self.ui.reading.destroy();
+        self.ui.composition.destroy();
         self.ui.notice.destroy();
         let (thread_mgr, client_id, thread_cookie, shared, mode_cookie, open, open_cookie, button) = {
             let mut state = self.state.borrow_mut();
@@ -813,7 +846,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             if foreground.as_bool() {
                 self.sync_on_focus();
             } else {
-                self.ui.reading.hide();
+                self.ui.composition.hide();
                 self.ui.notice.hide();
             }
             Ok(())
@@ -913,7 +946,7 @@ impl ITfCompositionSink_Impl for TextService_Impl {
                 state.composition = None;
                 state.engine.reset();
             }
-            self.ui.reading.hide();
+            self.ui.composition.hide();
             Ok(())
         })
     }
@@ -956,5 +989,37 @@ impl ITfDisplayAttributeProvider_Impl for TextService_Impl {
 
     fn GetDisplayAttributeInfo(&self, guid: *const GUID) -> Result<ITfDisplayAttributeInfo> {
         guard(|| display::info(guid))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn caret_counts_ascii_one_unit_per_character() {
+        assert_eq!(utf16_caret("abc", 0), 0);
+        assert_eq!(utf16_caret("abc", 2), 2);
+        assert_eq!(utf16_caret("abc", 3), 3);
+    }
+
+    #[test]
+    fn caret_counts_cjk_one_unit_per_character() {
+        assert_eq!(utf16_caret("你好嗎", 1), 1);
+        assert_eq!(utf16_caret("ㄋㄧˇ好", 3), 3);
+    }
+
+    #[test]
+    fn caret_counts_two_units_for_a_supplementary_plane_character() {
+        assert_eq!(utf16_caret("𠮷a", 1), 2);
+        assert_eq!(utf16_caret("a𠮷b", 2), 3);
+        assert_eq!(utf16_caret("a𠮷b", 3), 4);
+    }
+
+    #[test]
+    fn caret_past_the_end_stays_at_the_end() {
+        assert_eq!(utf16_caret("你好", 9), 2);
+        assert_eq!(utf16_caret("𠮷", 9), 2);
+        assert_eq!(utf16_caret("", 3), 0);
     }
 }

@@ -9,8 +9,8 @@ use windows::Win32::Foundation::RECT;
 use windows::Win32::UI::TextServices::{
     INSERT_TEXT_AT_SELECTION_FLAGS, ITfComposition, ITfCompositionSink, ITfContext,
     ITfContextComposition, ITfEditSession, ITfEditSession_Impl, ITfInsertAtSelection, ITfRange,
-    TF_AE_NONE, TF_ANCHOR_END, TF_CONTEXT_EDIT_CONTEXT_FLAGS, TF_DEFAULT_SELECTION,
-    TF_IAS_QUERYONLY, TF_SELECTION, TF_SELECTIONSTYLE,
+    TF_AE_NONE, TF_ANCHOR_END, TF_ANCHOR_START, TF_CONTEXT_EDIT_CONTEXT_FLAGS,
+    TF_DEFAULT_SELECTION, TF_IAS_QUERYONLY, TF_SELECTION, TF_SELECTIONSTYLE,
 };
 use windows::core::{BOOL, Interface, Result, implement};
 
@@ -57,23 +57,57 @@ fn utf16(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
 }
 
-/// Puts the caret right after `range`.
-fn caret_after(cookie: u32, context: &ITfContext, range: &ITfRange) -> Result<()> {
-    // SAFETY: called inside an edit session with its cookie; all objects are live.
+/// Makes the collapsed range `caret` the selection of `context`.
+fn select(cookie: u32, context: &ITfContext, caret: ITfRange) -> Result<()> {
+    let selection = TF_SELECTION {
+        range: ManuallyDrop::new(Some(caret)),
+        style: TF_SELECTIONSTYLE {
+            ase: TF_AE_NONE,
+            fInterimChar: BOOL::from(false),
+        },
+    };
+    // SAFETY: called inside an edit session with its cookie; the selection holds a live range
+    // that is released right after the call.
     unsafe {
-        let caret = range.Clone()?;
-        caret.Collapse(cookie, TF_ANCHOR_END)?;
-        let selection = TF_SELECTION {
-            range: ManuallyDrop::new(Some(caret)),
-            style: TF_SELECTIONSTYLE {
-                ase: TF_AE_NONE,
-                fInterimChar: BOOL::from(false),
-            },
-        };
         let result = context.SetSelection(cookie, std::slice::from_ref(&selection));
         drop(ManuallyDrop::into_inner(selection.range));
         result
     }
+}
+
+/// Puts the caret right after `range`.
+fn caret_after(cookie: u32, context: &ITfContext, range: &ITfRange) -> Result<()> {
+    // SAFETY: called inside an edit session with its cookie; all objects are live.
+    let caret = unsafe {
+        let caret = range.Clone()?;
+        caret.Collapse(cookie, TF_ANCHOR_END)?;
+        caret
+    };
+    select(cookie, context, caret)
+}
+
+/// Puts the caret `offset` UTF-16 units into `range`, where the engine's cursor is. The
+/// caret is moved by shifting the end of an empty range at the start, so it never depends on
+/// how a text store treats a start that passes its end. When the text store refuses to move,
+/// the caret goes to the end as it always did.
+fn caret_inside(cookie: u32, context: &ITfContext, range: &ITfRange, offset: usize) -> Result<()> {
+    // SAFETY: called inside an edit session with its cookie; all objects are live, and a null
+    // halt condition is allowed.
+    let caret = unsafe {
+        let caret = range.Clone()?;
+        caret.Collapse(cookie, TF_ANCHOR_START)?;
+        if offset > 0 {
+            let mut moved = 0;
+            let wanted = i32::try_from(offset).unwrap_or(i32::MAX);
+            if let Err(error) = caret.ShiftEnd(cookie, wanted, &mut moved, std::ptr::null()) {
+                log::warn!(target: APP, "caret not moved into the composition: {error}");
+                return caret_after(cookie, context, range);
+            }
+            caret.Collapse(cookie, TF_ANCHOR_END)?;
+        }
+        caret
+    };
+    select(cookie, context, caret)
 }
 
 /// Removes the composition underline, so the text reads as typed text. Also needed when the
@@ -129,7 +163,7 @@ pub fn commit(
 }
 
 /// Shows `text` as the composition, starting one at the selection if needed, and marks it
-/// with the display attribute `atom`.
+/// with the display attribute `atom`. The caret goes `caret` UTF-16 units into the text.
 pub fn show(
     cookie: u32,
     context: &ITfContext,
@@ -137,6 +171,7 @@ pub fn show(
     sink: &ITfCompositionSink,
     text: &str,
     atom: Option<u32>,
+    caret: usize,
 ) -> Result<ITfComposition> {
     // SAFETY: called inside an edit session with its cookie; all objects are live.
     unsafe {
@@ -152,12 +187,17 @@ pub fn show(
             }
         };
         let range = composition.GetRange()?;
-        range.SetText(cookie, 0, &utf16(text))?;
+        let units = utf16(text);
+        range.SetText(cookie, 0, &units)?;
         if let Some(atom) = atom {
             // Without the underline the composition still works, so this may fail.
             let _ = display::apply(cookie, context, &range, atom);
         }
-        caret_after(cookie, context, &range)?;
+        if caret >= units.len() {
+            caret_after(cookie, context, &range)?;
+        } else {
+            caret_inside(cookie, context, &range, caret)?;
+        }
         Ok(composition)
     }
 }

@@ -30,7 +30,7 @@
 - [ ] Windows 實機打字與檢查清單（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)），含 32 位元 app
 - [ ] Windows 讀音提示框、模式指示（`GUID_LBI_INPUTMODE`）、組字底線、圖示、按鍵過濾、自動加入鍵盤清單、輸入法關閉時的切換（[ADR-0009](docs/adr/0009-windows-closed-keyboard.md)）（實機未驗證；2026-12-05 實測失敗，12-06 已依程式碼閱讀修正並重新安裝，尚未重測）
 - [ ] Windows 設定裡的 profile 圖示（建置時內嵌的圖示資源，不用 `.rc`）（程式已完成，設定畫面未驗證）
-- [ ] CI 的 Windows 前端 job 第一次執行
+- [x] CI 的 Windows 前端 job 第一次執行（2026-12-06，run 47665499756，7 個 job 全部通過）
 - [ ] 華碩實機確認：智慧判斷規則、候選窗細節（[ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md)），可在 Windows 上與 te.ime 並排比對
 - [ ] macOS 鍵位、快捷鍵與模式檢查清單，在 Apple Silicon Mac（台灣注音鍵盤）上執行（[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)）
 - [ ] 記錄 Apple 內建注音的全形標點按鍵，作為 Mac 規格
@@ -60,7 +60,8 @@
   - [ ] 實機打字確認轉換：Windows（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)）、IBus、Fcitx5、macOS（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)）
   - [x] Docker 恢復後跑 `docker compose run --rm linux`（含 `cbindgen --verify` 與 IBus／Fcitx5 建置；2026-12-06 通過，詞庫在 Windows 與 Linux 的 SHA-256 相同）
 - [x] C ABI 候選清單與游標位置（`te_engine_candidate*`、`te_engine_cursor`，ADR-0014 決策 5）
-- [ ] 四個前端的候選窗與組字游標（含 Mac 筆電的翻頁鍵）；完成前前端按 ↓ 會打開看不見的清單
+- [ ] 四個前端的候選窗與組字游標（含 Mac 筆電的翻頁鍵）；完成前前端按 ↓ 會打開看不見的清單（IBus、Fcitx5 已寫，容器建置與煙霧測試通過；Windows 已寫，只有鍵盤選字，建置與單元測試通過；都還沒在實機確認；macOS 未做）
+  - [ ] Windows 候選窗的滑鼠點選（目前彈窗不接滑鼠）
 - [ ] 華碩候選窗實測後確認或修改 ADR-0014（[ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md) 第 6 項）；Space 打開候選、Delete／Home／End／PageUp／PageDown
 - [ ] criterion benchmark 與延遲目標
 

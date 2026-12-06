@@ -7,6 +7,7 @@ typedef struct {
     TeEngine *core;
     gboolean preedit_shown;
     gboolean reading_shown;
+    gboolean candidates_shown;
 } TeIbusEngine;
 
 typedef struct {
@@ -111,8 +112,10 @@ static void te_ibus_engine_update_preedit(TeIbusEngine *self) {
     if (length > 0)
         ibus_text_append_attribute(text, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_SINGLE, 0,
                                    length);
+    /* The core reports a UTF-8 byte offset on a character boundary; IBus counts characters. */
+    guint cursor = (guint)g_utf8_pointer_to_offset(preedit, preedit + te_engine_cursor(self->core));
     /* PREEDIT_COMMIT: IBus commits the visible preedit itself when focus leaves the client. */
-    ibus_engine_update_preedit_text_with_mode(IBUS_ENGINE(self), text, length, length > 0,
+    ibus_engine_update_preedit_text_with_mode(IBUS_ENGINE(self), text, cursor, length > 0,
                                               IBUS_ENGINE_PREEDIT_COMMIT);
     self->preedit_shown = length > 0;
 }
@@ -127,12 +130,35 @@ static void te_ibus_engine_update_reading(TeIbusEngine *self) {
     self->reading_shown = visible;
 }
 
+/* The table holds only the open page: the core pages with Space, so the panel shows no page
+ * buttons of its own. */
+static void te_ibus_engine_update_candidates(TeIbusEngine *self) {
+    if (!te_engine_candidates_open(self->core)) {
+        if (self->candidates_shown)
+            ibus_engine_hide_lookup_table(IBUS_ENGINE(self));
+        self->candidates_shown = FALSE;
+        return;
+    }
+    IBusLookupTable *table = ibus_lookup_table_new(TE_CANDIDATES_PER_PAGE, 0, TRUE, FALSE);
+    size_t count = te_engine_candidate_count(self->core);
+    for (size_t i = 0; i < count; i++) {
+        ibus_lookup_table_append_candidate(
+            table, ibus_text_new_from_string(te_engine_candidate(self->core, i)));
+        ibus_lookup_table_append_label(table, ibus_text_new_from_printf("%zu", i + 1));
+    }
+    ibus_lookup_table_set_cursor_pos(table, (guint)te_engine_candidate_highlighted(self->core));
+    /* The table is floating, so IBus releases it after sending. */
+    ibus_engine_update_lookup_table(IBUS_ENGINE(self), table, TRUE);
+    self->candidates_shown = TRUE;
+}
+
 static void te_ibus_engine_sync(TeIbusEngine *self) {
     const char *commit = te_engine_commit_text(self->core);
     if (commit != NULL)
         ibus_engine_commit_text(IBUS_ENGINE(self), ibus_text_new_from_string(commit));
     te_ibus_engine_update_preedit(self);
     te_ibus_engine_update_reading(self);
+    te_ibus_engine_update_candidates(self);
 }
 
 static gboolean te_ibus_engine_process_key_event(IBusEngine *engine, guint keyval, guint keycode,
@@ -144,6 +170,16 @@ static gboolean te_ibus_engine_process_key_event(IBusEngine *engine, guint keyva
     if (!event.released)
         te_ibus_engine_sync(self);
     return handled;
+}
+
+/* The index is within the open page because the table never holds more than that page. */
+static void te_ibus_engine_candidate_clicked(IBusEngine *engine, guint index, guint button,
+                                             guint state) {
+    (void)button;
+    (void)state;
+    TeIbusEngine *self = (TeIbusEngine *)engine;
+    if (te_engine_choose_candidate(self->core, index))
+        te_ibus_engine_sync(self);
 }
 
 /* IBus commits the visible PREEDIT_COMMIT preedit before focus_out, reset (GTK client, mutter)
@@ -180,6 +216,7 @@ static void te_ibus_engine_init(TeIbusEngine *self) {
     self->core = te_engine_new();
     self->preedit_shown = FALSE;
     self->reading_shown = FALSE;
+    self->candidates_shown = FALSE;
 }
 
 static void te_ibus_engine_class_init(TeIbusEngineClass *klass) {
@@ -188,6 +225,7 @@ static void te_ibus_engine_class_init(TeIbusEngineClass *klass) {
 
     object_class->destroy = te_ibus_engine_destroy;
     engine_class->process_key_event = te_ibus_engine_process_key_event;
+    engine_class->candidate_clicked = te_ibus_engine_candidate_clicked;
     engine_class->focus_out = te_ibus_engine_focus_out;
     engine_class->reset = te_ibus_engine_reset;
     engine_class->disable = te_ibus_engine_disable;

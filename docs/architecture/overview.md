@@ -22,7 +22,7 @@
 │   dict      唯讀二進位詞庫與建置（ADR-0011）              │
 │   convert   音節 → 詞的最佳切分                          │
 │   log_target  log 分類                                  │
-│   （之後）候選、english                                  │
+│   （之後）english                                        │
 └────────────────────────────────────────────────────────┘
 ```
 
@@ -37,7 +37,7 @@
    - `modifiers`：`TE_MOD_*` 位元；`released`：是否為放開事件
    - `time_ms`：單調時鐘的毫秒數（可溢位繞回）。有事件時間就用事件時間（macOS `NSEvent.timestamp`），沒有就用收到的時間（IBus `g_get_monotonic_time`、Fcitx5 `steady_clock`）
 2. `te_engine_process_key` 回傳是否攔截。Shift 與修飾鍵事件永遠不攔截，但核心用按下／放開配對判斷「單按 Shift」並切換模式：中間按過任何鍵（含修飾鍵）、兩端任一時刻按著 Ctrl／Alt／Super，或按住超過門檻（預設 250 ms），都不算單按。macOS 只能從 `flagsChanged` 得知修飾鍵變化，所以 `KeyMapper` 必須把所有修飾鍵都送進核心。
-3. 前端依序：若 `te_engine_commit_text` 非 NULL 先送出 → 依 `te_engine_preedit` 更新組字區，游標放在 `te_engine_cursor`（UTF-8 位元組；前端尚未使用，游標仍畫在最後）→ 依 `te_engine_reading` 顯示或隱藏讀音提示框（IBus auxiliary text、Fcitx5 `setAuxUp`、macOS 尚未實作）→ `te_engine_candidates_open` 時依 `te_engine_candidate*` 顯示候選窗（前端尚未實作）→ （之後）依 `te_engine_mode` 更新模式指示。
+3. 前端依序：若 `te_engine_commit_text` 非 NULL 先送出 → 依 `te_engine_preedit` 更新組字區，游標放在 `te_engine_cursor`（UTF-8 位元組；IBus 換成字元、Fcitx5 直接用；Windows 用 `Engine::cursor` 換成 UTF-16；macOS 尚未使用，游標仍畫在最後）→ 依 `te_engine_reading` 顯示或隱藏讀音提示框（IBus auxiliary text、Fcitx5 `setAuxUp`、macOS 尚未實作）→ `te_engine_candidates_open` 時依 `te_engine_candidate*` 顯示候選窗，只放目前這一頁、翻頁由核心處理（IBus lookup table、Fcitx5 `CommonCandidateList`、Windows 自繪的組字彈窗，與讀音提示框共用同一個視窗；macOS 尚未實作），滑鼠點選呼叫 `te_engine_choose_candidate` 後再照這一步處理 → （之後）依 `te_engine_mode` 更新模式指示。
 4. 回傳 false 時，按鍵交還給應用程式（例如閒置時的 Enter、Ctrl 快捷鍵）。
 
 失焦、切換輸入法、滑鼠點擊時，組字要送出一次（[ADR-0003](../adr/0003-smart-and-english-modes.md)）。框架會自己送出顯示中的組字時，前端呼叫 `te_engine_reset`；不會時呼叫 `te_engine_flush`，再照第 3 步處理。IBus 一律 reset（組字以 `PREEDIT_COMMIT` 顯示）；Fcitx5 只在 `deactivate` 收到切換輸入法時 flush，其他 reset；macOS 在 `commitComposition` flush。依據見[研究 08](../research/08-focus-out-commit.md)。

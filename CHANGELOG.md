@@ -26,7 +26,9 @@
 - 詞庫工具 `te-dict`（`core/te-dict`）：`build` 把「詞 TAB 讀音 TAB 次數」的來源文字建成詞庫（同樣的來源在任何平台建出相同的位元組），`lookup`、`convert` 用來查詢；`import-mcbopomofo` 把小麥注音的資料檔轉成來源文字（ADR-0012：多音字依詞裡的讀法分配次數，長詞依長度加權）。
 - 詞庫資料：小麥注音的 `BPMFBase.txt`、`BPMFMappings.txt`、`phrase.occ`（MIT，原樣放在 `data/mcbopomofo/`，`NOTICE` 已標示），建成約 17 萬筆詞條的詞庫。
 - 候選清單與逐字修正（`te-core`，ADR-0014）：←→ 在組字區移動游標，新字插在游標處、Backspace 刪游標前的字；↓ 列出游標後開始（或在最後時結束在游標前）的詞，長的先列；每頁 9 個，1–9 選字、Space 翻頁、↑↓←→ 移動、Enter 選定、Esc 關閉。選了的詞固定，其餘部分照常重新轉換。新增 `Engine::cursor`、`Engine::candidates`、`Engine::choose_candidate`、`convert::convert_with`。前端的候選窗還沒做。
-- C ABI 候選清單與組字游標（ADR-0014）：`te_engine_cursor`（游標在組字區裡的 UTF-8 位元組位置）、`te_engine_candidates_open`、`te_engine_candidate_count`、`te_engine_candidate`、`te_engine_candidate_highlighted`、`te_engine_candidate_page`、`te_engine_candidate_page_count`、`te_engine_choose_candidate`（給滑鼠點選，與數字鍵選字相同）、`TE_CANDIDATES_PER_PAGE`。macOS、IBus、Fcitx5 還沒有顯示候選窗與游標。
+- C ABI 候選清單與組字游標（ADR-0014）：`te_engine_cursor`（游標在組字區裡的 UTF-8 位元組位置）、`te_engine_candidates_open`、`te_engine_candidate_count`、`te_engine_candidate`、`te_engine_candidate_highlighted`、`te_engine_candidate_page`、`te_engine_candidate_page_count`、`te_engine_choose_candidate`（給滑鼠點選，與數字鍵選字相同）、`TE_CANDIDATES_PER_PAGE`。
+- IBus 與 Fcitx5 前端顯示候選窗與組字游標：候選窗由框架的面板畫（IBus lookup table、Fcitx5 candidate list），只放目前這一頁，標號 1–9、標示高亮的候選，滑鼠點選經 `te_engine_choose_candidate`；組字區的游標跟著 ←→ 移動。實機打字尚未確認。
+- Windows 前端顯示候選窗與組字游標：讀音提示框的視窗改為也能列出候選（每列「n. 詞」、高亮的候選以藍框色填滿、多頁時顯示頁碼，14 pt，依 DPI 與深淺色、高對比配色），文件裡的游標放在核心的游標位置。目前只能用鍵盤選字，滑鼠點選還沒做；實機打字尚未確認。macOS 還沒有候選窗。
 - 內建詞庫（`core/te-data`，ADR-0013）：建置時把小麥注音資料轉成詞庫並嵌入二進位；`te_engine_new` 建立的引擎（macOS、IBus、Fcitx5）與 Windows 前端都預設掛上，打完聲調的注音轉成中文並照樣送出。每個行程第一次建立引擎時驗證一次（release 約 3.5 ms），之後共用；`teime.dll` 因此增加約 5.8 MB。C ABI 與 `te_ime.h` 不變。
 - 跨平台 runtime log：macOS os_log、IBus GLib structured log、Fcitx5 log category、Windows `OutputDebugString`（等級由登錄值 `LogLevel` 設定），皆不記錄輸入內容。
 - 開發環境：Ubuntu 24.04 Docker 容器、一鍵驗證腳本、GitHub Actions CI、編輯器設定。

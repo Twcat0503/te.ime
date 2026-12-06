@@ -2,6 +2,7 @@
 
 #include <fcitx-utils/key.h>
 #include <fcitx-utils/log.h>
+#include <fcitx/candidatelist.h>
 #include <fcitx/inputcontext.h>
 #include <fcitx/inputcontextmanager.h>
 #include <fcitx/inputpanel.h>
@@ -9,7 +10,9 @@
 #include <fcitx/userinterface.h>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 
 namespace teime {
@@ -107,6 +110,35 @@ TeKeyEvent toTeKey(const fcitx::KeyEvent &event) {
     return te;
 }
 
+class Candidate final : public fcitx::CandidateWord {
+public:
+    Candidate(State *state, size_t index, const char *text)
+        : fcitx::CandidateWord(fcitx::Text(text)), state_(state), index_(index) {}
+
+    void select(fcitx::InputContext * /*inputContext*/) const override {
+        state_->chooseCandidate(index_);
+    }
+
+private:
+    State *state_;
+    size_t index_;
+};
+
+// Holds only the open page: the core pages with Space, so the panel has no pages of its own.
+std::unique_ptr<fcitx::CommonCandidateList> candidatePage(State *state, TeEngine *engine) {
+    auto list = std::make_unique<fcitx::CommonCandidateList>();
+    list->setPageSize(TE_CANDIDATES_PER_PAGE);
+    fcitx::KeyList keys;
+    const size_t count = te_engine_candidate_count(engine);
+    for (size_t i = 0; i < count; i++) {
+        list->append<Candidate>(state, i, te_engine_candidate(engine, i));
+        keys.emplace_back(static_cast<fcitx::KeySym>(FcitxKey_1 + i));
+    }
+    list->setSelectionKey(keys);
+    list->setGlobalCursorIndex(static_cast<int>(te_engine_candidate_highlighted(engine)));
+    return list;
+}
+
 } // namespace
 
 State::State(fcitx::InputContext *ic) : ic_(ic), engine_(te_engine_new()) {}
@@ -132,6 +164,11 @@ void State::reset() {
     sync();
 }
 
+void State::chooseCandidate(size_t index) {
+    if (te_engine_choose_candidate(engine_, index))
+        sync();
+}
+
 void State::sync() {
     if (const char *commit = te_engine_commit_text(engine_))
         ic_->commitString(commit);
@@ -141,7 +178,8 @@ void State::sync() {
     panel.reset();
     if (!preedit.empty()) {
         fcitx::Text text(preedit, fcitx::TextFormatFlag::Underline);
-        text.setCursor(static_cast<int>(preedit.size()));
+        // Both count UTF-8 bytes.
+        text.setCursor(static_cast<int>(te_engine_cursor(engine_)));
         if (ic_->capabilityFlags().test(fcitx::CapabilityFlag::Preedit))
             panel.setClientPreedit(text);
         else
@@ -149,6 +187,8 @@ void State::sync() {
     }
     if (const std::string reading = te_engine_reading(engine_); !reading.empty())
         panel.setAuxUp(fcitx::Text(reading));
+    if (te_engine_candidates_open(engine_))
+        panel.setCandidateList(candidatePage(this, engine_));
     ic_->updatePreedit();
     ic_->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
 }

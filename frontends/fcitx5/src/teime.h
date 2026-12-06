@@ -21,6 +21,8 @@ public:
     void keyEvent(fcitx::KeyEvent &event);
     void flush();
     void reset();
+    // Chooses candidate `index` of the open page, e.g. on a mouse click in the candidate window.
+    void chooseCandidate(size_t index);
 
 private:
     void sync();
