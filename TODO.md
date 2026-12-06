@@ -52,7 +52,8 @@
   - [x] 下載 `MapingTables.zip`（CNS 對 Unicode），抽查台灣審音與變調讀音（讀音是聯集，只當校對與補字）
   - [ ] 決定是否向小麥注音詢問 `phrase.occ` 語料與 `Chang_CLSW6_2005.list` 的來源
 - [x] 建置期詞庫轉換工具 `te-dict` 與唯讀二進位格式（[ADR-0011](docs/adr/0011-dictionary-format-and-conversion.md) 提議中；測試詞庫）
-- [ ] 小麥注音資料的匯入工具（轉成 `te-dict` 來源格式），資料與 `NOTICE` 一起進 repo
+- [x] 小麥注音資料的匯入工具（`te-dict import-mcbopomofo`，[ADR-0012](docs/adr/0012-mcbopomofo-import.md) 已接受），資料與 `NOTICE` 一起進 repo
+- [ ] 以 CNS11643 校對小麥注音的字音、補沒有讀音的字
 - [x] 音節 → 最佳切分（unigram）、`Engine::set_dictionary`（golden 測試；前端尚未掛詞庫）
 - [ ] 逐字修正、候選清單（核心）
 - [ ] 前端載入詞庫：檔案位置、C ABI、Windows 前端

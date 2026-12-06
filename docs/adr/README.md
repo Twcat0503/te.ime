@@ -22,4 +22,5 @@
 | [ADR-0009](0009-windows-closed-keyboard.md) | Windows 前端：輸入法關閉時的切換行為 | 提議中 | 2026-12-06 |
 | [ADR-0010](0010-m2-dictionary-sources.md) | M2 詞庫來源 | 已接受 | 2026-12-06 |
 | [ADR-0011](0011-dictionary-format-and-conversion.md) | 詞庫格式與轉換：音節編碼、唯讀二進位詞庫、unigram 最佳路徑 | 提議中 | 2026-12-06 |
+| [ADR-0012](0012-mcbopomofo-import.md) | 小麥注音資料的匯入規則 | 已接受 | 2026-12-06 |
 <!-- logtool:index:end -->

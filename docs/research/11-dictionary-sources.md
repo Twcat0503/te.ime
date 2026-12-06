@@ -184,7 +184,7 @@ M2 首版直接用小麥注音的 `phrase.occ` 當初始詞頻；以下是「之
 4. 確認 `heterophony*.list` 的來源。
 5. 確認政府公開文字的取得管道與各站條款；確認立法院公報的授權。
 6. 採用前讀完並保存版本：Wikimedia 條款原文、OGDL 條款全文、Unicode License 全文。
-7. ADR-0010 已接受（2026-12-06），data-sources 已登記小麥注音三個檔案；資料放進 repo 與 `NOTICE` 的標示，等匯入工具能把資料轉成 `te-dict` 的來源格式時一起做（[ADR-0011](../adr/0011-dictionary-format-and-conversion.md)）。
+7. ~~資料放進 repo 與 `NOTICE` 的標示~~：2026-12-06 隨匯入工具完成（`data/mcbopomofo/`，[ADR-0012](../adr/0012-mcbopomofo-import.md)）。
 
 ## 來源（存取日 2026-12-06）
 

@@ -18,7 +18,8 @@ Rust 共用核心 + C ABI + 各平台原生薄殼前端；Windows 前端是 Rust
 | 路徑 | 內容 |
 | --- | --- |
 | `core/te-core/` | 純 Rust 輸入核心：按鍵、模式、注音組字、詞庫格式與轉換（[ADR-0011](docs/adr/0011-dictionary-format-and-conversion.md)） |
-| `core/te-dict/` | 詞庫工具 `te-dict`：來源文字建成唯讀詞庫、查詢 |
+| `core/te-dict/` | 詞庫工具 `te-dict`：來源文字建成唯讀詞庫、查詢、匯入小麥注音資料 |
+| `data/` | 第三方詞庫資料，原樣保存並附授權（[data-sources](docs/data-sources.md)） |
 | `core/te-capi/` | C ABI（staticlib `libte_ime.a`）；`include/te_ime.h` 由 cbindgen 產生 |
 | `frontends/macos/` | Swift + InputMethodKit（SwiftPM，`build.sh` 組成 `.app`） |
 | `frontends/ibus/` | IBus engine（C／GObject） |

@@ -6,7 +6,7 @@
 
 | 來源 | 版本／取得日期 | 授權（SPDX） | 可再散布 | 可修改 | 可商用 | 標示義務 | 用途 | 處理方式 | 審查人／日期 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| McBopomofo `Source/Data/BPMFBase.txt`、`BPMFMappings.txt`、`phrase.occ` | commit `d2ab27f4cb637307ec19cb0ac0ec04c8869f5439`（2026-12-05）；檔案大小 720,858／5,079,997／1,787,685 位元組；尚未取得 | MIT | 是 | 是 | 是 | 保留版權聲明（Copyright (c) 2011-2026 Mengjuei Hsieh et al.）與 MIT 全文 | 字級讀音、詞表、詞讀音、初始詞頻 | 轉成 `te-dict` 的來源格式再建成唯讀二進位詞庫（[ADR-0011](adr/0011-dictionary-format-and-conversion.md)）；尚未放進 repo，放入時一併更新 `NOTICE`；殘留風險見 ADR-0010 | 維護者／2026-12-06 |
+| McBopomofo `Source/Data/BPMFBase.txt`、`BPMFMappings.txt`、`phrase.occ` | commit `d2ab27f4cb637307ec19cb0ac0ec04c8869f5439`（2026-12-05）；檔案大小 720,858／5,079,997／1,787,685 位元組；2026-12-06 取得，原樣放在 `data/mcbopomofo/`（SHA-256 記在該目錄的 README） | MIT | 是 | 是 | 是 | 保留版權聲明（Copyright (c) 2011-2026 Mengjuei Hsieh et al.）與 MIT 全文 | 字級讀音、詞表、詞讀音、初始詞頻 | 以 `te-dict import-mcbopomofo` 轉成來源格式（規則見 [ADR-0012](adr/0012-mcbopomofo-import.md)），再建成唯讀二進位詞庫（[ADR-0011](adr/0011-dictionary-format-and-conversion.md)）；`NOTICE` 已標示；殘留風險見 ADR-0010 | 維護者／2026-12-06 |
 
 `bpmfvs-*.txt`、`heterophony*.list` 等小麥注音的其他檔案不在本列，仍依下方禁止表或另外審查。
 

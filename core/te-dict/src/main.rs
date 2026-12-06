@@ -1,6 +1,8 @@
 //! `te-dict`: builds te.ime's read-only dictionary from source text and looks words up in it
 //! (docs/adr/0011-dictionary-format-and-conversion.md).
 
+mod mcbopomofo;
+
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -13,6 +15,8 @@ usage:
   te-dict build -o <output> <source>...   build a dictionary from source files
   te-dict lookup <dictionary> <reading>   words of exactly this reading, most frequent first
   te-dict convert <dictionary> <reading>  best conversion of a reading
+  te-dict import-mcbopomofo -o <output> <directory>
+                                         McBopomofo's data files to a source file
 
 A source line is `word<TAB>reading<TAB>count`; a reading is space-separated Zhuyin
 syllables with the first tone unmarked, e.g. `ㄓㄜˋ ㄍㄜ˙`.";
@@ -31,6 +35,7 @@ fn main() -> ExitCode {
 fn run(args: &[String]) -> Result<(), String> {
     match args {
         [command, rest @ ..] if command == "build" => build(rest),
+        [command, rest @ ..] if command == "import-mcbopomofo" => import_mcbopomofo(rest),
         [command, dictionary, reading @ ..] if command == "lookup" && !reading.is_empty() => {
             let dictionary = open(dictionary)?;
             for entry in dictionary.lookup(&parse_reading(reading)?) {
@@ -73,6 +78,38 @@ fn build(args: &[String]) -> Result<(), String> {
         dictionary.reading_count(),
         dictionary.len()
     );
+    Ok(())
+}
+
+/// Reads `BPMFBase.txt`, `BPMFMappings.txt` and `phrase.occ` from `directory`.
+fn import_mcbopomofo(args: &[String]) -> Result<(), String> {
+    let (output, directory) = match args {
+        [flag, output, directory] if flag == "-o" => (output, Path::new(directory)),
+        _ => return Err(USAGE.to_owned()),
+    };
+    let read = |name: &str| {
+        let path = directory.join(name);
+        std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    let import = mcbopomofo::import(
+        &read(mcbopomofo::BASE)?,
+        &read(mcbopomofo::MAPPINGS)?,
+        &read(mcbopomofo::OCCURRENCES)?,
+    )
+    .map_err(|e| e.to_string())?;
+    std::fs::write(output, import.to_source()).map_err(|e| format!("{output}: {e}"))?;
+    eprintln!(
+        "{output}: {} entries from {} characters and {} words; {} rows without a Zhuyin \
+         reading left out; {} without a count",
+        import.entries.len(),
+        import.characters,
+        import.words,
+        import.skipped.len(),
+        import.uncounted
+    );
+    for row in import.skipped.iter().take(10) {
+        eprintln!("  left out: {row}");
+    }
     Ok(())
 }
 

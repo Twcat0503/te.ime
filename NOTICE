@@ -2,3 +2,9 @@ te.ime
 Copyright 2026 The te.ime Authors
 
 Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes data files from McBopomofo
+(https://github.com/openvanilla/McBopomofo): data/mcbopomofo/BPMFBase.txt,
+BPMFMappings.txt and phrase.occ, and dictionaries derived from them.
+Copyright (c) 2011-2026 Mengjuei Hsieh et al.
+Licensed under the MIT License (see data/mcbopomofo/LICENSE.txt).

@@ -92,6 +92,8 @@ cargo test --workspace
 ```sh
 cargo run -p te-dict -- build -o target/mini.dict core/te-core/tests/fixtures/mini-dict.tsv
 cargo run -p te-dict -- convert target/mini.dict 'ㄕㄨ ㄖㄨˋ ㄈㄚˇ'
+cargo run --release -p te-dict -- import-mcbopomofo -o target/mcbopomofo.tsv data/mcbopomofo
+cargo run --release -p te-dict -- build -o target/mcbopomofo.dict target/mcbopomofo.tsv
 ```
 
 容器：

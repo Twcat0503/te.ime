@@ -45,7 +45,8 @@
 | `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試（含掛上測試詞庫的轉換案例） |
 | `core/te-core/tests/fixtures/mini-dict.tsv` | golden 測試用的手寫小型詞庫（自編次數，不取自任何詞典或語料） |
 | `core/te-dict/Cargo.toml` | 詞庫工具 crate（只依賴 `te-core`） |
-| `core/te-dict/src/main.rs` | `te-dict` 指令：`build`（來源文字 → 詞庫）、`lookup`、`convert` |
+| `core/te-dict/src/main.rs` | `te-dict` 指令：`build`（來源文字 → 詞庫）、`lookup`、`convert`、`import-mcbopomofo` |
+| `core/te-dict/src/mcbopomofo.rs` | 小麥注音資料檔 → 來源文字的匯入規則與測試（含以 `data/mcbopomofo/` 建詞庫並抽查轉換；ADR-0012） |
 | `core/te-capi/Cargo.toml` | C ABI crate（staticlib `te_ime`） |
 | `core/te-capi/cbindgen.toml` | header 產生設定 |
 | `core/te-capi/src/lib.rs` | C ABI 實作：常數、`TeKeyEvent`、`TeEngine`（組字區、讀音、送出文字）、log callback |
@@ -95,6 +96,17 @@
 | `frontends/windows/src/icon.rs` | 執行時繪製的中／英圖示（依工作列深淺色與 DPI）、讀取主題設定與登錄值 |
 | `frontends/windows/src/logger.rs` | runtime log：寫到 `OutputDebugString`，等級來自目前使用者登錄值 `LogLevel`，DLL 不寫檔 |
 
+## 詞庫資料
+
+| 路徑 | 用途 |
+| --- | --- |
+| `data/mcbopomofo/` | 小麥注音 `Source/Data` 的資料檔，原樣保存（MIT，commit `d2ab27f`；ADR-0010） |
+| `data/mcbopomofo/README.md` | 來源、commit、取得日期、各檔 SHA-256 與轉成詞庫的指令 |
+| `data/mcbopomofo/LICENSE.txt` | 上游的 MIT 授權全文 |
+| `data/mcbopomofo/BPMFBase.txt` | 字級讀音 |
+| `data/mcbopomofo/BPMFMappings.txt` | 詞與注音 |
+| `data/mcbopomofo/phrase.occ` | 詞的語料出現次數（子字串計數） |
+
 ## 開發環境與腳本
 
 | 路徑 | 用途 |
@@ -124,6 +136,7 @@
 | `docs/adr/` | 架構決策紀錄（索引在 `docs/adr/README.md`） |
 | `docs/adr/0010-m2-dictionary-sources.md` | ADR-0010：M2 詞庫來源，採小麥注音三個資料檔（MIT）與 CNS11643 屬性資料（OGDL），不採用的來源與殘留風險 |
 | `docs/adr/0011-dictionary-format-and-conversion.md` | ADR-0011（提議中）：音節編碼、來源格式、唯讀二進位詞庫、unigram 最佳路徑、引擎整合、`te-dict` |
+| `docs/adr/0012-mcbopomofo-import.md` | ADR-0012：小麥注音資料的匯入規則（讀音正規化、長度權重、多音字依詞分配次數） |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |
 | `docs/research/` | 研究報告（索引在 `docs/research/README.md`） |
