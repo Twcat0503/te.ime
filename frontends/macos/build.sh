@@ -18,6 +18,11 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/TeIME"
 cp "$PKG/Resources/Info.plist" "$APP/Contents/Info.plist"
+# The binary embeds a dictionary derived from McBopomofo data (MIT), so its notice and license
+# go with it (ADR-0013), at the paths NOTICE refers to.
+mkdir -p "$APP/Contents/Resources/data/mcbopomofo"
+cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$APP/Contents/Resources/"
+cp "$ROOT/data/mcbopomofo/LICENSE.txt" "$APP/Contents/Resources/data/mcbopomofo/"
 plutil -lint "$APP/Contents/Info.plist"
 codesign --force --sign - --timestamp=none "$APP"
 codesign --verify --verbose "$APP"

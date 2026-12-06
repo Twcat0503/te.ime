@@ -32,6 +32,14 @@ rm -rf "$STAGE"
 DESTDIR="$STAGE" cmake --install "$BUILD_DIR"
 find "$STAGE" -type f | sed "s|$STAGE||" | sort
 
+step "smoke: license files are installed with the frontends"
+for file in LICENSE NOTICE data/mcbopomofo/LICENSE.txt; do
+    if [ ! -s "$STAGE/usr/share/doc/teime/$file" ]; then
+        echo "missing /usr/share/doc/teime/$file" >&2
+        exit 1
+    fi
+done
+
 step "smoke: IBus engine runs and links the core"
 "$STAGE/usr/libexec/ibus-engine-teime" --version
 

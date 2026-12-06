@@ -29,6 +29,11 @@ add_library(teime_core INTERFACE)
 target_link_libraries(teime_core INTERFACE te_ime)
 target_include_directories(teime_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/core/te-capi/include)
 
+# Both frontends embed a dictionary derived from McBopomofo data (MIT), so its notice and
+# license are installed with them (ADR-0013), at the paths NOTICE refers to.
+install(FILES LICENSE NOTICE DESTINATION ${CMAKE_INSTALL_DOCDIR})
+install(FILES data/mcbopomofo/LICENSE.txt DESTINATION ${CMAKE_INSTALL_DOCDIR}/data/mcbopomofo)
+
 if(TEIME_BUILD_IBUS)
     add_subdirectory(frontends/ibus)
 endif()

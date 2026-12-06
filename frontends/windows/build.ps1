@@ -1,4 +1,5 @@
-# Builds teime.dll for 64-bit and 32-bit applications into dist/windows/<arch>/.
+# Builds teime.dll for 64-bit and 32-bit applications into dist/windows/<arch>/, with the
+# license files the DLLs must be distributed with.
 # Usage: frontends/windows/build.ps1 [-DebugBuild]
 # Works in Windows PowerShell 5.1 and PowerShell 7. Keep this file ASCII: 5.1 reads
 # BOM-less scripts in the system code page.
@@ -29,4 +30,13 @@ foreach ($arch in $targets.Keys) {
     New-Item -ItemType Directory -Force $dest | Out-Null
     Copy-Item "target/$target/$outDir/teime.dll" $dest -Force
     Write-Host "==> $dest/teime.dll"
+}
+
+# The DLLs embed a dictionary derived from McBopomofo data (MIT), so its notice and license
+# go with them (ADR-0013), at the paths NOTICE refers to. install.ps1 reads the same list.
+foreach ($file in @('LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt')) {
+    $dest = "dist/windows/$file"
+    New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
+    Copy-Item $file $dest -Force
+    Write-Host "==> $dest"
 }

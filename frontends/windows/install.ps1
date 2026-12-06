@@ -110,6 +110,20 @@ if ($Uninstall) {
     }
 }
 
+# The license files build.ps1 puts beside the DLLs; the DLLs embed McBopomofo-derived data.
+if (-not $Uninstall) {
+    foreach ($file in @('LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt')) {
+        $source = Join-Path $repo "dist/windows/$file"
+        if (-not (Test-Path $source)) {
+            throw "Missing $source; run frontends/windows/build.ps1 first."
+        }
+        $target = Join-Path $installDir $file
+        New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+        Copy-Item $source $target -Force
+    }
+    Write-Host "==> copied LICENSE, NOTICE and the McBopomofo license to $installDir"
+}
+
 foreach ($arch in $regsvr32.Keys) {
     $dll = Join-Path $installDir "$arch\teime.dll"
     if ($Uninstall) {
