@@ -21,7 +21,7 @@
 | `Cargo.toml` | Rust workspace：成員、共用依賴、lint、release profile |
 | `Cargo.lock` | Rust 依賴鎖定 |
 | `rust-toolchain.toml` | 固定 Rust 版本與元件 |
-| `CMakeLists.txt` | Linux 建置入口：以 Corrosion 匯入 `te-capi`，加入 IBus／Fcitx5 前端 |
+| `CMakeLists.txt` | Linux 建置入口：以 Corrosion 匯入 `te-capi`，加入 IBus／Fcitx5 前端，把授權檔裝到 `share/doc/teime/` |
 | `compose.yaml` | Linux 開發容器服務與 named volumes |
 | `.editorconfig` | 編碼、換行、縮排 |
 | `.gitattributes` | 統一 LF；二進位檔標記 |
@@ -71,7 +71,7 @@
 | `frontends/fcitx5/src/teime.h` | addon 類別宣告 |
 | `frontends/fcitx5/src/teime.cpp` | Fcitx5 按鍵轉換、每個輸入情境的引擎、組字顯示、讀音提示（`setAuxUp`）、log 轉接 |
 | `frontends/macos/Package.swift` | SwiftPM 設定（不使用 `.xcodeproj`） |
-| `frontends/macos/build.sh` | 建置 Rust 核心與 Swift，組成 `.app`、ad-hoc 簽章、選用安裝 |
+| `frontends/macos/build.sh` | 建置 Rust 核心與 Swift，組成 `.app`（含授權檔）、ad-hoc 簽章、選用安裝 |
 | `frontends/macos/Resources/Info.plist` | IMK 輸入法 bundle 設定 |
 | `frontends/macos/Sources/CTeIME/module.modulemap` | 把 `te_ime.h` 匯入 Swift |
 | `frontends/macos/Sources/TeIME/main.swift` | 啟動 `IMKServer` |
@@ -83,8 +83,8 @@
 | `frontends/windows/build.rs` | MSVC 連結時套用 `teime.def`，並把建置時畫出的 profile 圖示資源（`.res`）交給連結器內嵌進 DLL；非 MSVC 目標略過 |
 | `frontends/windows/build/icon.rs` | 建置時以程式畫出 profile 圖示（不用字型的「te」、深色圓角方塊，9 個尺寸），產生 `.res`（內嵌）與 `.ico`（預覽）；只供 `build.rs` 使用，不進 DLL |
 | `frontends/windows/teime.def` | DLL 匯出表（COM 進入點標為 PRIVATE） |
-| `frontends/windows/build.ps1` | 建置 x64 與 x86 的 `teime.dll` 到 `dist/windows/<arch>/` |
-| `frontends/windows/install.ps1` | 安裝到 Program Files、以 regsvr32 註冊並加入使用者的鍵盤清單，結束時列出仍載入舊 DLL 的 app；或 `-Uninstall` 移除 |
+| `frontends/windows/build.ps1` | 建置 x64 與 x86 的 `teime.dll` 到 `dist/windows/<arch>/`，授權檔放進 `dist/windows/` |
+| `frontends/windows/install.ps1` | 安裝到 Program Files（含授權檔）、以 regsvr32 註冊並加入使用者的鍵盤清單，結束時列出仍載入舊 DLL 的 app；或 `-Uninstall` 移除 |
 | `frontends/windows/src/lib.rs` | 模組宣告；鍵位對應以外的模組只在 Windows 編譯 |
 | `frontends/windows/src/keymap.rs` | virtual-key → `KeyEvent`（US 鍵位、左右 Shift、數字鍵盤）與測試 |
 | `frontends/windows/src/com.rs` | DLL 進入點、class factory、panic 攔截（`guard`）、`Apartment` 包裝 |
@@ -117,7 +117,7 @@
 | --- | --- |
 | `docker/linux-dev/Dockerfile` | Ubuntu 24.04 開發容器（Rust、cbindgen、IBus／Fcitx5 開發套件，非 root） |
 | `scripts/linux-deps.sh` | Linux 建置依賴（容器與 CI 共用） |
-| `scripts/linux-check.sh` | 一鍵驗證：fmt、clippy、test、header、建置、安裝、煙霧測試 |
+| `scripts/linux-check.sh` | 一鍵驗證：fmt、clippy、test、header、建置、安裝（含授權檔）、煙霧測試 |
 | `scripts/logtool.py` | 紀錄工具：新增 devlog／ADR／issue、重建索引、檢查 |
 | `.githooks/pre-commit` | 選用的 commit 前檢查（`git config core.hooksPath .githooks`） |
 | `.github/workflows/ci.yml` | CI：文件檢查、三平台核心測試、Linux 前端、macOS 前端、Windows 前端（建置與註冊） |
