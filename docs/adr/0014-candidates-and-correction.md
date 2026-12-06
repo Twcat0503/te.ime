@@ -11,7 +11,7 @@
 
 華碩的候選窗細節（每頁幾個、選字鍵、翻頁、方向鍵的作用）沒有資料，要實機確認（[ISSUE-0003](../issues/0003-asus-ux-hands-on-check.md) 第 6 項）。需求規格的原則是華碩行為未知時以微軟注音為準；微軟注音的說明頁寫的是「↓ 進入候選窗、方向鍵移動、Space 翻頁、數字鍵選字、Enter 確認」（[研究 01](../research/01-asus-ime-ux.md)）。各輸入法對「候選針對哪些字」的做法不同：新酷音預設是游標後開始的詞（游標在最後時是最後一個字），小麥注音預設是結束在游標前的詞。
 
-限制：所有輸入行為只寫在 `te-core`；前端只顯示候選與游標（C ABI 與候選窗是下一步）；沒有詞庫時行為不變。
+限制：所有輸入行為只寫在 `te-core`；前端只顯示候選與游標（候選窗是下一步）；沒有詞庫時行為不變。
 
 ## 決策
 
@@ -29,7 +29,8 @@
    - 其他按鍵（包含數字鍵盤的數字，它們一律輸出數字）先關閉清單、不改字，再照一般規則處理。
 4. **固定選字**：選了的詞固定在那幾個音節上，其餘部分照常重新轉換（之後打的字不會把它換掉，最佳切分也不會跨過它）。新選的詞蓋掉與它重疊的固定詞；在固定詞中間插字或刪掉它的音節時，固定取消。選完游標不動。
 5. **API**：`Engine::cursor()`（游標在 `preedit()` 裡的位置，以字元計，在未完成讀音之後）、`Engine::candidates()`（目前頁的候選、標示位置、頁碼與頁數）、`Engine::choose_candidate(i)`（給滑鼠點選）、`CANDIDATES_PER_PAGE`；`convert::convert_with` 接受固定的詞（`convert::Fixed`），`convert` 等於沒有固定詞。
-6. **這次不做**：C ABI 與四個前端的候選窗、游標顯示（下一步）；Space 打開候選；Delete、Home、End、PageUp／PageDown（要先擴充 `Key` 與 C ABI）；每頁數量與選字鍵的設定（M4）；選完自動移動游標；bigram 與記住使用者的選擇。
+   - C ABI（2026-12-06 補上）：`te_engine_cursor`（游標在 `te_engine_preedit` 裡的 UTF-8 位元組位置，一定落在字元邊界）、`te_engine_candidates_open`、`te_engine_candidate_count`、`te_engine_candidate(index)`、`te_engine_candidate_highlighted`、`te_engine_candidate_page`、`te_engine_candidate_page_count`、`te_engine_choose_candidate(index)`（呼叫 `Engine::choose_candidate`）、`TE_CANDIDATES_PER_PAGE`。清單關閉、索引越界或 NULL 時回傳 0／NULL／false；字串照 `te_engine_preedit` 的規則，有效到下一次可變呼叫。游標用位元組而不是字元，是因為 C ABI 的字串都是 UTF-8，各前端再換成自己的單位（Fcitx5 位元組、IBus 字元、macOS UTF-16）。Windows 前端直接用核心的 API。
+6. **這次不做**：四個前端的候選窗、游標顯示（下一步）；Space 打開候選；Delete、Home、End、PageUp／PageDown（要先擴充 `Key` 與 C ABI）；每頁數量與選字鍵的設定（M4）；選完自動移動游標；bigram 與記住使用者的選擇。
 
 ## 考慮過的選項
 
@@ -43,7 +44,7 @@
 ## 後果
 
 - 核心可以換字與在中間插字，golden 測試涵蓋游標、候選、翻頁與固定選字；行為規格寫進 requirements 的 F-04、F-05 與 B-06。
-- 前端還不會顯示候選窗與游標：C ABI 與 Windows 前端更新之前，前端按 ↓ 會打開看不見的清單（之後的數字鍵會選字，Esc 關閉），←→ 移動了游標但組字區的游標看起來還在最後。下一步就是 C ABI 候選清單與各前端的候選窗，實機測試前要先完成。
+- 前端還不會顯示候選窗與游標：各前端（含 Windows）更新之前，按 ↓ 會打開看不見的清單（之後的數字鍵會選字，Esc 關閉），←→ 移動了游標但組字區的游標看起來還在最後。C ABI 已經提供候選與游標（決策 5），下一步是各前端的候選窗，實機測試前要先完成。
 - 華碩實測（ISSUE-0003）若和這裡不同，以新的 ADR 取代對應的決策。
 - 固定選字的詞庫查詢只在打開清單時做一次，轉換每次都重算整段，組字長度在十幾個音節內，不影響延遲（benchmark 仍是 M2 的待辦）。
 
