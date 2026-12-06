@@ -18,6 +18,7 @@
 
 - [ ] `docker compose run --rm linux` 通過（改了 Rust 或 Linux 前端時）
 - [ ] `uv run scripts/logtool.py check` 通過
+- [ ] 改了 Windows 前端：在 Windows（MSVC）上 `cargo clippy`、`cargo test`、`build.ps1` 通過，`install.ps1` 安裝後實機打字；做不到就在 devlog 與 ISSUE-0010 標「未驗證」
 - [ ] 輸入行為的改動先加了 golden 測試
 - [ ] 改了 C ABI：已重新產生 `te_ime.h`，三個前端都已更新
 - [ ] CHANGELOG、devlog、SITEMAP（新增檔案時）已更新

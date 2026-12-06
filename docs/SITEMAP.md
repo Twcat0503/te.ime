@@ -37,10 +37,15 @@
 | `core/te-core/Cargo.toml` | 核心 crate 設定 |
 | `core/te-core/src/lib.rs` | 模組宣告與公開型別 |
 | `core/te-core/src/key.rs` | 平台中立按鍵：`Key`（含 `Shift`、`Modifier`）、`Modifiers`、`KeyEvent` |
-| `core/te-core/src/engine.rs` | 輸入狀態機：模式、單按 Shift 判斷、CapsLock、組字緩衝區（原始按鍵＋讀音）、送出 |
-| `core/te-core/src/zhuyin.rs` | 注音符號、聲調、標準（大千）鍵盤、音節組字 |
+| `core/te-core/src/engine.rs` | 輸入狀態機：模式、單按 Shift 判斷、CapsLock、組字緩衝區（原始按鍵＋讀音）、掛上詞庫時的轉換顯示、送出 |
+| `core/te-core/src/zhuyin.rs` | 注音符號、聲調、標準（大千）鍵盤、音節組字、音節編碼（`u16`）與字串解析 |
+| `core/te-core/src/dict.rs` | 唯讀二進位詞庫：載入時驗證、依讀音查詞、分數；`Builder` 把來源文字建成詞庫（ADR-0011） |
+| `core/te-core/src/convert.rs` | 音節 → 詞的最佳切分（unigram 動態規劃，查不到的音節保留注音） |
 | `core/te-core/src/log_target.rs` | runtime log 分類名稱 |
-| `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試 |
+| `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試（含掛上測試詞庫的轉換案例） |
+| `core/te-core/tests/fixtures/mini-dict.tsv` | golden 測試用的手寫小型詞庫（自編次數，不取自任何詞典或語料） |
+| `core/te-dict/Cargo.toml` | 詞庫工具 crate（只依賴 `te-core`） |
+| `core/te-dict/src/main.rs` | `te-dict` 指令：`build`（來源文字 → 詞庫）、`lookup`、`convert` |
 | `core/te-capi/Cargo.toml` | C ABI crate（staticlib `te_ime`） |
 | `core/te-capi/cbindgen.toml` | header 產生設定 |
 | `core/te-capi/src/lib.rs` | C ABI 實作：常數、`TeKeyEvent`、`TeEngine`（組字區、讀音、送出文字）、log callback |
@@ -70,17 +75,25 @@
 | `frontends/macos/Sources/TeIME/CoreEngine.swift` | 核心引擎的 Swift 包裝 |
 | `frontends/macos/Sources/TeIME/Log.swift` | os_log 轉接 |
 | `frontends/windows/Cargo.toml` | Windows TSF 前端 crate（cdylib `teime.dll`；windows-rs 只在 Windows 啟用） |
-| `frontends/windows/build.rs` | MSVC 連結時套用 `teime.def` |
+| `frontends/windows/build.rs` | MSVC 連結時套用 `teime.def`，並把建置時畫出的 profile 圖示資源（`.res`）交給連結器內嵌進 DLL；非 MSVC 目標略過 |
+| `frontends/windows/build/icon.rs` | 建置時以程式畫出 profile 圖示（不用字型的「te」、深色圓角方塊，9 個尺寸），產生 `.res`（內嵌）與 `.ico`（預覽）；只供 `build.rs` 使用，不進 DLL |
 | `frontends/windows/teime.def` | DLL 匯出表（COM 進入點標為 PRIVATE） |
 | `frontends/windows/build.ps1` | 建置 x64 與 x86 的 `teime.dll` 到 `dist/windows/<arch>/` |
-| `frontends/windows/install.ps1` | 安裝到 Program Files 並以 regsvr32 註冊，或 `-Uninstall` 移除 |
+| `frontends/windows/install.ps1` | 安裝到 Program Files、以 regsvr32 註冊並加入使用者的鍵盤清單，結束時列出仍載入舊 DLL 的 app；或 `-Uninstall` 移除 |
 | `frontends/windows/src/lib.rs` | 模組宣告；鍵位對應以外的模組只在 Windows 編譯 |
 | `frontends/windows/src/keymap.rs` | virtual-key → `KeyEvent`（US 鍵位、左右 Shift、數字鍵盤）與測試 |
 | `frontends/windows/src/com.rs` | DLL 進入點、class factory、panic 攔截（`guard`）、`Apartment` 包裝 |
-| `frontends/windows/src/guids.rs` | CLSID、profile、模式 compartment 的 GUID 與語言代碼 |
+| `frontends/windows/src/guids.rs` | CLSID、profile、模式 compartment、組字顯示屬性的 GUID 與語言代碼 |
 | `frontends/windows/src/register.rs` | `regsvr32` 註冊：COM 伺服器、TSF profile、類別 |
-| `frontends/windows/src/edit.rs` | edit session 與組字操作（送出、顯示、清除、結束） |
-| `frontends/windows/src/tip.rs` | TSF text service：啟用、按鍵、焦點、組字終止、模式 compartment |
+| `frontends/windows/src/edit.rs` | edit session 與組字操作（送出、顯示、清除、結束、組字底線）、組字與游標的螢幕位置 |
+| `frontends/windows/src/tip.rs` | TSF text service：啟用、按鍵過濾與處理、焦點、組字終止、模式與開關 compartment、顯示屬性 provider |
+| `frontends/windows/src/compartment.rs` | 整數 compartment 的讀寫（模式、鍵盤開關、停用旗標） |
+| `frontends/windows/src/variant.rs` | `VT_I4` VARIANT 的建立與讀取 |
+| `frontends/windows/src/display.rs` | 組字底線的顯示屬性（info、列舉、atom、套用與清除） |
+| `frontends/windows/src/hint.rs` | 讀音提示框與模式切換通知的浮動視窗（不搶焦點、依主題配色、限制在螢幕工作區） |
+| `frontends/windows/src/langbar.rs` | 工作列輸入指示器的中／英按鈕（`GUID_LBI_INPUTMODE`）：左鍵切換、右鍵選單、輸入法關閉時的顯示、焦點變動時重新同步 |
+| `frontends/windows/src/icon.rs` | 執行時繪製的中／英圖示（依工作列深淺色與 DPI）、讀取主題設定與登錄值 |
+| `frontends/windows/src/logger.rs` | runtime log：寫到 `OutputDebugString`，等級來自目前使用者登錄值 `LogLevel`，DLL 不寫檔 |
 
 ## 開發環境與腳本
 
@@ -109,6 +122,9 @@
 | `docs/architecture/logging.md` | runtime log 規格與各平台查看方式 |
 | `docs/data-sources.md` | 詞庫資料來源登記表 |
 | `docs/adr/` | 架構決策紀錄（索引在 `docs/adr/README.md`） |
+| `docs/adr/0010-m2-dictionary-sources.md` | ADR-0010：M2 詞庫來源，採小麥注音三個資料檔（MIT）與 CNS11643 屬性資料（OGDL），不採用的來源與殘留風險 |
+| `docs/adr/0011-dictionary-format-and-conversion.md` | ADR-0011（提議中）：音節編碼、來源格式、唯讀二進位詞庫、unigram 最佳路徑、引擎整合、`te-dict` |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |
 | `docs/research/` | 研究報告（索引在 `docs/research/README.md`） |
+| `docs/research/11-dictionary-sources.md` | 研究 11：M2 詞庫來源查證（字音、詞表、詞頻語料的授權與推薦） |

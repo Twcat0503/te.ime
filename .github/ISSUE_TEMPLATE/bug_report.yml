@@ -12,10 +12,11 @@ body:
     attributes:
       label: 平台與前端
       options:
+        - Windows（TSF）
         - macOS（InputMethodKit）
         - Linux IBus
         - Linux Fcitx5
-        - 核心／C ABI（te-core、te-capi）
+        - 核心／C ABI／詞庫工具（te-core、te-capi、te-dict）
         - 建置、CI 或文件
     validations:
       required: true
@@ -30,14 +31,14 @@ body:
     id: environment
     attributes:
       label: 作業系統與桌面環境
-      placeholder: 例如 macOS 15、Ubuntu 24.04 GNOME Wayland、KDE Plasma 6
+      placeholder: 例如 Windows 11 24H2、macOS 15、Ubuntu 24.04 GNOME Wayland、KDE Plasma 6
     validations:
       required: true
   - type: input
     id: app
     attributes:
       label: 發生在哪個應用程式
-      placeholder: 例如 終端機、Firefox、LibreOffice
+      placeholder: 例如 記事本、終端機、Firefox、LibreOffice
   - type: textarea
     id: steps
     attributes:

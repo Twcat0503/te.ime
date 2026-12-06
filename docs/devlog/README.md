@@ -11,7 +11,8 @@
 <!-- logtool:index:start -->
 | 日期 | 摘要 |
 | --- | --- |
-| [2026-12-05](2026-12-05.md) | Docker 恢復，補完 ISSUE-0005 變更的容器驗證；維護者決定加入 Windows 版，完成 TSF 前端骨架（ADR-0008、研究 09、ISSUE-0010），建置、單元測試與 regsvr32 註冊在本機通過 |
+| [2026-12-06](2026-12-06.md) | 維護者第二輪實機回報（Windows 11、記事本）單按 Shift、工作列按鈕左鍵、右鍵選單、圖示都仍然失效，也沒有收集到 debug log；依程式碼與文件閱讀找出可能原因並修正（輸入法關閉時的行為、放開事件、工作列按鈕的焦點同步、多個 sink、右鍵選單擁有者）；profile 圖示改為建置時內嵌；`install.ps1` 列出仍載入舊 DLL 的 app。建置、lint、單元測試與 Linux 容器驗證通過；原因與修正都還沒有在實機確認；推薦 M2 詞庫來源（[研究 11](../research/11-dictionary-sources.md)、[ADR-0010](../adr/0010-m2-dictionary-sources.md) 提議中）；維護者要求的重新安裝第一次因 UAC 視窗被取消而沒有執行。 |
+| [2026-12-05](2026-12-05.md) | Docker 恢復，補完 ISSUE-0005 變更的容器驗證；維護者決定加入 Windows 版，完成 TSF 前端骨架（ADR-0008、研究 09、ISSUE-0010），建置、單元測試與 regsvr32 註冊在本機通過；維護者實機測試失敗，對照開源輸入法整理原因與基礎功能清單（研究 10）；依維護者決定先補 Windows 前端的顯示與互動元件 |
 | [2026-12-04](2026-12-04.md) | 補完 CapsLock 更正的驗證：重新產生 `te_ime.h`，容器完整驗證通過；以 API 確認 GitHub 社群檔案；ISSUE-0005 失焦規格：golden 測試、`flush` 取消單按 Shift、研究 08、Fcitx5 切換輸入法時送出組字（容器驗證待 Docker 恢復） |
 | [2026-12-03](2026-12-03.md) | 專案初始化：研究 01–06、需求與里程碑、Rust 核心與三平台前端骨架、Docker／CI、紀錄機制；依維護者確認的華碩規格重寫核心（模式、Shift、CapsLock、原始按鍵＋讀音提示）；檢查 macOS 鍵位與快捷鍵；授權定為 Apache-2.0；Shift 門檻與 CapsLock 大小寫；開發準則與本機筆記分離；第一次 commit、push，CI 全部通過（M0 完成）；社群文件與 GitHub repo 設定；CapsLock 更正為只鎖定大寫、照樣組注音 |
 <!-- logtool:index:end -->

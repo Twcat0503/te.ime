@@ -19,4 +19,7 @@
 | [ADR-0006](0006-project-records.md) | 開發紀錄分類與 logtool 自動檢查 | 已接受 | 2026-12-03 |
 | [ADR-0007](0007-project-license-apache-2.md) | 專案授權採用 Apache-2.0 | 已接受 | 2026-12-03 |
 | [ADR-0008](0008-windows-tsf-frontend.md) | Windows 前端：Rust + windows-rs 的 TSF 輸入法（行程內 DLL） | 已接受 | 2026-12-05 |
+| [ADR-0009](0009-windows-closed-keyboard.md) | Windows 前端：輸入法關閉時的切換行為 | 提議中 | 2026-12-06 |
+| [ADR-0010](0010-m2-dictionary-sources.md) | M2 詞庫來源 | 已接受 | 2026-12-06 |
+| [ADR-0011](0011-dictionary-format-and-conversion.md) | 詞庫格式與轉換：音節編碼、唯讀二進位詞庫、unigram 最佳路徑 | 提議中 | 2026-12-06 |
 <!-- logtool:index:end -->

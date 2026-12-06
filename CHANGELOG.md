@@ -17,9 +17,14 @@
 - 失焦、切換輸入法、滑鼠點擊時，組字區看到的內容送出一次：IBus 由框架送出；Fcitx5 切換輸入法時由前端送出（原本會遺失）；macOS 在 `commitComposition` 送出。`te_engine_flush` 送出的內容一定等於組字區，並會取消待定的單按 Shift。
 - C ABI `te-capi`（`te_ime.h`）：引擎生命週期、按鍵處理、組字與送出文字、模式查詢、Shift 設定、log callback。
 - IBus engine、Fcitx5 addon、macOS InputMethodKit 前端骨架。
-- Windows TSF 輸入法前端骨架（`frontends/windows`，Rust + windows-rs）：x64 與 x86 的 `teime.dll`、`build.ps1`、`install.ps1`（安裝到 Program Files 並以 regsvr32 註冊）；注音組字、單按 Shift、模式以 TSF global compartment 跨 app 共用。讀音提示框、模式圖示尚未實作。
+- Windows TSF 輸入法前端骨架（`frontends/windows`，Rust + windows-rs）：x64 與 x86 的 `teime.dll`、`build.ps1`、`install.ps1`（安裝到 Program Files、以 regsvr32 註冊，並加入使用者的鍵盤清單）；注音組字、單按 Shift、模式以 TSF global compartment 跨 app 共用。
+- Windows 前端的顯示與互動：讀音提示框（藍框，跟著組字位置）、組字的點狀底線、工作列輸入指示器的中／英圖示（左鍵切換、右鍵選單；依工作列深淺色與 DPI 繪製；文件或 app 取得焦點時重新與共用的模式同步）、切換模式時在游標旁短暫顯示「中」／「英」。輸入法關閉（`GUID_COMPARTMENT_KEYBOARD_OPENCLOSE`，例如 Ctrl+Space 或其他輸入法造成）時按鍵全部交給應用程式，但仍追蹤 Shift：單按 Shift 或點工作列按鈕會以智慧注音重新開啟，按鈕顯示「英文（已關閉）」；唯讀文件、停用鍵盤的欄位（例如密碼框）、空 context 不攔截按鍵，只保留單按 Shift 切換。
+- Windows 前端的 profile 圖示：`teime.dll` 內嵌 9 個尺寸（16–128 px）的圖示資源，由 `build.rs` 在建置時畫出，不需要 `rc.exe`，也不加新的 crate。
+- `install.ps1` 安裝結束時列出仍載入舊 `teime.dll` 的應用程式，提示重新開啟或登出。
 - `te-core`：`Engine::wants_key`，不改變狀態地預測按鍵會不會被處理（Windows TSF 用）；`Engine` 可 `Clone`。
-- 跨平台 runtime log：macOS os_log、IBus GLib structured log、Fcitx5 log category，皆不記錄輸入內容。
+- `te-core` 詞庫與轉換（ADR-0011）：唯讀二進位詞庫 `Dictionary`（載入時整份驗證，壞檔回傳錯誤、不會 panic）、`dict::Builder`、unigram 最佳切分 `convert`；`Engine::set_dictionary` 掛上詞庫後，組字區連續的注音轉成中文並照樣送出，查不到的音節保留注音，英文片段切斷轉換。沒有掛詞庫時行為不變；目前所有前端都還沒有掛詞庫，也還沒有候選與選字。
+- 詞庫工具 `te-dict`（`core/te-dict`）：`build` 把「詞 TAB 讀音 TAB 次數」的來源文字建成詞庫（同樣的來源在任何平台建出相同的位元組），`lookup`、`convert` 用來查詢。
+- 跨平台 runtime log：macOS os_log、IBus GLib structured log、Fcitx5 log category、Windows `OutputDebugString`（等級由登錄值 `LogLevel` 設定），皆不記錄輸入內容。
 - 開發環境：Ubuntu 24.04 Docker 容器、一鍵驗證腳本、GitHub Actions CI、編輯器設定。
 - 紀錄機制：ADR、issue、devlog、研究報告、SITEMAP、TODO，以及 `scripts/logtool.py`。
 - 開發準則 `CONTRIBUTING.md`：各平台的開發環境、指令、工作流程與 commit 規範；機器專屬的筆記放在不進 git 的 `AGENTS.local.md`。

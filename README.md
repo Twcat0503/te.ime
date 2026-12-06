@@ -7,13 +7,13 @@
 
 在 Windows、macOS 與 Linux 上提供一致的「華碩智慧輸入法」式注音＋英文體驗：預設的智慧模式不用切換就能中英混打，單按 Shift 切換純英文。
 
-> **狀態：骨架完成（M0），進行實機打字（M1）。** 還不能日常使用：目前只能組注音符號，詞庫轉換與中英判斷尚未實作。
+> **狀態：骨架完成（M0），進行實機打字（M1），並開始詞庫與轉換（M2）。** 還不能日常使用：前端目前只能組注音符號；核心的轉換引擎只用測試詞庫驗證過，正式詞庫、候選窗與中英判斷尚未完成。
 
 ## 平台
 
 | 平台 | 前端 | 狀態 |
 | --- | --- | --- |
-| Windows 10 22H2+／11 | TSF 輸入法（Rust） | 骨架：建置與註冊通過，未實機打字（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)） |
+| Windows 10 22H2+／11 | TSF 輸入法（Rust） | 骨架：建置與註冊通過；2026-12-05 實機測試失敗，已修正、待重測（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)） |
 | Ubuntu 24.04+（GNOME） | IBus engine | 骨架：容器內建置與煙霧測試通過，未實機打字 |
 | KDE Plasma 等 | Fcitx5 addon | 骨架：容器內建置與煙霧測試通過，未實機打字 |
 | macOS 13+ | InputMethodKit | 骨架：CI 編譯通過，未實機打字（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)） |

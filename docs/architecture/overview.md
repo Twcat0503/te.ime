@@ -18,9 +18,11 @@
 │ core/te-core   純 Rust、同步、無平台依賴                 │
 │   key       平台中立按鍵（US QWERTY 鍵位、左右 Shift）   │
 │   engine    狀態機：Mode（Smart／English）× 組字緩衝區    │
-│   zhuyin    注音符號、大千鍵盤、音節組字                  │
+│   zhuyin    注音符號、大千鍵盤、音節組字與編碼            │
+│   dict      唯讀二進位詞庫與建置（ADR-0011）              │
+│   convert   音節 → 詞的最佳切分                          │
 │   log_target  log 分類                                  │
-│   （M2 起）dict／conversion／english                     │
+│   （之後）候選、english                                  │
 └────────────────────────────────────────────────────────┘
 ```
 

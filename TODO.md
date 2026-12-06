@@ -26,9 +26,10 @@
 
 ## M1 實機打字（Windows、Linux、macOS）
 
-- [x] Windows TSF 前端骨架：x64＋x86 建置、鍵位對應測試、`regsvr32` 註冊（[ADR-0008](docs/adr/0008-windows-tsf-frontend.md)；實機打字未驗證）
+- [ ] Windows TSF 前端骨架：x64＋x86 建置、鍵位對應測試、`regsvr32` 註冊（[ADR-0008](docs/adr/0008-windows-tsf-frontend.md)；實機打字未驗證）
 - [ ] Windows 實機打字與檢查清單（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)），含 32 位元 app
-- [ ] Windows 讀音提示框、模式指示（`GUID_LBI_INPUTMODE`）、組字底線、圖示
+- [ ] Windows 讀音提示框、模式指示（`GUID_LBI_INPUTMODE`）、組字底線、圖示、按鍵過濾、自動加入鍵盤清單、輸入法關閉時的切換（[ADR-0009](docs/adr/0009-windows-closed-keyboard.md)）（實機未驗證；2026-12-05 實測失敗，12-06 已依程式碼閱讀修正並重新安裝，尚未重測）
+- [ ] Windows 設定裡的 profile 圖示（建置時內嵌的圖示資源，不用 `.rc`）（程式已完成，設定畫面未驗證）
 - [ ] CI 的 Windows 前端 job 第一次執行
 - [ ] 華碩實機確認：智慧判斷規則、候選窗細節（[ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md)），可在 Windows 上與 te.ime 並排比對
 - [ ] macOS 鍵位、快捷鍵與模式檢查清單，在 Apple Silicon Mac（台灣注音鍵盤）上執行（[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)）
@@ -46,9 +47,15 @@
 
 ## M2 詞庫與轉換引擎
 
-- [ ] 選定並登記詞庫來源（[data-sources](docs/data-sources.md)）
-- [ ] 建置期詞庫轉換工具與唯讀二進位格式
-- [ ] 音節 → 詞圖 → 最佳路徑；逐字修正
+- [x] 選定並登記詞庫來源（[data-sources](docs/data-sources.md)、[研究 11](docs/research/11-dictionary-sources.md)、[ADR-0010](docs/adr/0010-m2-dictionary-sources.md) 已接受）
+  - [x] 下載 CNS11643 `Properties.zip`，驗證注音欄格式與多音表示
+  - [x] 下載 `MapingTables.zip`（CNS 對 Unicode），抽查台灣審音與變調讀音（讀音是聯集，只當校對與補字）
+  - [ ] 決定是否向小麥注音詢問 `phrase.occ` 語料與 `Chang_CLSW6_2005.list` 的來源
+- [x] 建置期詞庫轉換工具 `te-dict` 與唯讀二進位格式（[ADR-0011](docs/adr/0011-dictionary-format-and-conversion.md) 提議中；測試詞庫）
+- [ ] 小麥注音資料的匯入工具（轉成 `te-dict` 來源格式），資料與 `NOTICE` 一起進 repo
+- [x] 音節 → 最佳切分（unigram）、`Engine::set_dictionary`（golden 測試；前端尚未掛詞庫）
+- [ ] 逐字修正、候選清單（核心）
+- [ ] 前端載入詞庫：檔案位置、C ABI、Windows 前端
 - [ ] C ABI 候選清單；三個前端的候選窗（含 Mac 筆電的翻頁鍵）
 - [ ] criterion benchmark 與延遲目標
 

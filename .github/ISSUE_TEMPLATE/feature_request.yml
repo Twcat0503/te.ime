@@ -31,6 +31,7 @@ body:
       label: 相關平台
       multiple: true
       options:
+        - Windows
         - macOS
         - Linux IBus
         - Linux Fcitx5

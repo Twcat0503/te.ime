@@ -14,7 +14,7 @@ te.ime 還在開發中，尚未發佈正式版本。安全修正只會進到 `ma
 
 回報時請附上：
 
-- 受影響的平台與前端（macOS InputMethodKit、IBus、Fcitx5、核心／C ABI），以及版本或 commit
+- 受影響的平台與前端（Windows TSF、macOS InputMethodKit、IBus、Fcitx5、核心／C ABI、詞庫工具），以及版本或 commit
 - 問題說明與可能的影響
 - 重現步驟：用合成的按鍵（例如 `su3`、`5k4`），**不要**附上真實打過的內容，也不要附上含輸入內容的 log 或螢幕截圖
 
