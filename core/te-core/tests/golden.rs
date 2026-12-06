@@ -1,7 +1,7 @@
 //! Golden key-sequence tests: keys in, document text and preedit out.
 //!
 //! Key notation: plain characters are key presses (a literal space is the Space key);
-//! `{enter}` `{bs}` `{esc}` `{tab}` are named keys; `{shift}` / `{rshift}` tap the left /
+//! `{enter}` `{bs}` `{esc}` `{tab}` `{left}` `{right}` `{up}` `{down}` are named keys; `{shift}` / `{rshift}` tap the left /
 //! right Shift on its own, `{shift:N}` holds it for N ms first; `{shift-down}` /
 //! `{shift-up}` press and release left Shift separately; `{S-x}` types `x` while holding left
 //! Shift; `{C-x}` presses `x` with Control held; `{K-x}` presses `x` on the numeric keypad;
@@ -13,7 +13,7 @@
 use std::sync::{Arc, OnceLock};
 
 use te_core::dict::{Builder, Dictionary};
-use te_core::{CapsLockCase, Engine, Key, KeyEvent, Modifiers, ShiftSide};
+use te_core::{CANDIDATES_PER_PAGE, CapsLockCase, Engine, Key, KeyEvent, Modifiers, ShiftSide};
 
 struct Case {
     keys: &'static str,
@@ -94,6 +94,12 @@ const CASES: &[Case] = &[
     Case { keys: "su{shift}{blur}ok", document: "suok", preedit: "" },
     Case { keys: "su{shift-down}{blur}{shift-up}cl3", document: "su", preedit: "ㄏㄠˇ" },
     Case { keys: "{shift-down}{blur}{shift-up}su3", document: "", preedit: "ㄋㄧˇ" },
+    // The cursor moves between completed syllables and English characters; new syllables go
+    // in at the cursor and Backspace deletes before it. Without a dictionary ↓ does nothing
+    Case { keys: "su3cl3{left}{bs}{enter}", document: "ㄏㄠˇ", preedit: "" },
+    Case { keys: "su3{left}cl3{enter}", document: "ㄏㄠˇㄋㄧˇ", preedit: "" },
+    Case { keys: "su3{down}", document: "", preedit: "ㄋㄧˇ" },
+    Case { keys: "{left}{down}", document: "", preedit: "" },
 ];
 
 /// macOS convention (vChewing, McBopomofo): Caps Lock types plain English in lowercase unless
@@ -137,6 +143,95 @@ const DICTIONARY_CASES: &[Case] = &[
     Case { keys: "gj bj4{blur}", document: "輸入", preedit: "" },
 ];
 
+struct CandidateCase {
+    keys: &'static str,
+    document: &'static str,
+    preedit: &'static str,
+    /// Caret position in the preedit, in characters.
+    cursor: usize,
+    /// The open candidate page, space-separated, with the highlighted one in brackets; empty
+    /// when no list is open.
+    candidates: &'static str,
+}
+
+/// Cursor movement, candidates and fixed choices (docs/adr/0014-candidates-and-correction.md)
+/// with `tests/fixtures/mini-dict.tsv`.
+#[rustfmt::skip]
+const CANDIDATE_CASES: &[CandidateCase] = &[
+    // At the end of the composition, ↓ lists the words that end there, longest first, with the
+    // current conversion highlighted
+    CandidateCase { keys: "w8 ", document: "", preedit: "他", cursor: 1, candidates: "" },
+    CandidateCase { keys: "w8 {down}", document: "", preedit: "他", cursor: 1, candidates: "[他] 她 它" },
+    CandidateCase { keys: "w8 ap7{down}", document: "", preedit: "他們", cursor: 2, candidates: "[他們] 她們 們" },
+    // Digits choose on the page, Enter chooses the highlighted one; the composition stays
+    CandidateCase { keys: "w8 {down}2", document: "", preedit: "她", cursor: 1, candidates: "" },
+    CandidateCase { keys: "w8 {down}2{enter}", document: "她", preedit: "", cursor: 0, candidates: "" },
+    CandidateCase { keys: "w8 {down}{down}", document: "", preedit: "他", cursor: 1, candidates: "他 [她] 它" },
+    CandidateCase { keys: "w8 {down}{down}{enter}", document: "", preedit: "她", cursor: 1, candidates: "" },
+    CandidateCase { keys: "w8 ap7{down}2", document: "", preedit: "她們", cursor: 2, candidates: "" },
+    // ↓→ and ↑← move the highlight and stop at the ends
+    CandidateCase { keys: "w8 {down}{right}{right}{right}", document: "", preedit: "他", cursor: 1, candidates: "他 她 [它]" },
+    CandidateCase { keys: "w8 {down}{up}", document: "", preedit: "他", cursor: 1, candidates: "[他] 她 它" },
+    CandidateCase { keys: "w8 {down}{down}{left}", document: "", preedit: "他", cursor: 1, candidates: "[他] 她 它" },
+    // Esc and Backspace close the list without changing anything; a digit past the page does
+    // nothing
+    CandidateCase { keys: "w8 {down}{esc}", document: "", preedit: "他", cursor: 1, candidates: "" },
+    CandidateCase { keys: "w8 {down}{esc}{esc}", document: "", preedit: "", cursor: 0, candidates: "" },
+    CandidateCase { keys: "w8 {down}{bs}", document: "", preedit: "他", cursor: 1, candidates: "" },
+    CandidateCase { keys: "w8 {down}9", document: "", preedit: "他", cursor: 1, candidates: "[他] 她 它" },
+    // Shortcuts go to the application and a lone Shift switches the mode; the list stays
+    CandidateCase { keys: "w8 {down}{C-c}", document: "", preedit: "他", cursor: 1, candidates: "[他] 她 它" },
+    CandidateCase { keys: "w8 {down}{shift}", document: "", preedit: "他", cursor: 1, candidates: "[他] 她 它" },
+    // Any other key closes the list and is then handled as usual (keypad digits type digits)
+    CandidateCase { keys: "w8 {down}ap7", document: "", preedit: "他們", cursor: 2, candidates: "" },
+    CandidateCase { keys: "w8 {down}{K-1}", document: "", preedit: "他1", cursor: 2, candidates: "" },
+    CandidateCase { keys: "w8 {down}{blur}", document: "他", preedit: "", cursor: 0, candidates: "" },
+    // With a syllable after the cursor, ↓ lists the words that start there
+    CandidateCase { keys: "w8 ap7{left}", document: "", preedit: "他們", cursor: 1, candidates: "" },
+    CandidateCase { keys: "w8 ap7{left}{down}", document: "", preedit: "他們", cursor: 1, candidates: "[們]" },
+    CandidateCase { keys: "w8 ap7{left}{left}{down}", document: "", preedit: "他們", cursor: 0, candidates: "[他們] 她們 他 她 它" },
+    // A choice stays fixed while the rest converts again, also as more is typed
+    CandidateCase { keys: "w8 ap7{left}{left}{down}5", document: "", preedit: "它們", cursor: 0, candidates: "" },
+    CandidateCase { keys: "w8 ap7{left}{left}{down}5{enter}", document: "它們", preedit: "", cursor: 0, candidates: "" },
+    CandidateCase { keys: "w8 ap7{down}3", document: "", preedit: "他們", cursor: 2, candidates: "" },
+    CandidateCase { keys: "w8 {down}3ap7", document: "", preedit: "它們", cursor: 2, candidates: "" },
+    CandidateCase { keys: "w8 {down}3ap7{left}{left}{down}", document: "", preedit: "它們", cursor: 0, candidates: "他們 她們 他 她 [它]" },
+    CandidateCase { keys: "w8 {down}3ap7{left}w8 ", document: "", preedit: "它他們", cursor: 2, candidates: "" },
+    // A new choice replaces the fixed words it overlaps; inserting into a fixed word or deleting
+    // its syllable releases it
+    CandidateCase { keys: "w8 {down}3ap7{left}{left}{down}1", document: "", preedit: "他們", cursor: 0, candidates: "" },
+    CandidateCase { keys: "w8 ap7{left}{left}{down}2{right}5k4", document: "", preedit: "他這們", cursor: 2, candidates: "" },
+    CandidateCase { keys: "w8 {down}3{bs}w8 ", document: "", preedit: "他", cursor: 1, candidates: "" },
+    // Editing in the middle: insert, unfinished keys at the cursor, delete before the cursor
+    CandidateCase { keys: "gj z83{left}bj4", document: "", preedit: "輸入法", cursor: 2, candidates: "" },
+    CandidateCase { keys: "gj z83{left}bj", document: "", preedit: "書bj法", cursor: 3, candidates: "" },
+    CandidateCase { keys: "gj z83{left}bj{bs}{bs}", document: "", preedit: "書法", cursor: 1, candidates: "" },
+    CandidateCase { keys: "gj bj4z83{left}{bs}", document: "", preedit: "書法", cursor: 1, candidates: "" },
+    CandidateCase { keys: "gj bj4z83{left}{left}{blur}", document: "輸入法", preedit: "", cursor: 0, candidates: "" },
+    // The cursor stops at the ends; with an unfinished reading ←→↓ do nothing
+    CandidateCase { keys: "w8 {right}", document: "", preedit: "他", cursor: 1, candidates: "" },
+    CandidateCase { keys: "w8 {left}{left}", document: "", preedit: "他", cursor: 0, candidates: "" },
+    CandidateCase { keys: "w8 {left}{bs}", document: "", preedit: "他", cursor: 0, candidates: "" },
+    CandidateCase { keys: "w8 ap{left}", document: "", preedit: "他ap", cursor: 3, candidates: "" },
+    CandidateCase { keys: "w8 ap{down}", document: "", preedit: "他ap", cursor: 3, candidates: "" },
+    // English characters are cursor stops too; before English, ↓ lists the words ending at the
+    // cursor; Zhuyin the dictionary does not know has no candidates
+    CandidateCase { keys: "gj {shift}ok{left}{left}{shift}bj4", document: "", preedit: "輸入ok", cursor: 2, candidates: "" },
+    CandidateCase { keys: "gj {shift}ok{left}{left}{down}", document: "", preedit: "書ok", cursor: 1, candidates: "[書] 輸" },
+    CandidateCase { keys: "su{shift}ok{down}", document: "", preedit: "suok", cursor: 4, candidates: "" },
+    CandidateCase { keys: "su35j/ {left}", document: "", preedit: "你ㄓㄨㄥ", cursor: 1, candidates: "" },
+    CandidateCase { keys: "su35j/ {down}", document: "", preedit: "你ㄓㄨㄥ", cursor: 4, candidates: "" },
+    // Nine to a page: Space turns the page and wraps around; the highlight crosses pages
+    CandidateCase { keys: "u4{down}", document: "", preedit: "意", cursor: 1, candidates: "[意] 億 義 易 藝 議 異 益 亦" },
+    CandidateCase { keys: "u4{down} ", document: "", preedit: "意", cursor: 1, candidates: "[役] 譯" },
+    CandidateCase { keys: "u4{down}  ", document: "", preedit: "意", cursor: 1, candidates: "[意] 億 義 易 藝 議 異 益 亦" },
+    CandidateCase { keys: "u4{down} 2", document: "", preedit: "譯", cursor: 1, candidates: "" },
+    CandidateCase { keys: "u4{down} 5", document: "", preedit: "意", cursor: 1, candidates: "[役] 譯" },
+    CandidateCase { keys: "u4{down}{down}{down}{down}{down}{down}{down}{down}{down}", document: "", preedit: "意", cursor: 1, candidates: "意 億 義 易 藝 議 異 益 [亦]" },
+    CandidateCase { keys: "u4{down}{down}{down}{down}{down}{down}{down}{down}{down}{down}", document: "", preedit: "意", cursor: 1, candidates: "[役] 譯" },
+    CandidateCase { keys: "u4{down} {up}", document: "", preedit: "意", cursor: 1, candidates: "意 億 義 易 藝 議 異 益 [亦]" },
+];
+
 /// Keys → Zhuyin reading of the unfinished keys (the hint shown beside the preedit).
 #[rustfmt::skip]
 const READINGS: &[(&str, &str)] = &[
@@ -150,6 +245,7 @@ const READINGS: &[(&str, &str)] = &[
     ("{caps}5k{bs}", "ㄓ"),
     ("{caps}suk{bs}", "ㄋㄧ"),
     ("5k{blur}", ""),
+    ("gj z83{left}bj", "ㄖㄨ"),
 ];
 
 fn shift(side: ShiftSide, released: bool, modifiers: Modifiers) -> KeyEvent {
@@ -207,6 +303,10 @@ fn parse(keys: &str) -> Vec<Step> {
             "bs" => timeline.push(KeyEvent::press(Key::Backspace).with_modifiers(lock)),
             "esc" => timeline.push(KeyEvent::press(Key::Escape).with_modifiers(lock)),
             "tab" => timeline.push(KeyEvent::press(Key::Tab).with_modifiers(lock)),
+            "left" => timeline.push(KeyEvent::press(Key::Left).with_modifiers(lock)),
+            "right" => timeline.push(KeyEvent::press(Key::Right).with_modifiers(lock)),
+            "up" => timeline.push(KeyEvent::press(Key::Up).with_modifiers(lock)),
+            "down" => timeline.push(KeyEvent::press(Key::Down).with_modifiers(lock)),
             "caps" => {
                 timeline.push(KeyEvent::press(Key::Modifier).with_modifiers(lock));
                 lock = if lock.contains(Modifiers::CAPS_LOCK) {
@@ -342,6 +442,45 @@ fn golden_dictionary_conversion() {
     check(DICTIONARY_CASES, dictionary_engine);
 }
 
+/// The open page as `CandidateCase::candidates` writes it.
+fn shown_candidates(engine: &Engine) -> String {
+    let Some(page) = engine.candidates() else {
+        return String::new();
+    };
+    assert!(page.texts.len() <= CANDIDATES_PER_PAGE);
+    assert!(page.page < page.page_count);
+    page.texts
+        .iter()
+        .enumerate()
+        .map(|(i, text)| {
+            if i == page.highlighted {
+                format!("[{text}]")
+            } else {
+                (*text).to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn golden_candidates() {
+    for case in CANDIDATE_CASES {
+        let (document, engine) = run_on(dictionary_engine(), case.keys);
+        assert_eq!(
+            (
+                document.as_str(),
+                engine.preedit().as_str(),
+                engine.cursor(),
+                shown_candidates(&engine).as_str()
+            ),
+            (case.document, case.preedit, case.cursor, case.candidates),
+            "keys: {}",
+            case.keys
+        );
+    }
+}
+
 #[test]
 fn golden_readings() {
     for &(keys, reading) in READINGS {
@@ -373,4 +512,13 @@ fn focus_out_commits_what_is_shown() {
     check_focus_out(CASES, Engine::new);
     check_focus_out(LOWERCASE_CAPS_LOCK_CASES, lowercase_caps_lock_engine);
     check_focus_out(DICTIONARY_CASES, dictionary_engine);
+    let candidate_cases: Vec<Case> = CANDIDATE_CASES
+        .iter()
+        .map(|c| Case {
+            keys: c.keys,
+            document: c.document,
+            preedit: c.preedit,
+        })
+        .collect();
+    check_focus_out(&candidate_cases, dictionary_engine);
 }

@@ -24,4 +24,5 @@
 | [ADR-0011](0011-dictionary-format-and-conversion.md) | 詞庫格式與轉換：音節編碼、唯讀二進位詞庫、unigram 最佳路徑 | 提議中 | 2026-12-06 |
 | [ADR-0012](0012-mcbopomofo-import.md) | 小麥注音資料的匯入規則 | 已接受 | 2026-12-06 |
 | [ADR-0013](0013-builtin-dictionary.md) | 內建詞庫：建置時轉換並嵌入二進位 | 提議中 | 2026-12-06 |
+| [ADR-0014](0014-candidates-and-correction.md) | 候選清單與逐字修正：組字游標、候選範圍、選字鍵、固定選字 | 提議中 | 2026-12-06 |
 <!-- logtool:index:end -->

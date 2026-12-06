@@ -35,12 +35,40 @@ impl Best<'_> {
     }
 }
 
+/// A phrase the conversion has to keep: `len` syllables starting at syllable `start`, shown
+/// as `text` (a candidate the user chose).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fixed<'a> {
+    pub start: usize,
+    pub len: usize,
+    pub text: &'a str,
+}
+
 /// Splits `reading` (syllable codes) into the phrases with the highest total score, each the
 /// most frequent word of its reading. Covers every syllable; empty input gives no phrases.
 pub fn convert(dict: &Dictionary, reading: &[u16]) -> Vec<Phrase> {
+    convert_with(dict, reading, &[])
+}
+
+/// Like [`convert`], but every phrase in `fixed` is kept as given and no other phrase crosses
+/// it. Fixed phrases that are empty, out of range or overlap an earlier one are ignored.
+pub fn convert_with<'a>(dict: &'a Dictionary, reading: &[u16], fixed: &[Fixed<'a>]) -> Vec<Phrase> {
+    // owner[i]: the fixed phrase that syllable i belongs to.
+    let mut owner: Vec<Option<Fixed<'a>>> = vec![None; reading.len()];
+    for phrase in fixed {
+        let end = phrase.start.saturating_add(phrase.len);
+        if phrase.len == 0
+            || end > reading.len()
+            || owner[phrase.start..end].iter().any(Option::is_some)
+        {
+            continue;
+        }
+        owner[phrase.start..end].fill(Some(*phrase));
+    }
+
     let longest = dict.max_syllables().max(1);
     // best[i]: the best way to cover reading[..i].
-    let mut best: Vec<Option<Best<'_>>> = vec![None; reading.len() + 1];
+    let mut best: Vec<Option<Best<'a>>> = vec![None; reading.len() + 1];
     best[0] = Some(Best {
         score: 0.0,
         pieces: 0,
@@ -48,7 +76,25 @@ pub fn convert(dict: &Dictionary, reading: &[u16]) -> Vec<Phrase> {
         text: None,
     });
     for end in 1..=reading.len() {
+        if let Some(phrase) = owner[end - 1] {
+            // Only the whole fixed phrase may end inside it, and only at its end. Every path
+            // contains it, so its score does not change which path wins.
+            if phrase.start + phrase.len == end
+                && let Some(before) = best[phrase.start]
+            {
+                best[end] = Some(Best {
+                    score: before.score,
+                    pieces: before.pieces + 1,
+                    start: phrase.start,
+                    text: Some(phrase.text),
+                });
+            }
+            continue;
+        }
         for start in end.saturating_sub(longest)..end {
+            if owner[start..end].iter().any(Option::is_some) {
+                continue;
+            }
             let Some(before) = best[start] else {
                 continue;
             };
@@ -170,6 +216,55 @@ mod tests {
         assert!(!best(-2.0, 2).beats(&best(-2.0, 1)));
         assert!(!best(-2.0, 1).beats(&best(-2.0, 1)));
         assert!(best(-1.0, 3).beats(&best(-2.0, 1)));
+    }
+
+    fn text_with(dict: &Dictionary, reading: &str, fixed: &[Fixed<'_>]) -> Vec<String> {
+        convert_with(dict, &codes(reading), fixed)
+            .into_iter()
+            .map(|p| p.text)
+            .collect()
+    }
+
+    #[test]
+    fn fixed_phrases_are_kept_and_never_crossed() {
+        let dict = dictionary(SOURCE);
+        let fixed = |start, len, text| Fixed { start, len, text };
+        // 輸 is fixed, so 輸入法 and 輸入 cannot be used; 入 and 法 still convert.
+        assert_eq!(
+            text_with(&dict, "ㄕㄨ ㄖㄨˋ ㄈㄚˇ", &[fixed(0, 1, "輸")]),
+            ["輸", "入", "法"]
+        );
+        assert_eq!(
+            text_with(&dict, "ㄕㄨ ㄖㄨˋ ㄈㄚˇ", &[fixed(2, 1, "發")]),
+            ["輸入", "發"]
+        );
+        // A fixed text does not have to be the most frequent one, or in the dictionary.
+        assert_eq!(text_with(&dict, "ㄕㄨ", &[fixed(0, 1, "疏")]), ["疏"]);
+        let phrases = convert_with(&dict, &codes("ㄕㄨ ㄖㄨˋ"), &[fixed(0, 2, "輸入")]);
+        let spans: Vec<(usize, usize, bool)> =
+            phrases.iter().map(|p| (p.start, p.len, p.known)).collect();
+        assert_eq!(spans, [(0, 2, true)]);
+    }
+
+    #[test]
+    fn invalid_fixed_phrases_are_ignored() {
+        let dict = dictionary(SOURCE);
+        let fixed = |start, len, text| Fixed { start, len, text };
+        for bad in [
+            fixed(0, 0, "x"),
+            fixed(2, 2, "x"),
+            fixed(usize::MAX, 2, "x"),
+        ] {
+            assert_eq!(text_with(&dict, "ㄕㄨ ㄖㄨˋ ㄈㄚˇ", &[bad]), ["輸入法"]);
+        }
+        assert_eq!(
+            text_with(
+                &dict,
+                "ㄕㄨ ㄖㄨˋ ㄈㄚˇ",
+                &[fixed(0, 2, "樹入"), fixed(1, 1, "如")]
+            ),
+            ["樹入", "法"]
+        );
     }
 
     #[test]

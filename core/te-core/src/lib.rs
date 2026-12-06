@@ -14,7 +14,10 @@ pub mod zhuyin;
 
 pub use dict::Dictionary;
 
-pub use engine::{CapsLockCase, DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode, ShiftToggle};
+pub use engine::{
+    CANDIDATES_PER_PAGE, CandidatePage, CapsLockCase, DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode,
+    ShiftToggle,
+};
 pub use key::{Key, KeyEvent, Modifiers, ShiftSide};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

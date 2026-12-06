@@ -42,6 +42,7 @@ fn load() -> Option<Arc<Dictionary>> {
 mod tests {
     use te_core::convert::convert;
     use te_core::zhuyin::Syllable;
+    use te_core::{Key, KeyEvent};
 
     use super::*;
 
@@ -62,6 +63,27 @@ mod tests {
         let second = dictionary().unwrap();
         assert!(Arc::ptr_eq(&first, &second));
         assert!(first.len() > 100_000, "{first:?}");
+    }
+
+    /// A homophone the conversion gets wrong can be chosen from the candidates.
+    #[test]
+    fn homophones_can_be_chosen() {
+        let mut engine = te_core::Engine::new();
+        engine.set_dictionary(dictionary());
+        for c in "w8".chars() {
+            engine.process_key(KeyEvent::press(Key::Char(c)));
+        }
+        engine.process_key(KeyEvent::press(Key::Space));
+        assert_eq!(engine.preedit(), "他");
+        engine.process_key(KeyEvent::press(Key::Down));
+        let page = engine.candidates().expect("ㄊㄚ has candidates");
+        let she = page
+            .texts
+            .iter()
+            .position(|&t| t == "她")
+            .expect("她 is listed");
+        assert!(engine.choose_candidate(she));
+        assert_eq!(engine.preedit(), "她");
     }
 
     /// The repository's McBopomofo data, end to end: import, build, embed, load, convert.

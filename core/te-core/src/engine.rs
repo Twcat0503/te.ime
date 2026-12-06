@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::convert::convert;
+use crate::convert::{Fixed, convert_with};
 use crate::dict::Dictionary;
 use crate::key::{Key, KeyEvent, Modifiers, ShiftSide};
 use crate::log_target;
@@ -71,12 +71,56 @@ impl Default for Settings {
     }
 }
 
-/// A finished piece of the composition. Mode switches keep the composition, so Zhuyin and
-/// English pieces can sit side by side until the user commits.
+/// Candidates per page; the digit keys 1–9 choose on the open page
+/// (docs/adr/0014-candidates-and-correction.md).
+pub const CANDIDATES_PER_PAGE: usize = 9;
+
+/// One cursor stop of the composition: a completed reading or one English character. Mode
+/// switches keep the composition, so Zhuyin and English sit side by side until the user
+/// commits.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Segment {
-    Zhuyin(Syllable),
-    Latin(String),
+enum Unit {
+    Syllable(Syllable),
+    Char(char),
+}
+
+/// `len` units from `start` shown as `text`: a candidate, and once chosen, a phrase that stays
+/// as chosen while the rest of the composition converts again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Choice {
+    start: usize,
+    len: usize,
+    text: String,
+}
+
+#[derive(Debug, Clone)]
+struct CandidateList {
+    items: Vec<Choice>,
+    highlighted: usize,
+}
+
+impl CandidateList {
+    fn page_start(&self) -> usize {
+        self.highlighted / CANDIDATES_PER_PAGE * CANDIDATES_PER_PAGE
+    }
+}
+
+/// The page of the open candidate list that a frontend shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CandidatePage<'a> {
+    /// Candidates on this page; the digit key `n` chooses `texts[n - 1]`.
+    pub texts: Vec<&'a str>,
+    /// Index into `texts` of the highlighted candidate, which Enter chooses.
+    pub highlighted: usize,
+    pub page: usize,
+    pub page_count: usize,
+}
+
+/// A stretch of the preedit: `len` units from `start` shown as `text`.
+struct Piece {
+    start: usize,
+    len: usize,
+    text: String,
 }
 
 /// Input state machine shared by all frontends: the mode and the composition buffer are
@@ -87,8 +131,10 @@ enum Segment {
 /// (`ㄓㄜ`) is exposed separately for a hint popup. A tone key completes the reading.
 ///
 /// Completed readings in a row convert to text through the attached [`Dictionary`] and are
-/// shown and committed that way; without one they stay Zhuyin. Candidates and Zhuyin/English
-/// detection come next (docs/planning/roadmap.md).
+/// shown and committed that way; without one they stay Zhuyin. A cursor moves through the
+/// composition, and ↓ lists candidates for the word at the cursor; a chosen candidate stays
+/// fixed (docs/adr/0014-candidates-and-correction.md). Zhuyin/English detection comes next
+/// (docs/planning/roadmap.md).
 #[derive(Debug, Clone, Default)]
 pub struct Engine {
     mode: Mode,
@@ -96,7 +142,12 @@ pub struct Engine {
     dictionary: Option<Arc<Dictionary>>,
     /// Shift pressed on its own so far, and when.
     pending_shift: Option<(ShiftSide, u32)>,
-    segments: Vec<Segment>,
+    units: Vec<Unit>,
+    /// Between units, `0..=units.len()`; unfinished keys sit here.
+    cursor: usize,
+    /// Sorted by `start`, never overlapping, each inside one run of syllables.
+    choices: Vec<Choice>,
+    candidates: Option<CandidateList>,
     keys: String,
     reading: Syllable,
     commit: Option<String>,
@@ -142,42 +193,156 @@ impl Engine {
     }
 
     pub fn is_composing(&self) -> bool {
-        !self.keys.is_empty() || !self.segments.is_empty()
+        !self.keys.is_empty() || !self.units.is_empty()
     }
 
+    /// The composition as shown: converted text, English, and the unfinished keys at the
+    /// cursor.
     pub fn preedit(&self) -> String {
+        self.render().0
+    }
+
+    /// Caret position in [`Engine::preedit`], in characters (Unicode scalar values): after the
+    /// unfinished keys at the cursor.
+    pub fn cursor(&self) -> usize {
+        self.render().1
+    }
+
+    /// The open candidate page, or `None` when no candidate list is open.
+    pub fn candidates(&self) -> Option<CandidatePage<'_>> {
+        let list = self.candidates.as_ref()?;
+        let start = list.page_start();
+        let end = (start + CANDIDATES_PER_PAGE).min(list.items.len());
+        Some(CandidatePage {
+            texts: list.items[start..end]
+                .iter()
+                .map(|c| c.text.as_str())
+                .collect(),
+            highlighted: list.highlighted - start,
+            page: start / CANDIDATES_PER_PAGE,
+            page_count: list.items.len().div_ceil(CANDIDATES_PER_PAGE),
+        })
+    }
+
+    /// Chooses the candidate at `index` on the open page, as its digit key does (e.g. for a
+    /// mouse click). Returns false and changes nothing if no list is open or the page has no
+    /// such candidate.
+    pub fn choose_candidate(&mut self, index: usize) -> bool {
+        self.commit = None;
+        self.choose_on_page(index)
+    }
+
+    fn render(&self) -> (String, usize) {
         let mut text = String::new();
-        let mut run = Vec::new();
-        for segment in &self.segments {
-            match segment {
-                Segment::Zhuyin(syllable) => run.push(syllable),
-                Segment::Latin(latin) => {
-                    self.render_zhuyin(&run, &mut text);
-                    run.clear();
-                    text.push_str(latin);
+        let mut chars = 0;
+        let mut caret = None;
+        for piece in self.pieces() {
+            let end = piece.start + piece.len;
+            if caret.is_none() && self.cursor < end {
+                let shown: Vec<char> = piece.text.chars().collect();
+                // A word whose characters do not match its syllables one to one keeps the
+                // cursor after it.
+                let split = if self.cursor <= piece.start {
+                    0
+                } else if shown.len() == piece.len {
+                    self.cursor - piece.start
+                } else {
+                    shown.len()
+                };
+                text.extend(&shown[..split]);
+                text.push_str(&self.keys);
+                caret = Some(chars + split + self.keys.chars().count());
+                text.extend(&shown[split..]);
+                chars += shown.len() + self.keys.chars().count();
+                continue;
+            }
+            chars += piece.text.chars().count();
+            text.push_str(&piece.text);
+        }
+        let caret = caret.unwrap_or_else(|| {
+            text.push_str(&self.keys);
+            chars + self.keys.chars().count()
+        });
+        (text, caret)
+    }
+
+    fn pieces(&self) -> Vec<Piece> {
+        let mut pieces = Vec::new();
+        let mut i = 0;
+        while i < self.units.len() {
+            match &self.units[i] {
+                Unit::Char(c) => {
+                    pieces.push(Piece {
+                        start: i,
+                        len: 1,
+                        text: c.to_string(),
+                    });
+                    i += 1;
+                }
+                Unit::Syllable(_) => {
+                    let (_, end) = self.run_bounds(i);
+                    self.convert_run(i, end, &mut pieces);
+                    i = end;
                 }
             }
         }
-        self.render_zhuyin(&run, &mut text);
-        text.push_str(&self.keys);
-        text
+        pieces
     }
 
     /// Completed readings next to each other convert together, so words can span them.
-    fn render_zhuyin(&self, run: &[&Syllable], text: &mut String) {
-        let codes: Option<Vec<u16>> = run.iter().map(|s| s.code()).collect();
+    fn convert_run(&self, start: usize, end: usize, pieces: &mut Vec<Piece>) {
+        let syllables: Vec<&Syllable> = self.units[start..end]
+            .iter()
+            .filter_map(|unit| match unit {
+                Unit::Syllable(syllable) => Some(syllable),
+                Unit::Char(_) => None,
+            })
+            .collect();
+        let codes: Option<Vec<u16>> = syllables.iter().map(|s| s.code()).collect();
         match (&self.dictionary, codes) {
             (Some(dictionary), Some(codes)) => {
-                for phrase in convert(dictionary, &codes) {
-                    text.push_str(&phrase.text);
+                let fixed: Vec<Fixed<'_>> = self
+                    .choices
+                    .iter()
+                    .filter(|c| c.start >= start && c.start + c.len <= end)
+                    .map(|c| Fixed {
+                        start: c.start - start,
+                        len: c.len,
+                        text: &c.text,
+                    })
+                    .collect();
+                for phrase in convert_with(dictionary, &codes, &fixed) {
+                    pieces.push(Piece {
+                        start: start + phrase.start,
+                        len: phrase.len,
+                        text: phrase.text,
+                    });
                 }
             }
             _ => {
-                for syllable in run {
-                    text.push_str(&syllable.to_string());
+                for (offset, syllable) in syllables.iter().enumerate() {
+                    pieces.push(Piece {
+                        start: start + offset,
+                        len: 1,
+                        text: syllable.to_string(),
+                    });
                 }
             }
         }
+    }
+
+    /// The run of syllables around unit `i`, as `start..end`.
+    fn run_bounds(&self, i: usize) -> (usize, usize) {
+        let is_syllable = |unit: &Unit| matches!(unit, Unit::Syllable(_));
+        let start = self.units[..i]
+            .iter()
+            .rposition(|u| !is_syllable(u))
+            .map_or(0, |p| p + 1);
+        let end = self.units[i..]
+            .iter()
+            .position(|u| !is_syllable(u))
+            .map_or(self.units.len(), |p| i + p);
+        (start, end)
     }
 
     /// Zhuyin reading of the unfinished keys at the end of the preedit; empty when none.
@@ -227,7 +392,7 @@ impl Engine {
             return false;
         }
         let text = self.preedit();
-        log::debug!(target: log_target::ENGINE, "flush segments={}", self.segments.len());
+        log::debug!(target: log_target::ENGINE, "flush units={}", self.units.len());
         self.clear_composition();
         self.commit = Some(text);
         true
@@ -303,7 +468,12 @@ impl Engine {
         if event.modifiers.has_shortcut_modifier() {
             return false;
         }
+        if let Some(handled) = self.candidate_key(event) {
+            return handled;
+        }
         let composing = self.is_composing();
+        // The cursor and the candidates wait until the unfinished reading is typed or deleted.
+        let editable = composing && self.keys.is_empty();
         let caps_lock = event.modifiers.contains(Modifiers::CAPS_LOCK);
         let english = self.mode == Mode::English
             || event.modifiers.contains(Modifiers::KEYPAD)
@@ -334,9 +504,142 @@ impl Engine {
                 self.clear_composition();
                 true
             }
+            Key::Left if editable => {
+                self.cursor = self.cursor.saturating_sub(1);
+                true
+            }
+            Key::Right if editable => {
+                self.cursor = (self.cursor + 1).min(self.units.len());
+                true
+            }
+            Key::Down if editable => {
+                self.open_candidates();
+                true
+            }
             Key::Modifier => false,
             _ => composing,
         }
+    }
+
+    /// Keys while the candidate list is open; `None` when there is no list or the key closed
+    /// it and is handled as usual.
+    fn candidate_key(&mut self, event: KeyEvent) -> Option<bool> {
+        let list = self.candidates.as_mut()?;
+        let last = list.items.len().saturating_sub(1);
+        // Keypad digits always type digits, so they close the list like any other key.
+        let typed = event.modifiers.contains(Modifiers::KEYPAD)
+            || event.modifiers.contains(Modifiers::SHIFT);
+        match event.key {
+            Key::Down | Key::Right => list.highlighted = (list.highlighted + 1).min(last),
+            Key::Up | Key::Left => list.highlighted = list.highlighted.saturating_sub(1),
+            Key::Space => {
+                let next = list.page_start() + CANDIDATES_PER_PAGE;
+                list.highlighted = if next > last { 0 } else { next };
+            }
+            Key::Enter => {
+                let chosen = list.highlighted;
+                self.choose(chosen);
+            }
+            Key::Escape | Key::Backspace => self.candidates = None,
+            Key::Char(c @ '1'..='9') if !typed => {
+                self.choose_on_page(c as usize - '1' as usize);
+            }
+            _ => {
+                self.candidates = None;
+                return None;
+            }
+        }
+        Some(true)
+    }
+
+    /// Lists the words that start at the syllable after the cursor, or else the words that end
+    /// at the syllable before it, longest first; the current conversion is highlighted.
+    fn open_candidates(&mut self) {
+        let Some(dictionary) = self.dictionary.as_deref() else {
+            return;
+        };
+        let syllable_at = |i: usize| matches!(self.units.get(i), Some(Unit::Syllable(_)));
+        let from_cursor = syllable_at(self.cursor);
+        let (run_start, run_end) = if from_cursor {
+            self.run_bounds(self.cursor)
+        } else if self.cursor > 0 && syllable_at(self.cursor - 1) {
+            self.run_bounds(self.cursor - 1)
+        } else {
+            return;
+        };
+        let codes: Option<Vec<u16>> = self.units[run_start..run_end]
+            .iter()
+            .map(|unit| match unit {
+                Unit::Syllable(syllable) => syllable.code(),
+                Unit::Char(_) => None,
+            })
+            .collect();
+        let Some(codes) = codes else {
+            return;
+        };
+        let room = if from_cursor {
+            run_end - self.cursor
+        } else {
+            self.cursor - run_start
+        };
+        let mut items = Vec::new();
+        for len in (1..=room.min(dictionary.max_syllables())).rev() {
+            let start = if from_cursor {
+                self.cursor
+            } else {
+                self.cursor - len
+            };
+            let reading = &codes[start - run_start..start - run_start + len];
+            items.extend(dictionary.lookup(reading).map(|entry| Choice {
+                start,
+                len,
+                text: entry.text.to_owned(),
+            }));
+        }
+        if items.is_empty() {
+            return;
+        }
+        let pieces = self.pieces();
+        let highlighted = items
+            .iter()
+            .position(|item| {
+                pieces
+                    .iter()
+                    .any(|p| p.start == item.start && p.len == item.len && p.text == item.text)
+            })
+            .unwrap_or(0);
+        log::debug!(target: log_target::ENGINE, "candidates count={}", items.len());
+        self.candidates = Some(CandidateList { items, highlighted });
+    }
+
+    /// Chooses candidate `index` of the open page; false if the page has no such candidate.
+    fn choose_on_page(&mut self, index: usize) -> bool {
+        let Some(list) = &self.candidates else {
+            return false;
+        };
+        if index >= CANDIDATES_PER_PAGE || list.page_start() + index >= list.items.len() {
+            return false;
+        }
+        let chosen = list.page_start() + index;
+        self.choose(chosen);
+        true
+    }
+
+    /// Fixes candidate `index` of the open list in place of the choices it overlaps and closes
+    /// the list.
+    fn choose(&mut self, index: usize) {
+        let Some(choice) = self
+            .candidates
+            .take()
+            .and_then(|list| list.items.into_iter().nth(index))
+        else {
+            return;
+        };
+        let end = choice.start + choice.len;
+        self.choices
+            .retain(|c| c.start + c.len <= choice.start || end <= c.start);
+        let at = self.choices.partition_point(|c| c.start < choice.start);
+        self.choices.insert(at, choice);
     }
 
     /// A tone key with no reading to complete is just its character (e.g. a digit).
@@ -385,17 +688,46 @@ impl Engine {
     }
 
     fn push_latin(&mut self, text: &str) {
-        match self.segments.last_mut() {
-            Some(Segment::Latin(latin)) => latin.push_str(text),
-            _ => self.segments.push(Segment::Latin(text.to_owned())),
+        for c in text.chars() {
+            self.insert(Unit::Char(c));
         }
     }
 
     fn complete_reading(&mut self, tone: Tone) {
         self.reading.push(Symbol::Tone(tone));
-        self.segments
-            .push(Segment::Zhuyin(std::mem::take(&mut self.reading)));
+        let syllable = std::mem::take(&mut self.reading);
+        self.insert(Unit::Syllable(syllable));
         self.keys.clear();
+    }
+
+    /// Inserts at the cursor. A chosen word the unit lands inside is no longer fixed.
+    fn insert(&mut self, unit: Unit) {
+        let at = self.cursor;
+        self.choices
+            .retain(|c| !(c.start < at && at < c.start + c.len));
+        for choice in &mut self.choices {
+            if choice.start >= at {
+                choice.start += 1;
+            }
+        }
+        self.units.insert(at, unit);
+        self.cursor += 1;
+    }
+
+    /// Deletes the unit before the cursor, and the choice it belonged to.
+    fn delete_before_cursor(&mut self) {
+        let Some(at) = self.cursor.checked_sub(1) else {
+            return;
+        };
+        self.choices
+            .retain(|c| !(c.start <= at && at < c.start + c.len));
+        for choice in &mut self.choices {
+            if choice.start > at {
+                choice.start -= 1;
+            }
+        }
+        self.units.remove(at);
+        self.cursor = at;
     }
 
     /// An unfinished reading interrupted by English stays as the keys that were typed.
@@ -412,18 +744,7 @@ impl Engine {
             self.reading = replay(&self.keys);
             return;
         }
-        match self.segments.last_mut() {
-            Some(Segment::Latin(latin)) => {
-                latin.pop();
-                if latin.is_empty() {
-                    self.segments.pop();
-                }
-            }
-            Some(Segment::Zhuyin(_)) => {
-                self.segments.pop();
-            }
-            None => {}
-        }
+        self.delete_before_cursor();
     }
 
     fn commit_and_pass_through(&mut self) -> bool {
@@ -434,7 +755,10 @@ impl Engine {
     fn clear_composition(&mut self) {
         self.reading = Syllable::default();
         self.keys.clear();
-        self.segments.clear();
+        self.units.clear();
+        self.cursor = 0;
+        self.choices.clear();
+        self.candidates = None;
     }
 }
 
@@ -679,6 +1003,85 @@ mod tests {
         engine.set_shift_toggle(ShiftToggle::Off);
         tap_shift(&mut engine, ShiftSide::Left);
         assert_eq!(engine.mode(), Mode::English);
+    }
+
+    /// ㄊㄚ, completed with the Space key (first tone).
+    fn type_ta(engine: &mut Engine) {
+        press(engine, "w8");
+        engine.process_key(KeyEvent::press(Key::Space));
+    }
+
+    fn homophones() -> Engine {
+        let mut builder = crate::dict::Builder::new();
+        builder
+            .add_source(
+                "他	ㄊㄚ	80
+她	ㄊㄚ	60
+它	ㄊㄚ	20
+",
+            )
+            .unwrap();
+        let dictionary = Dictionary::from_bytes(builder.build().unwrap()).unwrap();
+        let mut engine = Engine::new();
+        engine.set_dictionary(Some(Arc::new(dictionary)));
+        engine
+    }
+
+    #[test]
+    fn choose_candidate_picks_on_the_open_page() {
+        let mut engine = homophones();
+        assert!(!engine.choose_candidate(0));
+        assert_eq!(engine.candidates(), None);
+
+        type_ta(&mut engine);
+        engine.process_key(KeyEvent::press(Key::Down));
+        assert_eq!(
+            engine.candidates(),
+            Some(CandidatePage {
+                texts: vec!["他", "她", "它"],
+                highlighted: 0,
+                page: 0,
+                page_count: 1,
+            })
+        );
+        for bad in [3, CANDIDATES_PER_PAGE, usize::MAX] {
+            assert!(!engine.choose_candidate(bad));
+            assert!(engine.candidates().is_some());
+        }
+        assert!(engine.choose_candidate(2));
+        assert_eq!(engine.candidates(), None);
+        assert_eq!((engine.preedit().as_str(), engine.cursor()), ("它", 1));
+        assert_eq!(engine.commit_text(), None);
+    }
+
+    #[test]
+    fn wants_key_leaves_the_candidate_list_alone() {
+        let mut engine = homophones();
+        type_ta(&mut engine);
+        engine.process_key(KeyEvent::press(Key::Down));
+        assert!(engine.wants_key(KeyEvent::press(Key::Char('2'))));
+        assert!(engine.wants_key(KeyEvent::press(Key::Char('a'))));
+        assert!(
+            !engine.wants_key(KeyEvent::press(Key::Char('c')).with_modifiers(Modifiers::CONTROL))
+        );
+        assert_eq!(engine.candidates().map(|p| p.highlighted), Some(0));
+        assert_eq!(engine.preedit(), "他");
+    }
+
+    #[test]
+    fn flush_and_reset_close_the_candidate_list() {
+        let mut engine = homophones();
+        type_ta(&mut engine);
+        engine.process_key(KeyEvent::press(Key::Down));
+        assert!(engine.flush());
+        assert_eq!(engine.commit_text(), Some("他"));
+        assert_eq!(engine.candidates(), None);
+
+        type_ta(&mut engine);
+        engine.process_key(KeyEvent::press(Key::Down));
+        engine.reset();
+        assert_eq!(engine.candidates(), None);
+        assert_eq!(engine.cursor(), 0);
     }
 
     #[test]

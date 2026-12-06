@@ -59,17 +59,20 @@ DLL 跑在每個 app 的行程裡：COM 方法以 `com::guard` 攔下 panic，re
 ```text
 Mode:   Smart ──單按 Shift──▶ English ──單按 Shift──▶ Smart     （組字保留）
 
-緩衝區: [Segment::Zhuyin(音節) | Segment::Latin(英文)]* + keys(未完成讀音的原始按鍵)
-組字區: 各片段 + keys 原樣顯示（"5k"）；讀音提示: keys 的注音（"ㄓㄜ"）
+緩衝區: [Unit::Syllable(音節) | Unit::Char(英文字元)]* ，游標在單位之間；keys(未完成讀音的原始按鍵)在游標處
+組字區: 連續的音節轉成中文（有詞庫時；使用者選過的詞固定），英文原樣，keys 原樣顯示（"5k"）；讀音提示: keys 的注音（"ㄓㄜ"）
 
-Smart   ：注音鍵 → 加入 keys；聲調鍵（或 Space）→ 完成讀音，成為注音片段（M2 起轉中文）
+Smart   ：注音鍵 → 加入 keys；聲調鍵（或 Space）→ 完成讀音，在游標處插入音節
           Shift+字元 → 英文（有組字時加入緩衝區，否則交給應用程式）；未完成的 keys 原樣併入英文
 English ：字元鍵 → 英文（有組字時加入緩衝區，否則交給應用程式）
 CapsLock 開啟：預設只改大小寫，Smart 照樣組注音、keys 以大寫顯示（"5K"），Shift+字母為英文小寫；
           macOS 設成小寫時字元鍵一律英文，由核心自己送出小寫（CapsLock 都不影響單按 Shift）
 數字鍵盤：不論模式，一律數字
 Ctrl／Alt／Super 組合：交給應用程式，組字保留
-Enter → 送出看到的內容；Backspace → 刪最後一個按鍵／字；Esc → 清空
+Enter → 送出看到的內容；Backspace → 刪最後一個按鍵，沒有時刪游標前的單位；Esc → 清空
+←→ → 移動游標（有未完成讀音時不動）；↓ → 打開候選清單（ADR-0014）
+候選清單：↓→／↑← 移動、Space 翻頁、1–9 選該頁、Enter 選標示的、Esc／Backspace 關閉；其他按鍵先關閉再照常處理
+          候選：游標後是音節時列從游標後開始的詞，否則列結束在游標前的詞，長的先列；選了的詞固定，其餘重新轉換
 ```
 
 ## C ABI 規則
