@@ -48,7 +48,7 @@ use crate::compartment;
 use crate::display;
 use crate::edit;
 use crate::guids::GUID_MODE_COMPARTMENT;
-use crate::hint::{Anchor, CandidateView, Hint, Placement};
+use crate::hint::{Anchor, CandidateView, Chooser, Hint, Placement};
 use crate::keymap::{self, KeyState};
 use crate::langbar::{Command, Indicator, ModeButton};
 use crate::logger::{self, APP};
@@ -274,6 +274,12 @@ fn apply_update(
         *composition = None;
     }
     Ok(())
+}
+
+/// The context a composition is open in.
+fn composition_context(composition: &ITfComposition) -> Option<ITfContext> {
+    // SAFETY: the composition is live; its range belongs to the context to edit.
+    unsafe { composition.GetRange().and_then(|range| range.GetContext()) }.ok()
 }
 
 fn unadvise(compartment: Option<&ITfCompartment>, cookie: u32) {
@@ -584,6 +590,7 @@ impl TextService_Impl {
                 CANDIDATE_POINTS,
                 anchor.get(),
                 Placement::Below,
+                self.chooser(),
             ),
             None if reading.is_empty() => self.ui.composition.hide(),
             None => self
@@ -592,6 +599,45 @@ impl TextService_Impl {
                 .show(&reading, anchor.get(), Placement::Below),
         }
         result
+    }
+
+    /// What a click on the candidate list does. The popup holds the service weakly: a strong
+    /// reference in the window's content would keep the service alive until the window goes.
+    fn chooser(&self) -> Option<Chooser> {
+        let sink: ITfKeyEventSink = self.to_interface();
+        let weak = sink.downgrade().ok()?;
+        Some(Rc::new(move |index| {
+            if let Some(sink) = weak.upgrade()
+                && let Ok(service) = sink.cast_object_ref::<TextService>()
+            {
+                service.candidate_clicked(index);
+            }
+        }))
+    }
+
+    /// Row `index` of the candidate list was clicked: chosen as its digit key would be, then
+    /// shown in the context of the open composition. The click arrives outside any key event,
+    /// so `render` usually falls back to an asynchronous edit.
+    fn candidate_clicked(&self, index: usize) {
+        let (chosen, composition) = {
+            let mut state = self.state.borrow_mut();
+            (
+                state.engine.choose_candidate(index),
+                state.composition.clone(),
+            )
+        };
+        if !chosen {
+            return;
+        }
+        log::debug!(target: APP, "candidate chosen by a click");
+        match composition.as_ref().and_then(composition_context) {
+            Some(context) => {
+                if let Err(error) = self.render(&context) {
+                    log::warn!(target: APP, "composition update after a click failed: {error}");
+                }
+            }
+            None => self.ui.composition.hide(),
+        }
     }
 
     /// The edit session body of one update. `ran` tells the caller the session was entered,
@@ -636,9 +682,7 @@ impl TextService_Impl {
         let Some(composition) = composition else {
             return;
         };
-        // SAFETY: the composition is live; its range belongs to the context to edit.
-        let context = unsafe { composition.GetRange().and_then(|range| range.GetContext()) };
-        if let Ok(context) = context {
+        if let Some(context) = composition_context(&composition) {
             let _ = edit::request(
                 &context,
                 client_id,

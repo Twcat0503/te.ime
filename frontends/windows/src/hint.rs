@@ -1,6 +1,7 @@
 //! Small popups next to the text: the zhuyin reading while a syllable is typed (the blue box
 //! of ADR-0003), the list of candidates, and a short notice when the mode changes. They never
-//! take focus or clicks, so typing stays in the application.
+//! take focus, so typing stays in the application; only a candidate list takes clicks, and a
+//! click on a row chooses it.
 //!
 //! The windows are created in the application's thread and DPI context: the positions TSF
 //! reports are in that context, and declaring a different DPI awareness from inside someone
@@ -8,6 +9,7 @@
 
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows::Win32::Foundation::{
@@ -25,15 +27,18 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW, NotifyWinEvent};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetCapture, GetFocus, ReleaseCapture, SetCapture,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, CS_DROPSHADOW, CreateWindowExW, DefWindowProcW, DestroyWindow,
     EVENT_OBJECT_IME_CHANGE, EVENT_OBJECT_IME_HIDE, EVENT_OBJECT_IME_SHOW, GUITHREADINFO,
     GWLP_USERDATA, GetClientRect, GetCursorPos, GetGUIThreadInfo, GetWindowLongPtrW, GetWindowRect,
-    GetWindowThreadProcessId, HTTRANSPARENT, HWND_TOPMOST, IsWindow, IsWindowVisible, KillTimer,
-    MA_NOACTIVATE, OBJID_CLIENT, PostMessageW, RegisterClassExW, SPI_GETHIGHCONTRAST, SW_HIDE,
-    SWP_NOACTIVATE, SWP_SHOWWINDOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetTimer,
-    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW, WM_CLOSE,
+    GetWindowThreadProcessId, HTCLIENT, HTTRANSPARENT, HWND_TOPMOST, IDC_ARROW, IsWindow,
+    IsWindowVisible, KillTimer, LoadCursorW, MA_NOACTIVATE, OBJID_CLIENT, PostMessageW,
+    RegisterClassExW, SPI_GETHIGHCONTRAST, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
+    ShowWindow, SystemParametersInfoW, WM_CAPTURECHANGED, WM_CLOSE, WM_LBUTTONDOWN, WM_LBUTTONUP,
     WM_MOUSEACTIVATE, WM_NCDESTROY, WM_NCHITTEST, WM_PAINT, WM_TIMER, WNDCLASSEXW,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
@@ -121,6 +126,9 @@ pub struct CandidateView {
     pub page_count: usize,
 }
 
+/// Called with the row index on the page when a candidate is clicked.
+pub type Chooser = Rc<dyn Fn(usize)>;
+
 /// A candidate row: the digit key that chooses it, then the text.
 fn row_label(index: usize, text: &str) -> String {
     format!("{}. {text}", index + 1)
@@ -161,11 +169,14 @@ struct List {
     rows: Vec<Vec<u16>>,
     highlighted: usize,
     footer: Option<Vec<u16>>,
+    choose: Option<Chooser>,
+    /// The row the left button went down on; a click chooses it only if released there.
+    pressed: Cell<Option<usize>>,
 }
 
 impl List {
     /// `None` for a page without candidates: there is nothing to list.
-    fn new(view: &CandidateView) -> Option<Self> {
+    fn new(view: &CandidateView, choose: Option<Chooser>) -> Option<Self> {
         if view.texts.is_empty() {
             return None;
         }
@@ -178,6 +189,8 @@ impl List {
                 .collect(),
             highlighted: view.highlighted,
             footer: footer_text(view.page, view.page_count).map(|text| units(&text)),
+            choose,
+            pressed: Cell::new(None),
         })
     }
 
@@ -227,6 +240,16 @@ impl Frame {
             right: client.right - self.border,
             bottom: top + self.row_height,
         }
+    }
+
+    /// The candidate row at client height `y`, of `rows`; the footer and border are none.
+    fn row_at(&self, y: i32, client: &RECT, rows: usize) -> Option<usize> {
+        let offset = y - client.top - self.border;
+        if offset < 0 || self.row_height <= 0 {
+            return None;
+        }
+        let index = (offset / self.row_height) as usize;
+        (index < rows).then_some(index)
     }
 
     fn text_area(&self, row: RECT) -> RECT {
@@ -500,7 +523,73 @@ fn paint(window: HWND) {
     }
 }
 
+/// The list shown in `window`, if it takes clicks.
+fn with_clickable_list<T>(window: HWND, body: impl FnOnce(&Content, &List) -> T) -> Option<T> {
+    with_content(window, |content| match &content.body {
+        Body::List(list) if list.choose.is_some() => Some(body(content, list)),
+        _ => None,
+    })
+    .flatten()
+}
+
+/// The candidate row under client height `y` of `window`.
+fn row_under(window: HWND, y: i32) -> Option<usize> {
+    with_clickable_list(window, |content, list| {
+        let mut client = RECT::default();
+        let dpi = window_dpi(window);
+        // SAFETY: reads our own window's client area; the DC is released below.
+        let dc = unsafe {
+            let _ = GetClientRect(window, &mut client);
+            GetDC(Some(window))
+        };
+        let (frame, ..) = with_font(dc, content.points, dpi, || list_layout(dc, list, dpi));
+        // SAFETY: releases the DC acquired above.
+        unsafe { ReleaseDC(Some(window), dc) };
+        frame.row_at(y, &client, list.rows.len())
+    })
+    .flatten()
+}
+
+fn client_y(lparam: LPARAM) -> i32 {
+    // The high word is a signed coordinate: negative above the window while it has capture.
+    i32::from((lparam.0 >> 16) as u16 as i16)
+}
+
+/// Capturing the mouse makes the release come here even off the popup, so a press that is
+/// dragged away and released elsewhere chooses nothing.
+fn press(window: HWND, y: i32) {
+    let row = row_under(window, y);
+    with_clickable_list(window, |_, list| list.pressed.set(row));
+    if row.is_some() {
+        // SAFETY: captures the mouse for our own window on its thread; released on button up.
+        unsafe { SetCapture(window) };
+    }
+}
+
+fn release_capture(window: HWND) {
+    // SAFETY: only releases a capture our own window holds.
+    unsafe {
+        if GetCapture() == window {
+            let _ = ReleaseCapture();
+        }
+    }
+}
+
+/// Chooses the pressed row if the button comes up on it. The chooser is cloned out of the
+/// content first: choosing redraws the popup, which replaces the content.
+fn release(window: HWND, y: i32) {
+    let pressed = with_clickable_list(window, |_, list| list.pressed.take()).flatten();
+    release_capture(window);
+    let Some(row) = pressed.filter(|&row| row_under(window, y) == Some(row)) else {
+        return;
+    };
+    if let Some(choose) = with_clickable_list(window, |_, list| list.choose.clone()).flatten() {
+        choose(row);
+    }
+}
+
 fn hide_window(window: HWND) {
+    release_capture(window);
     // SAFETY: called on our own window from its thread.
     unsafe {
         let _ = KillTimer(Some(window), HIDE_TIMER);
@@ -529,7 +618,25 @@ unsafe extern "system" fn window_proc(
             Some(LRESULT(0))
         }
         WM_MOUSEACTIVATE => Some(LRESULT(MA_NOACTIVATE as isize)),
-        WM_NCHITTEST => Some(LRESULT(HTTRANSPARENT as isize)),
+        WM_NCHITTEST => Some(LRESULT(
+            if with_clickable_list(window, |_, _| ()).is_some() {
+                HTCLIENT as isize
+            } else {
+                HTTRANSPARENT as isize
+            },
+        )),
+        WM_LBUTTONDOWN => {
+            press(window, client_y(lparam));
+            Some(LRESULT(0))
+        }
+        WM_LBUTTONUP => {
+            release(window, client_y(lparam));
+            Some(LRESULT(0))
+        }
+        WM_CAPTURECHANGED => {
+            with_clickable_list(window, |_, list| list.pressed.set(None));
+            Some(LRESULT(0))
+        }
         WM_TIMER if wparam.0 == HIDE_TIMER => {
             hide_window(window);
             Some(LRESULT(0))
@@ -557,6 +664,8 @@ fn register_class() -> bool {
         cbSize: size_of::<WNDCLASSEXW>() as u32,
         style: CS_DROPSHADOW,
         lpfnWndProc: Some(window_proc),
+        // SAFETY: loads a shared system cursor; there is nothing to free.
+        hCursor: unsafe { LoadCursorW(None, IDC_ARROW) }.unwrap_or_default(),
         hInstance: module().into(),
         lpszClassName: CLASS,
         ..Default::default()
@@ -661,15 +770,17 @@ impl Hint {
         self.present(content, text, anchor, placement);
     }
 
-    /// Shows a page of candidates in a font of `points`, next to `anchor`.
+    /// Shows a page of candidates in a font of `points`, next to `anchor`. A click on a row
+    /// calls `choose` with its index; without `choose` the list lets clicks through.
     pub fn show_candidates(
         &self,
         view: &CandidateView,
         points: i32,
         anchor: Option<Anchor>,
         placement: Placement,
+        choose: Option<Chooser>,
     ) {
-        let Some(list) = List::new(view) else {
+        let Some(list) = List::new(view, choose) else {
             self.hide();
             return;
         };
@@ -875,7 +986,7 @@ mod tests {
 
     #[test]
     fn list_keeps_rows_highlight_and_footer() {
-        let list = List::new(&view(&["的", "地"], 1, 1, 4)).unwrap();
+        let list = List::new(&view(&["的", "地"], 1, 1, 4), None).unwrap();
         assert_eq!(list.rows, [units("1. 的"), units("2. 地")]);
         assert_eq!(list.highlighted, 1);
         assert_eq!(list.footer, Some(units("2/4")));
@@ -885,14 +996,14 @@ mod tests {
 
     #[test]
     fn single_page_list_has_no_footer() {
-        let list = List::new(&view(&["的"], 0, 0, 1)).unwrap();
+        let list = List::new(&view(&["的"], 0, 0, 1), None).unwrap();
         assert_eq!(list.footer, None);
         assert_eq!(list.line_count(), 1);
     }
 
     #[test]
     fn empty_page_is_not_listed() {
-        assert!(List::new(&view(&[], 0, 0, 0)).is_none());
+        assert!(List::new(&view(&[], 0, 0, 0), None).is_none());
     }
 
     #[test]
@@ -945,5 +1056,30 @@ mod tests {
         assert_eq!((text.top, text.bottom), (25, 49));
         let last = frame.row(2, &client);
         assert_eq!(last.bottom, client.bottom - frame.border);
+    }
+
+    #[test]
+    fn clicks_land_on_candidate_rows_only() {
+        let frame = Frame::new(96, 20);
+        let client = RECT {
+            left: 0,
+            top: 0,
+            right: 68,
+            bottom: 74,
+        };
+        assert_eq!(frame.row_at(0, &client, 2), None);
+        assert_eq!(frame.row_at(1, &client, 2), Some(0));
+        assert_eq!(frame.row_at(24, &client, 2), Some(0));
+        assert_eq!(frame.row_at(25, &client, 2), Some(1));
+        assert_eq!(frame.row_at(48, &client, 2), Some(1));
+        assert_eq!(frame.row_at(49, &client, 2), None, "the footer row");
+        assert_eq!(frame.row_at(-5, &client, 2), None);
+        assert_eq!(frame.row_at(500, &client, 2), None);
+    }
+
+    #[test]
+    fn client_y_is_signed() {
+        assert_eq!(client_y(LPARAM(0x0010_0005)), 16);
+        assert_eq!(client_y(LPARAM(((-5i16 as u16 as isize) << 16) | 5)), -5);
     }
 }
