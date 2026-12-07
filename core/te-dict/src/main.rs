@@ -1,19 +1,23 @@
-//! `te-dict`: builds te.ime's read-only dictionary from source text and looks words up in it
-//! (docs/adr/0011-dictionary-format-and-conversion.md).
+//! `te-dict`: builds te.ime's read-only dictionary from source text, looks words up in it and
+//! evaluates its conversion (docs/adr/0011-dictionary-format-and-conversion.md,
+//! docs/adr/0015-conversion-evaluation-and-latency.md).
 
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use te_core::convert::convert;
 use te_core::dict::{Builder, Dictionary};
 use te_core::zhuyin::Syllable;
-use te_dict::mcbopomofo;
+use te_dict::{eval, mcbopomofo};
 
 const USAGE: &str = "\
 usage:
   te-dict build -o <output> <source>...   build a dictionary from source files
   te-dict lookup <dictionary> <reading>   words of exactly this reading, most frequent first
   te-dict convert <dictionary> <reading>  best conversion of a reading
+  te-dict eval <dictionary> <sentences>   type an evaluation set (`text<TAB>reading` lines)
+                                         and report accuracy and per-key latency
   te-dict import-mcbopomofo -o <output> <directory>
                                          McBopomofo's data files to a source file
 
@@ -49,6 +53,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}", text.join(" "));
             Ok(())
         }
+        [command, dictionary, sentences] if command == "eval" => evaluate(dictionary, sentences),
         _ => Err(USAGE.to_owned()),
     }
 }
@@ -100,6 +105,32 @@ fn import_mcbopomofo(args: &[String]) -> Result<(), String> {
     for row in import.skipped.iter().take(10) {
         eprintln!("  left out: {row}");
     }
+    Ok(())
+}
+
+/// Readings the dictionary does not list are reported apart: they are mistakes in the set, not
+/// in the conversion.
+fn evaluate(dictionary: &str, sentences: &str) -> Result<(), String> {
+    let dictionary = Arc::new(open(dictionary)?);
+    let text = std::fs::read_to_string(sentences).map_err(|e| format!("{sentences}: {e}"))?;
+    let samples = eval::parse(&text).map_err(|e| format!("{sentences}: {e}"))?;
+    for sample in &samples {
+        let unlisted = eval::unlisted_readings(&dictionary, sample);
+        if !unlisted.is_empty() {
+            eprintln!(
+                "{sentences}:{}: reading not in the dictionary at characters {unlisted:?}",
+                sample.line
+            );
+        }
+    }
+    let report = eval::run(&dictionary, &samples);
+    for miss in &report.misses {
+        println!(
+            "{sentences}:{}: {} -> {}",
+            miss.line, miss.expected, miss.got
+        );
+    }
+    println!("{report}");
     Ok(())
 }
 

@@ -45,12 +45,16 @@
 | `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試（含掛上測試詞庫的轉換、游標、候選與翻頁案例） |
 | `core/te-core/tests/fixtures/mini-dict.tsv` | golden 測試用的手寫小型詞庫（自編次數，不取自任何詞典或語料；含同音字與超過一頁的候選） |
 | `core/te-dict/Cargo.toml` | 詞庫工具 crate（lib＋bin，只依賴 `te-core`） |
-| `core/te-dict/src/lib.rs` | library：公開匯入程式，供 `te-dict` 指令與 `te-data` 的 build script 共用 |
-| `core/te-dict/src/main.rs` | `te-dict` 指令：`build`（來源文字 → 詞庫）、`lookup`、`convert`、`import-mcbopomofo` |
+| `core/te-dict/src/lib.rs` | library：公開匯入程式（供 `te-dict` 指令與 `te-data` 的 build script 共用）與評測模組 |
+| `core/te-dict/src/main.rs` | `te-dict` 指令：`build`（來源文字 → 詞庫）、`lookup`、`convert`、`eval`（評測集的準確度與每鍵延遲）、`import-mcbopomofo` |
 | `core/te-dict/src/mcbopomofo.rs` | 小麥注音資料檔 → 來源文字的匯入規則（`import`、讀目錄的 `import_dir`）與測試（ADR-0012） |
-| `core/te-data/Cargo.toml` | 內建詞庫 crate（建置依賴 `te-dict`、`te-core`；ADR-0013） |
+| `core/te-dict/src/eval.rs` | 轉換評測：解析評測集、檢查讀音是否列在詞庫、以大千鍵位逐鍵輸入 `Engine`、整句與字錯誤率、每鍵延遲的百分位數（ADR-0015） |
+| `core/te-data/Cargo.toml` | 內建詞庫 crate（建置依賴 `te-dict`、`te-core`；開發依賴 `te-dict`；`typing` bench；ADR-0013） |
 | `core/te-data/build.rs` | 建置時把 `data/mcbopomofo/` 匯入並建成詞庫，寫到 `OUT_DIR` 前先載入驗證 |
 | `core/te-data/src/lib.rs` | 以 `include_bytes!` 嵌入詞庫；`dictionary()` 第一次呼叫時驗證，同一行程共用；以真實資料抽查轉換與同音字選字的測試 |
+| `core/te-data/eval/sentences.tsv` | 轉換評測集：專案自寫的 140 行常用句與詞（`文字<TAB>讀音`，本調、一字一音節；ADR-0015） |
+| `core/te-data/tests/eval.rs` | 評測集對內建詞庫：讀音都列在詞庫裡、準確度不低於記錄的數字 |
+| `core/te-data/benches/typing.rs` | `cargo bench -p te-data`：release 建置的準確度、轉錯的句子、每鍵延遲（一般句子與 100 音節長組字），P99 超過 5 ms 就失敗 |
 | `core/te-capi/Cargo.toml` | C ABI crate（staticlib `te_ime`） |
 | `core/te-capi/cbindgen.toml` | header 產生設定 |
 | `core/te-capi/src/lib.rs` | C ABI 實作：常數、`TeKeyEvent`、`TeEngine`（掛上內建詞庫；組字區、讀音、送出文字）、log callback |
@@ -143,6 +147,7 @@
 | `docs/adr/0012-mcbopomofo-import.md` | ADR-0012：小麥注音資料的匯入規則（讀音正規化、長度權重、多音字依詞分配次數） |
 | `docs/adr/0013-builtin-dictionary.md` | ADR-0013（提議中）：內建詞庫在建置時轉換並嵌入二進位，`te_engine_new` 與 Windows 前端預設掛上 |
 | `docs/adr/0014-candidates-and-correction.md` | ADR-0014（提議中）：組字游標、候選針對的字、候選清單的按鍵、固定選字、核心 API |
+| `docs/adr/0015-conversion-evaluation-and-latency.md` | ADR-0015（提議中）：轉換評測集、每鍵延遲的量法與 P99 < 5 ms 目標、不用 criterion、基準數字與錯誤類型 |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |
 | `docs/research/` | 研究報告（索引在 `docs/research/README.md`） |

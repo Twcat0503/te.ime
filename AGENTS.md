@@ -18,8 +18,8 @@ Rust 共用核心 + C ABI + 各平台原生薄殼前端；Windows 前端是 Rust
 | 路徑 | 內容 |
 | --- | --- |
 | `core/te-core/` | 純 Rust 輸入核心：按鍵、模式、注音組字、詞庫格式與轉換（[ADR-0011](docs/adr/0011-dictionary-format-and-conversion.md)） |
-| `core/te-dict/` | 詞庫工具 `te-dict`：來源文字建成唯讀詞庫、查詢、匯入小麥注音資料 |
-| `core/te-data/` | 內建詞庫：建置時把 `data/mcbopomofo/` 轉成詞庫並嵌入，各前端預設掛上（[ADR-0013](docs/adr/0013-builtin-dictionary.md)） |
+| `core/te-dict/` | 詞庫工具 `te-dict`：來源文字建成唯讀詞庫、查詢、匯入小麥注音資料、轉換評測 |
+| `core/te-data/` | 內建詞庫：建置時把 `data/mcbopomofo/` 轉成詞庫並嵌入，各前端預設掛上（[ADR-0013](docs/adr/0013-builtin-dictionary.md)）；評測集與 `cargo bench`（[ADR-0015](docs/adr/0015-conversion-evaluation-and-latency.md)） |
 | `data/` | 第三方詞庫資料，原樣保存並附授權（[data-sources](docs/data-sources.md)） |
 | `core/te-capi/` | C ABI（staticlib `libte_ime.a`）；`include/te_ime.h` 由 cbindgen 產生 |
 | `frontends/macos/` | Swift + InputMethodKit（SwiftPM，`build.sh` 組成 `.app`） |

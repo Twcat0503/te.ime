@@ -32,6 +32,7 @@
 - IBus 與 Fcitx5 前端的模式指示：IBus 註冊 `InputMode` 屬性（符號「中」／「英」，GNOME 頂列的輸入來源指示器會顯示；點選即切換模式）；Fcitx5 提供 subMode（智慧模式／英文模式）與 subModeLabel（中／英），狀態區加上切換按鈕，模式改變時顯示輸入法資訊。實機尚未確認；macOS 還沒有模式指示。
 - 安裝時附上 `LICENSE`、`NOTICE` 與小麥注音的 MIT 授權全文（二進位內嵌衍生自小麥注音的詞庫，ADR-0013）：Windows 的 `build.ps1` 放進 `dist/windows/`，`install.ps1` 複製到安裝目錄；CMake install 裝到 `share/doc/teime/`；macOS 放進 `TeIME.app/Contents/Resources/`。三處都保留 `NOTICE` 所寫的相對路徑（`data/mcbopomofo/LICENSE.txt`）。
 - 內建詞庫（`core/te-data`，ADR-0013）：建置時把小麥注音資料轉成詞庫並嵌入二進位；`te_engine_new` 建立的引擎（macOS、IBus、Fcitx5）與 Windows 前端都預設掛上，打完聲調的注音轉成中文並照樣送出。每個行程第一次建立引擎時驗證一次（release 約 3.5 ms），之後共用；`teime.dll` 因此增加約 5.8 MB。C ABI 與 `te_ime.h` 不變。
+- 轉換評測集與每鍵延遲量測（ADR-0015）：`core/te-data/eval/sentences.tsv`（專案自寫的 140 行常用句與詞）；`te-dict eval <詞庫> <評測集>` 印出整句準確度、字錯誤率、轉錯的句子與每鍵延遲；`cargo bench -p te-data` 以 release 建置量內建詞庫，每鍵 P99 超過 5 ms 就失敗；`cargo test` 檢查評測集的讀音與準確度不退步。目前內建詞庫整句 85.0%、字錯誤率 2.6%，每鍵 P99 約 25 µs。
 - 跨平台 runtime log：macOS os_log、IBus GLib structured log、Fcitx5 log category、Windows `OutputDebugString`（等級由登錄值 `LogLevel` 設定），皆不記錄輸入內容。
 - 開發環境：Ubuntu 24.04 Docker 容器、一鍵驗證腳本、GitHub Actions CI、編輯器設定。
 - 紀錄機制：ADR、issue、devlog、研究報告、SITEMAP、TODO，以及 `scripts/logtool.py`。

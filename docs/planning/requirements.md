@@ -89,7 +89,7 @@ Windows 是華碩規格原本的平台，鍵位與快捷鍵照華碩與微軟注
 
 | 類別 | 需求 |
 | --- | --- |
-| 輕量 | 每個按鍵在核心內處理時間目標 P99 < 5 ms（暫定，M2 以 benchmark 校正）；不常駐額外 daemon；前端只做轉接 |
+| 輕量 | 每個按鍵在核心內處理時間 P99 < 5 ms（release 建置，含前端每鍵對核心的全部呼叫；`cargo bench -p te-data` 檢查，2026-12-07 實測一般句子約 25 µs、100 音節長組字約 0.3 ms，[ADR-0015](../adr/0015-conversion-evaluation-and-latency.md)）；不常駐額外 daemon；前端只做轉接 |
 | 原生相容 | Windows 10 22H2／Windows 11（TSF，x64 與 x86 app）；macOS 13+；Ubuntu 24.04+（IBus ≥ 1.5.29、Fcitx5 ≥ 5.1.7），GNOME Wayland 與 KDE Plasma；不以 Flatpak／Snap 發佈輸入法本體 |
 | 隱私 | 初版完全不連網；log 不記錄任何輸入內容（[ADR-0005](../adr/0005-runtime-logging.md)） |
 | 授權 | 專案 Apache-2.0（[ADR-0007](../adr/0007-project-license-apache-2.md)）；程式自寫；詞庫來源逐項登記（[ADR-0004](../adr/0004-license-clean-data.md)、[data-sources](../data-sources.md)） |

@@ -16,5 +16,12 @@ te-core.workspace = true
 te-core.workspace = true
 te-dict.workspace = true
 
+[dev-dependencies]
+te-dict.workspace = true
+
+[[bench]]
+name = "typing"
+harness = false
+
 [lints]
 workspace = true

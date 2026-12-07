@@ -96,6 +96,14 @@ cargo run --release -p te-dict -- import-mcbopomofo -o target/mcbopomofo.tsv dat
 cargo run --release -p te-dict -- build -o target/mcbopomofo.dict target/mcbopomofo.tsv
 ```
 
+改了轉換或詞庫，就量轉換準確度與每鍵延遲（[ADR-0015](docs/adr/0015-conversion-evaluation-and-latency.md)）；準確度改善時提高 `core/te-data/tests/eval.rs` 的門檻並更新 ADR 的數字：
+
+```sh
+cargo test -p te-data       # 評測集的讀音檢查與準確度門檻（cargo test --workspace 也會跑）
+cargo bench -p te-data      # release：準確度、轉錯的句子、每鍵 P50／P99，P99 超過 5 ms 就失敗
+cargo run --release -p te-dict -- eval target/mcbopomofo.dict core/te-data/eval/sentences.tsv
+```
+
 容器：
 
 ```sh

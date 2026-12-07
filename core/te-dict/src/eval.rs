@@ -1,0 +1,407 @@
+//! Conversion accuracy and per-key latency over an evaluation set: each sentence is typed key
+//! by key into an [`Engine`] the way a frontend drives it
+//! (docs/adr/0015-conversion-evaluation-and-latency.md).
+
+use std::fmt;
+use std::hint::black_box;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use te_core::dict::Dictionary;
+use te_core::zhuyin::{Syllable, Symbol, standard_layout};
+use te_core::{Engine, Key, KeyEvent};
+
+/// One line of an evaluation set: the text meant and the reading typed for it, one syllable
+/// per character.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sample {
+    pub line: usize,
+    pub text: String,
+    pub reading: Vec<Syllable>,
+}
+
+/// Parses `text<TAB>reading` lines, the reading in dictionary notation (`ㄓㄜˋ ㄍㄜ˙`).
+/// Lines starting with `#` and blank lines are skipped.
+pub fn parse(source: &str) -> Result<Vec<Sample>, String> {
+    let mut samples = Vec::new();
+    for (index, line) in source.lines().enumerate() {
+        let number = index + 1;
+        if line.trim().is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((text, reading)) = line.split_once('\t') else {
+            return Err(format!("line {number}: expected text<TAB>reading"));
+        };
+        let reading = reading
+            .split(' ')
+            .map(str::parse::<Syllable>)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("line {number}: {e}"))?;
+        let chars = text.chars().count();
+        if chars != reading.len() {
+            return Err(format!(
+                "line {number}: {chars} characters but {} syllables",
+                reading.len()
+            ));
+        }
+        samples.push(Sample {
+            line: number,
+            text: text.to_owned(),
+            reading,
+        });
+    }
+    Ok(samples)
+}
+
+/// Positions in `sample` whose character the dictionary never reads that way: neither the
+/// character alone nor a word of the sentence that covers it has the reading typed there.
+/// A typo in the set shows up here instead of as a conversion error.
+pub fn unlisted_readings(dictionary: &Dictionary, sample: &Sample) -> Vec<usize> {
+    let codes: Vec<u16> = sample.reading.iter().filter_map(Syllable::code).collect();
+    let chars: Vec<char> = sample.text.chars().collect();
+    if codes.len() != chars.len() {
+        return (0..chars.len()).collect();
+    }
+    let listed = |start: usize, end: usize| {
+        let word: String = chars[start..end].iter().collect();
+        dictionary
+            .lookup(&codes[start..end])
+            .any(|entry| entry.text == word)
+    };
+    let longest = dictionary.max_syllables().max(1);
+    (0..chars.len())
+        .filter(|&i| {
+            !(1..=longest).any(|len| {
+                let first = (i + 1).saturating_sub(len);
+                (first..=i)
+                    .filter(|&start| start + len <= chars.len())
+                    .any(|start| listed(start, start + len))
+            })
+        })
+        .collect()
+}
+
+/// Standard-layout keys that type `syllable`, ending with its tone (Space for the first).
+pub fn keys(syllable: &Syllable) -> Vec<Key> {
+    let shown = syllable.to_string();
+    let mut keys: Vec<Key> = shown
+        .chars()
+        .filter_map(|c| {
+            (' '..='~')
+                .find(|&key| standard_layout(key).is_some_and(|symbol| writes(symbol, c)))
+                .map(Key::Char)
+        })
+        .collect();
+    if !shown.ends_with(['ˊ', 'ˇ', 'ˋ', '˙']) {
+        keys.push(Key::Space);
+    }
+    keys
+}
+
+fn writes(symbol: Symbol, c: char) -> bool {
+    match symbol {
+        Symbol::Initial(s) | Symbol::Medial(s) | Symbol::Rime(s) => s == c,
+        Symbol::Tone(tone) => tone.mark().starts_with(c),
+    }
+}
+
+/// A sentence converted differently from the text meant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Miss {
+    pub line: usize,
+    pub expected: String,
+    pub got: String,
+}
+
+/// Time spent on each key, sorted on demand.
+#[derive(Debug, Clone, Default)]
+pub struct Latencies(Vec<Duration>);
+
+impl Latencies {
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn extend(&mut self, other: Latencies) {
+        self.0.extend(other.0);
+    }
+
+    /// Nearest-rank percentile, `p` in `0.0..=100.0`; zero when empty.
+    pub fn percentile(&self, p: f64) -> Duration {
+        let mut sorted = self.0.clone();
+        sorted.sort_unstable();
+        let rank = (p / 100.0 * sorted.len() as f64).ceil() as usize;
+        sorted
+            .get(rank.clamp(1, sorted.len().max(1)) - 1)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    pub fn max(&self) -> Duration {
+        self.0.iter().max().copied().unwrap_or_default()
+    }
+}
+
+impl fmt::Display for Latencies {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} keys, p50 {:?}, p99 {:?}, max {:?}",
+            self.len(),
+            self.percentile(50.0),
+            self.percentile(99.0),
+            self.max()
+        )
+    }
+}
+
+/// Results of [`run`].
+#[derive(Debug, Clone, Default)]
+pub struct Report {
+    pub sentences: usize,
+    /// Sentences converted exactly as meant.
+    pub exact: usize,
+    pub chars: usize,
+    /// Edit distance between what was meant and what was converted, summed over sentences.
+    pub char_errors: usize,
+    pub misses: Vec<Miss>,
+    pub latencies: Latencies,
+}
+
+impl Report {
+    pub fn sentence_accuracy(&self) -> f64 {
+        ratio(self.exact, self.sentences)
+    }
+
+    pub fn char_error_rate(&self) -> f64 {
+        ratio(self.char_errors, self.chars)
+    }
+}
+
+fn ratio(part: usize, whole: usize) -> f64 {
+    if whole == 0 {
+        0.0
+    } else {
+        part as f64 / whole as f64
+    }
+}
+
+impl fmt::Display for Report {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(
+            f,
+            "sentences: {}/{} exact ({:.1}%)",
+            self.exact,
+            self.sentences,
+            self.sentence_accuracy() * 100.0
+        )?;
+        writeln!(
+            f,
+            "characters: {} edits in {} ({:.1}% character error rate)",
+            self.char_errors,
+            self.chars,
+            self.char_error_rate() * 100.0
+        )?;
+        write!(f, "latency: {}", self.latencies)
+    }
+}
+
+/// Types each sample into an empty composition, reads what it converted to, opens and closes
+/// the candidate list and commits with Enter, timing every key.
+pub fn run(dictionary: &Arc<Dictionary>, samples: &[Sample]) -> Report {
+    let mut typist = Typist::new(dictionary);
+    let mut report = Report::default();
+    for sample in samples {
+        for syllable in &sample.reading {
+            for key in keys(syllable) {
+                typist.press(key);
+            }
+        }
+        let got = typist.engine.preedit();
+        report.sentences += 1;
+        report.chars += sample.text.chars().count();
+        let errors = edit_distance(&sample.text, &got);
+        report.char_errors += errors;
+        if errors == 0 {
+            report.exact += 1;
+        } else {
+            report.misses.push(Miss {
+                line: sample.line,
+                expected: sample.text.clone(),
+                got,
+            });
+        }
+        typist.press(Key::Down);
+        if typist.engine.candidates().is_some() {
+            typist.press(Key::Escape);
+        }
+        typist.press(Key::Enter);
+    }
+    report.latencies = typist.latencies;
+    report
+}
+
+/// Types the samples one after another into a single composition, committing only when it
+/// reaches `syllables` syllables: every key converts the whole composition again, so its
+/// cost grows with the composition's length.
+pub fn run_long(dictionary: &Arc<Dictionary>, samples: &[Sample], syllables: usize) -> Latencies {
+    let mut typist = Typist::new(dictionary);
+    let mut composed = 0;
+    for syllable in samples.iter().flat_map(|sample| &sample.reading) {
+        for key in keys(syllable) {
+            typist.press(key);
+        }
+        composed += 1;
+        if composed >= syllables {
+            typist.press(Key::Enter);
+            composed = 0;
+        }
+    }
+    typist.latencies
+}
+
+struct Typist {
+    engine: Engine,
+    latencies: Latencies,
+}
+
+impl Typist {
+    fn new(dictionary: &Arc<Dictionary>) -> Self {
+        let mut engine = Engine::new();
+        engine.set_dictionary(Some(Arc::clone(dictionary)));
+        Self {
+            engine,
+            latencies: Latencies::default(),
+        }
+    }
+
+    /// Windows asks whether the engine wants a key before delivering it, and every frontend
+    /// reads the whole state back after a key; all of that counts as the key's time.
+    fn press(&mut self, key: Key) {
+        let event = KeyEvent::press(key);
+        let start = Instant::now();
+        black_box(self.engine.wants_key(event));
+        black_box(self.engine.process_key(event));
+        black_box(self.engine.commit_text().map(str::len));
+        black_box(self.engine.preedit());
+        black_box(self.engine.cursor());
+        black_box(self.engine.reading());
+        black_box(self.engine.candidates().map(|page| page.texts.len()));
+        self.latencies.0.push(start.elapsed());
+    }
+}
+
+/// Levenshtein distance in characters.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, &cb) in b.iter().enumerate() {
+            let substitution = diagonal + usize::from(ca != cb);
+            diagonal = row[j + 1];
+            row[j + 1] = substitution.min(row[j] + 1).min(row[j + 1] + 1);
+        }
+    }
+    row[b.len()]
+}
+
+#[cfg(test)]
+mod tests {
+    use te_core::dict::Builder;
+
+    use super::*;
+
+    fn dictionary() -> Arc<Dictionary> {
+        let mut builder = Builder::new();
+        builder
+            .add_source(
+                "這\tㄓㄜˋ\t100\n個\tㄍㄜ˙\t80\n這個\tㄓㄜˋ ㄍㄜ˙\t60\n\
+                 好\tㄏㄠˇ\t90\n號\tㄏㄠˋ\t40\n你\tㄋㄧˇ\t95\n",
+            )
+            .unwrap();
+        Arc::new(Dictionary::from_bytes(builder.build().unwrap()).unwrap())
+    }
+
+    #[test]
+    fn parses_lines_and_rejects_mismatched_lengths() {
+        let samples = parse("# comment\n\n這個\tㄓㄜˋ ㄍㄜ˙\n").unwrap();
+        assert_eq!(samples.len(), 1);
+        assert_eq!(samples[0].line, 3);
+        assert_eq!(samples[0].text, "這個");
+        assert!(parse("這個\tㄓㄜˋ\n").unwrap_err().contains("line 1"));
+        assert!(parse("這個 ㄓㄜˋ ㄍㄜ˙\n").is_err());
+        assert!(parse("這\tㄓㄜ4\n").is_err());
+    }
+
+    #[test]
+    fn keys_follow_the_standard_layout() {
+        let typed = |reading: &str| keys(&reading.parse().unwrap());
+        assert_eq!(
+            typed("ㄓㄜˋ"),
+            [Key::Char('5'), Key::Char('k'), Key::Char('4')]
+        );
+        assert_eq!(
+            typed("ㄍㄜ˙"),
+            [Key::Char('e'), Key::Char('k'), Key::Char('7')]
+        );
+        assert_eq!(
+            typed("ㄒㄧㄣ"),
+            [Key::Char('v'), Key::Char('u'), Key::Char('p'), Key::Space]
+        );
+        assert_eq!(typed("ㄦˊ"), [Key::Char('-'), Key::Char('6')]);
+    }
+
+    #[test]
+    fn finds_readings_the_dictionary_does_not_list() {
+        let dictionary = dictionary();
+        let sample = |line: &str| parse(line).unwrap().remove(0);
+        assert!(unlisted_readings(&dictionary, &sample("這個\tㄓㄜˋ ㄍㄜ˙")).is_empty());
+        assert_eq!(
+            unlisted_readings(&dictionary, &sample("你好\tㄋㄧˇ ㄏㄠˋ")),
+            [1]
+        );
+    }
+
+    #[test]
+    fn scores_conversions_and_times_every_key() {
+        let dictionary = dictionary();
+        let samples = parse("這個\tㄓㄜˋ ㄍㄜ˙\n你號\tㄋㄧˇ ㄏㄠˋ\n好\tㄏㄠˋ\n").unwrap();
+        let report = run(&dictionary, &samples);
+        assert_eq!((report.sentences, report.exact), (3, 2));
+        assert_eq!((report.chars, report.char_errors), (5, 1));
+        assert_eq!(
+            report.misses,
+            [Miss {
+                line: 3,
+                expected: "好".into(),
+                got: "號".into()
+            }]
+        );
+        // Each sentence's keys, then ↓ Esc Enter.
+        assert_eq!(report.latencies.len(), 6 + 6 + 3 + 3 * 3);
+        assert_eq!(run_long(&dictionary, &samples, 2).len(), 15 + 2);
+    }
+
+    #[test]
+    fn edit_distance_counts_characters() {
+        assert_eq!(edit_distance("你好", "你好"), 0);
+        assert_eq!(edit_distance("你好", "妳好"), 1);
+        assert_eq!(edit_distance("這個", "這"), 1);
+        assert_eq!(edit_distance("", "ㄓㄜˋ"), 3);
+    }
+
+    #[test]
+    fn percentiles_use_the_nearest_rank() {
+        let latencies = Latencies((1..=100).map(Duration::from_micros).collect());
+        assert_eq!(latencies.percentile(50.0), Duration::from_micros(50));
+        assert_eq!(latencies.percentile(99.0), Duration::from_micros(99));
+        assert_eq!(latencies.max(), Duration::from_micros(100));
+        assert_eq!(Latencies::default().percentile(99.0), Duration::ZERO);
+    }
+}
