@@ -72,6 +72,8 @@ struct State {
     composition: Option<ITfComposition>,
     /// Set once `activate` has finished: TSF may report focus while sinks are being advised.
     active: bool,
+    /// The thread had no document focus when this service started; see `reopen_after_start`.
+    reopen_on_focus: bool,
 }
 
 impl Default for State {
@@ -91,6 +93,7 @@ impl Default for State {
             button: None,
             composition: None,
             active: false,
+            reopen_on_focus: false,
         }
     }
 }
@@ -714,6 +717,31 @@ impl TextService_Impl {
         state.open_compartment = Some(open);
     }
 
+    /// On a thread that starts without focus (each Notepad tab), something outside this
+    /// service closes the keyboard before the first document focus, so every new tab would
+    /// start closed (ISSUE-0011). Only that first focus is corrected: later closes, such as
+    /// Ctrl+Space, are the user's.
+    fn reopen_after_start(&self) {
+        let (open, client_id) = {
+            let mut state = self.state.borrow_mut();
+            if !state.active || !state.reopen_on_focus {
+                return;
+            }
+            state.reopen_on_focus = false;
+            (state.open_compartment.clone(), state.client_id)
+        };
+        let Some(open) = open else {
+            return;
+        };
+        if compartment::read(&open) != Some(0) {
+            return;
+        }
+        match compartment::write(&open, client_id, 1) {
+            Ok(()) => log::debug!(target: APP, "keyboard reopened on the first focus"),
+            Err(error) => log::warn!(target: APP, "reopening the keyboard failed: {error}"),
+        }
+    }
+
     /// Typing works without the button (e.g. where there is no language bar), so a failure
     /// here is not an activation failure.
     fn add_button(&self, thread_mgr: &ITfThreadMgr) {
@@ -735,10 +763,13 @@ impl TextService_Impl {
     }
 
     fn activate(&self, thread_mgr: &ITfThreadMgr, client_id: u32) -> Result<()> {
+        // SAFETY: a live thread manager; no document focus comes back as an error.
+        let focused = unsafe { thread_mgr.GetFocus() }.is_ok();
         {
             let mut state = self.state.borrow_mut();
             state.thread_mgr = Some(thread_mgr.clone());
             state.client_id = client_id;
+            state.reopen_on_focus = !focused;
         }
         let thread_sink: ITfThreadMgrEventSink = self.to_interface();
         let key_sink: ITfKeyEventSink = self.to_interface();
@@ -792,6 +823,7 @@ impl TextService_Impl {
             let mut state = self.state.borrow_mut();
             state.attribute = None;
             state.active = false;
+            state.reopen_on_focus = false;
             (
                 state.thread_mgr.take(),
                 state.client_id,
@@ -868,6 +900,7 @@ impl ITfThreadMgrEventSink_Impl for TextService_Impl {
             self.finish_composition();
             self.ui.notice.hide();
             if focus.is_some() {
+                self.reopen_after_start();
                 self.sync_on_focus();
             }
             Ok(())
