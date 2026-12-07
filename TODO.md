@@ -65,7 +65,8 @@
   - [x] Windows 候選窗的滑鼠點選（同一列按下並放開才選字；2026-12-07 記事本實機確認）
 - [ ] 華碩候選窗實測後確認或修改 ADR-0014（[ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md) 第 6 項）；Space 打開候選、Delete／Home／End／PageUp／PageDown
 - [x] 轉換評測集與每鍵延遲量測（[ADR-0015](docs/adr/0015-conversion-evaluation-and-latency.md) 提議中；改用標準函式庫、不加 criterion）：140 行評測集整句 85.0%、字錯誤率 2.6%；每鍵 P99 一般句子約 25 µs、100 音節長組字約 0.3 ms（Windows 與 Linux 容器，P99 < 5 ms 達標）
-  - [ ] CI 加上 `cargo bench -p te-data`（獨立 job、不擋 PR；研究 05），並記下 CI 機器與 Mac 的數字
+  - [x] CI 加上 `cargo bench -p te-data`（獨立 job、不擋 PR；研究 05；[ADR-0016](docs/adr/0016-beta-release-packaging.md) 決策 8）：三個 runner 一般句子 P99 約 27–29 µs、100 音節長組字 P99 0.18–0.54 ms（2026-12-08，數字記在 ADR-0015）
+  - [ ] 在實體 Mac（Apple Silicon）跑 `cargo bench -p te-data`，記下數字
 - [ ] 前後文（bigram）：評測集轉錯的 21 句多半要靠前後文（的／得／地、他／她、同音詞）；需要授權清楚的語料，先登記 data-sources，再以評測集比較
 
 ## M3 以後
@@ -79,7 +80,9 @@
 - [ ] emoji：以候選提供，與符號選單一起設計；資料（小麥注音 `Symbols.txt` 或 Unicode CLDR）先登記 data-sources（M4；研究 12）
 - [ ] 使用者詞庫的編輯與匯出：純文字格式、以編輯器開啟並自動重新載入、匯出同一格式；Windows 多行程寫入先寫 ADR（M4；研究 12）
 - [ ] 候選窗字型大小設定（M4）；高 DPI 與混合 DPI 多螢幕隨各前端的候選窗一起做（研究 12）
-- [ ] 發佈：.deb／AUR、Developer ID 簽章與公證（M5）
+- [x] 測試版 v0.1.0-beta.1：Windows zip（一鍵安裝）、兩個 `.deb`、macOS `.pkg`，由 release workflow 在 CI 建置並公開為 pre-release（2026-12-08，[ADR-0016](docs/adr/0016-beta-release-packaging.md) 提議中）
+  - [ ] 維護者實際下載安裝：Windows `install.cmd`（UAC、SmartScreen）、Ubuntu 兩個 `.deb`、Mac `.pkg`，並在實機打字
+- [ ] 發佈：AUR、Windows 安裝程式（出現在「應用程式」清單）、Developer ID 簽章與公證、Windows 程式碼簽章（M5）
 - [ ] 自動更新政策 ADR：初版不連網，更新交給 winget／Homebrew／發行版套件；之後的更新提醒只能預設關閉、在獨立行程（M5；研究 12）
 - [ ] 當機處理政策 ADR：panic 不穿過 COM 與 C ABI 邊界、崩潰資訊只留本機、使用者資料原子寫入與 `.bak`、連續失敗時的安全模式（M5；研究 12）
-- [ ] 安裝與發佈時附上 `LICENSE`、`NOTICE`、`data/mcbopomofo/LICENSE.txt`：二進位內嵌小麥注音衍生的詞庫（MIT 標示義務，ADR-0013）；`install.ps1`、CMake install、`build.sh` 已附上（CMake install 容器驗證通過、`build.ps1` 放進 `dist/windows/` 已驗證；`install.ps1` 2026-12-07 本機安裝與 CI 都已驗證；`build.sh` 在 CI 建置通過）；正式的套件（.deb、Windows 安裝程式、簽章的 `.app`）出現時再確認
+- [ ] 安裝與發佈時附上 `LICENSE`、`NOTICE`、`data/mcbopomofo/LICENSE.txt`：二進位內嵌小麥注音衍生的詞庫（MIT 標示義務，ADR-0013）；`install.ps1`、CMake install、`build.sh` 已附上（CMake install 容器驗證通過、`build.ps1` 放進 `dist/windows/` 已驗證；`install.ps1` 2026-12-07 本機安裝與 CI 都已驗證；`build.sh` 在 CI 建置通過）；v0.1.0-beta.1 的 Windows zip、兩個 `.deb`（`/usr/share/doc/<套件>/`）、macOS `.pkg` 都附上，release workflow 安裝後檢查通過（Windows 與 `.deb` 檢查三個檔，macOS 只檢查 `data/mcbopomofo/LICENSE.txt`；2026-12-08）；Windows 安裝程式、簽章的 `.app` 出現時再確認
