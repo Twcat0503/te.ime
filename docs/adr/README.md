@@ -26,4 +26,5 @@
 | [ADR-0013](0013-builtin-dictionary.md) | 內建詞庫：建置時轉換並嵌入二進位 | 提議中 | 2026-12-06 |
 | [ADR-0014](0014-candidates-and-correction.md) | 候選清單與逐字修正：組字游標、候選範圍、選字鍵、固定選字 | 提議中 | 2026-12-06 |
 | [ADR-0015](0015-conversion-evaluation-and-latency.md) | 轉換評測集與每鍵延遲量測 | 提議中 | 2026-12-07 |
+| [ADR-0016](0016-beta-release-packaging.md) | Beta 發佈：安裝檔格式與發佈流程 | 提議中 | 2026-12-08 |
 <!-- logtool:index:end -->

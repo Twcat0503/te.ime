@@ -21,7 +21,7 @@
 | `Cargo.toml` | Rust workspace：成員、共用依賴、lint、release profile |
 | `Cargo.lock` | Rust 依賴鎖定 |
 | `rust-toolchain.toml` | 固定 Rust 版本與元件 |
-| `CMakeLists.txt` | Linux 建置入口：以 Corrosion 匯入 `te-capi`，加入 IBus／Fcitx5 前端，把授權檔裝到 `share/doc/teime/` |
+| `CMakeLists.txt` | Linux 建置入口：從 `Cargo.toml` 讀版本，以 Corrosion 匯入 `te-capi`，加入 IBus／Fcitx5 前端（install 分成 `ibus`、`fcitx5` 兩個 component，授權檔裝到各自的 `share/doc/te-ime-<frontend>/`），CPack 產生兩個 `.deb`（ADR-0016） |
 | `compose.yaml` | Linux 開發容器服務與 named volumes |
 | `.editorconfig` | 編碼、換行、縮排 |
 | `.gitattributes` | 統一 LF；二進位檔標記 |
@@ -76,6 +76,7 @@
 | `frontends/fcitx5/src/teime.cpp` | Fcitx5 按鍵轉換、每個輸入情境的引擎、組字顯示、讀音提示（`setAuxUp`）、log 轉接 |
 | `frontends/macos/Package.swift` | SwiftPM 設定（不使用 `.xcodeproj`） |
 | `frontends/macos/build.sh` | 建置 Rust 核心與 Swift，組成 `.app`（含授權檔）、ad-hoc 簽章、選用安裝 |
+| `frontends/macos/package.sh` | 把 `TeIME.app` 包成安裝到 `/Library/Input Methods` 的 `.pkg`（不可搬移、未簽章；檢查 `Info.plist` 版本與 `Cargo.toml` 一致；ADR-0016） |
 | `frontends/macos/Resources/Info.plist` | IMK 輸入法 bundle 設定 |
 | `frontends/macos/Sources/CTeIME/module.modulemap` | 把 `te_ime.h` 匯入 Swift |
 | `frontends/macos/Sources/TeIME/main.swift` | 啟動 `IMKServer` |
@@ -88,7 +89,9 @@
 | `frontends/windows/build/icon.rs` | 建置時以程式畫出 profile 圖示（不用字型的「te」、深色圓角方塊，9 個尺寸），產生 `.res`（內嵌）與 `.ico`（預覽）；只供 `build.rs` 使用，不進 DLL |
 | `frontends/windows/teime.def` | DLL 匯出表（COM 進入點標為 PRIVATE） |
 | `frontends/windows/build.ps1` | 建置 x64 與 x86 的 `teime.dll` 到 `dist/windows/<arch>/`，授權檔放進 `dist/windows/` |
-| `frontends/windows/install.ps1` | 安裝到 Program Files（含授權檔）、以 regsvr32 註冊並加入使用者的鍵盤清單，結束時列出仍載入舊 DLL 的 app；或 `-Uninstall` 移除 |
+| `frontends/windows/install.ps1` | 安裝到 Program Files（含授權檔，從 repo 的 `dist/windows/` 或發佈 zip 的同一個資料夾取檔）、以 regsvr32 註冊並加入使用者的鍵盤清單，結束時列出仍載入舊 DLL 的 app；或 `-Uninstall` 移除 |
+| `frontends/windows/package.ps1` | 把 `build.ps1` 的產出、授權檔、`install.ps1` 與 `package/` 的檔案包成 `dist/te.ime-<版本>-windows.zip`（ADR-0016） |
+| `frontends/windows/package/` | 發佈 zip 裡給使用者的檔案：`install.cmd`、`uninstall.cmd`（要求系統管理員權限後執行 `install.ps1`）、`README.txt`（安裝說明，打包時填入版本） |
 | `frontends/windows/src/lib.rs` | 模組宣告；鍵位對應以外的模組只在 Windows 編譯 |
 | `frontends/windows/src/keymap.rs` | virtual-key → `KeyEvent`（US 鍵位、左右 Shift、數字鍵盤）與測試 |
 | `frontends/windows/src/com.rs` | DLL 進入點、class factory、panic 攔截（`guard`）、`Apartment` 包裝 |
@@ -122,9 +125,11 @@
 | `docker/linux-dev/Dockerfile` | Ubuntu 24.04 開發容器（Rust、cbindgen、IBus／Fcitx5 開發套件，非 root） |
 | `scripts/linux-deps.sh` | Linux 建置依賴（容器與 CI 共用） |
 | `scripts/linux-check.sh` | 一鍵驗證：fmt、clippy、test、header、建置、安裝（含授權檔）、煙霧測試 |
+| `scripts/linux-package.sh` | 以 CPack 建出 `te-ime-ibus`、`te-ime-fcitx5` 兩個 `.deb` 到 `dist/linux/`，列出欄位與內容（ADR-0016） |
 | `scripts/logtool.py` | 紀錄工具：新增 devlog／ADR／issue、重建索引、檢查 |
 | `.githooks/pre-commit` | 選用的 commit 前檢查（`git config core.hooksPath .githooks`） |
-| `.github/workflows/ci.yml` | CI：文件檢查、三平台核心測試、Linux 前端、macOS 前端、Windows 前端（建置與註冊） |
+| `.github/workflows/ci.yml` | CI：文件檢查、三平台核心測試、三平台 bench（不擋合併，結果在 job summary）、Linux 前端、macOS 前端、Windows 前端（建置與註冊） |
+| `.github/workflows/release.yml` | 發佈：`v*` tag 時檢查版本、release notes 與 CHANGELOG，建置三平台安裝檔並各自安裝測試，再發佈 GitHub Release（附 `SHA256SUMS`）；手動執行時只建置與測試（ADR-0016） |
 | `.github/ISSUE_TEMPLATE/` | GitHub issue 表單（問題回報、功能建議）與聯絡連結（安全漏洞、開發準則） |
 | `.github/pull_request_template.md` | PR 範本：做了什麼、驗證狀態、未驗證項目、檢查清單 |
 | `.vscode/extensions.json` | 建議的 VS Code 擴充套件 |
@@ -148,7 +153,9 @@
 | `docs/adr/0013-builtin-dictionary.md` | ADR-0013（提議中）：內建詞庫在建置時轉換並嵌入二進位，`te_engine_new` 與 Windows 前端預設掛上 |
 | `docs/adr/0014-candidates-and-correction.md` | ADR-0014（提議中）：組字游標、候選針對的字、候選清單的按鍵、固定選字、核心 API |
 | `docs/adr/0015-conversion-evaluation-and-latency.md` | ADR-0015（提議中）：轉換評測集、每鍵延遲的量法與 P99 < 5 ms 目標、不用 criterion、基準數字與錯誤類型 |
+| `docs/adr/0016-beta-release-packaging.md` | ADR-0016（提議中）：Beta 發佈的安裝檔格式、版本號來源、release workflow、未簽章與只由 CI 建置的理由 |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
+| `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |
 | `docs/research/` | 研究報告（索引在 `docs/research/README.md`） |
 | `docs/research/11-dictionary-sources.md` | 研究 11：M2 詞庫來源查證（字音、詞表、詞頻語料的授權與推薦） |

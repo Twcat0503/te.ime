@@ -1,0 +1,148 @@
+name: release
+
+# A tag vX.Y.Z[-pre] builds every package, installs each one on its platform and publishes a
+# GitHub release (a pre-release when the version has a suffix). Run by hand to build and
+# check the packages without releasing (docs/adr/0016-beta-release-packaging.md).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: version
+        name: read the version and check the tag, notes and changelog
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "version $version"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the Cargo.toml version $version"
+            exit 1
+          fi
+          if [ ! -s "docs/releases/v$version.md" ]; then
+            echo "::error::missing release notes docs/releases/v$version.md"
+            exit 1
+          fi
+          if ! grep -q "^## \[$version\]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no [$version] section"
+            exit 1
+          fi
+
+  windows:
+    name: windows / zip
+    needs: version
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - run: ./frontends/windows/build.ps1
+      - run: ./frontends/windows/package.ps1
+      - name: install from the zip and uninstall (runner is elevated)
+        run: |
+          $tip = 'HKLM:\SOFTWARE\Microsoft\CTF\TIP\{972603EF-AB30-49CD-A4C8-989217204B0D}\LanguageProfile\0x00000404\{D908FED2-36AA-4663-A498-150E3F99C3F4}'
+          $zip = "dist/te.ime-${{ needs.version.outputs.version }}-windows.zip"
+          Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP/zip"
+          $package = Join-Path $env:RUNNER_TEMP 'zip/te.ime-${{ needs.version.outputs.version }}-windows'
+          foreach ($file in 'install.cmd', 'uninstall.cmd', 'README.txt') {
+            if (-not (Test-Path (Join-Path $package $file))) { throw "$file is not in the zip" }
+          }
+          & (Join-Path $package 'install.ps1')
+          if (-not (Test-Path $tip)) { throw 'TSF profile was not registered' }
+          foreach ($file in 'x64/teime.dll', 'x86/teime.dll', 'LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt') {
+            if (-not (Test-Path (Join-Path $env:ProgramFiles "te.ime/$file"))) { throw "$file was not installed" }
+          }
+          & (Join-Path $package 'install.ps1') -Uninstall
+          if (Test-Path $tip) { throw 'TSF profile was not removed' }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/te.ime-*-windows.zip
+          if-no-files-found: error
+
+  linux:
+    name: linux / deb
+    needs: version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo sh scripts/linux-deps.sh
+      - run: rustup toolchain install
+      - run: sh scripts/linux-package.sh
+      - name: install the packages and remove them
+        run: |
+          sudo apt-get install -y ./dist/linux/*.deb
+          /usr/libexec/ibus-engine-teime --version
+          test -s /usr/share/ibus/component/teime.xml
+          test -s "/usr/lib/$(gcc -print-multiarch)/fcitx5/libteime.so"
+          for package in te-ime-ibus te-ime-fcitx5; do
+            for file in LICENSE NOTICE data/mcbopomofo/LICENSE.txt; do
+              test -s "/usr/share/doc/$package/$file"
+            done
+          done
+          sudo apt-get remove -y te-ime-ibus te-ime-fcitx5
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: dist/linux/*.deb
+          if-no-files-found: error
+
+  macos:
+    name: macos / pkg
+    needs: version
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - run: sh frontends/macos/build.sh
+      - run: sh frontends/macos/package.sh
+      - name: install the package and remove it
+        run: |
+          sudo installer -pkg "dist/te.ime-${{ needs.version.outputs.version }}-macos.pkg" -target /
+          codesign --verify --verbose "/Library/Input Methods/TeIME.app"
+          test -s "/Library/Input Methods/TeIME.app/Contents/Resources/data/mcbopomofo/LICENSE.txt"
+          sudo rm -rf "/Library/Input Methods/TeIME.app"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: dist/te.ime-*-macos.pkg
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    if: github.ref_type == 'tag'
+    needs: [version, windows, linux, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+      - name: checksums
+        working-directory: release
+        run: |
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+      - name: create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          case "$VERSION" in
+            *-*) prerelease=--prerelease ;;
+            *) prerelease= ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag $prerelease \
+            --title "te.ime $VERSION" --notes-file "docs/releases/v$VERSION.md"

@@ -1,0 +1,23 @@
+te.ime @VERSION@（Windows 測試版）
+
+注音＋英文輸入法，照華碩智慧輸入法的打字方式：預設智慧注音，單按 Shift 切換英文。
+這是測試版，還不建議日常使用。已知限制見發佈頁面：
+https://github.com/Twcat0503/te.ime/releases
+
+安裝
+1. 把整個 zip 解壓縮到一個資料夾，不要在 zip 裡直接執行。
+2. 按兩下 install.cmd，在「使用者帳戶控制」按「是」。
+   檔案沒有程式碼簽章，Windows 可能先顯示「Windows 已保護您的電腦」：
+   按「其他資訊」→「仍要執行」。
+3. 安裝的視窗會留著顯示結果，看完關掉即可。
+4. 按 Win+Space 切到 te.ime。已經開著的應用程式要重新開啟才會用到 te.ime。
+   清單裡沒有 te.ime 時：設定 → 時間與語言 → 語言與地區 → 中文（台灣）
+   → 語言選項 → 新增鍵盤 → te.ime。
+
+解除安裝
+按兩下 uninstall.cmd，在「使用者帳戶控制」按「是」。
+
+安裝位置：Program Files\te.ime（x64 與 x86 兩個 DLL，64 位元與 32 位元的應用程式都能用）
+回報問題：https://github.com/Twcat0503/te.ime/issues
+授權：Apache-2.0（LICENSE）。內建詞庫由小麥注音的資料轉成（MIT，見 NOTICE 與
+data/mcbopomofo/LICENSE.txt）。te.ime 與華碩電腦（ASUS）無關。

@@ -3,7 +3,7 @@
   <name>io.github.twcat0503.teime</name>
   <description>te.ime Zhuyin and English input method</description>
   <exec>@TEIME_IBUS_EXEC@ --ibus</exec>
-  <version>@PROJECT_VERSION@</version>
+  <version>@TEIME_VERSION@</version>
   <author>te.ime contributors</author>
   <license>@TEIME_LICENSE@</license>
   <homepage>https://github.com/Twcat0503/te.ime</homepage>

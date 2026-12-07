@@ -1,7 +1,16 @@
-# Linux build: Rust core (via Corrosion) + IBus / Fcitx5 frontends.
+# Linux build: Rust core (via Corrosion) + IBus / Fcitx5 frontends, packaged as .deb by CPack.
 # macOS uses frontends/macos/build.sh (SwiftPM) instead.
 cmake_minimum_required(VERSION 3.22)
-project(teime VERSION 0.1.0 LANGUAGES C CXX)
+
+# Cargo.toml's workspace version is the only version number (docs/adr/0016-beta-release-packaging.md).
+file(STRINGS Cargo.toml TEIME_VERSION_LINE REGEX "^version = \"[^\"]+\"$" LIMIT_COUNT 1)
+string(REGEX REPLACE "^version = \"([^\"]+)\"$" "\\1" TEIME_VERSION "${TEIME_VERSION_LINE}")
+string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" TEIME_VERSION_NUMBER "${TEIME_VERSION}")
+if(NOT TEIME_VERSION_NUMBER)
+    message(FATAL_ERROR "no workspace version in Cargo.toml")
+endif()
+
+project(teime VERSION ${TEIME_VERSION_NUMBER} LANGUAGES C CXX)
 
 option(TEIME_BUILD_IBUS "Build the IBus frontend" ON)
 option(TEIME_BUILD_FCITX5 "Build the Fcitx5 frontend" ON)
@@ -30,13 +39,61 @@ target_link_libraries(teime_core INTERFACE te_ime)
 target_include_directories(teime_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/core/te-capi/include)
 
 # Both frontends embed a dictionary derived from McBopomofo data (MIT), so its notice and
-# license are installed with them (ADR-0013), at the paths NOTICE refers to.
-install(FILES LICENSE NOTICE DESTINATION ${CMAKE_INSTALL_DOCDIR})
-install(FILES data/mcbopomofo/LICENSE.txt DESTINATION ${CMAKE_INSTALL_DOCDIR}/data/mcbopomofo)
+# license go with each package (ADR-0013), at the paths NOTICE refers to. Each package has
+# its own directory, so the two can be installed side by side.
+function(teime_install_licenses component)
+    set(docdir ${CMAKE_INSTALL_DATADIR}/doc/te-ime-${component})
+    install(FILES ${PROJECT_SOURCE_DIR}/LICENSE ${PROJECT_SOURCE_DIR}/NOTICE
+        DESTINATION ${docdir} COMPONENT ${component})
+    install(FILES ${PROJECT_SOURCE_DIR}/data/mcbopomofo/LICENSE.txt
+        DESTINATION ${docdir}/data/mcbopomofo COMPONENT ${component})
+endfunction()
 
+set(TEIME_COMPONENTS)
 if(TEIME_BUILD_IBUS)
     add_subdirectory(frontends/ibus)
+    teime_install_licenses(ibus)
+    list(APPEND TEIME_COMPONENTS ibus)
 endif()
 if(TEIME_BUILD_FCITX5)
     add_subdirectory(frontends/fcitx5)
+    teime_install_licenses(fcitx5)
+    list(APPEND TEIME_COMPONENTS fcitx5)
 endif()
+
+# One .deb per frontend (scripts/linux-package.sh). A pre-release such as 0.1.0-beta.1 becomes
+# 0.1.0~beta.1 so that it sorts before 0.1.0; file names keep the '-', which release hosts
+# do not rewrite.
+string(REPLACE "-" "~" TEIME_DEB_VERSION "${TEIME_VERSION}")
+find_program(TEIME_DPKG dpkg)
+if(TEIME_DPKG)
+    execute_process(COMMAND ${TEIME_DPKG} --print-architecture
+        OUTPUT_VARIABLE TEIME_DEB_ARCH OUTPUT_STRIP_TRAILING_WHITESPACE)
+else()
+    set(TEIME_DEB_ARCH unknown)
+endif()
+
+set(CPACK_PACKAGE_NAME te-ime)
+set(CPACK_PACKAGE_VENDOR "te.ime contributors")
+set(CPACK_PACKAGE_VERSION ${TEIME_DEB_VERSION})
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Zhuyin and English input method")
+set(CPACK_PACKAGE_HOMEPAGE_URL https://github.com/Twcat0503/te.ime)
+set(CPACK_COMPONENTS_ALL ${TEIME_COMPONENTS})
+set(CPACK_DEB_COMPONENT_INSTALL ON)
+set(CPACK_DEBIAN_PACKAGE_MAINTAINER "te.ime contributors <https://github.com/Twcat0503/te.ime/issues>")
+set(CPACK_DEBIAN_PACKAGE_SECTION utils)
+set(CPACK_DEBIAN_PACKAGE_PRIORITY optional)
+set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE ${TEIME_DEB_ARCH})
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+
+set(CPACK_COMPONENT_IBUS_DESCRIPTION "te.ime Zhuyin and English input method for IBus\n The IBus engine of te.ime, with its built-in dictionary.")
+set(CPACK_DEBIAN_IBUS_PACKAGE_NAME te-ime-ibus)
+set(CPACK_DEBIAN_IBUS_PACKAGE_DEPENDS "ibus (>= 1.5.29)")
+set(CPACK_DEBIAN_IBUS_FILE_NAME te-ime-ibus_${TEIME_VERSION}_${TEIME_DEB_ARCH}.deb)
+
+set(CPACK_COMPONENT_FCITX5_DESCRIPTION "te.ime Zhuyin and English input method for Fcitx5\n The Fcitx5 addon of te.ime, with its built-in dictionary.")
+set(CPACK_DEBIAN_FCITX5_PACKAGE_NAME te-ime-fcitx5)
+set(CPACK_DEBIAN_FCITX5_PACKAGE_DEPENDS "fcitx5 (>= 5.1.7)")
+set(CPACK_DEBIAN_FCITX5_FILE_NAME te-ime-fcitx5_${TEIME_VERSION}_${TEIME_DEB_ARCH}.deb)
+
+include(CPack)

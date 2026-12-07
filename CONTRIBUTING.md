@@ -156,6 +156,24 @@ uv run scripts/logtool.py check                                      # 檢查索
 - 每個工作日一份 devlog，完成事項標驗證狀態：**已驗證**、**未驗證**、**失敗**、**不適用**。
 - 決定寫 ADR，問題與待確認事項寫 issue，新增或移動檔案時更新 `docs/SITEMAP.md`。
 
+### 發佈
+
+安裝檔只由 release workflow（`.github/workflows/release.yml`）在 CI 建置（[ADR-0016](docs/adr/0016-beta-release-packaging.md)）。本機建出的 DLL、`.deb`、`.app` 會含有建置機器的路徑與帳號名稱，不要散布。
+
+1. 改 `Cargo.toml` 的 `[workspace.package] version`；數字部分改變時，也改 `frontends/macos/Resources/Info.plist` 的 `CFBundleShortVersionString`。
+2. CHANGELOG 的 Unreleased 內容移到 `## [<版本>] - <日期>`，底部加上連結；寫 `docs/releases/v<版本>.md`（給使用者的說明：各平台的安裝步驟與測試到哪裡）。
+3. 檢查敏感資料：受版控的檔案與 release notes 沒有 email（行為準則的回報信箱除外）、token、本機路徑。
+4. 合併到 `main` 後手動執行 release workflow（`gh workflow run release.yml`），下載 artifacts 確認內容。
+5. 推 tag：`git tag v<版本>`、`git push origin v<版本>`。workflow 會再建置、安裝測試一次，然後發佈 GitHub Release（版本有 `-` 後綴時是 pre-release）。
+
+各平台的打包指令（CI 也是用這些）：
+
+```sh
+frontends/windows/build.ps1; frontends/windows/package.ps1   # dist/te.ime-<版本>-windows.zip
+sh scripts/linux-package.sh                                  # dist/linux/*.deb（需要 linux-deps.sh 的依賴）
+sh frontends/macos/build.sh && sh frontends/macos/package.sh # dist/te.ime-<版本>-macos.pkg
+```
+
 ## 本機筆記不進 git
 
 每台機器不一樣的東西（shell 的差異、安裝路徑、硬體、個人測試裝置、帳號）不要寫進受版控的檔案。寫在 repo 根目錄的 `AGENTS.local.md`；Claude Code 使用者另建 `CLAUDE.local.md`，內容只有一行 `@AGENTS.local.md`。`.gitignore` 已排除 `*.local.md`、`/.local/` 與 `.claude/settings.local.json`。

@@ -1,5 +1,6 @@
 # Installs the DLLs built by build.ps1 under Program Files and registers them, or removes them.
 # Usage (elevated PowerShell): frontends/windows/install.ps1 [-Uninstall]
+# The release zip (package.ps1) carries this script beside the DLLs; install.cmd elevates it.
 # Program Files is readable by app containers, which Store apps, Start and search need.
 # Keep this file ASCII: Windows PowerShell 5.1 reads BOM-less scripts in the system code page.
 param([switch]$Uninstall)
@@ -12,7 +13,15 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     throw 'Run this script from an elevated (administrator) PowerShell.'
 }
 
-$repo = Join-Path $PSScriptRoot '..\..'
+# The files to install: beside this script in the release zip, or what build.ps1 put in dist/
+# when run from the repository.
+if (Test-Path (Join-Path $PSScriptRoot 'x64\teime.dll')) {
+    $source = $PSScriptRoot
+    $missingHint = 'the release zip is incomplete; extract it again'
+} else {
+    $source = Join-Path $PSScriptRoot '..\..\dist\windows'
+    $missingHint = 'run frontends/windows/build.ps1 first'
+}
 $installDir = Join-Path $env:ProgramFiles 'te.ime'
 $regsvr32 = [ordered]@{
     'x64' = Join-Path $env:SystemRoot 'System32\regsvr32.exe'
@@ -113,13 +122,14 @@ if ($Uninstall) {
 # The license files build.ps1 puts beside the DLLs; the DLLs embed McBopomofo-derived data.
 if (-not $Uninstall) {
     foreach ($file in @('LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt')) {
-        $source = Join-Path $repo "dist/windows/$file"
-        if (-not (Test-Path $source)) {
-            throw "Missing $source; run frontends/windows/build.ps1 first."
+        $license = Join-Path $source $file
+        if (-not (Test-Path $license)) {
+            throw "Missing $license; $missingHint."
         }
         $target = Join-Path $installDir $file
         New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
-        Copy-Item $source $target -Force
+        Copy-Item $license $target -Force
+        Unblock-File $target
     }
     Write-Host "==> copied LICENSE, NOTICE and the McBopomofo license to $installDir"
 }
@@ -133,14 +143,16 @@ foreach ($arch in $regsvr32.Keys) {
         }
         continue
     }
-    $built = Join-Path $repo "dist\windows\$arch\teime.dll"
+    $built = Join-Path $source "$arch\teime.dll"
     if (-not (Test-Path $built)) {
-        throw "Missing $built; run frontends/windows/build.ps1 first."
+        throw "Missing $built; $missingHint."
     }
     New-Item -ItemType Directory -Force (Split-Path $dll) | Out-Null
     # Copied beside the registered file first, so a failed copy leaves the old DLL in place.
     $incoming = "$dll.new"
     Copy-Item $built $incoming -Force
+    # Files extracted from a downloaded zip carry the mark of the web; installed copies should not.
+    Unblock-File $incoming
     if (Test-Path $dll) {
         # Applications that loaded the old DLL keep it open; a loaded DLL can still be renamed.
         $stale = "$dll.$(Get-Date -Format 'yyyyMMddHHmmss').old"

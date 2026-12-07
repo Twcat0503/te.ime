@@ -28,8 +28,9 @@ Rust 共用核心 + C ABI + 各平台原生薄殼前端；Windows 前端是 Rust
 | `frontends/windows/` | Windows TSF 輸入法（Rust + windows-rs 的行程內 DLL；`build.ps1`、`install.ps1`） |
 | `CMakeLists.txt` | Linux 前端建置入口（Corrosion 匯入 Rust） |
 | `docker/`、`compose.yaml` | Linux 開發容器（Ubuntu 24.04） |
-| `scripts/` | `linux-check.sh`（一鍵驗證）、`linux-deps.sh`（apt 依賴）、`logtool.py`（Log 工具） |
-| `docs/` | 規劃、架構、ADR、issue、devlog、研究；索引見 [docs/README.md](docs/README.md) |
+| `scripts/` | `linux-check.sh`（一鍵驗證）、`linux-deps.sh`（apt 依賴）、`linux-package.sh`（`.deb`）、`logtool.py`（Log 工具） |
+| `.github/workflows/` | `ci.yml`（每次 push／PR）、`release.yml`（`v*` tag 發佈安裝檔，[ADR-0016](docs/adr/0016-beta-release-packaging.md)） |
+| `docs/` | 規劃、架構、ADR、issue、devlog、研究、各版本的發佈說明（`docs/releases/`）；索引見 [docs/README.md](docs/README.md) |
 
 每個檔案的用途見 [docs/SITEMAP.md](docs/SITEMAP.md)。
 
@@ -103,8 +104,9 @@ frontends/windows/build.ps1            # Windows 前端 x64＋x86（只能在 Wi
 
 - Commit message 用英文 Conventional Commits：`feat:`、`fix:`、`docs:`、`refactor:`、`chore:`、`ci:`，可加 scope（例如 `fix(macos): ...`）。
 - 新增的腳本以 `git add --chmod=+x` 記錄執行權限，Linux／macOS 的 clone 才能直接執行。
-- 只有在被要求時才 commit、push 或開 PR。
+- 只有在被要求時才 commit、push 或開 PR。推 `v*` tag 會公開發佈 GitHub Release，也要被要求才做。
 - `reset --hard`、`push --force`、刪分支、改寫歷史、刪除非本次建立的檔案，一律先詢問。
+- 安裝檔只由 release workflow 在 CI 建置；本機建出的二進位含有本機路徑與帳號名稱，不可上傳或散布（[ADR-0016](docs/adr/0016-beta-release-packaging.md)）。
 
 ## 本機環境與個人資料
 

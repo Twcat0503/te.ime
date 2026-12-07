@@ -1,7 +1,7 @@
 [Addon]
 Name=te.ime
 Category=InputMethod
-Version=@PROJECT_VERSION@
+Version=@TEIME_VERSION@
 Library=libteime
 Type=SharedLibrary
 OnDemand=True

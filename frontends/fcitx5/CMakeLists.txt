@@ -6,10 +6,11 @@ target_compile_options(teime PRIVATE -Wall -Wextra)
 set_target_properties(teime PROPERTIES CXX_VISIBILITY_PRESET hidden)
 # Keep the core's C ABI (static archive) out of the Fcitx5 process-wide symbol table.
 target_link_options(teime PRIVATE "LINKER:--exclude-libs,ALL")
-install(TARGETS teime DESTINATION "${FCITX_INSTALL_ADDONDIR}")
+install(TARGETS teime DESTINATION "${FCITX_INSTALL_ADDONDIR}" COMPONENT fcitx5)
 
 configure_file(teime-addon.conf.in teime-addon.conf @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/teime-addon.conf"
     RENAME teime.conf
-    DESTINATION "${FCITX_INSTALL_PKGDATADIR}/addon")
-install(FILES teime.conf DESTINATION "${FCITX_INSTALL_PKGDATADIR}/inputmethod")
+    DESTINATION "${FCITX_INSTALL_PKGDATADIR}/addon"
+    COMPONENT fcitx5)
+install(FILES teime.conf DESTINATION "${FCITX_INSTALL_PKGDATADIR}/inputmethod" COMPONENT fcitx5)
