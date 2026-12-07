@@ -39,7 +39,7 @@ dependencies = [
 
 [[package]]
 name = "te-capi"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "log",
  "te-core",
@@ -48,14 +48,14 @@ dependencies = [
 
 [[package]]
 name = "te-core"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "log",
 ]
 
 [[package]]
 name = "te-data"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "log",
  "te-core",
@@ -64,14 +64,14 @@ dependencies = [
 
 [[package]]
 name = "te-dict"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "te-core",
 ]
 
 [[package]]
 name = "te-windows"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "log",
  "te-core",

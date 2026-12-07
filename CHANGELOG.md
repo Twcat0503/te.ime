@@ -4,8 +4,14 @@
 
 ## [Unreleased]
 
+## [0.1.0-beta.1] - 2026-12-08
+
+第一個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.1.md)）。
+
 ### Added
 
+- 安裝檔（ADR-0016）：Windows 的 zip（x64 與 x86 的 DLL、授權檔、`install.cmd`／`uninstall.cmd` 會要求系統管理員權限後執行 `install.ps1`）、Ubuntu 的 `te-ime-ibus` 與 `te-ime-fcitx5` 兩個 `.deb`（CPack）、macOS 的 `.pkg`（安裝到 `/Library/Input Methods`，只有 Apple Silicon）。都沒有程式碼簽章。推送 `v*` tag 時由 release workflow 建置、在各平台安裝測試，再發佈到 GitHub Releases 並附上 `SHA256SUMS`。版本號只寫在 `Cargo.toml`，CMake 與各前端都從那裡讀。
+- CI 的 bench job：在 Ubuntu、macOS、Windows 跑 `cargo bench -p te-data --bench typing`，結果寫在 job summary，失敗不擋合併。
 - Rust 核心 `te-core`：標準（大千）注音鍵盤、注音組字、智慧／純英文兩種模式與單按 Shift 切換（左右可設定，切換時保留組字）、按鍵處理的 golden 測試。
 - 華碩式組字顯示：未完成的讀音在組字區顯示原始按鍵（`5k`），讀音（`ㄓㄜ`）經 `te_engine_reading` 提供；IBus、Fcitx5 以提示框顯示。
 - CapsLock 只鎖定大寫（照華碩）：智慧模式照樣組注音，未完成讀音的原始按鍵以大寫顯示（`5K`），英文為大寫，Shift+字母為英文小寫；單按 Shift 照樣切換。組字中的 Ctrl／Alt／⌘ 組合交給應用程式並保留組字。
@@ -30,7 +36,7 @@
 - IBus 與 Fcitx5 前端顯示候選窗與組字游標：候選窗由框架的面板畫（IBus lookup table、Fcitx5 candidate list），只放目前這一頁，標號 1–9、標示高亮的候選，滑鼠點選經 `te_engine_choose_candidate`；組字區的游標跟著 ←→ 移動。實機打字尚未確認。
 - Windows 前端顯示候選窗與組字游標：讀音提示框的視窗改為也能列出候選（每列「n. 詞」、高亮的候選以藍框色填滿、多頁時顯示頁碼，14 pt，依 DPI 與深淺色、高對比配色），文件裡的游標放在核心的游標位置。可以用鍵盤或滑鼠選字：在同一列按下並放開滑鼠左鍵即選字，點擊不會讓 app 失去焦點；已在記事本實機確認（翻頁、縮放、高對比還沒測）。macOS 還沒有候選窗。
 - IBus 與 Fcitx5 前端的模式指示：IBus 註冊 `InputMode` 屬性（符號「中」／「英」，GNOME 頂列的輸入來源指示器會顯示；點選即切換模式）；Fcitx5 提供 subMode（智慧模式／英文模式）與 subModeLabel（中／英），狀態區加上切換按鈕，模式改變時顯示輸入法資訊。實機尚未確認；macOS 還沒有模式指示。
-- 安裝時附上 `LICENSE`、`NOTICE` 與小麥注音的 MIT 授權全文（二進位內嵌衍生自小麥注音的詞庫，ADR-0013）：Windows 的 `build.ps1` 放進 `dist/windows/`，`install.ps1` 複製到安裝目錄；CMake install 裝到 `share/doc/teime/`；macOS 放進 `TeIME.app/Contents/Resources/`。三處都保留 `NOTICE` 所寫的相對路徑（`data/mcbopomofo/LICENSE.txt`）。
+- 安裝時附上 `LICENSE`、`NOTICE` 與小麥注音的 MIT 授權全文（二進位內嵌衍生自小麥注音的詞庫，ADR-0013）：Windows 的 `build.ps1` 放進 `dist/windows/`，`install.ps1` 複製到安裝目錄；CMake install 裝到各套件的 `share/doc/te-ime-ibus/`、`share/doc/te-ime-fcitx5/`；macOS 放進 `TeIME.app/Contents/Resources/`。三處都保留 `NOTICE` 所寫的相對路徑（`data/mcbopomofo/LICENSE.txt`）。
 - 內建詞庫（`core/te-data`，ADR-0013）：建置時把小麥注音資料轉成詞庫並嵌入二進位；`te_engine_new` 建立的引擎（macOS、IBus、Fcitx5）與 Windows 前端都預設掛上，打完聲調的注音轉成中文並照樣送出。每個行程第一次建立引擎時驗證一次（release 約 3.5 ms），之後共用；`teime.dll` 因此增加約 5.8 MB。C ABI 與 `te_ime.h` 不變。
 - 轉換評測集與每鍵延遲量測（ADR-0015）：`core/te-data/eval/sentences.tsv`（專案自寫的 140 行常用句與詞）；`te-dict eval <詞庫> <評測集>` 印出整句準確度、字錯誤率、轉錯的句子與每鍵延遲；`cargo bench -p te-data` 以 release 建置量內建詞庫，每鍵 P99 超過 5 ms 就失敗；`cargo test` 檢查評測集的讀音與準確度不退步。目前內建詞庫整句 85.0%、字錯誤率 2.6%，每鍵 P99 約 25 µs。
 - 跨平台 runtime log：macOS os_log、IBus GLib structured log、Fcitx5 log category、Windows `OutputDebugString`（等級由登錄值 `LogLevel` 設定），皆不記錄輸入內容。
@@ -39,3 +45,6 @@
 - 開發準則 `CONTRIBUTING.md`：各平台的開發環境、指令、工作流程與 commit 規範；機器專屬的筆記放在不進 git 的 `AGENTS.local.md`。
 - 專案授權：Apache-2.0（`LICENSE`、`NOTICE`）。
 - 社群文件：行為準則（Contributor Covenant 2.1 正體中文版）、安全政策（GitHub 私下回報）、issue 表單與 PR 範本；README 加上 CI 與授權徽章、英文簡介，以及與華碩無關的聲明。
+
+[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.1...HEAD
+[0.1.0-beta.1]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.1

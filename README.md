@@ -7,16 +7,18 @@
 
 在 Windows、macOS 與 Linux 上提供一致的「華碩智慧輸入法」式注音＋英文體驗：預設的智慧模式不用切換就能中英混打，單按 Shift 切換純英文。
 
-> **狀態：骨架完成（M0），進行實機打字（M1），並開始詞庫與轉換（M2）。** 還不能日常使用：前端已內建小麥注音資料建出的詞庫，打完聲調會轉成中文；核心已能移動游標、選字與逐字修正，IBus、Fcitx5 與 Windows 已寫好候選窗但還沒在實機確認，macOS 還沒有候選窗（選錯字只能刪掉重打），也還沒有中英判斷，轉換也還沒在實機打字確認過。
+> **狀態：第一個測試版 [v0.1.0-beta.1](https://github.com/Twcat0503/te.ime/releases)，還不建議日常使用。** 內建小麥注音資料建成的詞庫，打完聲調轉成中文，可以選字與逐字修正；Windows 已在記事本實機打字，Linux 與 macOS 還沒在實機打過字；macOS 還沒有候選窗；還沒有中英自動判斷。
 
-## 平台
+## 下載與平台
 
-| 平台 | 前端 | 狀態 |
-| --- | --- | --- |
-| Windows 10 22H2+／11 | TSF 輸入法（Rust） | 骨架：建置與註冊通過；2026-12-05 實機測試失敗，已修正、待重測（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)） |
-| Ubuntu 24.04+（GNOME） | IBus engine | 骨架：容器內建置與煙霧測試通過，未實機打字 |
-| KDE Plasma 等 | Fcitx5 addon | 骨架：容器內建置與煙霧測試通過，未實機打字 |
-| macOS 13+ | InputMethodKit | 骨架：CI 編譯通過，未實機打字（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)） |
+安裝檔在 [GitHub Releases](https://github.com/Twcat0503/te.ime/releases)，安裝步驟寫在每個版本的說明裡。安裝檔都沒有程式碼簽章，Windows 與 macOS 會跳出警告。
+
+| 平台 | 前端 | 安裝檔 | 狀態 |
+| --- | --- | --- | --- |
+| Windows 10 22H2+／11（x64） | TSF 輸入法（Rust） | zip（`install.cmd`） | 記事本實機打字通過；其他應用程式與部分項目待測（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)） |
+| Ubuntu 24.04+（GNOME） | IBus engine | `te-ime-ibus` `.deb` | 建置、安裝與煙霧測試通過，未實機打字 |
+| KDE Plasma 等 | Fcitx5 addon | `te-ime-fcitx5` `.deb` | 建置、安裝與煙霧測試通過，未實機打字 |
+| macOS 13+（Apple Silicon） | InputMethodKit | `.pkg` | CI 建置與安裝通過，未實機打字（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)） |
 
 ## 設計
 
