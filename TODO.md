@@ -28,7 +28,7 @@
 
 - [ ] Windows TSF 前端骨架：x64＋x86 建置、鍵位對應測試、`regsvr32` 註冊（[ADR-0008](docs/adr/0008-windows-tsf-frontend.md)；實機打字未驗證）
 - [ ] Windows 實機打字與檢查清單（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)），含 32 位元 app（2026-12-07 記事本：組字、轉換、候選窗、單按 Shift、工作列左鍵、失焦送出通過；右鍵選單、輸入法關閉、32 位元、第二個 app、縮放與高對比未測）
-- [ ] 記事本以 Ctrl+N 開新分頁後，第一次單按 Shift 不切換（[ISSUE-0011](docs/issues/0011-shift-tap-lost-after-ctrl-n.md)；原因未確認）
+- [x] 記事本開新分頁時 te.ime 變成關閉（[ISSUE-0011](docs/issues/0011-shift-tap-lost-after-ctrl-n.md)；新執行緒啟動後鍵盤被關閉，改為第一次取得焦點時重新開啟，2026-12-07 記事本實機確認）
 - [ ] Windows 讀音提示框、模式指示（`GUID_LBI_INPUTMODE`）、組字底線、圖示、按鍵過濾、自動加入鍵盤清單、輸入法關閉時的切換（[ADR-0009](docs/adr/0009-windows-closed-keyboard.md)）（2026-12-05、12-06 實測失敗；12-07 記事本重測：讀音提示框、模式指示的左鍵與單按 Shift、中／英圖示通過；右鍵選單、輸入法關閉、按鍵過濾未測）
 - [ ] Windows 設定裡的 profile 圖示（建置時內嵌的圖示資源，不用 `.rc`）（程式已完成；2026-12-07 工作列的鍵盤清單顯示內嵌圖示，設定畫面未看）
 - [x] CI 的 Windows 前端 job 第一次執行（2026-12-06，run 47665499756，7 個 job 全部通過）
@@ -80,4 +80,4 @@
 - [ ] 發佈：.deb／AUR、Developer ID 簽章與公證（M5）
 - [ ] 自動更新政策 ADR：初版不連網，更新交給 winget／Homebrew／發行版套件；之後的更新提醒只能預設關閉、在獨立行程（M5；研究 12）
 - [ ] 當機處理政策 ADR：panic 不穿過 COM 與 C ABI 邊界、崩潰資訊只留本機、使用者資料原子寫入與 `.bak`、連續失敗時的安全模式（M5；研究 12）
-- [ ] 安裝與發佈時附上 `LICENSE`、`NOTICE`、`data/mcbopomofo/LICENSE.txt`：二進位內嵌小麥注音衍生的詞庫（MIT 標示義務，ADR-0013）；`install.ps1`、CMake install、`build.sh` 已附上（CMake install 容器驗證通過、`build.ps1` 放進 `dist/windows/` 已驗證；`install.ps1` 2026-12-07 本機安裝已驗證；`build.sh` 未驗證，待 CI 執行）；正式的套件（.deb、Windows 安裝程式、簽章的 `.app`）出現時再確認
+- [ ] 安裝與發佈時附上 `LICENSE`、`NOTICE`、`data/mcbopomofo/LICENSE.txt`：二進位內嵌小麥注音衍生的詞庫（MIT 標示義務，ADR-0013）；`install.ps1`、CMake install、`build.sh` 已附上（CMake install 容器驗證通過、`build.ps1` 放進 `dist/windows/` 已驗證；`install.ps1` 2026-12-07 本機安裝與 CI 都已驗證；`build.sh` 在 CI 建置通過）；正式的套件（.deb、Windows 安裝程式、簽章的 `.app`）出現時再確認

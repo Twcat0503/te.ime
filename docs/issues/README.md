@@ -21,5 +21,5 @@
 | [ISSUE-0008](0008-macos-keys-shortcuts-mode.md) | macOS 鍵位、快捷鍵與模式行為待確認 | 處理中 | macos | 高 | 2026-12-03 |
 | [ISSUE-0009](0009-lone-shift-hold-threshold.md) | 單按 Shift 缺少按住時間門檻 | 處理中 | core | 中 | 2026-12-03 |
 | [ISSUE-0010](0010-windows-frontend-hands-on.md) | Windows 前端的實機檢查與待補功能 | 處理中 | windows | 高 | 2026-12-05 |
-| [ISSUE-0011](0011-shift-tap-lost-after-ctrl-n.md) | 記事本以 Ctrl+N 開新分頁後，第一次單按 Shift 不切換 | 未處理 | windows | 低 | 2026-12-07 |
+| [ISSUE-0011](0011-shift-tap-lost-after-ctrl-n.md) | 記事本開新分頁時 te.ime 變成關閉（看起來像第一次單按 Shift 不切換） | 已解決 | windows | 中 | 2026-12-07 |
 <!-- logtool:index:end -->
