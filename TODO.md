@@ -64,7 +64,9 @@
 - [ ] 四個前端的候選窗與組字游標（含 Mac 筆電的翻頁鍵）；完成前前端按 ↓ 會打開看不見的清單（IBus、Fcitx5 已寫，容器建置與煙霧測試通過；Windows 已在記事本實機確認（2026-12-07；翻頁、縮放、高對比未測）；IBus、Fcitx5 還沒在實機確認；macOS 未做）
   - [x] Windows 候選窗的滑鼠點選（同一列按下並放開才選字；2026-12-07 記事本實機確認）
 - [ ] 華碩候選窗實測後確認或修改 ADR-0014（[ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md) 第 6 項）；Space 打開候選、Delete／Home／End／PageUp／PageDown
-- [ ] criterion benchmark 與延遲目標
+- [x] 轉換評測集與每鍵延遲量測（[ADR-0015](docs/adr/0015-conversion-evaluation-and-latency.md) 提議中；改用標準函式庫、不加 criterion）：140 行評測集整句 85.0%、字錯誤率 2.6%；每鍵 P99 一般句子約 25 µs、100 音節長組字約 0.3 ms（Windows 與 Linux 容器，P99 < 5 ms 達標）
+  - [ ] CI 加上 `cargo bench -p te-data`（獨立 job、不擋 PR；研究 05），並記下 CI 機器與 Mac 的數字
+- [ ] 前後文（bigram）：評測集轉錯的 21 句多半要靠前後文（的／得／地、他／她、同音詞）；需要授權清楚的語料，先登記 data-sources，再以評測集比較
 
 ## M3 以後
 
