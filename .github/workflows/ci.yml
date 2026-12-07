@@ -35,6 +35,33 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
+  bench:
+    name: bench / ${{ matrix.os }}
+    # Timing depends on the runner: a slow run is reported in the summary, not a reason to
+    # block a merge (docs/adr/0015-conversion-evaluation-and-latency.md).
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo bench -p te-data --bench typing
+        shell: bash
+        run: |
+          status=0
+          cargo bench -p te-data --bench typing | tee bench.txt || status=$?
+          {
+            echo "### bench / ${{ matrix.os }}"
+            echo '```'
+            cat bench.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
   linux-frontends:
     name: linux / IBus + Fcitx5
     runs-on: ubuntu-24.04
