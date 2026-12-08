@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- `te-core`：`Engine::set_commit_on_shortcut`（預設關閉）。開啟時組字中按 Ctrl／Alt／Super 組合鍵會先照原樣送出組字，再交給應用程式；單按修飾鍵不送出。C ABI 不變。
+
+### Fixed
+
+- Windows：組字或選字時按 Ctrl+A 要按兩次才全選，接著的 Backspace 因此刪不掉選取的文字（ISSUE-0012）。記事本等 app 收到快捷鍵時會自己結束組字並吃掉那次按鍵；Windows 前端改為在快捷鍵交給 app 前先照原樣送出組字（例如 Ctrl+C 也會先送出組字），一次 Ctrl+A 就全選。另外 app 不經按鍵選了文字或把游標移出組字時（例如滑鼠拖曳），組字也照原樣送出。已在記事本實機確認（滑鼠拖曳的情況未確認）。
+
 ## [0.1.0-beta.1] - 2026-12-08
 
 第一個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.1.md)）。

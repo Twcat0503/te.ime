@@ -4,7 +4,8 @@
 //! `{enter}` `{bs}` `{esc}` `{tab}` `{left}` `{right}` `{up}` `{down}` are named keys; `{shift}` / `{rshift}` tap the left /
 //! right Shift on its own, `{shift:N}` holds it for N ms first; `{shift-down}` /
 //! `{shift-up}` press and release left Shift separately; `{S-x}` types `x` while holding left
-//! Shift; `{C-x}` presses `x` with Control held; `{K-x}` presses `x` on the numeric keypad;
+//! Shift; `{C-x}` presses `x` with Control held, `{ctrl}` presses and releases Control on
+//! its own; `{K-x}` presses `x` on the numeric keypad;
 //! `{caps}` toggles Caps Lock for the keys after it; `{blur}` is focus leaving the text field
 //! (another window, an input method switch, a mouse click), where the frontend ends the
 //! composition with `Engine::flush`. "Document" simulates the application: committed text
@@ -43,6 +44,7 @@ const CASES: &[Case] = &[
     // Shortcuts go to the application; the composition stays
     Case { keys: "su{C-c}", document: "", preedit: "su" },
     Case { keys: "su3{C-c}", document: "", preedit: "ㄋㄧˇ" },
+    Case { keys: "su3{ctrl}", document: "", preedit: "ㄋㄧˇ" },
     // Shift+letter gives uppercase English; it joins an open composition
     Case { keys: "{S-A}", document: "A", preedit: "" },
     Case { keys: "su3{S-A}", document: "", preedit: "ㄋㄧˇA" },
@@ -141,6 +143,21 @@ const DICTIONARY_CASES: &[Case] = &[
     // conversion
     Case { keys: "su3[", document: "你[", preedit: "" },
     Case { keys: "gj bj4{blur}", document: "輸入", preedit: "" },
+];
+
+/// Windows text services: applications such as Notepad end a composition themselves on a
+/// shortcut and drop the key, so Ctrl+A took two presses. The composition is committed as
+/// shown first and the shortcut then acts on the document (ISSUE-0012).
+#[rustfmt::skip]
+const COMMIT_ON_SHORTCUT_CASES: &[Case] = &[
+    Case { keys: "su{C-a}", document: "su", preedit: "" },
+    Case { keys: "su3{C-a}", document: "你", preedit: "" },
+    Case { keys: "su3{shift}ok{C-a}", document: "你ok", preedit: "" },
+    Case { keys: "w8 {down}{C-a}", document: "他", preedit: "" },
+    Case { keys: "su3{C-a}cl3", document: "你", preedit: "好" },
+    // Control on its own is not a shortcut yet, and with nothing composed nothing is committed
+    Case { keys: "su3{ctrl}", document: "", preedit: "你" },
+    Case { keys: "{C-a}su3", document: "", preedit: "你" },
 ];
 
 struct CandidateCase {
@@ -325,6 +342,11 @@ fn parse(keys: &str) -> Vec<Step> {
                 timeline.push(shift(side, false, lock));
                 timeline.push_after(hold, shift(side, true, lock));
             }
+            "ctrl" => {
+                timeline
+                    .push(KeyEvent::press(Key::Modifier).with_modifiers(Modifiers::CONTROL | lock));
+                timeline.push(KeyEvent::release(Key::Modifier).with_modifiers(lock));
+            }
             "shift-down" => timeline.push(shift(ShiftSide::Left, false, lock)),
             "shift-up" => timeline.push(shift(ShiftSide::Left, true, lock)),
             "blur" => timeline.steps.push(Step::Blur),
@@ -442,6 +464,17 @@ fn golden_dictionary_conversion() {
     check(DICTIONARY_CASES, dictionary_engine);
 }
 
+fn commit_on_shortcut_engine() -> Engine {
+    let mut engine = dictionary_engine();
+    engine.set_commit_on_shortcut(true);
+    engine
+}
+
+#[test]
+fn golden_commit_on_shortcut() {
+    check(COMMIT_ON_SHORTCUT_CASES, commit_on_shortcut_engine);
+}
+
 /// The open page as `CandidateCase::candidates` writes it.
 fn shown_candidates(engine: &Engine) -> String {
     let Some(page) = engine.candidates() else {
@@ -512,6 +545,7 @@ fn focus_out_commits_what_is_shown() {
     check_focus_out(CASES, Engine::new);
     check_focus_out(LOWERCASE_CAPS_LOCK_CASES, lowercase_caps_lock_engine);
     check_focus_out(DICTIONARY_CASES, dictionary_engine);
+    check_focus_out(COMMIT_ON_SHORTCUT_CASES, commit_on_shortcut_engine);
     let candidate_cases: Vec<Case> = CANDIDATE_CASES
         .iter()
         .map(|c| Case {

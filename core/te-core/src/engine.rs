@@ -59,6 +59,7 @@ struct Settings {
     shift_toggle: ShiftToggle,
     shift_tap_timeout_ms: u32,
     caps_lock_case: CapsLockCase,
+    commit_on_shortcut: bool,
 }
 
 impl Default for Settings {
@@ -67,6 +68,7 @@ impl Default for Settings {
             shift_toggle: ShiftToggle::default(),
             shift_tap_timeout_ms: DEFAULT_SHIFT_TAP_TIMEOUT_MS,
             caps_lock_case: CapsLockCase::default(),
+            commit_on_shortcut: false,
         }
     }
 }
@@ -184,6 +186,13 @@ impl Engine {
 
     pub fn set_caps_lock_case(&mut self, case: CapsLockCase) {
         self.settings.caps_lock_case = case;
+    }
+
+    /// Commits the composition as shown before a Ctrl / Alt / Super shortcut goes to the
+    /// application, instead of keeping it (the default). Windows needs it: applications such
+    /// as Notepad end an open composition themselves on a shortcut and drop the key.
+    pub fn set_commit_on_shortcut(&mut self, commit: bool) {
+        self.settings.commit_on_shortcut = commit;
     }
 
     /// Attaches the dictionary completed readings convert with; `None` shows them as Zhuyin.
@@ -466,6 +475,9 @@ impl Engine {
 
     fn dispatch(&mut self, event: KeyEvent) -> bool {
         if event.modifiers.has_shortcut_modifier() {
+            if self.settings.commit_on_shortcut && event.key != Key::Modifier {
+                self.flush();
+            }
             return false;
         }
         if let Some(handled) = self.candidate_key(event) {

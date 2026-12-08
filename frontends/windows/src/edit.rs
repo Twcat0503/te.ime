@@ -242,6 +242,54 @@ pub fn composition_anchor(
     anchor(cookie, context, &range)
 }
 
+/// Whether a selection is still the composition's: an empty caret within it, which is all
+/// this service ever sets. `None` stands for a question the text store could not answer,
+/// and such a failure never ends the composition.
+fn caret_kept(empty: Option<bool>, start_order: Option<i32>, end_order: Option<i32>) -> bool {
+    empty != Some(false)
+        && start_order.is_none_or(|order| order >= 0)
+        && end_order.is_none_or(|order| order <= 0)
+}
+
+/// Whether the selection of `context` is still a caret inside `composition`. It is not
+/// once the application selects text (Ctrl+A, Shift+click) or moves the caret elsewhere.
+pub fn caret_in_composition(
+    cookie: u32,
+    context: &ITfContext,
+    composition: &ITfComposition,
+) -> bool {
+    let mut selection = [TF_SELECTION::default()];
+    let mut fetched = 0;
+    // SAFETY: called with a cookie that allows reading; the returned range is owned and
+    // released when `range` drops.
+    let range = unsafe {
+        if let Err(error) =
+            context.GetSelection(cookie, TF_DEFAULT_SELECTION, &mut selection, &mut fetched)
+        {
+            log::trace!(target: APP, "selection unreadable: {error}");
+            return true;
+        }
+        ManuallyDrop::take(&mut selection[0].range)
+    };
+    let (Some(range), 1) = (range, fetched) else {
+        log::trace!(target: APP, "no selection fetched={fetched}");
+        return true;
+    };
+    // SAFETY: called with a cookie that allows reading; both ranges are live.
+    let (empty, start, end) = unsafe {
+        let Ok(composed) = composition.GetRange() else {
+            return true;
+        };
+        (
+            range.IsEmpty(cookie).ok().map(|empty| empty.as_bool()),
+            range.CompareStart(cookie, &composed, TF_ANCHOR_START).ok(),
+            range.CompareEnd(cookie, &composed, TF_ANCHOR_END).ok(),
+        )
+    };
+    log::trace!(target: APP, "selection empty={empty:?} start={start:?} end={end:?}");
+    caret_kept(empty, start, end)
+}
+
 pub fn selection_anchor(cookie: u32, context: &ITfContext) -> Option<Anchor> {
     let mut selection = [TF_SELECTION::default()];
     let mut fetched = 0;
@@ -257,4 +305,35 @@ pub fn selection_anchor(cookie: u32, context: &ITfContext) -> Option<Anchor> {
         return None;
     }
     anchor(cookie, context, range.as_ref()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::caret_kept;
+
+    #[test]
+    fn caret_anywhere_in_the_composition_keeps_it() {
+        assert!(caret_kept(Some(true), Some(0), Some(-1)));
+        assert!(caret_kept(Some(true), Some(1), Some(-1)));
+        assert!(caret_kept(Some(true), Some(1), Some(0)));
+    }
+
+    #[test]
+    fn selected_text_ends_the_composition() {
+        // Ctrl+A in a document that holds only the composition selects exactly its range.
+        assert!(!caret_kept(Some(false), Some(0), Some(0)));
+        assert!(!caret_kept(Some(false), Some(-1), Some(1)));
+    }
+
+    #[test]
+    fn caret_outside_the_composition_ends_it() {
+        assert!(!caret_kept(Some(true), Some(-1), Some(-1)));
+        assert!(!caret_kept(Some(true), Some(1), Some(1)));
+    }
+
+    #[test]
+    fn unanswered_questions_keep_the_composition() {
+        assert!(caret_kept(None, None, None));
+        assert!(caret_kept(None, Some(0), None));
+    }
 }

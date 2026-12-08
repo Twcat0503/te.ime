@@ -20,6 +20,13 @@
 //! it, and every text service (one per thread, in every application) follows its change
 //! event. Focus changes re-read it and make the taskbar fetch the button again, so a
 //! button that went missing while another thread had the focus comes back.
+//!
+//! Applications such as Notepad end an open composition themselves when a shortcut arrives and
+//! drop the key, so the engine commits the composition before a shortcut goes through and
+//! Ctrl+A selects everything at once (ISSUE-0012). A selection made without a key (a mouse
+//! drag) is caught by a text edit sink on the focused context: once the application selects
+//! text or moves the caret out of the composition, the composition ends as shown, so the
+//! next key edits that selection instead of a composition the user no longer looks at.
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -35,13 +42,16 @@ use windows::Win32::UI::TextServices::{
     GUID_COMPARTMENT_KEYBOARD_OPENCLOSE, IEnumTfDisplayAttributeInfo, ITfCompartment,
     ITfCompartmentEventSink, ITfCompartmentEventSink_Impl, ITfComposition, ITfCompositionSink,
     ITfCompositionSink_Impl, ITfContext, ITfDisplayAttributeInfo, ITfDisplayAttributeProvider,
-    ITfDisplayAttributeProvider_Impl, ITfDocumentMgr, ITfKeyEventSink, ITfKeyEventSink_Impl,
-    ITfKeystrokeMgr, ITfLangBarItem, ITfLangBarItemMgr, ITfSource, ITfTextInputProcessor_Impl,
-    ITfTextInputProcessorEx, ITfTextInputProcessorEx_Impl, ITfThreadMgr, ITfThreadMgrEventSink,
-    ITfThreadMgrEventSink_Impl, TF_ES_ASYNCDONTCARE, TF_ES_READ, TF_ES_READWRITE, TF_ES_SYNC,
-    TF_INVALID_COOKIE, TF_SD_READONLY,
+    ITfDisplayAttributeProvider_Impl, ITfDocumentMgr, ITfEditRecord, ITfKeyEventSink,
+    ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfLangBarItem, ITfLangBarItemMgr, ITfSource,
+    ITfTextEditSink, ITfTextEditSink_Impl, ITfTextInputProcessor_Impl, ITfTextInputProcessorEx,
+    ITfTextInputProcessorEx_Impl, ITfThreadMgr, ITfThreadMgrEventSink, ITfThreadMgrEventSink_Impl,
+    TF_ES_ASYNCDONTCARE, TF_ES_READ, TF_ES_READWRITE, TF_ES_SYNC, TF_INVALID_COOKIE,
+    TF_SD_READONLY,
 };
-use windows::core::{BOOL, ComObject, GUID, IUnknownImpl, Interface, Ref, Result, implement};
+use windows::core::{
+    BOOL, ComObject, GUID, IUnknown, IUnknownImpl, Interface, Ref, Result, implement,
+};
 
 use crate::com::{Apartment, guard};
 use crate::compartment;
@@ -70,6 +80,9 @@ struct State {
     attribute: Option<u32>,
     button: Option<ComObject<ModeButton>>,
     composition: Option<ITfComposition>,
+    /// The focused context whose edits the text edit sink sees.
+    edit_context: Option<ITfContext>,
+    edit_cookie: u32,
     /// Set once `activate` has finished: TSF may report focus while sinks are being advised.
     active: bool,
     /// The thread had no document focus when this service started; see `reopen_after_start`.
@@ -80,6 +93,7 @@ impl Default for State {
     fn default() -> Self {
         let mut engine = Engine::new();
         engine.set_dictionary(te_data::dictionary());
+        engine.set_commit_on_shortcut(true);
         Self {
             engine,
             thread_mgr: None,
@@ -92,6 +106,8 @@ impl Default for State {
             attribute: None,
             button: None,
             composition: None,
+            edit_context: None,
+            edit_cookie: TF_INVALID_COOKIE,
             active: false,
             reopen_on_focus: false,
         }
@@ -123,6 +139,7 @@ enum Gate {
     ITfThreadMgrEventSink,
     ITfKeyEventSink,
     ITfCompositionSink,
+    ITfTextEditSink,
     ITfCompartmentEventSink,
     ITfDisplayAttributeProvider,
     Agile = false
@@ -285,13 +302,21 @@ fn composition_context(composition: &ITfComposition) -> Option<ITfContext> {
     unsafe { composition.GetRange().and_then(|range| range.GetContext()) }.ok()
 }
 
-fn unadvise(compartment: Option<&ITfCompartment>, cookie: u32) {
-    if let Some(compartment) = compartment
+/// COM identity: two interface pointers may differ for one object, their `IUnknown` may not.
+fn same_object(a: &impl Interface, b: &impl Interface) -> bool {
+    match (a.cast::<IUnknown>(), b.cast::<IUnknown>()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+fn unadvise(source: Option<&impl Interface>, cookie: u32) {
+    if let Some(source) = source
         && cookie != TF_INVALID_COOKIE
     {
         // SAFETY: removes a sink this service advised; failure leaves nothing to undo.
         unsafe {
-            if let Ok(source) = compartment.cast::<ITfSource>() {
+            if let Ok(source) = source.cast::<ITfSource>() {
                 let _ = source.UnadviseSink(cookie);
             }
         }
@@ -695,6 +720,40 @@ impl TextService_Impl {
         }
     }
 
+    /// Moves the text edit sink to the top context of `document`, where keys and compositions
+    /// go, as SampleIME does; `None` only stops watching. Without the sink typing still works.
+    fn watch_edits(&self, document: Option<&ITfDocumentMgr>) {
+        let (watched, cookie) = {
+            let mut state = self.state.borrow_mut();
+            (
+                state.edit_context.take(),
+                std::mem::replace(&mut state.edit_cookie, TF_INVALID_COOKIE),
+            )
+        };
+        unadvise(watched.as_ref(), cookie);
+        let Some(document) = document else {
+            return;
+        };
+        let sink: ITfTextEditSink = self.to_interface();
+        // SAFETY: live objects; the cookie is kept to unadvise on the next focus or Deactivate.
+        let advised = unsafe {
+            document.GetTop().and_then(|context| {
+                let cookie = context
+                    .cast::<ITfSource>()?
+                    .AdviseSink(&ITfTextEditSink::IID, &sink)?;
+                Ok((context, cookie))
+            })
+        };
+        match advised {
+            Ok((context, cookie)) => {
+                let mut state = self.state.borrow_mut();
+                state.edit_context = Some(context);
+                state.edit_cookie = cookie;
+            }
+            Err(error) => log::debug!(target: APP, "text edits not watched: {error}"),
+        }
+    }
+
     /// Text services open the keyboard when they start, as SampleIME and chewing do; the
     /// user can close it again to type straight into the application.
     fn open_keyboard(
@@ -798,6 +857,9 @@ impl TextService_Impl {
             state.mode_compartment = Some(shared);
         }
         self.open_keyboard(thread_mgr, client_id, &compartment_sink);
+        // SAFETY: a live thread manager; no document focus comes back as an error.
+        let focus = unsafe { thread_mgr.GetFocus() }.ok();
+        self.watch_edits(focus.as_ref());
         self.state.borrow_mut().attribute = display::register_atom().ok();
         self.add_button(thread_mgr);
         self.state.borrow_mut().active = true;
@@ -817,6 +879,7 @@ impl TextService_Impl {
     fn deactivate(&self) {
         log::info!(target: APP, "deactivated");
         self.finish_composition();
+        self.watch_edits(None);
         self.ui.composition.destroy();
         self.ui.notice.destroy();
         let (thread_mgr, client_id, thread_cookie, shared, mode_cookie, open, open_cookie, button) = {
@@ -898,6 +961,7 @@ impl ITfThreadMgrEventSink_Impl for TextService_Impl {
         guard(|| {
             log::debug!(target: APP, "document focus document={}", focus.is_some());
             self.finish_composition();
+            self.watch_edits(focus.as_ref());
             self.ui.notice.hide();
             if focus.is_some() {
                 self.reopen_after_start();
@@ -1024,6 +1088,47 @@ impl ITfCompositionSink_Impl for TextService_Impl {
                 state.engine.reset();
             }
             self.ui.composition.hide();
+            Ok(())
+        })
+    }
+}
+
+impl ITfTextEditSink_Impl for TextService_Impl {
+    /// Called after every edit of the watched context, this service's own included; those
+    /// always leave the caret inside the composition.
+    fn OnEndEdit(
+        &self,
+        context: Ref<ITfContext>,
+        cookie: u32,
+        record: Ref<ITfEditRecord>,
+    ) -> Result<()> {
+        guard(|| {
+            let (Some(context), Some(record)) = (context.as_ref(), record.as_ref()) else {
+                return Ok(());
+            };
+            // SAFETY: the record is live for the duration of this call.
+            let moved = unsafe { record.GetSelectionStatus() }.is_ok_and(|moved| moved.as_bool());
+            log::trace!(target: APP, "edit ended selection_moved={moved}");
+            if !moved {
+                return Ok(());
+            }
+            let composition = self.state.borrow().composition.clone();
+            let Some(composition) = composition else {
+                log::trace!(target: APP, "selection moved without a composition");
+                return Ok(());
+            };
+            // A selection in another context says nothing about this composition.
+            let here = composition_context(&composition)
+                .is_some_and(|composed| same_object(&composed, context));
+            if !here {
+                log::trace!(target: APP, "selection moved in another context");
+                return Ok(());
+            }
+            if edit::caret_in_composition(cookie, context, &composition) {
+                return Ok(());
+            }
+            log::debug!(target: APP, "selection left the composition");
+            self.finish_composition();
             Ok(())
         })
     }
