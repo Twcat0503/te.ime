@@ -118,6 +118,12 @@
 | `data/mcbopomofo/BPMFBase.txt` | 字級讀音 |
 | `data/mcbopomofo/BPMFMappings.txt` | 詞與注音 |
 | `data/mcbopomofo/phrase.occ` | 詞的語料出現次數（子字串計數） |
+| `data/scowl/` | SCOWLv2 以上游 `scowl` 工具產生的美式英文詞表，原樣保存（`LicenseRef-SCOWL`，tag `rel-2026.02.25`；ADR-0017 第二版用，目前還沒有程式使用） |
+| `data/scowl/README.md` | 來源、commit、產生指令與環境、各檔行數與 SHA-256、更新步驟 |
+| `data/scowl/Copyright` | 上游的授權檔原文（主聲明與 UKACD、澳洲英文、WordNet 的聲明及適用範圍） |
+| `data/scowl/en_US-35.txt` | size 35 的美式詞表（最常用，43,920 行） |
+| `data/scowl/en_US-50.txt` | size 50 的美式詞表（含 size 35，88,952 行） |
+| `data/scowl/en_US-60.txt` | size 60 的美式詞表（含 size 50，109,905 行） |
 
 ## 開發環境與腳本
 

@@ -8,3 +8,16 @@ This product includes data files from McBopomofo
 BPMFMappings.txt and phrase.occ, and dictionaries derived from them.
 Copyright (c) 2011-2026 Mengjuei Hsieh et al.
 Licensed under the MIT License (see data/mcbopomofo/LICENSE.txt).
+
+This product includes word lists generated from SCOWLv2
+(https://github.com/en-wl/wordlist): data/scowl/en_US-35.txt, en_US-50.txt
+and en_US-60.txt (see data/scowl/Copyright).
+
+Copyright 2000-2026 by Kevin Atkinson
+
+Permission to use, copy, modify, distribute, and sell any part of SCOWLv2, or
+word lists created from it, is hereby granted without fee, provided that the
+above copyright notice appears in all copies and that both the above
+copyright notice and this notice appear in supporting documentation.  Kevin
+Atkinson makes no representations about the suitability of this database for
+any purpose.  It is provided "as is" without express or implied warranty.

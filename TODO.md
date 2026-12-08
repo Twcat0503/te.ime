@@ -75,7 +75,8 @@
 - [ ] 智慧注音／英文判斷、英文詞表、自動完成（M3）
   - [x] 英文詞表 SCOWLv2 的授權查證、碰撞分析（2026-12-08，[研究 13](docs/research/13-english-wordlist-and-detection.md)）
   - [x] 維護者決定：ADR-0017 的三個待決定項照提議、SCOWL 核准並採用形式 B（2026-12-08）
-  - [ ] 以上游 `scowl` 工具產生 size 35／50／60 的美式詞表放進 `data/`，data-sources 移到「已採用」、`NOTICE` 加主聲明（第二版的自動完成用）
+  - [x] 以上游 `scowl` 工具產生 size 35／50／60 的美式詞表放進 `data/scowl/`，data-sources 移到「已採用」、`NOTICE` 加主聲明（2026-12-08）
+  - [ ] 英文詞表嵌入二進位時，安裝與發佈一併附上 `data/scowl/Copyright`（同 `data/mcbopomofo/LICENSE.txt` 的做法）
   - [ ] 華碩實測 ISSUE-0003 第 4 項的按鍵
   - [x] golden 測試與核心實作（讀音前綴判斷、英文段、Backspace 重新判斷；2026-12-08，實機未驗證）
   - [x] 實機打字：Windows 記事本（ISSUE-0010 的「中英混打」，2026-12-08）

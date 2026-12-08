@@ -7,6 +7,7 @@
 | 來源 | 版本／取得日期 | 授權（SPDX） | 可再散布 | 可修改 | 可商用 | 標示義務 | 用途 | 處理方式 | 審查人／日期 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | McBopomofo `Source/Data/BPMFBase.txt`、`BPMFMappings.txt`、`phrase.occ` | commit `d2ab27f4cb637307ec19cb0ac0ec04c8869f5439`（2026-12-05）；檔案大小 720,858／5,079,997／1,787,685 位元組；2026-12-06 取得，原樣放在 `data/mcbopomofo/`（SHA-256 記在該目錄的 README） | MIT | 是 | 是 | 是 | 保留版權聲明（Copyright (c) 2011-2026 Mengjuei Hsieh et al.）與 MIT 全文 | 字級讀音、詞表、詞讀音、初始詞頻 | 以 `te-dict import-mcbopomofo` 轉成來源格式（規則見 [ADR-0012](adr/0012-mcbopomofo-import.md)），再建成唯讀二進位詞庫（[ADR-0011](adr/0011-dictionary-format-and-conversion.md)），建置時由 `te-data` 嵌入各平台的二進位（[ADR-0013](adr/0013-builtin-dictionary.md)，散布時要附 `NOTICE` 與 MIT 全文）；`NOTICE` 已標示；殘留風險見 ADR-0010 | 維護者／2026-12-06 |
+| SCOWLv2（ESDB）英文詞表：以上游 `scowl` 工具產生的美式 size 35／50／60 詞表 | en-wl/wordlist tag `rel-2026.02.25`（commit `7e99edab8e32f9f9ea2b15f249ca8d4d67237410`）；2026-12-08 產生，原樣放在 `data/scowl/`（43,920／88,952／109,905 行，393,844／820,575／1,033,788 位元組；產生指令與 SHA-256 記在該目錄的 README） | `LicenseRef-SCOWL`（HPND 類） | 是 | 是 | 是 | 附主聲明（Copyright 2000-2026 by Kevin Atkinson 與許可聲明）；美式、size 80 以下的產生詞表只適用主聲明，UKACD、澳洲英文與 WordNet 的聲明不適用；不用 Hunspell 的 `.aff`，所以 BSD 聲明也不適用（[研究 13](research/13-english-wordlist-and-detection.md)） | 英文自動完成、中英判斷的輔助（[ADR-0017](adr/0017-smart-english-detection.md) 第二版），三級當常用程度；目前還沒有程式使用 | 上游工具 `word-list <size> A 1`（美式拼法、變體等級 1）的輸出原樣保存，上游的 `Copyright` 原檔放在同目錄；`NOTICE` 已加主聲明；嵌入二進位散布時要附上 `data/scowl/Copyright`。COCA 的 3-gram 資料在作者簽的 NDA 範圍內使用，詞表不含 COCA 文字 | 維護者／2026-12-08 |
 
 `bpmfvs-*.txt`、`heterophony*.list` 等小麥注音的其他檔案不在本列，仍依下方禁止表或另外審查。
 
@@ -18,7 +19,6 @@
 | --- | --- | --- |
 | CNS11643 中文標準交換碼全字庫 | 政府資料開放授權條款第 1 版（OGDL-Taiwan-1.0）或 OFL-1.1 擇一 | 可商用、可改作；需依附件格式標示提供機關、年份、名稱、版本；ADR-0010 決策 3 採用 `Properties.zip` 的 `CNS_phonetic.txt` 與 `MapingTables.zip` 的 Unicode 對照（研究 11，2026-12-06 檢查）：讀音是聯集（台灣審音、又讀、變調都列，沒有主讀音），只用來校對與補小麥注音沒有的字；對到私用區（第 15 字面）的字碼排除；資料進 repo 時移到「已採用」 |
 | LibTaBE | BSD-3-Clause | 保留版權聲明；只取 BSD 部分；詞表與頻率的上游來源授權未查，只當交叉比對（研究 11） |
-| SCOWLv2（ESDB）英文詞表，en-wl/wordlist tag `rel-2026.02.25` | `LicenseRef-SCOWL`（HPND 類：可使用、修改、散布、販售，要附版權聲明與許可聲明）；Hunspell 的 `.aff` 另為 Geoff Kuenning 的 BSD 授權 | 2026-12-08 讀完 `Copyright` 檔（研究 [13](research/13-english-wordlist-and-detection.md)）：美式、size 80 以下的詞表只適用主聲明（Kevin Atkinson）；size 大於 80 加 UKACD 聲明、澳洲英文加 Titze 聲明，所以只用美式 size ≤ 60。子來源大多是公有領域；COCA 的 3-gram 資料在作者簽的 NDA 範圍內使用，散布的詞表不含 COCA 文字。形式採用 B：以上游 `scowl` 工具從該 tag 產生 size 35／50／60 的美式詞表（`word-list <size> A 1`），三級當常用程度，只需主聲明；不採用 A（Hunspell zip 原樣保存，要另附 BSD 聲明、只有一級）。用途是自動完成與判斷的輔助（[ADR-0017](adr/0017-smart-english-detection.md)），基本判斷不需要它。**維護者核准（2026-12-08），形式 B**；詞表產生並放進 `data/` 時，記下產生指令、上游 commit、檔案大小與 SHA-256，移到「已採用」並在 `NOTICE` 加主聲明 |
 | Google Books Ngram（英文） | CC BY 3.0 | 需標示；只用英文部分 |
 | Wikipedia 語料 | CC BY-SA 4.0 | 衍生詞頻也必須 CC BY-SA，需有意識決定；列為詞頻重算的選項（ADR-0010） |
 | wordfreq 資料 | CC BY-SA 4.0 | 同上 |
