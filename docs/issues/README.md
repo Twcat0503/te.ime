@@ -23,4 +23,5 @@
 | [ISSUE-0010](0010-windows-frontend-hands-on.md) | Windows 前端的實機檢查與待補功能 | 處理中 | windows | 高 | 2026-12-05 |
 | [ISSUE-0011](0011-shift-tap-lost-after-ctrl-n.md) | 記事本開新分頁時 te.ime 變成關閉（看起來像第一次單按 Shift 不切換） | 已解決 | windows | 中 | 2026-12-07 |
 | [ISSUE-0012](0012-ctrl-a-backspace-in-composition.md) | 組字中按 Ctrl+A 再按 Backspace 刪不掉選取的文字 | 已解決 | windows | 中 | 2026-12-08 |
+| [ISSUE-0013](0013-space-after-chinese.md) | 中文後按 Space 被吃掉，中英夾雜少了空白 | 未處理 | core | 中 | 2026-12-08 |
 <!-- logtool:index:end -->

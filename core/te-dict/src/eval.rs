@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use te_core::dict::Dictionary;
 use te_core::zhuyin::{Syllable, Symbol, standard_layout};
-use te_core::{Engine, Key, KeyEvent};
+use te_core::{Engine, Key, KeyEvent, Modifiers};
 
 /// One line of an evaluation set: the text meant and the reading typed for it, one syllable
 /// per character.
@@ -295,6 +295,173 @@ impl Typist {
     }
 }
 
+/// One line of the mixed Chinese and English set (docs/adr/0017-smart-english-detection.md):
+/// keys typed in Smart mode and the text meant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MixedSample {
+    pub line: usize,
+    pub category: String,
+    pub text: String,
+    pub keys: Vec<KeyEvent>,
+    /// The Chinese runs, to check their readings against the dictionary.
+    pub chinese: Vec<Sample>,
+}
+
+/// Parses `category<TAB>input` lines. In the input, `{text|reading}` is Chinese typed in
+/// Zhuyin (the reading as in [`parse`]); every other character is typed as itself, a space
+/// with Space and characters such as uppercase letters with Shift. Lines starting with `#`
+/// and blank lines are skipped.
+pub fn parse_mixed(source: &str) -> Result<Vec<MixedSample>, String> {
+    let mut samples = Vec::new();
+    for (index, line) in source.lines().enumerate() {
+        let number = index + 1;
+        if line.trim().is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((category, input)) = line.split_once('\t') else {
+            return Err(format!("line {number}: expected category<TAB>input"));
+        };
+        let mut sample = MixedSample {
+            line: number,
+            category: category.to_owned(),
+            text: String::new(),
+            keys: Vec::new(),
+            chinese: Vec::new(),
+        };
+        let mut chars = input.chars();
+        while let Some(c) = chars.next() {
+            if c != '{' {
+                let key = if c == ' ' { Key::Space } else { Key::Char(c) };
+                let event = KeyEvent::press(key);
+                sample.keys.push(if typed_with_shift(c) {
+                    event.with_modifiers(Modifiers::SHIFT)
+                } else {
+                    event
+                });
+                sample.text.push(c);
+                continue;
+            }
+            let group: String = chars.by_ref().take_while(|&c| c != '}').collect();
+            let Some((text, reading)) = group.split_once('|') else {
+                return Err(format!("line {number}: expected {{text|reading}}"));
+            };
+            let mut run = parse(&format!("{text}\t{reading}"))
+                .map_err(|e| e.replacen("line 1", &format!("line {number}"), 1))?;
+            let Some(mut run) = run.pop() else {
+                return Err(format!("line {number}: empty {{text|reading}}"));
+            };
+            run.line = number;
+            for syllable in &run.reading {
+                sample
+                    .keys
+                    .extend(keys(syllable).into_iter().map(KeyEvent::press));
+            }
+            sample.text.push_str(text);
+            sample.chinese.push(run);
+        }
+        samples.push(sample);
+    }
+    Ok(samples)
+}
+
+/// US keyboard characters typed with Shift.
+fn typed_with_shift(c: char) -> bool {
+    c.is_ascii_uppercase() || "~!@#$%^&*()_+{}|:\"<>?".contains(c)
+}
+
+/// Sentences and character edits of one category of [`run_mixed`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Tally {
+    pub sentences: usize,
+    pub exact: usize,
+    pub chars: usize,
+    pub char_errors: usize,
+}
+
+/// Results of [`run_mixed`] by category, in the order categories first appear.
+#[derive(Debug, Clone, Default)]
+pub struct MixedReport {
+    pub categories: Vec<(String, Tally)>,
+    pub misses: Vec<Miss>,
+}
+
+impl MixedReport {
+    pub fn tally(&self, category: &str) -> Option<Tally> {
+        self.categories
+            .iter()
+            .find(|(name, _)| name == category)
+            .map(|&(_, tally)| tally)
+    }
+}
+
+impl fmt::Display for MixedReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, (name, tally)) in self.categories.iter().enumerate() {
+            if i > 0 {
+                writeln!(f)?;
+            }
+            write!(
+                f,
+                "{name}: {}/{} exact, {} edits in {} characters",
+                tally.exact, tally.sentences, tally.char_errors, tally.chars
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// Types each sample into a new engine, as an application receives it: committed text and the
+/// keys the engine lets through, with what is still composed committed at the end.
+pub fn run_mixed(dictionary: &Arc<Dictionary>, samples: &[MixedSample]) -> MixedReport {
+    let mut report = MixedReport::default();
+    for sample in samples {
+        let mut engine = Engine::new();
+        engine.set_dictionary(Some(Arc::clone(dictionary)));
+        let mut document = String::new();
+        for &event in &sample.keys {
+            let handled = engine.process_key(event);
+            document.push_str(engine.commit_text().unwrap_or(""));
+            if !handled {
+                match event.key {
+                    Key::Char(c) => document.push(c),
+                    Key::Space => document.push(' '),
+                    _ => {}
+                }
+            }
+        }
+        engine.flush();
+        document.push_str(engine.commit_text().unwrap_or(""));
+        let errors = edit_distance(&sample.text, &document);
+        let index = match report
+            .categories
+            .iter()
+            .position(|(name, _)| *name == sample.category)
+        {
+            Some(index) => index,
+            None => {
+                report
+                    .categories
+                    .push((sample.category.clone(), Tally::default()));
+                report.categories.len() - 1
+            }
+        };
+        let tally = &mut report.categories[index].1;
+        tally.sentences += 1;
+        tally.chars += sample.text.chars().count();
+        tally.char_errors += errors;
+        if errors == 0 {
+            tally.exact += 1;
+        } else {
+            report.misses.push(Miss {
+                line: sample.line,
+                expected: sample.text.clone(),
+                got: document,
+            });
+        }
+    }
+    report
+}
+
 /// Levenshtein distance in characters.
 fn edit_distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
@@ -386,6 +553,78 @@ mod tests {
         // Each sentence's keys, then ↓ Esc Enter.
         assert_eq!(report.latencies.len(), 6 + 6 + 3 + 3 * 3);
         assert_eq!(run_long(&dictionary, &samples, 2).len(), 15 + 2);
+    }
+
+    #[test]
+    fn parses_mixed_lines() {
+        let samples = parse_mixed("# comment\nmixed\t{你好|ㄋㄧˇ ㄏㄠˇ} ok Hi\n").unwrap();
+        let sample = &samples[0];
+        assert_eq!(
+            (sample.line, sample.category.as_str(), sample.text.as_str()),
+            (2, "mixed", "你好 ok Hi")
+        );
+        let typed: String = sample
+            .keys
+            .iter()
+            .map(|event| match event.key {
+                Key::Char(c) => c,
+                _ => ' ',
+            })
+            .collect();
+        assert_eq!(typed, "su3cl3 ok Hi");
+        assert_eq!(
+            sample.keys[10],
+            KeyEvent::press(Key::Char('H')).with_modifiers(Modifiers::SHIFT)
+        );
+        assert_eq!(sample.keys[11], KeyEvent::press(Key::Char('i')));
+        assert_eq!(sample.chinese.len(), 1);
+        assert_eq!(
+            (sample.chinese[0].line, sample.chinese[0].text.as_str()),
+            (2, "你好")
+        );
+        assert!(parse_mixed("hello\n").is_err());
+        assert!(parse_mixed("mixed\t{你}\n").is_err());
+        assert!(
+            parse_mixed("\nmixed\t{你好|ㄋㄧˇ}\n")
+                .unwrap_err()
+                .contains("line 2")
+        );
+    }
+
+    #[test]
+    fn scores_mixed_input_by_category() {
+        let dictionary = dictionary();
+        let samples =
+            parse_mixed("english\thello world\nmixed\t{你好|ㄋㄧˇ ㄏㄠˇ}ok\nmixed\t{好|ㄏㄠˋ}\n")
+                .unwrap();
+        let report = run_mixed(&dictionary, &samples);
+        assert_eq!(
+            report.tally("english"),
+            Some(Tally {
+                sentences: 1,
+                exact: 1,
+                chars: 11,
+                char_errors: 0
+            })
+        );
+        assert_eq!(
+            report.tally("mixed"),
+            Some(Tally {
+                sentences: 2,
+                exact: 1,
+                chars: 5,
+                char_errors: 1
+            })
+        );
+        assert_eq!(
+            report.misses,
+            [Miss {
+                line: 3,
+                expected: "好".into(),
+                got: "號".into()
+            }]
+        );
+        assert_eq!(report.tally("number"), None);
     }
 
     #[test]

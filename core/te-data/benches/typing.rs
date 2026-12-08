@@ -26,6 +26,16 @@ fn main() -> ExitCode {
     }
     println!("{report}");
 
+    let mixed = eval::parse_mixed(include_str!("../eval/mixed.tsv")).expect("the mixed set parses");
+    let mixed = eval::run_mixed(&dictionary, &mixed);
+    for miss in &mixed.misses {
+        println!(
+            "mixed line {}: {} -> {}",
+            miss.line, miss.expected, miss.got
+        );
+    }
+    println!("{mixed}");
+
     let mut sentences = Latencies::default();
     let mut long = Latencies::default();
     for _ in 0..ROUNDS {

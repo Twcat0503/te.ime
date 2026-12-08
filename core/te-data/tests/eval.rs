@@ -1,6 +1,7 @@
-//! The evaluation set against the built-in dictionary: every reading in it is one the
-//! dictionary lists, and conversion accuracy stays at or above the recorded numbers
-//! (docs/adr/0015-conversion-evaluation-and-latency.md). Latency needs a release build:
+//! The evaluation sets against the built-in dictionary: every reading in them is one the
+//! dictionary lists, and accuracy stays at or above the recorded numbers
+//! (docs/adr/0015-conversion-evaluation-and-latency.md; the mixed Chinese and English set:
+//! docs/adr/0017-smart-english-detection.md). Latency needs a release build:
 //! `cargo bench -p te-data`.
 
 use te_dict::eval;
@@ -36,4 +37,40 @@ fn accuracy_does_not_regress() {
         "{report}\n{:#?}",
         report.misses
     );
+}
+
+/// Per category of `eval/mixed.tsv`: sentences typed exactly as meant at least, character
+/// edits at most. Raise them when detection improves, and record the numbers in ADR-0015.
+const MIXED_AT_LEAST: &[(&str, usize, usize)] =
+    &[("english", 18, 7), ("mixed", 1, 28), ("number", 6, 22)];
+
+fn mixed_samples() -> Vec<eval::MixedSample> {
+    eval::parse_mixed(include_str!("../eval/mixed.tsv")).expect("the mixed set parses")
+}
+
+#[test]
+fn every_mixed_reading_is_listed_in_the_dictionary() {
+    let dictionary = te_data::dictionary().expect("the built-in dictionary loads");
+    let unlisted: Vec<(usize, String)> = mixed_samples()
+        .iter()
+        .flat_map(|sample| &sample.chinese)
+        .filter(|run| !eval::unlisted_readings(&dictionary, run).is_empty())
+        .map(|run| (run.line, run.text.clone()))
+        .collect();
+    assert!(unlisted.is_empty(), "lines and text: {unlisted:?}");
+}
+
+#[test]
+fn mixed_input_does_not_regress() {
+    let dictionary = te_data::dictionary().expect("the built-in dictionary loads");
+    let report = eval::run_mixed(&dictionary, &mixed_samples());
+    for &(category, exact, char_errors) in MIXED_AT_LEAST {
+        let tally = report.tally(category).expect("the category is in the set");
+        assert!(
+            tally.exact >= exact && tally.char_errors <= char_errors,
+            "{category}: {report}
+{:#?}",
+            report.misses
+        );
+    }
 }

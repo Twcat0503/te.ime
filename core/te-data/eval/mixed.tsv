@@ -1,0 +1,64 @@
+# Mixed Chinese and English typed in Smart mode (docs/adr/0017-smart-english-detection.md).
+# Written for this project, not taken from any publication or corpus (docs/data-sources.md).
+# category<TAB>input: {text|reading} is Chinese typed in Zhuyin (readings as in sentences.tsv);
+# every other character is typed as itself, a space with Space and uppercase with Shift.
+# The text meant is the input with each {text|reading} replaced by its text.
+english	hello world
+english	Thank you very much
+english	see you tomorrow
+english	I think so
+english	this is a book
+english	good morning
+english	how are you
+english	let me know
+english	it is ok
+english	please send me the file
+english	the meeting is at three
+english	open the door
+english	what time is it
+english	nice to meet you
+english	we need more time
+english	sounds good to me
+english	I will call you later
+english	where is the station
+english	do you have a pen
+english	happy birthday
+english	I have 10 cats
+mixed	{我用|ㄨㄛˇ ㄩㄥˋ} iPhone {拍照|ㄆㄞ ㄓㄠˋ}
+mixed	{我用|ㄨㄛˇ ㄩㄥˋ}iPhone{拍照|ㄆㄞ ㄓㄠˋ}
+mixed	{今天的|ㄐㄧㄣ ㄊㄧㄢ ㄉㄜ˙} meeting {改到下午|ㄍㄞˇ ㄉㄠˋ ㄒㄧㄚˋ ㄨˇ}
+mixed	{這個|ㄓㄜˋ ㄍㄜ˙} bug {很難修|ㄏㄣˇ ㄋㄢˊ ㄒㄧㄡ}
+mixed	{請幫我|ㄑㄧㄥˇ ㄅㄤ ㄨㄛˇ} review {一下|ㄧ ㄒㄧㄚˋ}
+mixed	{我們用|ㄨㄛˇ ㄇㄣ˙ ㄩㄥˋ} Google {搜尋|ㄙㄡ ㄒㄩㄣˊ}
+mixed	{明天要|ㄇㄧㄥˊ ㄊㄧㄢ ㄧㄠˋ} demo
+mixed	{你的|ㄋㄧˇ ㄉㄜ˙} email {是什麼|ㄕˋ ㄕㄣˊ ㄇㄜ˙}
+mixed	{你有看|ㄋㄧˇ ㄧㄡˇ ㄎㄢˋ} YouTube {嗎|ㄇㄚ˙}
+mixed	{這是我的|ㄓㄜˋ ㄕˋ ㄨㄛˇ ㄉㄜ˙} PDF {檔案|ㄉㄤˇ ㄢˋ}
+mixed	{我在|ㄨㄛˇ ㄗㄞˋ} LINE {上面等你|ㄕㄤˋ ㄇㄧㄢˋ ㄉㄥˇ ㄋㄧˇ}
+mixed	{先|ㄒㄧㄢ} commit {再|ㄗㄞˋ} push
+mixed	{這個|ㄓㄜˋ ㄍㄜ˙} app {很好用|ㄏㄣˇ ㄏㄠˇ ㄩㄥˋ}
+mixed	ok {沒問題|ㄇㄟˊ ㄨㄣˋ ㄊㄧˊ}
+mixed	{謝謝|ㄒㄧㄝˋ ㄒㄧㄝ˙} bye bye
+mixed	{我要買|ㄨㄛˇ ㄧㄠˋ ㄇㄞˇ} coffee
+mixed	{打開|ㄉㄚˇ ㄎㄞ} Wi-Fi
+mixed	{我的|ㄨㄛˇ ㄉㄜ˙} password {忘記了|ㄨㄤˋ ㄐㄧˋ ㄌㄜ˙}
+mixed	{用|ㄩㄥˋ} Excel {做報表|ㄗㄨㄛˋ ㄅㄠˋ ㄅㄧㄠˇ}
+mixed	{他是|ㄊㄚ ㄕˋ} PM
+mixed	{這週的|ㄓㄜˋ ㄓㄡ ㄉㄜ˙} sprint {快結束了|ㄎㄨㄞˋ ㄐㄧㄝˊ ㄕㄨˋ ㄌㄜ˙}
+mixed	{等一下|ㄉㄥˇ ㄧ ㄒㄧㄚˋ} call {你|ㄋㄧˇ}
+mixed	{我覺得|ㄨㄛˇ ㄐㄩㄝˊ ㄉㄜ˙} OK
+number	2026
+number	1945
+number	10
+number	100
+number	50
+number	{今年是|ㄐㄧㄣ ㄋㄧㄢˊ ㄕˋ} 2026 {年|ㄋㄧㄢˊ}
+number	{今年是|ㄐㄧㄣ ㄋㄧㄢˊ ㄕˋ}2026{年|ㄋㄧㄢˊ}
+number	{我有|ㄨㄛˇ ㄧㄡˇ}3{個|ㄍㄜ˙}
+number	{電話是|ㄉㄧㄢˋ ㄏㄨㄚˋ ㄕˋ} 0912345678
+number	{總共|ㄗㄨㄥˇ ㄍㄨㄥˋ} 1999 {元|ㄩㄢˊ}
+number	{會議在|ㄏㄨㄟˋ ㄧˋ ㄗㄞˋ} 3:30
+number	{第|ㄉㄧˋ}2{名|ㄇㄧㄥˊ}
+number	{價格|ㄐㄧㄚˋ ㄍㄜˊ} 299
+number	2024-12-08
+number	{我|ㄨㄛˇ} 18 {歲|ㄙㄨㄟˋ}
