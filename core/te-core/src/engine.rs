@@ -534,7 +534,7 @@ impl Engine {
                 None => self.commit_and_pass_through(),
             },
             Key::Space if literal => self.input_latin(' '),
-            Key::Space if !self.keys.is_empty() => self.input_space(),
+            Key::Space if composing => self.input_space(),
             Key::Enter if composing => {
                 self.flush();
                 true
@@ -710,11 +710,11 @@ impl Engine {
         true
     }
 
-    /// Space completes a first-tone reading. After English it is a space: with no Chinese in
-    /// the composition, everything is committed and the application types the space;
-    /// otherwise the space joins the composition.
+    /// Space completes a first-tone reading. Otherwise it is a space: with no Chinese in the
+    /// composition, everything is committed and the application types the space; otherwise
+    /// the space joins the composition at the cursor.
     fn input_space(&mut self) -> bool {
-        if !self.english {
+        if !self.keys.is_empty() && !self.english {
             if self.completes(Tone::First) {
                 self.complete_reading(Tone::First);
                 return true;

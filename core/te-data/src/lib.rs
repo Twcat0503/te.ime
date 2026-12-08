@@ -96,6 +96,7 @@ mod tests {
             ("don't ", "don't ", ""),
             ("2024 ", "2024 ", ""),
             ("su3cl3ok ", "", "你好ok "),
+            ("su3 ok ", "", "你 ok "),
             ("up ", "", "因"),
         ] {
             let mut engine = te_core::Engine::new();

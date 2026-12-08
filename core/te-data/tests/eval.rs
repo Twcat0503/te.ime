@@ -42,7 +42,7 @@ fn accuracy_does_not_regress() {
 /// Per category of `eval/mixed.tsv`: sentences typed exactly as meant at least, character
 /// edits at most. Raise them when detection improves, and record the numbers in ADR-0015.
 const MIXED_AT_LEAST: &[(&str, usize, usize)] =
-    &[("english", 18, 7), ("mixed", 1, 28), ("number", 6, 22)];
+    &[("english", 18, 7), ("mixed", 19, 6), ("number", 10, 16)];
 
 fn mixed_samples() -> Vec<eval::MixedSample> {
     eval::parse_mixed(include_str!("../eval/mixed.tsv")).expect("the mixed set parses")

@@ -28,4 +28,5 @@
 | [ADR-0015](0015-conversion-evaluation-and-latency.md) | 轉換評測集與每鍵延遲量測 | 提議中 | 2026-12-07 |
 | [ADR-0016](0016-beta-release-packaging.md) | Beta 發佈：安裝檔格式與發佈流程 | 提議中 | 2026-12-08 |
 | [ADR-0017](0017-smart-english-detection.md) | 智慧注音／英文判斷：讀音前綴規則 | 已接受 | 2026-12-08 |
+| [ADR-0018](0018-space-after-chinese.md) | 智慧模式中文後的 Space：加入空白到組字區 | 已接受 | 2026-12-08 |
 <!-- logtool:index:end -->

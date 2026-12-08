@@ -58,6 +58,13 @@ const CASES: &[Case] = &[
     Case { keys: "su3ok", document: "", preedit: "ㄋㄧˇok" },
     Case { keys: "su3ok cl3", document: "", preedit: "ㄋㄧˇok ㄏㄠˇ" },
     Case { keys: "su3ok cl3{enter}", document: "ㄋㄧˇok ㄏㄠˇ", preedit: "" },
+    // A Space with no unfinished keys is a space in the composition after Chinese, and with no
+    // Chinese composed it is committed with the rest (docs/adr/0018-space-after-chinese.md)
+    Case { keys: "su3 ", document: "", preedit: "ㄋㄧˇ " },
+    Case { keys: "su3  ", document: "", preedit: "ㄋㄧˇ  " },
+    Case { keys: "su3 ok cl3{enter}", document: "ㄋㄧˇ ok ㄏㄠˇ", preedit: "" },
+    Case { keys: "su3cl3{left} ", document: "", preedit: "ㄋㄧˇ ㄏㄠˇ" },
+    Case { keys: "su{shift}ok{shift} ", document: "suok ", preedit: "" },
     // Shift+letter makes the keys it joins English; after one the application received, the
     // keys continue the word until a key that is not a character
     Case { keys: "su{S-A} ", document: "suA ", preedit: "" },
@@ -168,6 +175,9 @@ const DICTIONARY_CASES: &[Case] = &[
     Case { keys: "5k6 ", document: "5k6 ", preedit: "" },
     Case { keys: "5k6{bs}4", document: "", preedit: "這" },
     Case { keys: "su3hello cl3{enter}", document: "你hello 好", preedit: "" },
+    Case { keys: "su3 hello cl3{enter}", document: "你 hello 好", preedit: "" },
+    // A space splits the conversion
+    Case { keys: "su3 cl3", document: "", preedit: "你 好" },
     // A reading that is also an English word or a number is Zhuyin
     Case { keys: "up ", document: "", preedit: "音" },
     Case { keys: "co ", document: "", preedit: "黑" },
