@@ -11,7 +11,8 @@ Licensed under the MIT License (see data/mcbopomofo/LICENSE.txt).
 
 This product includes word lists generated from SCOWLv2
 (https://github.com/en-wl/wordlist): data/scowl/en_US-35.txt, en_US-50.txt
-and en_US-60.txt (see data/scowl/Copyright).
+and en_US-60.txt, and the lowercase word list built from en_US-50.txt into
+the binaries (see data/scowl/Copyright).
 
 Copyright 2000-2026 by Kevin Atkinson
 

@@ -1,6 +1,6 @@
 [package]
 name = "te-data"
-description = "te.ime's built-in dictionary, converted from data/mcbopomofo at build time"
+description = "te.ime's built-in dictionary and English word list, converted from data/mcbopomofo and data/scowl at build time"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

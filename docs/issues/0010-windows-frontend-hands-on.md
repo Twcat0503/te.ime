@@ -41,7 +41,7 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
 | 數字鍵盤 | 一律輸出數字 |
 | 組字中的快捷鍵 | Ctrl+C 等先照原樣送出組字，再交給 app；單按 Ctrl 不送出（ADR-0003 的 Windows 例外） |
 | 組字中全選後刪除 | 組字或候選窗開著時按一次 Ctrl+A 就全選，再按 Backspace 刪掉整份選取（[ISSUE-0012](0012-ctrl-a-backspace-in-composition.md)） |
-| 中英混打（[ADR-0017](../adr/0017-smart-english-detection.md)） | 智慧模式打 `hello` 加 Space：打到 `e` 時提示框消失，Space 後送出 `hello` 與空白；`su3cl3ok` 加 Space 後組字是「你好ok 」；`1q` 是英文，Backspace 一次後回到「ㄅ」；`Hi` 加 Space 送出 `Hi`；`up` 加 Space 是「因」；`su3` 加 Space 再打 `ok` 加 Space，組字是「你 ok 」（[ADR-0018](../adr/0018-space-after-chinese.md)） |
+| 中英混打（[ADR-0017](../adr/0017-smart-english-detection.md)） | 智慧模式打 `hello` 加 Space：打到 `e` 時提示框消失，Space 後送出 `hello` 與空白；`su3cl3ok` 加 Space 後組字是「你好ok 」；`1q` 是英文，Backspace 一次後回到「ㄅ」；`Hi` 加 Space 送出 `Hi`；`up` 加 Space 是「因」；`su3` 加 Space 再打 `ok` 加 Space，組字是「你 ok 」（[ADR-0018](../adr/0018-space-after-chinese.md)）；`iphoneq9 5l4` 的組字是「iphone拍照」、`2026su06` 是「2026年」，`iphoneq9` 加 Space 後按 Backspace 回到 `iphoneq9`、再按 Space 送出英文；`jpg`、`win10`、`normal` 加 Space 照舊送出英文（[ADR-0019](../adr/0019-split-english-before-zhuyin.md)） |
 | 組字中按 `[` | 先送出組字，再輸入 `[` |
 | 失焦、點擊、切換輸入法 | 組字看到什麼送什麼、只送一次（[ISSUE-0005](0005-focus-out-commit-policy.md)） |
 | 32 位元 app | 在 32 位元程式中能打字（x86 DLL）；單按 Shift 與工作列按鈕也正常 |

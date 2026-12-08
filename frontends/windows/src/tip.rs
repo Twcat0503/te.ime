@@ -93,6 +93,7 @@ impl Default for State {
     fn default() -> Self {
         let mut engine = Engine::new();
         engine.set_dictionary(te_data::dictionary());
+        engine.set_word_list(te_data::word_list());
         engine.set_commit_on_shortcut(true);
         Self {
             engine,

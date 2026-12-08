@@ -1,13 +1,16 @@
 //! te.ime's built-in dictionary: McBopomofo's data (`data/mcbopomofo`) converted when the
-//! crate is built and embedded in the binary (docs/adr/0013-builtin-dictionary.md).
+//! crate is built and embedded in the binary (docs/adr/0013-builtin-dictionary.md); and the
+//! English word list, SCOWLv2's size 50 American list (`data/scowl`) in lowercase
+//! (docs/adr/0019-split-english-before-zhuyin.md).
 
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use te_core::dict::Dictionary;
-use te_core::log_target;
+use te_core::{WordList, log_target};
 
 static BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/builtin.dict"));
+static WORDS: &str = include_str!(concat!(env!("OUT_DIR"), "/words.txt"));
 
 /// The built-in dictionary, shared by every engine in the process. The first call validates
 /// it; if that fails, the error is logged and every call returns `None`, so engines show
@@ -38,6 +41,34 @@ fn load() -> Option<Arc<Dictionary>> {
     }
 }
 
+/// The built-in English word list, shared like [`dictionary`]: validated on the first call;
+/// if that fails, the error is logged and every call returns `None`, so English typed without
+/// a space before Zhuyin is not split.
+pub fn word_list() -> Option<Arc<WordList>> {
+    static WORD_LIST: OnceLock<Option<Arc<WordList>>> = OnceLock::new();
+    WORD_LIST.get_or_init(load_word_list).clone()
+}
+
+fn load_word_list() -> Option<Arc<WordList>> {
+    let start = Instant::now();
+    match WordList::from_static(WORDS) {
+        Ok(list) => {
+            log::info!(
+                target: log_target::DICT,
+                "built-in word list: {} words, {} bytes, validated in {} ms",
+                list.len(),
+                WORDS.len(),
+                start.elapsed().as_millis()
+            );
+            Some(Arc::new(list))
+        }
+        Err(e) => {
+            log::error!(target: log_target::DICT, "built-in word list rejected: {e}");
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use te_core::convert::convert;
@@ -63,6 +94,10 @@ mod tests {
         let second = dictionary().unwrap();
         assert!(Arc::ptr_eq(&first, &second));
         assert!(first.len() > 100_000, "{first:?}");
+        let words = word_list().expect("the built-in word list loads");
+        assert!(Arc::ptr_eq(&words, &word_list().unwrap()));
+        assert_eq!(words.len(), 70_631);
+        assert!(words.contains("iPhone") && words.contains("hello") && !words.contains("jpg"));
     }
 
     /// A homophone the conversion gets wrong can be chosen from the candidates.
@@ -88,7 +123,8 @@ mod tests {
 
     /// Smart mode against the full dictionary (docs/adr/0017-smart-english-detection.md):
     /// English words stop being readings within a few keys, while readings that are also
-    /// short English words stay Zhuyin.
+    /// short English words stay Zhuyin. With the word list, Zhuyin typed right after a word
+    /// or a number splits from it (docs/adr/0019-split-english-before-zhuyin.md).
     #[test]
     fn smart_mode_tells_english_from_zhuyin() {
         for (keys, document, preedit) in [
@@ -98,9 +134,15 @@ mod tests {
             ("su3cl3ok ", "", "你好ok "),
             ("su3 ok ", "", "你 ok "),
             ("up ", "", "因"),
+            ("iphoneq9 5l4", "", "iphone拍照"),
+            ("2026su06", "", "2026年"),
+            ("normal ", "normal ", ""),
+            ("jpg ", "jpg ", ""),
+            ("win10 ", "win10 ", ""),
         ] {
             let mut engine = te_core::Engine::new();
             engine.set_dictionary(dictionary());
+            engine.set_word_list(word_list());
             let mut typed = String::new();
             for c in keys.chars() {
                 let key = if c == ' ' { Key::Space } else { Key::Char(c) };

@@ -38,8 +38,9 @@ add_library(teime_core INTERFACE)
 target_link_libraries(teime_core INTERFACE te_ime)
 target_include_directories(teime_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/core/te-capi/include)
 
-# Both frontends embed a dictionary derived from McBopomofo data (MIT), so its notice and
-# license go with each package (ADR-0013), at the paths NOTICE refers to. Each package has
+# Both frontends embed a dictionary derived from McBopomofo data (MIT) and a word list from
+# SCOWLv2, so their notices and licenses go with each package (ADR-0013, ADR-0019), at the
+# paths NOTICE refers to. Each package has
 # its own directory, so the two can be installed side by side.
 function(teime_install_licenses component)
     set(docdir ${CMAKE_INSTALL_DATADIR}/doc/te-ime-${component})
@@ -47,6 +48,8 @@ function(teime_install_licenses component)
         DESTINATION ${docdir} COMPONENT ${component})
     install(FILES ${PROJECT_SOURCE_DIR}/data/mcbopomofo/LICENSE.txt
         DESTINATION ${docdir}/data/mcbopomofo COMPONENT ${component})
+    install(FILES ${PROJECT_SOURCE_DIR}/data/scowl/Copyright
+        DESTINATION ${docdir}/data/scowl COMPONENT ${component})
 endfunction()
 
 set(TEIME_COMPONENTS)

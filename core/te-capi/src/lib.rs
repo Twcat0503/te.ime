@@ -153,6 +153,7 @@ impl TeEngine {
     fn new() -> Self {
         let mut engine = Engine::new();
         engine.set_dictionary(te_data::dictionary());
+        engine.set_word_list(te_data::word_list());
         Self {
             engine,
             preedit: CString::default(),

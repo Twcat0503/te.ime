@@ -32,9 +32,10 @@ foreach ($arch in $targets.Keys) {
     Write-Host "==> $dest/teime.dll"
 }
 
-# The DLLs embed a dictionary derived from McBopomofo data (MIT), so its notice and license
-# go with them (ADR-0013), at the paths NOTICE refers to. install.ps1 reads the same list.
-foreach ($file in @('LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt')) {
+# The DLLs embed a dictionary derived from McBopomofo data (MIT) and a word list from SCOWLv2,
+# so their notices and licenses go with them (ADR-0013, ADR-0019), at the paths NOTICE refers
+# to. install.ps1 reads the same list.
+foreach ($file in @('LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt', 'data/scowl/Copyright')) {
     $dest = "dist/windows/$file"
     New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
     Copy-Item $file $dest -Force

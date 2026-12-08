@@ -148,6 +148,17 @@ impl Syllable {
         self.has_phonetic() && self.tone.is_some()
     }
 
+    /// An initial on its own that is not a syllable: all but ㄓㄔㄕㄖㄗㄘㄙ need a medial or a
+    /// rime. McBopomofo lists every Zhuyin symbol as a character read as itself, so a
+    /// dictionary built from it knows these as well.
+    pub fn is_bare_initial(&self) -> bool {
+        self.medial.is_none()
+            && self.rime.is_none()
+            && self
+                .initial
+                .is_some_and(|c| !matches!(c, 'ㄓ' | 'ㄔ' | 'ㄕ' | 'ㄖ' | 'ㄗ' | 'ㄘ' | 'ㄙ'))
+    }
+
     /// Puts `symbol` in its slot, replacing whatever is there.
     pub fn push(&mut self, symbol: Symbol) {
         match symbol {
@@ -337,6 +348,18 @@ mod tests {
     #[test]
     fn same_slot_replaces() {
         assert_eq!(syllable("1q").to_string(), "ㄆ");
+    }
+
+    #[test]
+    fn bare_initials_are_not_syllables() {
+        for keys in ["1", "q", "a", "e", "r", "v"] {
+            assert!(syllable(keys).is_bare_initial(), "{keys}");
+        }
+        for keys in [
+            "", "5", "t", "g", "b", "y", "h", "n", "u", "8", "1u", "a8", "ru",
+        ] {
+            assert!(!syllable(keys).is_bare_initial(), "{keys}");
+        }
     }
 
     #[test]

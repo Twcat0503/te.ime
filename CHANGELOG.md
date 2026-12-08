@@ -9,7 +9,9 @@
 - `te-core`：`Engine::set_commit_on_shortcut`（預設關閉）。開啟時組字中按 Ctrl／Alt／Super 組合鍵會先照原樣送出組字，再交給應用程式；單按修飾鍵不送出。C ABI 不變。
 - 智慧模式自動判斷注音或英文（ADR-0017）：按鍵要依聲母、介音、韻母的順序，而且是詞庫裡某個讀音的開頭；第一個做不到的按鍵讓這段變成英文（例如 `hello` 打到 `e` 就是英文），之後的按鍵照字面加入，到 Space 為止。組字只有英文時，Space 連同空白送出；有中文時英文與空白留在組字區。Backspace 後依剩下的按鍵重新判斷。Shift+字母是英文，直接交給 app 時後面的按鍵接著那個字（`Hi`）。合法讀音同時也是英文或數字時取注音（`up` 是「因」）。所有前端都適用，C ABI 不變。已在 Windows 記事本實機確認，其他平台未確認。
 - `te-core`：`Dictionary::knows_syllable`，查詢詞庫是否有用到某個音節。
-- 英文詞表資料：SCOWLv2 的美式 size 35／50／60 詞表（以上游工具產生、原樣放在 `data/scowl/`，`NOTICE` 已加授權聲明），給之後的英文自動完成用；目前還沒有程式使用。
+- 英文詞表資料：SCOWLv2 的美式 size 35／50／60 詞表（以上游工具產生、原樣放在 `data/scowl/`，`NOTICE` 已加授權聲明）。size 50 的詞表轉成小寫後嵌入二進位（下一項）。
+- 智慧模式在英文或數字後直接接注音時切開（ADR-0019）：英文段按聲調鍵或 Space 時，如果按鍵是「英文詞表裡的字（或數字）」加「詞庫認得的音節」，前面照字面留在組字區、後面成為注音，例如 `iphoneq9 5l4` 打出「iphone拍照」、`2026su06` 打出「2026年」。整段是詞表裡的字時不切（`normal`），只有數字鍵或單一注音鍵加 Space 的不切（`win10`、`jpg`）。切錯時下一個鍵按 Backspace 還原成英文，這一段不再切。所有前端都適用，C ABI 不變；實機未確認。
+- `te-core`：英文詞表 `WordList`（嵌入時不複製）與 `Engine::set_word_list`；`te-data`：`word_list()` 提供內建詞表（SCOWLv2 size 50，70,631 個字），`te_engine_new` 與 Windows 前端預設掛上。每個 DLL／二進位增加約 0.6 MB。安裝時一併附上 SCOWLv2 的授權檔 `data/scowl/Copyright`（Windows 的 `build.ps1`、`package.ps1`、`install.ps1`，CMake install，macOS 的 `build.sh`），路徑和 `NOTICE` 所寫的相同。
 
 ### Changed
 

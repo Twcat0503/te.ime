@@ -27,7 +27,8 @@ fn main() -> ExitCode {
     println!("{report}");
 
     let mixed = eval::parse_mixed(include_str!("../eval/mixed.tsv")).expect("the mixed set parses");
-    let mixed = eval::run_mixed(&dictionary, &mixed);
+    let word_list = te_data::word_list().expect("the built-in word list loads");
+    let mixed = eval::run_mixed(&dictionary, Some(&word_list), &mixed);
     for miss in &mixed.misses {
         println!(
             "mixed line {}: {} -> {}",

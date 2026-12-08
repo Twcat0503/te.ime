@@ -42,7 +42,7 @@ fn accuracy_does_not_regress() {
 /// Per category of `eval/mixed.tsv`: sentences typed exactly as meant at least, character
 /// edits at most. Raise them when detection improves, and record the numbers in ADR-0015.
 const MIXED_AT_LEAST: &[(&str, usize, usize)] =
-    &[("english", 18, 7), ("mixed", 19, 6), ("number", 10, 16)];
+    &[("english", 24, 9), ("mixed", 23, 5), ("number", 12, 10)];
 
 fn mixed_samples() -> Vec<eval::MixedSample> {
     eval::parse_mixed(include_str!("../eval/mixed.tsv")).expect("the mixed set parses")
@@ -63,7 +63,8 @@ fn every_mixed_reading_is_listed_in_the_dictionary() {
 #[test]
 fn mixed_input_does_not_regress() {
     let dictionary = te_data::dictionary().expect("the built-in dictionary loads");
-    let report = eval::run_mixed(&dictionary, &mixed_samples());
+    let word_list = te_data::word_list().expect("the built-in word list loads");
+    let report = eval::run_mixed(&dictionary, Some(&word_list), &mixed_samples());
     for &(category, exact, char_errors) in MIXED_AT_LEAST {
         let tally = report.tally(category).expect("the category is in the set");
         assert!(

@@ -10,9 +10,11 @@ pub mod dict;
 mod engine;
 mod key;
 pub mod log_target;
+pub mod wordlist;
 pub mod zhuyin;
 
 pub use dict::Dictionary;
+pub use wordlist::WordList;
 
 pub use engine::{
     CANDIDATES_PER_PAGE, CandidatePage, CapsLockCase, DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode,

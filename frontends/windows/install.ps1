@@ -119,9 +119,9 @@ if ($Uninstall) {
     }
 }
 
-# The license files build.ps1 puts beside the DLLs; the DLLs embed McBopomofo-derived data.
+# The license files build.ps1 puts beside the DLLs; the DLLs embed McBopomofo and SCOWLv2 data.
 if (-not $Uninstall) {
-    foreach ($file in @('LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt')) {
+    foreach ($file in @('LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt', 'data/scowl/Copyright')) {
         $license = Join-Path $source $file
         if (-not (Test-Path $license)) {
             throw "Missing $license; $missingHint."
@@ -131,7 +131,7 @@ if (-not $Uninstall) {
         Copy-Item $license $target -Force
         Unblock-File $target
     }
-    Write-Host "==> copied LICENSE, NOTICE and the McBopomofo license to $installDir"
+    Write-Host "==> copied LICENSE, NOTICE and the McBopomofo and SCOWLv2 licenses to $installDir"
 }
 
 foreach ($arch in $regsvr32.Keys) {

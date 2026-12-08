@@ -14,7 +14,9 @@
 use std::sync::{Arc, OnceLock};
 
 use te_core::dict::{Builder, Dictionary};
-use te_core::{CANDIDATES_PER_PAGE, CapsLockCase, Engine, Key, KeyEvent, Modifiers, ShiftSide};
+use te_core::{
+    CANDIDATES_PER_PAGE, CapsLockCase, Engine, Key, KeyEvent, Modifiers, ShiftSide, WordList,
+};
 
 struct Case {
     keys: &'static str,
@@ -204,6 +206,41 @@ const COMMIT_ON_SHORTCUT_CASES: &[Case] = &[
     // Control on its own is not a shortcut yet, and with nothing composed nothing is committed
     Case { keys: "su3{ctrl}", document: "", preedit: "你" },
     Case { keys: "{C-a}su3", document: "", preedit: "你" },
+];
+
+/// English or a number typed without a space before Zhuyin splits where a word ends
+/// (docs/adr/0019-split-english-before-zhuyin.md), with `tests/fixtures/mini-dict.tsv` and
+/// `tests/fixtures/mini-words.txt`.
+#[rustfmt::skip]
+const WORD_LIST_CASES: &[Case] = &[
+    // The keys after a listed word or a number become a syllable at its tone key or Space
+    Case { keys: "iphoneq9 ", document: "", preedit: "iphone拍" },
+    Case { keys: "i{S-P}honeq9 5l4{enter}", document: "iPhone拍照", preedit: "" },
+    Case { keys: "su3iphoneq9 ", document: "", preedit: "你iphone拍" },
+    Case { keys: "2026su06", document: "", preedit: "2026年" },
+    Case { keys: "2au/6", document: "", preedit: "2名" },
+    Case { keys: "jpg4", document: "", preedit: "jp是" },
+    // The keys after the split are read afresh
+    Case { keys: "iphoneq9 5l", document: "", preedit: "iphone拍5l" },
+    Case { keys: "iphoneq9 5l4{bs}", document: "", preedit: "iphone拍" },
+    // Several ways to split: the longest word, or after a number the longest syllable
+    Case { keys: "catsu3", document: "", preedit: "cats以" },
+    Case { keys: "25l4", document: "", preedit: "2照" },
+    // No split: a listed word as a whole, a word not listed, a syllable of digit keys only,
+    // a one-key syllable ended by Space, a letter typed with Shift
+    Case { keys: "normal ", document: "normal ", preedit: "" },
+    Case { keys: "log4", document: "", preedit: "log4" },
+    Case { keys: "xyzq9 ", document: "xyzq9 ", preedit: "" },
+    Case { keys: "win10 ", document: "win10 ", preedit: "" },
+    Case { keys: "jpg ", document: "jpg ", preedit: "" },
+    Case { keys: "iphone{S-Q}9 ", document: "iphoneQ9 ", preedit: "" },
+    // Backspace right after a split brings the English back, and it does not split again
+    Case { keys: "iphoneq9 {bs}", document: "", preedit: "iphoneq9" },
+    Case { keys: "iphoneq9 {bs} ", document: "iphoneq9 ", preedit: "" },
+    Case { keys: "iphoneq9 {bs}{bs}", document: "", preedit: "iphoneq" },
+    Case { keys: "jpg4{bs}", document: "", preedit: "jpg4" },
+    Case { keys: "su3iphoneq9 {bs}", document: "", preedit: "你iphoneq9" },
+    Case { keys: "su3iphoneq9 {bs} cl3{enter}", document: "你iphoneq9 好", preedit: "" },
 ];
 
 struct CandidateCase {
@@ -529,6 +566,22 @@ fn golden_commit_on_shortcut() {
     check(COMMIT_ON_SHORTCUT_CASES, commit_on_shortcut_engine);
 }
 
+fn word_list_engine() -> Engine {
+    static WORD_LIST: OnceLock<Arc<WordList>> = OnceLock::new();
+    let word_list = WORD_LIST
+        .get_or_init(|| Arc::new(WordList::from_text(include_str!("fixtures/mini-words.txt"))));
+    let mut engine = dictionary_engine();
+    engine.set_word_list(Some(Arc::clone(word_list)));
+    engine
+}
+
+#[test]
+fn golden_word_list() {
+    check(WORD_LIST_CASES, word_list_engine);
+    // The word list only adds splits: everything else stays as without it
+    check(DICTIONARY_CASES, word_list_engine);
+}
+
 /// The open page as `CandidateCase::candidates` writes it.
 fn shown_candidates(engine: &Engine) -> String {
     let Some(page) = engine.candidates() else {
@@ -600,6 +653,7 @@ fn focus_out_commits_what_is_shown() {
     check_focus_out(LOWERCASE_CAPS_LOCK_CASES, lowercase_caps_lock_engine);
     check_focus_out(DICTIONARY_CASES, dictionary_engine);
     check_focus_out(COMMIT_ON_SHORTCUT_CASES, commit_on_shortcut_engine);
+    check_focus_out(WORD_LIST_CASES, word_list_engine);
     let candidate_cases: Vec<Case> = CANDIDATE_CASES
         .iter()
         .map(|c| Case {

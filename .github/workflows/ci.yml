@@ -97,7 +97,7 @@ jobs:
           $tip = 'HKLM:\SOFTWARE\Microsoft\CTF\TIP\{972603EF-AB30-49CD-A4C8-989217204B0D}\LanguageProfile\0x00000404\{D908FED2-36AA-4663-A498-150E3F99C3F4}'
           ./frontends/windows/install.ps1
           if (-not (Test-Path $tip)) { throw 'TSF profile was not registered' }
-          foreach ($file in 'LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt') {
+          foreach ($file in 'LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt', 'data/scowl/Copyright') {
             if (-not (Test-Path (Join-Path $env:ProgramFiles "te.ime/$file"))) { throw "$file was not installed" }
           }
           ./frontends/windows/install.ps1 -Uninstall

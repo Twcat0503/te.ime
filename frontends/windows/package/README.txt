@@ -20,4 +20,5 @@ https://github.com/Twcat0503/te.ime/releases
 安裝位置：Program Files\te.ime（x64 與 x86 兩個 DLL，64 位元與 32 位元的應用程式都能用）
 回報問題：https://github.com/Twcat0503/te.ime/issues
 授權：Apache-2.0（LICENSE）。內建詞庫由小麥注音的資料轉成（MIT，見 NOTICE 與
-data/mcbopomofo/LICENSE.txt）。te.ime 與華碩電腦（ASUS）無關。
+data/mcbopomofo/LICENSE.txt），英文詞表取自 SCOWLv2（見 NOTICE 與
+data/scowl/Copyright）。te.ime 與華碩電腦（ASUS）無關。

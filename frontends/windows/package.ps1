@@ -18,7 +18,8 @@ $zip = Join-Path $root "dist\$name.zip"
 if (Test-Path (Join-Path $root 'dist\package')) {
     Remove-Item -Recurse -Force (Join-Path $root 'dist\package')
 }
-foreach ($file in @('x64\teime.dll', 'x86\teime.dll', 'LICENSE', 'NOTICE', 'data\mcbopomofo\LICENSE.txt')) {
+foreach ($file in @('x64\teime.dll', 'x86\teime.dll', 'LICENSE', 'NOTICE', 'data\mcbopomofo\LICENSE.txt',
+        'data\scowl\Copyright')) {
     $from = Join-Path $root "dist\windows\$file"
     if (-not (Test-Path $from)) {
         throw "Missing $from; run frontends/windows/build.ps1 first."

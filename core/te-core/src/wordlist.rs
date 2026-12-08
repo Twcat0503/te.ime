@@ -1,0 +1,184 @@
+//! English word list that tells where English typed without a space ends and Zhuyin starts
+//! (docs/adr/0019-split-english-before-zhuyin.md).
+
+use std::borrow::Cow;
+use std::cmp::Ordering;
+use std::fmt;
+
+/// English words in lowercase ASCII letters, one per line, sorted and unique; lookups ignore
+/// case. The text is searched in place, so an embedded list costs no memory per process.
+#[derive(Clone)]
+pub struct WordList {
+    text: Cow<'static, str>,
+    len: usize,
+}
+
+/// The first line of a stored word list that is not a lowercase word after the one before
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WordListError {
+    pub line: usize,
+}
+
+impl fmt::Display for WordListError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "word list line {}: not a lowercase word after the previous line",
+            self.line
+        )
+    }
+}
+
+impl std::error::Error for WordListError {}
+
+impl WordList {
+    /// Keeps the lines that are only ASCII letters, in lowercase; other lines (comments,
+    /// words with an apostrophe or an accent) are skipped.
+    pub fn from_text(text: &str) -> Self {
+        let mut words: Vec<String> = text
+            .lines()
+            .map(str::trim)
+            .filter(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_alphabetic()))
+            .map(str::to_ascii_lowercase)
+            .collect();
+        words.sort_unstable();
+        words.dedup();
+        let len = words.len();
+        let mut stored = String::with_capacity(words.iter().map(|w| w.len() + 1).sum());
+        for word in &words {
+            stored.push_str(word);
+            stored.push('\n');
+        }
+        Self {
+            text: Cow::Owned(stored),
+            len,
+        }
+    }
+
+    /// A list already in the stored form, such as one generated at build time: every line a
+    /// lowercase word ending in `\n`, sorted and unique.
+    pub fn from_static(text: &'static str) -> Result<Self, WordListError> {
+        let mut previous: Option<&str> = None;
+        let mut len = 0;
+        for (i, word) in text.split_inclusive('\n').enumerate() {
+            let in_order = word
+                .strip_suffix('\n')
+                .filter(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase()))
+                .filter(|w| previous.is_none_or(|p| p < *w));
+            let Some(word) = in_order else {
+                return Err(WordListError { line: i + 1 });
+            };
+            previous = Some(word);
+            len += 1;
+        }
+        Ok(Self {
+            text: Cow::Borrowed(text),
+            len,
+        })
+    }
+
+    /// The stored form, which [`WordList::from_static`] accepts: lowercase words, sorted and
+    /// unique, each ending in `\n`.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Whether `word` is listed, ignoring ASCII case.
+    pub fn contains(&self, word: &str) -> bool {
+        if word.is_empty() || !word.bytes().all(|b| b.is_ascii_alphabetic()) {
+            return false;
+        }
+        let text = self.text.as_bytes();
+        // `low` and `high` are always at the start of a line (or the end).
+        let (mut low, mut high) = (0, text.len());
+        while low < high {
+            let middle = low + (high - low) / 2;
+            let start = text[low..middle]
+                .iter()
+                .rposition(|&b| b == b'\n')
+                .map_or(low, |i| low + i + 1);
+            let end = start
+                + text[start..]
+                    .iter()
+                    .position(|&b| b == b'\n')
+                    .unwrap_or(text.len() - start);
+            let line = &text[start..end];
+            match line
+                .iter()
+                .copied()
+                .cmp(word.bytes().map(|b| b.to_ascii_lowercase()))
+            {
+                Ordering::Less => low = end + 1,
+                Ordering::Greater => high = start,
+                Ordering::Equal => return true,
+            }
+        }
+        false
+    }
+}
+
+impl fmt::Debug for WordList {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WordList").field("len", &self.len).finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn from_text_keeps_lowercase_letters_sorted_and_unique() {
+        let list =
+            WordList::from_text("# comment\nWorld\nhello\n\nworld\ndon't\ncafé\n  iPhone \n");
+        assert_eq!(list.len(), 3);
+        assert_eq!(list.text(), "hello\niphone\nworld\n");
+    }
+
+    #[test]
+    fn contains_ignores_case_and_finds_every_word() {
+        let words = ["a", "ab", "abc", "b", "iphone", "zebra", "zz"];
+        let list = WordList::from_text(&words.join("\n"));
+        for word in words {
+            assert!(list.contains(word), "{word}");
+            assert!(list.contains(&word.to_ascii_uppercase()), "{word}");
+        }
+        for word in [
+            "", "aa", "abd", "c", "iphon", "iphones", "zzz", "a b", "ab'",
+        ] {
+            assert!(!list.contains(word), "{word}");
+        }
+        assert!(!WordList::from_text("").contains("a"));
+    }
+
+    #[test]
+    fn from_static_accepts_only_the_stored_form() {
+        let list = WordList::from_static("cat\ncats\ndog\n").expect("stored form");
+        assert_eq!(list.len(), 3);
+        assert!(list.contains("Cats"));
+        assert!(WordList::from_static("").expect("empty").is_empty());
+        for (text, line) in [
+            ("dog\ncat\n", 2),
+            ("cat\ncat\n", 2),
+            ("cat\nDog\n", 2),
+            ("cat\n\ndog\n", 2),
+            ("cat\ndog", 2),
+            ("it's\n", 1),
+        ] {
+            assert_eq!(
+                WordList::from_static(text).unwrap_err(),
+                WordListError { line },
+                "{text:?}"
+            );
+        }
+    }
+}

@@ -58,7 +58,7 @@ jobs:
           }
           & (Join-Path $package 'install.ps1')
           if (-not (Test-Path $tip)) { throw 'TSF profile was not registered' }
-          foreach ($file in 'x64/teime.dll', 'x86/teime.dll', 'LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt') {
+          foreach ($file in 'x64/teime.dll', 'x86/teime.dll', 'LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt', 'data/scowl/Copyright') {
             if (-not (Test-Path (Join-Path $env:ProgramFiles "te.ime/$file"))) { throw "$file was not installed" }
           }
           & (Join-Path $package 'install.ps1') -Uninstall
@@ -85,7 +85,7 @@ jobs:
           test -s /usr/share/ibus/component/teime.xml
           test -s "/usr/lib/$(gcc -print-multiarch)/fcitx5/libteime.so"
           for package in te-ime-ibus te-ime-fcitx5; do
-            for file in LICENSE NOTICE data/mcbopomofo/LICENSE.txt; do
+            for file in LICENSE NOTICE data/mcbopomofo/LICENSE.txt data/scowl/Copyright; do
               test -s "/usr/share/doc/$package/$file"
             done
           done
@@ -110,6 +110,7 @@ jobs:
           sudo installer -pkg "dist/te.ime-${{ needs.version.outputs.version }}-macos.pkg" -target /
           codesign --verify --verbose "/Library/Input Methods/TeIME.app"
           test -s "/Library/Input Methods/TeIME.app/Contents/Resources/data/mcbopomofo/LICENSE.txt"
+          test -s "/Library/Input Methods/TeIME.app/Contents/Resources/data/scowl/Copyright"
           sudo rm -rf "/Library/Input Methods/TeIME.app"
       - uses: actions/upload-artifact@v7
         with:

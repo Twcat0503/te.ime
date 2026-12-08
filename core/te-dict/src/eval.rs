@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use te_core::dict::Dictionary;
 use te_core::zhuyin::{Syllable, Symbol, standard_layout};
-use te_core::{Engine, Key, KeyEvent, Modifiers};
+use te_core::{Engine, Key, KeyEvent, Modifiers, WordList};
 
 /// One line of an evaluation set: the text meant and the reading typed for it, one syllable
 /// per character.
@@ -410,13 +410,19 @@ impl fmt::Display for MixedReport {
     }
 }
 
-/// Types each sample into a new engine, as an application receives it: committed text and the
-/// keys the engine lets through, with what is still composed committed at the end.
-pub fn run_mixed(dictionary: &Arc<Dictionary>, samples: &[MixedSample]) -> MixedReport {
+/// Types each sample into a new engine with `word_list` attached, as an application receives
+/// it: committed text and the keys the engine lets through, with what is still composed
+/// committed at the end.
+pub fn run_mixed(
+    dictionary: &Arc<Dictionary>,
+    word_list: Option<&Arc<WordList>>,
+    samples: &[MixedSample],
+) -> MixedReport {
     let mut report = MixedReport::default();
     for sample in samples {
         let mut engine = Engine::new();
         engine.set_dictionary(Some(Arc::clone(dictionary)));
+        engine.set_word_list(word_list.cloned());
         let mut document = String::new();
         for &event in &sample.keys {
             let handled = engine.process_key(event);
@@ -597,7 +603,7 @@ mod tests {
         let samples =
             parse_mixed("english\thello world\nmixed\t{你好|ㄋㄧˇ ㄏㄠˇ}ok\nmixed\t{好|ㄏㄠˋ}\n")
                 .unwrap();
-        let report = run_mixed(&dictionary, &samples);
+        let report = run_mixed(&dictionary, None, &samples);
         assert_eq!(
             report.tally("english"),
             Some(Tally {

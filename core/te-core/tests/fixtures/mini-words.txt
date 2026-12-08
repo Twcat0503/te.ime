@@ -1,0 +1,11 @@
+# Hand-written English word list for the golden tests; not taken from any word list.
+# One word per line; case does not matter.
+cat
+cats
+iPhone
+jp
+lo
+log
+norm
+normal
+win
