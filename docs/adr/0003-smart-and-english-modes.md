@@ -43,10 +43,10 @@
   - `TE_CAPS_LOCK_LOWERCASE`（macOS 前端，依 vChewing、McBopomofo 的慣例，維護者決定 Mac 特製）：字元鍵一律當英文，沒按 Shift 的字母為小寫，由核心自己送出，因為交給 app 會變成大寫。華碩規格更正為「只鎖定大寫、照樣組注音」後，維護者確認 Mac 仍維持這個慣例（[ISSUE-0008](../issues/0008-macos-keys-shortcuts-mode.md)）。
 - 模式由同一個程序內的所有引擎共用：`te-capi` 以一個全域值保存，每次處理按鍵前套用、處理後寫回；`te_engine_set_mode` 供選單等介面切換。三個平台的前端都是一個程序服務所有視窗，因此等於全域。核心 `Engine` 本身不含全域狀態（`set_mode` 由外部設定），測試不受影響。
 - 數字鍵盤的按鍵帶 `TE_MOD_KEYPAD`，一律當英文字元處理（有組字時加入組字區，否則交給應用程式），不會被當成注音鍵。
-- 組字中按 Ctrl／Alt／Super（⌘）組合：組字保留不送出，按鍵交給應用程式。
+- 組字中按 Ctrl／Alt／Super（⌘）組合：組字保留不送出，按鍵交給應用程式。Windows 例外（2026-12-08 補充，[ISSUE-0012](../issues/0012-ctrl-a-backspace-in-composition.md)）：記事本等 app 在組字中收到快捷鍵時會自己結束組字並吃掉那次按鍵（Ctrl+A 要按兩次才全選），所以 Windows 前端以 `Engine::set_commit_on_shortcut` 先照原樣送出組字再交給 app；單按修飾鍵不算。其他平台維持保留。
 - 組字區的顯示：未完成的讀音在組字區顯示原始按鍵（`5k`），因為它可能是英文；讀音另由 `te_engine_reading` 提供（`ㄓㄜ`），前端顯示在浮動提示框（IBus auxiliary text、Fcitx5 `setAuxUp`、macOS 需自繪）。聲調鍵完成讀音後才轉成中文（骨架階段先顯示注音）。在未完成讀音時打英文，讀音以原始按鍵併入英文片段。
 - 下一字建議（灰框）屬於自動完成（需求 F-06），M3 實作。
-- 失焦、切換輸入法、滑鼠點擊（2026-12-04 補充）：組字區看到的內容送出一次，不遺失、不重複，避開華碩使用者回報的「點擊後未按 Enter 的文字消失」（[ISSUE-0005](../issues/0005-focus-out-commit-policy.md)）。`te_engine_flush` 送出的一定等於 `te_engine_preedit`，並取消待定的單按 Shift（例如按著 Shift 點滑鼠）。框架已經自己送出組字時，前端改用 `te_engine_reset` 丟棄。依[研究 08](../research/08-focus-out-commit.md)：IBus 三種情況都由框架送出，引擎一律丟棄；Fcitx5 失焦與點擊由框架或 client 送出，切換輸入法時由前端 `flush`；macOS 在 `commitComposition` 時 `flush`。
+- 失焦、切換輸入法、滑鼠點擊（2026-12-04 補充）：組字區看到的內容送出一次，不遺失、不重複，避開華碩使用者回報的「點擊後未按 Enter 的文字消失」（[ISSUE-0005](../issues/0005-focus-out-commit-policy.md)）。`te_engine_flush` 送出的一定等於 `te_engine_preedit`，並取消待定的單按 Shift（例如按著 Shift 點滑鼠）。框架已經自己送出組字時，前端改用 `te_engine_reset` 丟棄。app 不經按鍵選了文字或把游標移出組字（例如滑鼠拖曳；2026-12-08 補充）也照這條處理：Windows 由前端監聽選取變更，其他平台由文字元件自己重設或送出。依[研究 08](../research/08-focus-out-commit.md)：IBus 三種情況都由框架送出，引擎一律丟棄；Fcitx5 失焦與點擊由框架或 client 送出，切換輸入法時由前端 `flush`；macOS 在 `commitComposition` 時 `flush`。
 
 ## 考慮過的選項
 

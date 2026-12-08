@@ -22,4 +22,5 @@
 | [ISSUE-0009](0009-lone-shift-hold-threshold.md) | 單按 Shift 缺少按住時間門檻 | 處理中 | core | 中 | 2026-12-03 |
 | [ISSUE-0010](0010-windows-frontend-hands-on.md) | Windows 前端的實機檢查與待補功能 | 處理中 | windows | 高 | 2026-12-05 |
 | [ISSUE-0011](0011-shift-tap-lost-after-ctrl-n.md) | 記事本開新分頁時 te.ime 變成關閉（看起來像第一次單按 Shift 不切換） | 已解決 | windows | 中 | 2026-12-07 |
+| [ISSUE-0012](0012-ctrl-a-backspace-in-composition.md) | 組字中按 Ctrl+A 再按 Backspace 刪不掉選取的文字 | 已解決 | windows | 中 | 2026-12-08 |
 <!-- logtool:index:end -->
