@@ -123,8 +123,7 @@ pub const fn standard_layout(key: char) -> Option<Symbol> {
     Some(symbol)
 }
 
-/// A Zhuyin syllable being typed. A symbol replaces whatever already occupies its slot,
-/// matching the behaviour of mainstream Taiwanese IMEs.
+/// A Zhuyin syllable: initial, medial, rime and tone slots.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Syllable {
     initial: Option<char>,
@@ -149,6 +148,7 @@ impl Syllable {
         self.has_phonetic() && self.tone.is_some()
     }
 
+    /// Puts `symbol` in its slot, replacing whatever is there.
     pub fn push(&mut self, symbol: Symbol) {
         match symbol {
             Symbol::Initial(c) => self.initial = Some(c),
@@ -156,6 +156,68 @@ impl Syllable {
             Symbol::Rime(c) => self.rime = Some(c),
             Symbol::Tone(t) => self.tone = Some(t),
         }
+    }
+
+    /// The syllable with the initial, medial or rime `symbol` typed next, in that order; `None`
+    /// when its slot or a later one is already filled, or for a tone. Smart mode composes this
+    /// way, so a key that cannot continue the reading shows the keys are English
+    /// (docs/adr/0017-smart-english-detection.md).
+    pub fn extended(&self, symbol: Symbol) -> Option<Self> {
+        let later_filled = match symbol {
+            Symbol::Initial(_) => self.initial.is_some() || self.medial.is_some(),
+            Symbol::Medial(_) => self.medial.is_some(),
+            Symbol::Rime(_) => false,
+            Symbol::Tone(_) => return None,
+        };
+        if later_filled || self.rime.is_some() || self.tone.is_some() {
+            return None;
+        }
+        let mut next = self.clone();
+        next.push(symbol);
+        Some(next)
+    }
+
+    /// Whether typing on can reach a complete syllable that `known` accepts: the filled slots
+    /// stay as they are, the slots after the last filled one are free, and any tone follows.
+    pub fn completable(&self, known: impl Fn(u16) -> bool) -> bool {
+        if self.tone.is_some() {
+            return self.code().is_some_and(known);
+        }
+        let filled = [
+            self.initial.is_some(),
+            self.medial.is_some(),
+            self.rime.is_some(),
+        ];
+        let last = filled.iter().rposition(|&f| f);
+        let free = |slot: usize| last.is_none_or(|last| slot > last);
+        let choices =
+            |slot: usize, own: Option<char>, table: &'static [char]| -> Vec<Option<char>> {
+                if free(slot) {
+                    std::iter::once(None)
+                        .chain(table.iter().copied().map(Some))
+                        .collect()
+                } else {
+                    vec![own]
+                }
+            };
+        let initials = choices(0, self.initial, &INITIALS);
+        let medials = choices(1, self.medial, &MEDIALS);
+        let rimes = choices(2, self.rime, &RIMES);
+        initials.iter().any(|&initial| {
+            medials.iter().any(|&medial| {
+                rimes.iter().any(|&rime| {
+                    TONES.iter().any(|&tone| {
+                        let syllable = Self {
+                            initial,
+                            medial,
+                            rime,
+                            tone: Some(tone),
+                        };
+                        syllable.code().is_some_and(&known)
+                    })
+                })
+            })
+        })
     }
 
     /// Removes the most recently filled slot (tone → rime → medial → initial).
@@ -275,6 +337,43 @@ mod tests {
     #[test]
     fn same_slot_replaces() {
         assert_eq!(syllable("1q").to_string(), "ㄆ");
+    }
+
+    #[test]
+    fn extended_follows_typing_order() {
+        let next = |keys: &str, key: char| {
+            syllable(keys)
+                .extended(standard_layout(key).unwrap())
+                .map(|s| s.to_string())
+        };
+        assert_eq!(next("", 's'), Some("ㄋ".into()));
+        assert_eq!(next("s", 'u'), Some("ㄋㄧ".into()));
+        assert_eq!(next("u", 'p'), Some("ㄧㄣ".into()));
+        assert_eq!(next("5", 'k'), Some("ㄓㄜ".into()));
+        assert_eq!(next("1", 'q'), None);
+        assert_eq!(next("u", 's'), None);
+        assert_eq!(next("8", 'u'), None);
+        assert_eq!(next("5k", 'd'), None);
+        assert_eq!(next("5k", 'o'), None);
+        assert_eq!(next("5", '4'), None);
+        assert_eq!(next("5k4", 'o'), None);
+    }
+
+    #[test]
+    fn completable_checks_the_free_slots() {
+        let known = ["ㄓㄜˋ", "ㄧㄣ"].map(|s| s.parse::<Syllable>().unwrap().code().unwrap());
+        let known = |code| known.contains(&code);
+        assert!(syllable("5").completable(known));
+        assert!(syllable("5k").completable(known));
+        assert!(syllable("u").completable(known));
+        assert!(syllable("up").completable(known));
+        assert!(syllable("5k4").completable(known));
+        assert!(!syllable("5k3").completable(known));
+        assert!(!syllable("5j").completable(known));
+        assert!(!syllable("su").completable(known));
+        assert!(!syllable("k").completable(known));
+        assert!(Syllable::default().completable(known));
+        assert!(!Syllable::default().completable(|_| false));
     }
 
     #[test]

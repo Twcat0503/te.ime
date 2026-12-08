@@ -32,7 +32,6 @@ const CASES: &[Case] = &[
     Case { keys: "su3cl3{enter}", document: "ㄋㄧˇㄏㄠˇ", preedit: "" },
     Case { keys: "5j/ ", document: "", preedit: "ㄓㄨㄥ" },
     Case { keys: "5j/ {enter}", document: "ㄓㄨㄥ", preedit: "" },
-    Case { keys: "1q8 ", document: "", preedit: "ㄆㄚ" },
     Case { keys: "su3cl{bs}{bs}", document: "", preedit: "ㄋㄧˇ" },
     Case { keys: "su3{bs}", document: "", preedit: "" },
     Case { keys: "su{esc}", document: "", preedit: "" },
@@ -41,6 +40,34 @@ const CASES: &[Case] = &[
     Case { keys: "{enter}", document: "\n", preedit: "" },
     Case { keys: " ", document: " ", preedit: "" },
     Case { keys: "3", document: "3", preedit: "" },
+    // Keys must follow the slot order (initial, medial, rime); the first key that cannot makes
+    // them English until Space (docs/adr/0017-smart-english-detection.md). Without a
+    // dictionary any reading in that order converts
+    Case { keys: "1q", document: "", preedit: "1q" },
+    Case { keys: "1q8 ", document: "1q8 ", preedit: "" },
+    Case { keys: "1q{bs}8 ", document: "", preedit: "ㄅㄚ" },
+    Case { keys: "hello", document: "", preedit: "hello" },
+    Case { keys: "hello{enter}", document: "hello", preedit: "" },
+    Case { keys: "hello world ", document: "hello world ", preedit: "" },
+    Case { keys: "abc3 ", document: "abc3 ", preedit: "" },
+    Case { keys: "don't ", document: "don't ", preedit: "" },
+    Case { keys: "e.g. ", document: "e.g. ", preedit: "" },
+    Case { keys: "ok su3", document: "ok ", preedit: "ㄋㄧˇ" },
+    Case { keys: "{caps}hello ", document: "HELLO ", preedit: "" },
+    // Next to Chinese, English and its space stay in the composition
+    Case { keys: "su3ok", document: "", preedit: "ㄋㄧˇok" },
+    Case { keys: "su3ok cl3", document: "", preedit: "ㄋㄧˇok ㄏㄠˇ" },
+    Case { keys: "su3ok cl3{enter}", document: "ㄋㄧˇok ㄏㄠˇ", preedit: "" },
+    // Shift+letter makes the keys it joins English; after one the application received, the
+    // keys continue the word until a key that is not a character
+    Case { keys: "su{S-A} ", document: "suA ", preedit: "" },
+    Case { keys: "su3{S-A}b ", document: "", preedit: "ㄋㄧˇAb " },
+    Case { keys: "su{S-A}{bs}3", document: "", preedit: "ㄋㄧˇ" },
+    Case { keys: "{S-H}i ", document: "Hi ", preedit: "" },
+    Case { keys: "{S-H}i su3", document: "Hi ", preedit: "ㄋㄧˇ" },
+    Case { keys: "{S-H}i{enter}su3", document: "Hi
+", preedit: "ㄋㄧˇ" },
+    Case { keys: "{S-H}{shift}{shift}su3", document: "H", preedit: "ㄋㄧˇ" },
     // Shortcuts go to the application; the composition stays
     Case { keys: "su{C-c}", document: "", preedit: "su" },
     Case { keys: "su3{C-c}", document: "", preedit: "ㄋㄧˇ" },
@@ -134,9 +161,18 @@ const DICTIONARY_CASES: &[Case] = &[
     Case { keys: "gj bj", document: "", preedit: "書bj" },
     // Backspace removes the last syllable and the rest is converted again
     Case { keys: "gj bj4{bs}", document: "", preedit: "書" },
-    // A reading the dictionary does not know stays Zhuyin
-    Case { keys: "5j/ ", document: "", preedit: "ㄓㄨㄥ" },
-    Case { keys: "su35j/ ", document: "", preedit: "你ㄓㄨㄥ" },
+    // Keys that cannot become a reading the dictionary knows are English
+    // (docs/adr/0017-smart-english-detection.md)
+    Case { keys: "5j/ ", document: "5j/ ", preedit: "" },
+    Case { keys: "su35j/ ", document: "", preedit: "你5j/ " },
+    Case { keys: "5k6 ", document: "5k6 ", preedit: "" },
+    Case { keys: "5k6{bs}4", document: "", preedit: "這" },
+    Case { keys: "su3hello cl3{enter}", document: "你hello 好", preedit: "" },
+    // A reading that is also an English word or a number is Zhuyin
+    Case { keys: "up ", document: "", preedit: "音" },
+    Case { keys: "co ", document: "", preedit: "黑" },
+    Case { keys: "t ", document: "", preedit: "吃" },
+    Case { keys: "284", document: "", preedit: "大" },
     // English splits the conversion
     Case { keys: "gj {shift}ok{shift}bj4", document: "", preedit: "書ok入" },
     // Committing before a key the application receives, and focus leaving, commit the
@@ -232,12 +268,14 @@ const CANDIDATE_CASES: &[CandidateCase] = &[
     CandidateCase { keys: "w8 ap{left}", document: "", preedit: "他ap", cursor: 3, candidates: "" },
     CandidateCase { keys: "w8 ap{down}", document: "", preedit: "他ap", cursor: 3, candidates: "" },
     // English characters are cursor stops too; before English, ↓ lists the words ending at the
-    // cursor; Zhuyin the dictionary does not know has no candidates
+    // cursor
     CandidateCase { keys: "gj {shift}ok{left}{left}{shift}bj4", document: "", preedit: "輸入ok", cursor: 2, candidates: "" },
     CandidateCase { keys: "gj {shift}ok{left}{left}{down}", document: "", preedit: "書ok", cursor: 1, candidates: "[書] 輸" },
     CandidateCase { keys: "su{shift}ok{down}", document: "", preedit: "suok", cursor: 4, candidates: "" },
-    CandidateCase { keys: "su35j/ {left}", document: "", preedit: "你ㄓㄨㄥ", cursor: 1, candidates: "" },
-    CandidateCase { keys: "su35j/ {down}", document: "", preedit: "你ㄓㄨㄥ", cursor: 4, candidates: "" },
+    // English still being typed gives way to ←→↓, unlike an unfinished reading
+    CandidateCase { keys: "su3ok{left}", document: "", preedit: "你ok", cursor: 2, candidates: "" },
+    CandidateCase { keys: "su3ok{down}", document: "", preedit: "你ok", cursor: 3, candidates: "" },
+    CandidateCase { keys: "su3ok{left}{left}{left}{down}", document: "", preedit: "你ok", cursor: 0, candidates: "[你]" },
     // Nine to a page: Space turns the page and wraps around; the highlight crosses pages
     CandidateCase { keys: "u4{down}", document: "", preedit: "意", cursor: 1, candidates: "[意] 億 義 易 藝 議 異 益 亦" },
     CandidateCase { keys: "u4{down} ", document: "", preedit: "意", cursor: 1, candidates: "[役] 譯" },
@@ -254,7 +292,13 @@ const CANDIDATE_CASES: &[CandidateCase] = &[
 const READINGS: &[(&str, &str)] = &[
     ("5k", "ㄓㄜ"),
     ("5k4", ""),
-    ("5kd", "ㄎㄜ"),
+    ("5kd", ""),
+    ("1q", ""),
+    ("1q{bs}", "ㄅ"),
+    ("hello{bs}{bs}{bs}{bs}", "ㄘ"),
+    ("su{S-A}", ""),
+    ("su{S-A}{bs}", "ㄋㄧ"),
+    ("su{S-A}b{bs}", ""),
     ("5k{bs}", "ㄓ"),
     ("su{shift}", "ㄋㄧ"),
     ("su{shift}o", ""),

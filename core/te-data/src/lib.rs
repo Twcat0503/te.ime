@@ -86,6 +86,37 @@ mod tests {
         assert_eq!(engine.preedit(), "她");
     }
 
+    /// Smart mode against the full dictionary (docs/adr/0017-smart-english-detection.md):
+    /// English words stop being readings within a few keys, while readings that are also
+    /// short English words stay Zhuyin.
+    #[test]
+    fn smart_mode_tells_english_from_zhuyin() {
+        for (keys, document, preedit) in [
+            ("hello world ", "hello world ", ""),
+            ("don't ", "don't ", ""),
+            ("2024 ", "2024 ", ""),
+            ("su3cl3ok ", "", "你好ok "),
+            ("up ", "", "因"),
+        ] {
+            let mut engine = te_core::Engine::new();
+            engine.set_dictionary(dictionary());
+            let mut typed = String::new();
+            for c in keys.chars() {
+                let key = if c == ' ' { Key::Space } else { Key::Char(c) };
+                let handled = engine.process_key(KeyEvent::press(key));
+                typed.push_str(engine.commit_text().unwrap_or(""));
+                if !handled {
+                    typed.push(c);
+                }
+            }
+            assert_eq!(
+                (typed.as_str(), engine.preedit().as_str()),
+                (document, preedit),
+                "{keys}"
+            );
+        }
+    }
+
     /// The repository's McBopomofo data, end to end: import, build, embed, load, convert.
     #[test]
     fn converts_common_readings() {

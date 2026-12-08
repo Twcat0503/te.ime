@@ -130,13 +130,15 @@ struct Piece {
 ///
 /// Like ASUS Smart Input, keys of an unfinished reading stay in the preedit exactly as
 /// typed (`5k`), because they may still turn out to be English; their Zhuyin reading
-/// (`ㄓㄜ`) is exposed separately for a hint popup. A tone key completes the reading.
+/// (`ㄓㄜ`) is exposed separately for a hint popup. A tone key completes the reading. In
+/// Smart mode the keys must follow the slot order and start a reading the dictionary knows;
+/// the first key that cannot makes them English, until Space
+/// (docs/adr/0017-smart-english-detection.md).
 ///
 /// Completed readings in a row convert to text through the attached [`Dictionary`] and are
 /// shown and committed that way; without one they stay Zhuyin. A cursor moves through the
 /// composition, and ↓ lists candidates for the word at the cursor; a chosen candidate stays
-/// fixed (docs/adr/0014-candidates-and-correction.md). Zhuyin/English detection comes next
-/// (docs/planning/roadmap.md).
+/// fixed (docs/adr/0014-candidates-and-correction.md).
 #[derive(Debug, Clone, Default)]
 pub struct Engine {
     mode: Mode,
@@ -152,6 +154,14 @@ pub struct Engine {
     candidates: Option<CandidateList>,
     keys: String,
     reading: Syllable,
+    /// `keys` are English: one of them cannot continue a reading, or was typed with Shift.
+    english: bool,
+    /// Position in `keys` (in characters) of the first letter typed with Shift; the keys from
+    /// there stay English whatever Backspace removes.
+    shifted_from: Option<usize>,
+    /// The application received a letter typed with Shift; keys after it continue the word
+    /// (`Hi`) until a key that is not a character.
+    english_word: bool,
     commit: Option<String>,
 }
 
@@ -397,6 +407,7 @@ impl Engine {
     pub fn flush(&mut self) -> bool {
         self.commit = None;
         self.pending_shift = None;
+        self.english_word = false;
         if !self.is_composing() {
             return false;
         }
@@ -411,6 +422,7 @@ impl Engine {
     pub fn reset(&mut self) {
         self.commit = None;
         self.pending_shift = None;
+        self.english_word = false;
         self.clear_composition();
     }
 
@@ -470,11 +482,16 @@ impl Engine {
             Mode::Smart => Mode::English,
             Mode::English => Mode::Smart,
         };
+        self.english_word = false;
         log::debug!(target: log_target::ENGINE, "mode={:?}", self.mode);
     }
 
     fn dispatch(&mut self, event: KeyEvent) -> bool {
-        if event.modifiers.has_shortcut_modifier() {
+        let shortcut = event.modifiers.has_shortcut_modifier();
+        if shortcut || !matches!(event.key, Key::Char(_) | Key::Modifier) {
+            self.english_word = false;
+        }
+        if shortcut {
             if self.settings.commit_on_shortcut && event.key != Key::Modifier {
                 self.flush();
             }
@@ -483,27 +500,41 @@ impl Engine {
         if let Some(handled) = self.candidate_key(event) {
             return handled;
         }
+        // English is settled, so unlike an unfinished reading it does not hold the cursor back.
+        if self.english && matches!(event.key, Key::Left | Key::Right | Key::Down) {
+            self.close_reading();
+        }
         let composing = self.is_composing();
         // The cursor and the candidates wait until the unfinished reading is typed or deleted.
         let editable = composing && self.keys.is_empty();
         let caps_lock = event.modifiers.contains(Modifiers::CAPS_LOCK);
-        let english = self.mode == Mode::English
+        let literal = self.mode == Mode::English
             || event.modifiers.contains(Modifiers::KEYPAD)
             || (caps_lock && self.settings.caps_lock_case == CapsLockCase::Lower);
-        match event.key {
-            Key::Char(c) if english || event.modifiers.contains(Modifiers::SHIFT) => {
-                self.input_english(c, event.modifiers)
+        // Keys as shown: Caps Lock shows them in uppercase, as English would commit them.
+        let shown = |c: char| {
+            if caps_lock {
+                c.to_ascii_uppercase()
+            } else {
+                c.to_ascii_lowercase()
             }
-            Key::Char(c) => match layout(c) {
-                Some(symbol) if caps_lock => self.input_symbol(c.to_ascii_uppercase(), symbol),
-                Some(symbol) => self.input_symbol(c.to_ascii_lowercase(), symbol),
-                None => self.commit_and_pass_through(),
-            },
-            Key::Space if english => self.input_latin(' '),
-            Key::Space if self.reading.has_phonetic() => {
-                self.complete_reading(Tone::First);
+        };
+        match event.key {
+            Key::Char(c) if literal => self.input_english(c, event.modifiers),
+            Key::Char(c) if event.modifiers.contains(Modifiers::SHIFT) => {
+                self.input_shifted(c, event.modifiers)
+            }
+            Key::Char(_) if self.english_word && !composing => false,
+            Key::Char(c) if self.english => {
+                self.keys.push(shown(c));
                 true
             }
+            Key::Char(c) => match layout(c) {
+                Some(symbol) => self.input_symbol(shown(c), symbol),
+                None => self.commit_and_pass_through(),
+            },
+            Key::Space if literal => self.input_latin(' '),
+            Key::Space if !self.keys.is_empty() => self.input_space(),
             Key::Enter if composing => {
                 self.flush();
                 true
@@ -654,18 +685,118 @@ impl Engine {
         self.choices.insert(at, choice);
     }
 
-    /// A tone key with no reading to complete is just its character (e.g. a digit).
+    /// A Zhuyin key in Smart mode. A tone key with no reading to complete is just its
+    /// character (e.g. a digit). A key that cannot continue the reading makes the keys English.
     fn input_symbol(&mut self, c: char, symbol: Symbol) -> bool {
         if let Symbol::Tone(tone) = symbol {
             if !self.reading.has_phonetic() {
                 return self.input_latin(c);
             }
-            self.complete_reading(tone);
+            if self.completes(tone) {
+                self.complete_reading(tone);
+                return true;
+            }
+        } else if let Some(reading) = self
+            .reading
+            .extended(symbol)
+            .filter(|reading| self.can_become_known(reading))
+        {
+            self.keys.push(c);
+            self.reading = reading;
             return true;
         }
         self.keys.push(c);
-        self.reading.push(symbol);
+        self.become_english();
         true
+    }
+
+    /// Space completes a first-tone reading. After English it is a space: with no Chinese in
+    /// the composition, everything is committed and the application types the space;
+    /// otherwise the space joins the composition.
+    fn input_space(&mut self) -> bool {
+        if !self.english {
+            if self.completes(Tone::First) {
+                self.complete_reading(Tone::First);
+                return true;
+            }
+            self.become_english();
+        }
+        if !self.units.iter().any(|u| matches!(u, Unit::Syllable(_))) {
+            return self.commit_and_pass_through();
+        }
+        self.close_reading();
+        self.push_latin(" ");
+        true
+    }
+
+    /// Shift+character in Smart mode. A letter is English and so are the keys it joins; with
+    /// nothing composed it goes to the application and the keys after it continue the word.
+    fn input_shifted(&mut self, c: char, modifiers: Modifiers) -> bool {
+        if !c.is_ascii_alphabetic() {
+            self.english_word = false;
+            return self.input_english(c, modifiers);
+        }
+        let caps_lock = modifiers.contains(Modifiers::CAPS_LOCK);
+        // Caps Lock with Shift types lowercase, which the application would not.
+        let letter = if caps_lock { c.to_ascii_lowercase() } else { c };
+        if self.is_composing() {
+            self.shifted_from.get_or_insert(self.keys.chars().count());
+            self.keys.push(letter);
+            self.become_english();
+            return true;
+        }
+        self.english_word = true;
+        if caps_lock {
+            self.commit = Some(letter.to_string());
+            return true;
+        }
+        false
+    }
+
+    fn become_english(&mut self) {
+        self.english = true;
+        self.reading = Syllable::default();
+    }
+
+    /// Whether the reading with `tone` is one to convert: one the dictionary knows, or any
+    /// without a dictionary.
+    fn completes(&self, tone: Tone) -> bool {
+        let Some(dictionary) = &self.dictionary else {
+            return true;
+        };
+        let mut syllable = self.reading.clone();
+        syllable.push(Symbol::Tone(tone));
+        syllable
+            .code()
+            .is_some_and(|code| dictionary.knows_syllable(code))
+    }
+
+    fn can_become_known(&self, reading: &Syllable) -> bool {
+        self.dictionary
+            .as_ref()
+            .is_none_or(|dictionary| reading.completable(|code| dictionary.knows_syllable(code)))
+    }
+
+    /// Reads `keys` again from the start, as after Backspace.
+    fn reparse(&mut self) {
+        self.reading = Syllable::default();
+        self.english = false;
+        if self.shifted_from.is_some() {
+            self.become_english();
+            return;
+        }
+        for c in self.keys.chars() {
+            let next = layout(c)
+                .and_then(|symbol| self.reading.extended(symbol))
+                .filter(|reading| self.can_become_known(reading));
+            match next {
+                Some(reading) => self.reading = reading,
+                None => {
+                    self.become_english();
+                    return;
+                }
+            }
+        }
     }
 
     /// Letters typed with Caps Lock on follow the [`CapsLockCase`] setting. A lowercase letter
@@ -710,6 +841,8 @@ impl Engine {
         let syllable = std::mem::take(&mut self.reading);
         self.insert(Unit::Syllable(syllable));
         self.keys.clear();
+        self.english = false;
+        self.shifted_from = None;
     }
 
     /// Inserts at the cursor. A chosen word the unit lands inside is no longer fixed.
@@ -742,18 +875,25 @@ impl Engine {
         self.cursor = at;
     }
 
-    /// An unfinished reading interrupted by English stays as the keys that were typed.
+    /// Unfinished keys interrupted by English, or English that is settled, stay as the keys
+    /// that were typed.
     fn close_reading(&mut self) {
         if !self.keys.is_empty() {
             let keys = std::mem::take(&mut self.keys);
-            self.reading = Syllable::default();
             self.push_latin(&keys);
         }
+        self.reading = Syllable::default();
+        self.english = false;
+        self.shifted_from = None;
     }
 
     fn backspace(&mut self) {
         if self.keys.pop().is_some() {
-            self.reading = replay(&self.keys);
+            let left = self.keys.chars().count();
+            if self.shifted_from.is_some_and(|from| from >= left) {
+                self.shifted_from = None;
+            }
+            self.reparse();
             return;
         }
         self.delete_before_cursor();
@@ -767,6 +907,8 @@ impl Engine {
     fn clear_composition(&mut self) {
         self.reading = Syllable::default();
         self.keys.clear();
+        self.english = false;
+        self.shifted_from = None;
         self.units.clear();
         self.cursor = 0;
         self.choices.clear();
@@ -779,14 +921,6 @@ impl Engine {
 /// gets here: it is English.
 fn layout(c: char) -> Option<Symbol> {
     zhuyin::standard_layout(c.to_ascii_lowercase())
-}
-
-fn replay(keys: &str) -> Syllable {
-    let mut syllable = Syllable::default();
-    for symbol in keys.chars().filter_map(layout) {
-        syllable.push(symbol);
-    }
-    syllable
 }
 
 #[cfg(test)]

@@ -18,6 +18,8 @@ const ENTRY_LEN: usize = 12;
 /// How far below the rarest word a syllable the dictionary does not know scores, in natural
 /// log units, so a conversion always exists but never prefers an unknown syllable.
 const UNKNOWN_PENALTY: f64 = 20.0;
+/// One bit per syllable code; codes fit in 14 bits.
+const SYLLABLE_WORDS: usize = (1 << 14) / 64;
 
 #[derive(Debug)]
 pub enum DictError {
@@ -118,6 +120,8 @@ pub struct Dictionary {
     text: usize,
     total: u64,
     max_syllables: usize,
+    /// Syllable codes that appear in any reading.
+    known: Box<[u64; SYLLABLE_WORDS]>,
 }
 
 impl fmt::Debug for Dictionary {
@@ -161,6 +165,14 @@ impl Dictionary {
     /// Syllables in the longest reading; no word spans more.
     pub fn max_syllables(&self) -> usize {
         self.max_syllables
+    }
+
+    /// Whether any reading contains the syllable `code`.
+    pub fn knows_syllable(&self, code: u16) -> bool {
+        let code = usize::from(code);
+        self.known
+            .get(code / 64)
+            .is_some_and(|word| word & (1 << (code % 64)) != 0)
     }
 
     /// Entries of exactly this reading, most frequent first.
@@ -282,8 +294,11 @@ impl Dictionary {
             text,
             total,
             max_syllables: 0,
+            known: Box::new([0; SYLLABLE_WORDS]),
         };
-        dictionary.max_syllables = validate(&data, &dictionary, pool, syllable_count)?;
+        let (max_syllables, known) = validate(&data, &dictionary, pool, syllable_count)?;
+        dictionary.max_syllables = max_syllables;
+        dictionary.known = known;
         dictionary.data = data;
         Ok(dictionary)
     }
@@ -310,13 +325,13 @@ fn read_entry(data: &[u8], pos: usize) -> Option<EntryRecord> {
 }
 
 /// Checks every record of `layout` (whose `data` is not attached yet) against `data`; returns
-/// the length of the longest reading.
+/// the length of the longest reading and the syllables the readings use.
 fn validate(
     data: &[u8],
     layout: &Dictionary,
     pool: &str,
     syllable_count: usize,
-) -> Result<usize, DictError> {
+) -> Result<(usize, Box<[u64; SYLLABLE_WORDS]>), DictError> {
     let invalid = DictError::Invalid;
     let syllable = |i: usize| u16_at(data, offset(layout.syllables, i, 2)?);
     // Slice order: element by element, then by length.
@@ -333,6 +348,7 @@ fn validate(
     let mut next_entry = 0;
     let mut max_syllables = 0;
     let mut total: u64 = 0;
+    let mut known = Box::new([0; SYLLABLE_WORDS]);
     for i in 0..layout.key_count {
         let key = offset(layout.keys, i, KEY_LEN)
             .and_then(|pos| read_key(data, pos))
@@ -348,6 +364,10 @@ fn validate(
             let code = syllable(key.syllable + n).ok_or(invalid("truncated syllable pool"))?;
             if Syllable::from_code(code).is_none() {
                 return Err(invalid("invalid syllable code"));
+            }
+            let code = usize::from(code);
+            if let Some(word) = known.get_mut(code / 64) {
+                *word |= 1 << (code % 64);
             }
         }
         if let Some(previous) = &previous
@@ -394,7 +414,7 @@ fn validate(
     if total != layout.total {
         return Err(invalid("total count does not match the entries"));
     }
-    Ok(max_syllables)
+    Ok((max_syllables, known))
 }
 
 /// Collects entries from source text and writes the binary dictionary. The output depends
@@ -555,6 +575,18 @@ mod tests {
         assert!(words(&dict, "ㄍㄜ").is_empty());
         assert!(words(&dict, "ㄓㄜˋ ㄍㄜ˙ ㄍㄜ˙").is_empty());
         assert_eq!(dict.lookup(&[]).count(), 0);
+    }
+
+    #[test]
+    fn knows_the_syllables_of_every_reading() {
+        let dict = Dictionary::from_bytes(build(SOURCE)).unwrap();
+        for reading in ["ㄓㄜˋ", "ㄓㄜˇ", "ㄍㄜ˙"] {
+            assert!(dict.knows_syllable(codes(reading)[0]), "{reading}");
+        }
+        for reading in ["ㄍㄜ", "ㄓㄜ", "ㄕㄨ"] {
+            assert!(!dict.knows_syllable(codes(reading)[0]), "{reading}");
+        }
+        assert!(!dict.knows_syllable(u16::MAX));
     }
 
     #[test]
