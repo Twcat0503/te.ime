@@ -154,9 +154,11 @@
 | `docs/adr/0014-candidates-and-correction.md` | ADR-0014（提議中）：組字游標、候選針對的字、候選清單的按鍵、固定選字、核心 API |
 | `docs/adr/0015-conversion-evaluation-and-latency.md` | ADR-0015（提議中）：轉換評測集、每鍵延遲的量法與 P99 < 5 ms 目標、不用 criterion、基準數字與錯誤類型 |
 | `docs/adr/0016-beta-release-packaging.md` | ADR-0016（提議中）：Beta 發佈的安裝檔格式、版本號來源、release workflow、未簽章與只由 CI 建置的理由 |
+| `docs/adr/0017-smart-english-detection.md` | ADR-0017（已接受）：智慧注音／英文判斷的讀音前綴規則、英文段、智慧模式取消同格取代、碰撞時取注音、只有英文的組字在 Space 時送出 |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |
 | `docs/research/` | 研究報告（索引在 `docs/research/README.md`） |
 | `docs/research/11-dictionary-sources.md` | 研究 11：M2 詞庫來源查證（字音、詞表、詞頻語料的授權與推薦） |
 | `docs/research/12-advanced-features-reference.md` | 研究 12：簡繁輸出、emoji、聯想詞、使用者詞庫、候選窗字型與 DPI、自動更新、當機處理在現有輸入法的做法 |
+| `docs/research/13-english-wordlist-and-detection.md` | 研究 13：英文詞表 SCOWLv2 的授權與可用形式，英文字與數字在智慧模式的按鍵碰撞分析 |

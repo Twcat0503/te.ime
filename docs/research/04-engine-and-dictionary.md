@@ -76,6 +76,8 @@
 
 > 補註（2026-12-06）：[研究 11](11-dictionary-sources.md) 對本表三列的更新如下。（1）libchewing-data 列：`dict/chewing/tsi.csv` 檔頭有 `dc:license` 寫 LGPL-2.1-or-later，repo 根目錄仍沒有 LICENSE 檔、已封存；授權不再是「未確認」，但仍不可用。（2）McBopomofo 資料檔列：repo 根目錄只有一份 MIT 的 `LICENSE.txt`，資料實際在 `Source/Data/`、沒有另外的授權聲明，授權本身是 MIT；剩下的是詞頻語料與部分詞表的來源風險。（3）OpenCC 列：`data/dictionary/TWPhrases.txt` 檔頭寫 `License: Apache-2.0`，字典授權不再是「未明」；但它是用語轉換對照，沒有注音與詞頻。表格原文不改，決定見 [ADR-0010](../adr/0010-m2-dictionary-sources.md)。
 
+> 補註（2026-12-08）：SCOWL 列的 Copyright 檔已由[研究 13](13-english-wordlist-and-detection.md) 讀完：主聲明是 HPND 類的許可，美式、size 80 以下的詞表只適用主聲明；Hunspell 的 `.aff` 另為 BSD 授權；COCA 資料在作者的 NDA 範圍內使用。是否採用由維護者在 [data-sources](../data-sources.md) 核准。
+
 ---
 
 ## 三、共用核心架構建議
