@@ -83,8 +83,10 @@
   - [ ] 實機打字：IBus、Fcitx5、macOS
   - [x] 中英混打評測集（英文句子、中英夾雜、數字與年份），併入 ADR-0015 的評測（2026-12-08，`eval/mixed.tsv`）
   - [x] 中文後按 Space 被吃掉（[ISSUE-0013](docs/issues/0013-space-after-chinese.md)）：維護者選選項 1（[ADR-0018](docs/adr/0018-space-after-chinese.md)），golden 測試、核心、評測門檻（2026-12-08）
-  - [ ] 實機打字：中文後的 Space（Windows 記事本，ISSUE-0010 的「中英混打」）
-  - [ ] 英文或數字後面沒有空白就接注音時切開（`iPhone拍照`、`2026年`；ADR-0017 第二版，需要英文詞表）
+  - [x] 實機打字：中文後的 Space（Windows 記事本，ISSUE-0010 的「中英混打」，2026-12-08）
+  - [ ] 英文或數字後面沒有空白就接注音時切開（`iPhone拍照`、`2026年`；[ADR-0019](docs/adr/0019-split-english-before-zhuyin.md)，[研究 14](docs/research/14-english-zhuyin-split.md)）：golden 測試、嵌入詞表、改核心、評測集加上沒有空白的句子與容易誤切的字
+  - [x] 維護者決定：ADR-0019 決策 7 採 V7、決策 8 等華碩實測（2026-12-08）
+  - [ ] 單一字母加 Space 是英文還是注音符號（ADR-0019 決策 8）：華碩實測後決定
 - [ ] 下一字建議（灰框，→／Tab 接受）、自動完成（M3）
 - [ ] 聯想詞：送出後列出以該字開頭的詞，從內建詞庫推導（不需新資料來源）、預設關閉，與下一字建議一起設計（M3；[研究 12](docs/research/12-advanced-features-reference.md)）
 - [ ] 使用者詞庫、符號選單、全形標點（Mac 依 Apple 內建注音）、設定介面（M4）
