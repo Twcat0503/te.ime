@@ -41,8 +41,13 @@ fn accuracy_does_not_regress() {
 
 /// Per category of `eval/mixed.tsv`: sentences typed exactly as meant at least, character
 /// edits at most. Raise them when detection improves, and record the numbers in ADR-0015.
-const MIXED_AT_LEAST: &[(&str, usize, usize)] =
-    &[("english", 24, 9), ("mixed", 23, 5), ("number", 12, 10)];
+/// `number` lost `3:30`: Shift+; is the Chinese colon in Smart mode (ADR-0020).
+const MIXED_AT_LEAST: &[(&str, usize, usize)] = &[
+    ("english", 24, 9),
+    ("mixed", 23, 5),
+    ("number", 11, 11),
+    ("punctuation", 14, 0),
+];
 
 fn mixed_samples() -> Vec<eval::MixedSample> {
     eval::parse_mixed(include_str!("../eval/mixed.tsv")).expect("the mixed set parses")

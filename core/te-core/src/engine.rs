@@ -151,6 +151,9 @@ struct Piece {
 /// shown and committed that way; without one they stay Zhuyin. A cursor moves through the
 /// composition, and ↓ lists candidates for the word at the cursor; a chosen candidate stays
 /// fixed (docs/adr/0014-candidates-and-correction.md).
+///
+/// In Smart mode Shift+symbols and the symbol keys outside the layout type Chinese
+/// punctuation (docs/adr/0020-chinese-punctuation.md).
 #[derive(Debug, Clone, Default)]
 pub struct Engine {
     mode: Mode,
@@ -566,9 +569,16 @@ impl Engine {
                 self.keys.push(shown(c));
                 true
             }
-            Key::Char(c) => match layout(c) {
-                Some(symbol) => self.input_symbol(shown(c), symbol),
-                None => self.commit_and_pass_through(),
+            Key::Char(c) => match (layout(c), zhuyin::standard_punctuation(c)) {
+                (Some(symbol), _) => self.input_symbol(shown(c), symbol),
+                // After unfinished keys it belongs to a word (`i'm`), not to Chinese text.
+                (None, Some(_)) if !self.keys.is_empty() => {
+                    self.keys.push(c);
+                    self.become_english();
+                    true
+                }
+                (None, Some(punctuation)) => self.input_punctuation(punctuation),
+                (None, None) => self.commit_and_pass_through(),
             },
             Key::Space if literal => self.input_latin(' '),
             Key::Space if composing => self.input_space(),
@@ -775,7 +785,12 @@ impl Engine {
 
     /// Shift+character in Smart mode. A letter is English and so are the keys it joins; with
     /// nothing composed it goes to the application and the keys after it continue the word.
+    /// A symbol is Chinese punctuation even after English: there Shift+, would be `<`, which
+    /// Chinese text after `OK` never wants (docs/adr/0020-chinese-punctuation.md).
     fn input_shifted(&mut self, c: char, modifiers: Modifiers) -> bool {
+        if let Some(punctuation) = zhuyin::standard_punctuation(c) {
+            return self.input_punctuation(punctuation);
+        }
         if !c.is_ascii_alphabetic() {
             self.english_word = false;
             return self.input_english(c, modifiers);
@@ -795,6 +810,20 @@ impl Engine {
             return true;
         }
         false
+    }
+
+    /// Punctuation joins an open composition at the cursor, after the unfinished keys as typed,
+    /// and splits the conversion like a space; with nothing composed it is committed, since
+    /// there is nothing to convert.
+    fn input_punctuation(&mut self, c: char) -> bool {
+        self.english_word = false;
+        if self.is_composing() {
+            self.close_reading();
+            self.insert(Unit::Char(c));
+        } else {
+            self.commit = Some(c.to_string());
+        }
+        true
     }
 
     fn become_english(&mut self) {
@@ -1082,7 +1111,7 @@ mod tests {
     fn flush_does_not_repeat_previous_commit() {
         let mut engine = Engine::new();
         press(&mut engine, "su3");
-        assert!(!engine.process_key(KeyEvent::press(Key::Char('['))));
+        assert!(!engine.process_key(KeyEvent::press(Key::Char('='))));
         assert_eq!(engine.commit_text(), Some("ㄋㄧˇ"));
         assert!(!engine.flush());
         assert_eq!(engine.commit_text(), None);
@@ -1103,7 +1132,7 @@ mod tests {
         engine.set_mode(Mode::Smart);
         press(&mut engine, "su3");
         // Not consumed, but the composition has to be committed before the app gets the key.
-        assert!(engine.wants_key(KeyEvent::press(Key::Char('['))));
+        assert!(engine.wants_key(KeyEvent::press(Key::Char('='))));
         assert_eq!(engine.preedit(), "ㄋㄧˇ");
         assert_eq!(engine.commit_text(), None);
     }

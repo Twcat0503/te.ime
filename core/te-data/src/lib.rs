@@ -140,24 +140,39 @@ mod tests {
             ("jpg ", "jpg ", ""),
             ("win10 ", "win10 ", ""),
         ] {
-            let mut engine = te_core::Engine::new();
-            engine.set_dictionary(dictionary());
-            engine.set_word_list(word_list());
-            let mut typed = String::new();
-            for c in keys.chars() {
-                let key = if c == ' ' { Key::Space } else { Key::Char(c) };
-                let handled = engine.process_key(KeyEvent::press(key));
-                typed.push_str(engine.commit_text().unwrap_or(""));
-                if !handled {
-                    typed.push(c);
-                }
-            }
-            assert_eq!(
-                (typed.as_str(), engine.preedit().as_str()),
-                (document, preedit),
-                "{keys}"
-            );
+            assert_eq!(typed(keys), (document.into(), preedit.into()), "{keys}");
         }
+    }
+
+    /// Chinese punctuation without Shift (docs/adr/0020-chinese-punctuation.md): `'` after a
+    /// reading still without its tone is English (`i` is ㄛ in the full dictionary).
+    #[test]
+    fn smart_mode_types_chinese_punctuation() {
+        for (keys, document, preedit) in [
+            ("i'm ", "i'm ", ""),
+            ("su3cl3'", "", "你好、"),
+            ("[su3cl3]", "「", "你好」"),
+        ] {
+            assert_eq!(typed(keys), (document.into(), preedit.into()), "{keys}");
+        }
+    }
+
+    /// Plain keys typed into an engine with the built-in data: (committed text plus the keys
+    /// the application received, preedit).
+    fn typed(keys: &str) -> (String, String) {
+        let mut engine = te_core::Engine::new();
+        engine.set_dictionary(dictionary());
+        engine.set_word_list(word_list());
+        let mut document = String::new();
+        for c in keys.chars() {
+            let key = if c == ' ' { Key::Space } else { Key::Char(c) };
+            let handled = engine.process_key(KeyEvent::press(key));
+            document.push_str(engine.commit_text().unwrap_or(""));
+            if !handled {
+                document.push(c);
+            }
+        }
+        (document, engine.preedit())
     }
 
     /// The repository's McBopomofo data, end to end: import, build, embed, load, convert.

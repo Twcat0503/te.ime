@@ -4,7 +4,8 @@
 //! `{enter}` `{bs}` `{esc}` `{tab}` `{left}` `{right}` `{up}` `{down}` are named keys; `{shift}` / `{rshift}` tap the left /
 //! right Shift on its own, `{shift:N}` holds it for N ms first; `{shift-down}` /
 //! `{shift-up}` press and release left Shift separately; `{S-x}` types `x` while holding left
-//! Shift; `{C-x}` presses `x` with Control held, `{ctrl}` presses and releases Control on
+//! Shift, as a US layout reports it (`{S-<}` is Shift+comma, `{S-}}` Shift+]); `{C-x}` presses
+//! `x` with Control held, `{ctrl}` presses and releases Control on
 //! its own; `{K-x}` presses `x` on the numeric keypad;
 //! `{caps}` toggles Caps Lock for the keys after it; `{blur}` is focus leaving the text field
 //! (another window, an input method switch, a mouse click), where the frontend ends the
@@ -37,7 +38,7 @@ const CASES: &[Case] = &[
     Case { keys: "su3cl{bs}{bs}", document: "", preedit: "ㄋㄧˇ" },
     Case { keys: "su3{bs}", document: "", preedit: "" },
     Case { keys: "su{esc}", document: "", preedit: "" },
-    Case { keys: "su3[", document: "ㄋㄧˇ[", preedit: "" },
+    Case { keys: "su3=", document: "ㄋㄧˇ=", preedit: "" },
     Case { keys: "su33", document: "", preedit: "ㄋㄧˇ3" },
     Case { keys: "{enter}", document: "\n", preedit: "" },
     Case { keys: " ", document: " ", preedit: "" },
@@ -151,6 +152,8 @@ const LOWERCASE_CAPS_LOCK_CASES: &[Case] = &[
     Case { keys: "{caps}{S-A}b", document: "Ab", preedit: "" },
     Case { keys: "su3{caps}{S-A}b", document: "", preedit: "ㄋㄧˇAb" },
     Case { keys: "{caps}{shift}{caps}su3", document: "su3", preedit: "" },
+    // Plain English: symbols are not Chinese punctuation (docs/adr/0020-chinese-punctuation.md)
+    Case { keys: "{caps}{S-<}[", document: "<[", preedit: "" },
 ];
 
 /// With a dictionary, completed readings show and commit as the best conversion
@@ -189,8 +192,55 @@ const DICTIONARY_CASES: &[Case] = &[
     Case { keys: "gj {shift}ok{shift}bj4", document: "", preedit: "書ok入" },
     // Committing before a key the application receives, and focus leaving, commit the
     // conversion
-    Case { keys: "su3[", document: "你[", preedit: "" },
+    Case { keys: "su3=", document: "你=", preedit: "" },
     Case { keys: "gj bj4{blur}", document: "輸入", preedit: "" },
+];
+
+/// Chinese punctuation in Smart mode (docs/adr/0020-chinese-punctuation.md), with
+/// `tests/fixtures/mini-dict.tsv`.
+#[rustfmt::skip]
+const PUNCTUATION_CASES: &[Case] = &[
+    // Shift+symbols in the table type Chinese punctuation; with nothing composed it is committed
+    Case { keys: "{S-<}{S->}", document: "，。", preedit: "" },
+    Case { keys: "{S-:}{S-\"}{S-?}{S-!}", document: "：；？！", preedit: "" },
+    Case { keys: "{S-{}{S-}}{S-(}{S-)}{S-~}", document: "『』（）～", preedit: "" },
+    // ... and so do ' [ ] without Shift
+    Case { keys: "'[]", document: "、「」", preedit: "" },
+    // In a composition the punctuation goes in at the cursor and splits the conversion
+    Case { keys: "su3cl3{S-<}", document: "", preedit: "你好，" },
+    Case { keys: "su3{S-<}cl3{S->}{enter}", document: "你，好。", preedit: "" },
+    Case { keys: "su3[cl3]{enter}", document: "你「好」", preedit: "" },
+    Case { keys: "su3'cl3", document: "", preedit: "你、好" },
+    Case { keys: "gj {S-<}bj4", document: "", preedit: "書，入" },
+    Case { keys: "su3cl3{left}{S-<}", document: "", preedit: "你，好" },
+    Case { keys: "su3{S-<}{bs}", document: "", preedit: "你" },
+    Case { keys: "su3{S-<} ", document: "", preedit: "你， " },
+    // After English or unfinished keys, Shift+symbols are still punctuation; the keys stay as
+    // typed
+    Case { keys: "ok{S-<}", document: "", preedit: "ok，" },
+    Case { keys: "ok{S-<}su3{enter}", document: "ok，你", preedit: "" },
+    Case { keys: "su3ok{S-?}", document: "", preedit: "你ok？" },
+    Case { keys: "su{S-<}", document: "", preedit: "su，" },
+    Case { keys: "{S-H}i{S-!}", document: "Hi！", preedit: "" },
+    // With no Chinese composed, Space still commits everything
+    Case { keys: "ok{S-<} ", document: "ok， ", preedit: "" },
+    // Without Shift, ' [ ] after unfinished keys (English, or a reading without its tone) are
+    // part of an English word; after a word the application received they stay with it
+    Case { keys: "don't ", document: "don't ", preedit: "" },
+    Case { keys: "su'", document: "", preedit: "su'" },
+    Case { keys: "a[0] ", document: "a[0] ", preedit: "" },
+    Case { keys: "{S-I}'m ", document: "I'm ", preedit: "" },
+    // Keys not in the table are unchanged, Control+symbol included
+    Case { keys: "{S-@}`", document: "@`", preedit: "" },
+    Case { keys: "su3{S-@}", document: "", preedit: "你@" },
+    Case { keys: "su3{C-,}", document: "", preedit: "你" },
+    // English mode types the key itself
+    Case { keys: "{shift}{S-<}[", document: "<[", preedit: "" },
+    Case { keys: "su3{shift}{S-<}[", document: "", preedit: "你<[" },
+    // An open candidate list closes and the key is then handled as usual
+    Case { keys: "w8 {down}{S-<}", document: "", preedit: "他，" },
+    // Caps Lock only uppercases letters
+    Case { keys: "{caps}{S-<}", document: "，", preedit: "" },
 ];
 
 /// Windows text services: applications such as Notepad end a composition themselves on a
@@ -403,8 +453,18 @@ fn parse(keys: &str) -> Vec<Step> {
         }
         let token: String = chars.by_ref().take_while(|&c| c != '}').collect();
         let (token, hold) = match token.split_once(':') {
-            Some((name, ms)) => (name, ms.parse().expect("hold must be in ms")),
-            None => (token.as_str(), KEY_INTERVAL_MS),
+            Some((name @ ("shift" | "rshift"), ms)) => {
+                (name, ms.parse().expect("hold must be in ms"))
+            }
+            _ => (token.as_str(), KEY_INTERVAL_MS),
+        };
+        // `}` ends the token, so `{S-}}` leaves the key itself to be read.
+        let mut key_after = |prefix: &str| {
+            token[prefix.len()..]
+                .chars()
+                .next()
+                .or_else(|| chars.next())
+                .unwrap_or_else(|| panic!("{prefix} needs a key"))
         };
         match token {
             "enter" => timeline.push(KeyEvent::press(Key::Enter).with_modifiers(lock)),
@@ -442,19 +502,19 @@ fn parse(keys: &str) -> Vec<Step> {
             "shift-up" => timeline.push(shift(ShiftSide::Left, true, lock)),
             "blur" => timeline.steps.push(Step::Blur),
             t if t.starts_with("S-") => {
-                let ch = t[2..].chars().next().expect("S- needs a key");
+                let ch = key_after("S-");
                 timeline.push(shift(ShiftSide::Left, false, lock));
                 timeline
                     .push(KeyEvent::press(Key::Char(ch)).with_modifiers(Modifiers::SHIFT | lock));
                 timeline.push(shift(ShiftSide::Left, true, lock));
             }
             t if t.starts_with("K-") => {
-                let ch = t[2..].chars().next().expect("K- needs a key");
+                let ch = key_after("K-");
                 timeline
                     .push(KeyEvent::press(Key::Char(ch)).with_modifiers(Modifiers::KEYPAD | lock));
             }
             t if t.starts_with("C-") => {
-                let ch = t[2..].chars().next().expect("C- needs a key");
+                let ch = key_after("C-");
                 timeline
                     .push(KeyEvent::press(Key::Char(ch)).with_modifiers(Modifiers::CONTROL | lock));
             }
@@ -555,6 +615,11 @@ fn golden_dictionary_conversion() {
     check(DICTIONARY_CASES, dictionary_engine);
 }
 
+#[test]
+fn golden_punctuation() {
+    check(PUNCTUATION_CASES, dictionary_engine);
+}
+
 fn commit_on_shortcut_engine() -> Engine {
     let mut engine = dictionary_engine();
     engine.set_commit_on_shortcut(true);
@@ -652,6 +717,7 @@ fn focus_out_commits_what_is_shown() {
     check_focus_out(CASES, Engine::new);
     check_focus_out(LOWERCASE_CAPS_LOCK_CASES, lowercase_caps_lock_engine);
     check_focus_out(DICTIONARY_CASES, dictionary_engine);
+    check_focus_out(PUNCTUATION_CASES, dictionary_engine);
     check_focus_out(COMMIT_ON_SHORTCUT_CASES, commit_on_shortcut_engine);
     check_focus_out(WORD_LIST_CASES, word_list_engine);
     let candidate_cases: Vec<Case> = CANDIDATE_CASES

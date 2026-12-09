@@ -42,7 +42,8 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
 | 組字中的快捷鍵 | Ctrl+C 等先照原樣送出組字，再交給 app；單按 Ctrl 不送出（ADR-0003 的 Windows 例外） |
 | 組字中全選後刪除 | 組字或候選窗開著時按一次 Ctrl+A 就全選，再按 Backspace 刪掉整份選取（[ISSUE-0012](0012-ctrl-a-backspace-in-composition.md)） |
 | 中英混打（[ADR-0017](../adr/0017-smart-english-detection.md)） | 智慧模式打 `hello` 加 Space：打到 `e` 時提示框消失，Space 後送出 `hello` 與空白；`su3cl3ok` 加 Space 後組字是「你好ok 」；`1q` 是英文，Backspace 一次後回到「ㄅ」；`Hi` 加 Space 送出 `Hi`；`up` 加 Space 是「因」；`su3` 加 Space 再打 `ok` 加 Space，組字是「你 ok 」（[ADR-0018](../adr/0018-space-after-chinese.md)）；`iphoneq9 5l4` 的組字是「iphone拍照」、`2026su06` 是「2026年」，`iphoneq9` 加 Space 後按 Backspace 回到 `iphoneq9`、再按 Space 送出英文；`jpg`、`win10`、`normal` 加 Space 照舊送出英文（[ADR-0019](../adr/0019-split-english-before-zhuyin.md)） |
-| 組字中按 `[` | 先送出組字，再輸入 `[` |
+| 組字中按 `=` | 先送出組字，再輸入 `=`（`[` 改成中文標點，見下一列） |
+| 中文標點（[ADR-0020](../adr/0020-chinese-punctuation.md)） | 智慧模式打 `su3cl3`、Shift+`,`、`g4ru,4`、Shift+`.`，Enter 後是「你好，世界。」；沒有組字時 Shift+`/` 直接送出「？」；`[` `]` 是「」，Shift+`[` `]` 是『』，`'` 在字後是「、」；`ok` 後按 Shift+`,` 是「ok，」；`i'm` 加 Space 照舊是英文；`@` 照舊半形；切到英文模式後 Shift+`,` 是 `<` |
 | 失焦、點擊、切換輸入法 | 組字看到什麼送什麼、只送一次（[ISSUE-0005](0005-focus-out-commit-policy.md)） |
 | 32 位元 app | 在 32 位元程式中能打字（x86 DLL）；單按 Shift 與工作列按鈕也正常 |
 | profile 圖示 | 設定 → 時間與語言 → 語言與地區、語言選項的鍵盤清單裡，te.ime 顯示深色圓角方塊的「te」圖示（不是預設圖示） |
@@ -156,3 +157,4 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
 - 2026-12-08：維護者回報組字中 Ctrl+A 後 Backspace 刪不掉（[ISSUE-0012](0012-ctrl-a-backspace-in-composition.md)）。前端加上 `ITfTextEditSink`：app 選了文字或游標移出組字時，組字照原樣結束。檢查清單加上「組字中全選後刪除」。實測要按兩次 Ctrl+A（記事本自己結束組字並吃掉按鍵），改為快捷鍵前先送出組字，「組字中的快捷鍵」一項跟著改。重新安裝後維護者在記事本確認一次 Ctrl+A 全選、Backspace 刪除（**已驗證**）；其他 app、滑鼠拖曳選取**未驗證**。
 - 2026-12-08：核心加上中英判斷（[ADR-0017](../adr/0017-smart-english-detection.md)），檢查清單加上「中英混打」。重新安裝（UAC 由維護者同意，安裝的 DLL 與建置的雜湊相同）後維護者在新開的記事本照該項逐一打字，全部符合預期（**已驗證**）：`hello` 加 Space 送出英文、`su3cl3ok` 加 Space 是「你好ok 」、`1q` 是英文且 Backspace 回到「ㄅ」、`Hi`、`up` 是「因」、`don't`，一般中文照舊。其他 app 未驗證。
 - 2026-12-08：核心改成中文後的 Space 留在組字區（[ADR-0018](../adr/0018-space-after-chinese.md)），「中英混打」一項加上 `su3` 加 Space 再打 `ok`。重新安裝（UAC 由維護者同意，安裝的 DLL 與建置的雜湊相同）後維護者在新開的記事本測試，全部符合預期（**已驗證**）：「你 ok 」、「你 好」、連續空白、游標在中間時插入、Backspace 刪空白，只有英文時照舊送出、候選窗的 Space 照舊翻頁、`su` 加 Space 照舊是一聲（細節見 [ISSUE-0013](0013-space-after-chinese.md)）。其他 app 未驗證。
+- 2026-12-09：核心加上中文標點（[ADR-0020](../adr/0020-chinese-punctuation.md)），「組字中按 `[`」改成 `=`，檢查清單加上「中文標點」。重新安裝（UAC 由維護者同意，安裝的 x64、x86 DLL 與建置的雜湊相同）後維護者在新開的記事本逐項打字，全部符合預期（**已驗證**）：「你好，世界。」、沒有組字時直接送出「？！：」、「」『』（）～、字後的 `'` 是「、」、`ok` 後是「ok，」、`i'm` 與 `don't` 照舊是英文、`@` 照舊半形、Backspace 刪標點與游標處插入、英文模式是半形 `<[`、`3:30` 打成「3：30」（維護者可以接受）。ADR-0019 的切分沒有另外記錄結果；其他 app 未驗證。

@@ -24,5 +24,5 @@
 | [ISSUE-0011](0011-shift-tap-lost-after-ctrl-n.md) | 記事本開新分頁時 te.ime 變成關閉（看起來像第一次單按 Shift 不切換） | 已解決 | windows | 中 | 2026-12-07 |
 | [ISSUE-0012](0012-ctrl-a-backspace-in-composition.md) | 組字中按 Ctrl+A 再按 Backspace 刪不掉選取的文字 | 已解決 | windows | 中 | 2026-12-08 |
 | [ISSUE-0013](0013-space-after-chinese.md) | 中文後按 Space 被吃掉，中英夾雜少了空白 | 已解決 | core | 中 | 2026-12-08 |
-| [ISSUE-0014](0014-chinese-punctuation.md) | 智慧模式打不出中文標點 | 處理中 | core | 高 | 2026-12-09 |
+| [ISSUE-0014](0014-chinese-punctuation.md) | 智慧模式打不出中文標點 | 已解決 | core | 高 | 2026-12-09 |
 <!-- logtool:index:end -->

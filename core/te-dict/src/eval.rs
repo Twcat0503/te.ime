@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use te_core::dict::Dictionary;
-use te_core::zhuyin::{Syllable, Symbol, standard_layout};
+use te_core::zhuyin::{Syllable, Symbol, standard_layout, standard_punctuation};
 use te_core::{Engine, Key, KeyEvent, Modifiers, WordList};
 
 /// One line of an evaluation set: the text meant and the reading typed for it, one syllable
@@ -331,9 +331,14 @@ pub fn parse_mixed(source: &str) -> Result<Vec<MixedSample>, String> {
         let mut chars = input.chars();
         while let Some(c) = chars.next() {
             if c != '{' {
-                let key = if c == ' ' { Key::Space } else { Key::Char(c) };
+                let key_char = punctuation_key(c).unwrap_or(c);
+                let key = if c == ' ' {
+                    Key::Space
+                } else {
+                    Key::Char(key_char)
+                };
                 let event = KeyEvent::press(key);
-                sample.keys.push(if typed_with_shift(c) {
+                sample.keys.push(if typed_with_shift(key_char) {
                     event.with_modifiers(Modifiers::SHIFT)
                 } else {
                     event
@@ -362,6 +367,14 @@ pub fn parse_mixed(source: &str) -> Result<Vec<MixedSample>, String> {
         samples.push(sample);
     }
     Ok(samples)
+}
+
+/// The key that types Chinese punctuation `c` in Smart mode (docs/adr/0020-chinese-punctuation.md).
+fn punctuation_key(c: char) -> Option<char> {
+    if c.is_ascii() {
+        return None;
+    }
+    (' '..='~').find(|&key| standard_punctuation(key) == Some(c))
 }
 
 /// US keyboard characters typed with Shift.
@@ -587,6 +600,21 @@ mod tests {
         assert_eq!(
             (sample.chinese[0].line, sample.chinese[0].text.as_str()),
             (2, "你好")
+        );
+        let punctuation = parse_mixed("mixed\tOK，「{好|ㄏㄠˇ}」、\n").unwrap();
+        assert_eq!(punctuation[0].text, "OK，「好」、");
+        let press = |c| KeyEvent::press(Key::Char(c));
+        assert_eq!(
+            punctuation[0].keys[2..],
+            [
+                press('<').with_modifiers(Modifiers::SHIFT),
+                press('['),
+                press('c'),
+                press('l'),
+                press('3'),
+                press(']'),
+                press('\''),
+            ]
         );
         assert!(parse_mixed("hello\n").is_err());
         assert!(parse_mixed("mixed\t{你}\n").is_err());

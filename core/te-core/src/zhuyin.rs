@@ -123,6 +123,31 @@ pub const fn standard_layout(key: char) -> Option<Symbol> {
     Some(symbol)
 }
 
+/// Chinese punctuation of the standard layout, by the character a US layout types (Shift+,
+/// is `<`), as in McBopomofo and libchewing. Only punctuation: `@ # $ % & * + =` stay ASCII
+/// because Smart mode mixes in email addresses, prices and code
+/// (docs/adr/0020-chinese-punctuation.md).
+pub const fn standard_punctuation(key: char) -> Option<char> {
+    let punctuation = match key {
+        '<' => '，',
+        '>' => '。',
+        '\'' => '、',
+        '"' => '；',
+        ':' => '：',
+        '?' => '？',
+        '!' => '！',
+        '[' => '「',
+        ']' => '」',
+        '{' => '『',
+        '}' => '』',
+        '(' => '（',
+        ')' => '）',
+        '~' => '～',
+        _ => return None,
+    };
+    Some(punctuation)
+}
+
 /// A Zhuyin syllable: initial, medial, rime and tone slots.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Syllable {
@@ -337,6 +362,19 @@ mod tests {
         assert!(keys.chars().all(|k| standard_layout(k).is_some()));
         assert_eq!(standard_layout('['), None);
         assert_eq!(standard_layout('A'), None);
+    }
+
+    #[test]
+    fn punctuation_keys_are_not_zhuyin_keys() {
+        let keys = "<>'\":?![]{}()~";
+        for key in keys.chars() {
+            assert!(standard_punctuation(key).is_some(), "{key}");
+            assert_eq!(standard_layout(key), None, "{key}");
+        }
+        let count = (' '..='~')
+            .filter(|&c| standard_punctuation(c).is_some())
+            .count();
+        assert_eq!(count, keys.len());
     }
 
     #[test]

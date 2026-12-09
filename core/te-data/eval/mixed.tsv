@@ -2,6 +2,7 @@
 # Written for this project, not taken from any publication or corpus (docs/data-sources.md).
 # category<TAB>input: {text|reading} is Chinese typed in Zhuyin (readings as in sentences.tsv);
 # every other character is typed as itself, a space with Space and uppercase with Shift.
+# Chinese punctuation is typed with its key (，is Shift+comma; docs/adr/0020-chinese-punctuation.md).
 # The text meant is the input with each {text|reading} replaced by its text.
 english	hello world
 english	Thank you very much
@@ -75,3 +76,17 @@ number	2024-12-08
 number	{我|ㄨㄛˇ} 18 {歲|ㄙㄨㄟˋ}
 number	{總共|ㄗㄨㄥˇ ㄍㄨㄥˋ}1999{元|ㄩㄢˊ}
 number	{下午|ㄒㄧㄚˋ ㄨˇ}3{點|ㄉㄧㄢˇ}
+punctuation	{你好|ㄋㄧˇ ㄏㄠˇ}，{今天天氣很好|ㄐㄧㄣ ㄊㄧㄢ ㄊㄧㄢ ㄑㄧˋ ㄏㄣˇ ㄏㄠˇ}。
+punctuation	{你吃飽了嗎|ㄋㄧˇ ㄔ ㄅㄠˇ ㄌㄜ˙ ㄇㄚ˙}？
+punctuation	{太好了|ㄊㄞˋ ㄏㄠˇ ㄌㄜ˙}！
+punctuation	{蘋果|ㄆㄧㄥˊ ㄍㄨㄛˇ}、{香蕉|ㄒㄧㄤ ㄐㄧㄠ}{和|ㄏㄜˊ}{橘子|ㄐㄩˊ ㄗ˙}
+punctuation	{他說|ㄊㄚ ㄕㄨㄛ}：「{我知道了|ㄨㄛˇ ㄓ ㄉㄠˋ ㄌㄜ˙}。」
+punctuation	{書名是|ㄕㄨ ㄇㄧㄥˊ ㄕˋ}『{紅樓夢|ㄏㄨㄥˊ ㄌㄡˊ ㄇㄥˋ}』
+punctuation	{早上開會|ㄗㄠˇ ㄕㄤˋ ㄎㄞ ㄏㄨㄟˋ}；{下午|ㄒㄧㄚˋ ㄨˇ}{寫報告|ㄒㄧㄝˇ ㄅㄠˋ ㄍㄠˋ}
+punctuation	{會議|ㄏㄨㄟˋ ㄧˋ}（{線上|ㄒㄧㄢˋ ㄕㄤˋ}）{改到明天|ㄍㄞˇ ㄉㄠˋ ㄇㄧㄥˊ ㄊㄧㄢ}
+punctuation	{好|ㄏㄠˇ}～
+punctuation	OK，{我知道了|ㄨㄛˇ ㄓ ㄉㄠˋ ㄌㄜ˙}
+punctuation	{我用|ㄨㄛˇ ㄩㄥˋ} iPhone，{很好用|ㄏㄣˇ ㄏㄠˇ ㄩㄥˋ}。
+punctuation	{這個|ㄓㄜˋ ㄍㄜ˙} API {有問題嗎|ㄧㄡˇ ㄨㄣˋ ㄊㄧˊ ㄇㄚ˙}？
+punctuation	don't {忘記|ㄨㄤˋ ㄐㄧˋ}！
+punctuation	{今天|ㄐㄧㄣ ㄊㄧㄢ}，{我們去看電影|ㄨㄛˇ ㄇㄣ˙ ㄑㄩˋ ㄎㄢˋ ㄉㄧㄢˋ ㄧㄥˇ}。

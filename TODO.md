@@ -70,10 +70,11 @@
   - [ ] 在實體 Mac（Apple Silicon）跑 `cargo bench -p te-data`，記下數字
 - [ ] 中文標點（研究 10 的 B-09；[ISSUE-0014](docs/issues/0014-chinese-punctuation.md)、[ADR-0020](docs/adr/0020-chinese-punctuation.md)）
   - [x] 維護者選擇選項 1：智慧模式的 Shift＋符號與 `'` `[` `]` 打中文標點（2026-12-09）
-  - [x] ADR-0020（2026-12-09）
+  - [x] ADR-0020 與 golden 測試（2026-12-09）
   - [x] 維護者確認 ADR-0020 決策 3（英文段之後也是中文標點，2026-12-09）
-  - [ ] golden 測試、核心實作、中英混打評測集加上含標點的句子
-  - [ ] 實機打字：Windows 記事本；IBus、Fcitx5、macOS
+  - [x] 核心實作、中英混打評測集加上 `punctuation` 類別（2026-12-09，14／14）
+  - [x] 實機打字：Windows 記事本（2026-12-09，ISSUE-0010 的「中文標點」；`3:30` 打成「3：30」維護者可以接受）
+  - [ ] 實機打字：IBus、Fcitx5、macOS
   - [ ] 華碩與微軟注音實測（ISSUE-0003 第 10 項），不同時以新 ADR 取代
 - [ ] 前後文（bigram）：評測集轉錯的 21 句多半要靠前後文（的／得／地、他／她、同音詞）；需要授權清楚的語料，先登記 data-sources，再以評測集比較
 
