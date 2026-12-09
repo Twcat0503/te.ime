@@ -11,6 +11,7 @@
 <!-- logtool:index:start -->
 | 日期 | 摘要 |
 | --- | --- |
+| [2026-12-09](2026-12-09.md) | 依維護者要求確認目前狀態與中文標點的打法。工作樹乾淨，`main` 比 `origin/main` 多 9 個 commit（`7d672ad` 之後的 ISSUE-0012 第二版、ADR-0017～0019 的核心與紀錄、SCOWL 詞表），都還沒 push，CI 沒有跑過。Docker Desktop 已恢復，補跑 12-08 第十一段沒跑成的 `docker compose run --rm linux`，通過。中文標點：智慧模式沒有任何按鍵能打出中文標點，Shift+符號是半形，開 [ISSUE-0014](../issues/0014-chinese-punctuation.md) 請維護者決定，華碩與微軟注音的實測項目加在 ISSUE-0003 第 10 項。沒有改程式 |
 | [2026-12-08](2026-12-08.md) | 依維護者要求在 CI 加上 bench job，並發佈第一個測試版 v0.1.0-beta.1（三個平台都附安裝檔，直接公開為 pre-release；Windows 用 zip 加一鍵安裝）。新增 release workflow、Windows zip、兩個 `.deb`、macOS `.pkg` 的打包腳本（[ADR-0016](../adr/0016-beta-release-packaging.md)）；版本號改為只寫在 `Cargo.toml`。發佈前檢查敏感資料 |
 | [2026-12-07](2026-12-07.md) | 依維護者要求重新安裝 Windows 前端（含 12-06 第十二段的候選窗滑鼠點選與授權檔），由 AI agent 以電腦操作工具在記事本跑 [ISSUE-0010](../issues/0010-windows-frontend-hands-on.md) 的檢查清單。前兩輪失效的單按 Shift、工作列左鍵、圖示留存這次都正常；注音組字、詞庫轉換、候選窗（鍵盤與滑鼠）、組字游標、失焦送出也正常。找到一個新問題：Ctrl+N 開新分頁後第一次單按 Shift 不切換（[ISSUE-0011](../issues/0011-shift-tap-lost-after-ctrl-n.md)）。右鍵選單、輸入法關閉、32 位元 app、第二個 app、縮放與高對比未測；程式沒有改動 |
 | [2026-12-06](2026-12-06.md) | 維護者第二輪實機回報（Windows 11、記事本）單按 Shift、工作列按鈕左鍵、右鍵選單、圖示都仍然失效，也沒有收集到 debug log；依程式碼與文件閱讀找出可能原因並修正（輸入法關閉時的行為、放開事件、工作列按鈕的焦點同步、多個 sink、右鍵選單擁有者）；profile 圖示改為建置時內嵌；`install.ps1` 列出仍載入舊 DLL 的 app。建置、lint、單元測試與 Linux 容器驗證通過；原因與修正都還沒有在實機確認；推薦 M2 詞庫來源（[研究 11](../research/11-dictionary-sources.md)、[ADR-0010](../adr/0010-m2-dictionary-sources.md) 提議中）；維護者要求的重新安裝第一次因 UAC 視窗被取消而沒有執行。 |

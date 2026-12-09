@@ -30,4 +30,5 @@
 | [ADR-0017](0017-smart-english-detection.md) | 智慧注音／英文判斷：讀音前綴規則 | 已接受 | 2026-12-08 |
 | [ADR-0018](0018-space-after-chinese.md) | 智慧模式中文後的 Space：加入空白到組字區 | 已接受 | 2026-12-08 |
 | [ADR-0019](0019-split-english-before-zhuyin.md) | 英文後直接接注音時切開 | 已接受 | 2026-12-08 |
+| [ADR-0020](0020-chinese-punctuation.md) | 智慧模式的中文標點 | 已接受 | 2026-12-09 |
 <!-- logtool:index:end -->

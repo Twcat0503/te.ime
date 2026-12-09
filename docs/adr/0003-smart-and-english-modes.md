@@ -74,4 +74,4 @@
 | 單按 Shift 時同按 Ctrl／Alt／⌘ | 多數不排除或只排除一部分 | 全部排除 | 刻意（避免 macOS 截圖快捷鍵誤切） |
 | 組字區顯示 | 顯示轉換後的文字，注音放在獨立區域 | 顯示原始按鍵，讀音放提示框 | 刻意，照華碩（截圖） |
 | 組字中按數字鍵盤 | 插入組字（libchewing 系列）或清除組字後送出（McBopomofo、vChewing） | 插入組字 | 維持（與 libchewing 相同，Enter 送出看到的內容） |
-| Ctrl＋符號 | 微軟注音與 McBopomofo 用來打全形標點 | 交給 app | 全形標點（F-10）做成設定、預設關閉，M4 實作；macOS 依 Apple 內建注音 |
+| Ctrl＋符號 | 微軟注音與 McBopomofo 用來打全形標點 | 交給 app | 全形標點（F-10）做成設定、預設關閉，M4 實作；macOS 依 Apple 內建注音。智慧模式的 Shift＋符號與 `'` `[` `]` 打中文標點，見 [ADR-0020](0020-chinese-punctuation.md) |

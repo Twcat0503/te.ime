@@ -68,6 +68,13 @@
 - [x] 轉換評測集與每鍵延遲量測（[ADR-0015](docs/adr/0015-conversion-evaluation-and-latency.md) 提議中；改用標準函式庫、不加 criterion）：140 行評測集整句 85.0%、字錯誤率 2.6%；每鍵 P99 一般句子約 25 µs、100 音節長組字約 0.3 ms（Windows 與 Linux 容器，P99 < 5 ms 達標）
   - [x] CI 加上 `cargo bench -p te-data`（獨立 job、不擋 PR；研究 05；[ADR-0016](docs/adr/0016-beta-release-packaging.md) 決策 8）：三個 runner 一般句子 P99 約 27–29 µs、100 音節長組字 P99 0.18–0.54 ms（2026-12-08，數字記在 ADR-0015）
   - [ ] 在實體 Mac（Apple Silicon）跑 `cargo bench -p te-data`，記下數字
+- [ ] 中文標點（研究 10 的 B-09；[ISSUE-0014](docs/issues/0014-chinese-punctuation.md)、[ADR-0020](docs/adr/0020-chinese-punctuation.md)）
+  - [x] 維護者選擇選項 1：智慧模式的 Shift＋符號與 `'` `[` `]` 打中文標點（2026-12-09）
+  - [x] ADR-0020（2026-12-09）
+  - [x] 維護者確認 ADR-0020 決策 3（英文段之後也是中文標點，2026-12-09）
+  - [ ] golden 測試、核心實作、中英混打評測集加上含標點的句子
+  - [ ] 實機打字：Windows 記事本；IBus、Fcitx5、macOS
+  - [ ] 華碩與微軟注音實測（ISSUE-0003 第 10 項），不同時以新 ADR 取代
 - [ ] 前後文（bigram）：評測集轉錯的 21 句多半要靠前後文（的／得／地、他／她、同音詞）；需要授權清楚的語料，先登記 data-sources，再以評測集比較
 
 ## M3 以後

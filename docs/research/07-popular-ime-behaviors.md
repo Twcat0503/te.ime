@@ -130,10 +130,10 @@
 
 | 輸入法 | 行為 | 證據 | 可信度 |
 | --- | --- | --- | --- |
-| libchewing（函式庫） | Shift＋符號為全形符號，需 easy_symbol_input 開啟（預設關閉）；中文模式下的 ` 鍵進入符號表 | libchewing src/editor/mod.rs:103, 1505-1506, 1534-1537 | 【已驗證，原始碼】 |
+| libchewing（函式庫） | Shift＋符號為全形符號，需 easy_symbol_input 開啟（預設關閉）；中文模式下的 ` 鍵進入符號表。**2026-12-09 更正**：easy symbol 是 Shift＋字母的縮寫；注音沒有吃掉的符號鍵在中文模式預設就查 `SPECIAL_SYMBOLS`（`src/conversion/symbol.rs`）並放進組字區，不需要開設定（[ADR-0020](../adr/0020-chinese-punctuation.md)） | libchewing src/editor/mod.rs:103, 1505-1506, 1534-1537 | 【已驗證，原始碼】 |
 | ibus-chewing | easy-symbol-input 預設為 true，Shift＋符號輸入全形符號；Shift＋Space 切換全形半形（enable-fullwidth-toggle-key） | ibus-chewing src/setup/org.freedesktop.IBus.Chewing.gschema.xml:81-99；USER-GUIDE 第 46-48 行 | 【已驗證，原始碼】 |
 | fcitx5-chewing | EasySymbolInput 預設為 false；Shift＋按鍵不屬於 isSimple，chewing 不處理 | fcitx5-chewing src/eim.h:173-174；src/eim.cpp:479-482 | 【已驗證，原始碼】（應用程式收到的字元為【推論】） |
-| McBopomofo（macOS） | 符號鍵走 `_punctuation_`（全形），除非 halfWidthPunctuationEnabled 為真（預設 false）；Control＋符號走 `_ctrl_punctuation_` | McBopomofo Source/KeyHandler.mm:781-787；Source/Preferences.swift:330 | 【已驗證，原始碼】（實際字元對照表在資料檔中，未讀取） |
+| McBopomofo（macOS） | 符號鍵走 `_punctuation_`（全形），除非 halfWidthPunctuationEnabled 為真（預設 false）；Control＋符號走 `_ctrl_punctuation_` | McBopomofo Source/KeyHandler.mm:781-787；Source/Preferences.swift:330 | 【已驗證，原始碼】（實際字元對照表在資料檔中，未讀取；2026-12-09 已讀 `BPMFPunctuations.txt`，標準鍵盤的對照見 ADR-0020） |
 | McBopomofo（fcitx5） | Ctrl＋(,./!;'\) 轉為 Ctrl 標點；HalfWidthPunctuationEnable 預設 false | fcitx5-mcbopomofo src/McBopomofo.cpp:91-106；src/McBopomofo.h:210-212 | 【已驗證，原始碼】 |
 | vChewing | 半形標點設定預設為 false，即預設全形標點 | vChewing `…/Shared/UserDef/UserDef.swift:762` | 【已驗證，原始碼】（實際按鍵對應未讀取） |
 | Rime（librime） | punctuator 具有 full_shape 對照表（例如逗號對應全形逗號）；預設啟用哪一表未查到 | librime data/minimal/default.yaml:28-31；rime-prelude default.yaml:35-37 | 【已驗證，原始碼】（預設狀態【未查到】） |
