@@ -87,7 +87,7 @@
   - [x] 英文詞表 SCOWLv2 的授權查證、碰撞分析（2026-12-08，[研究 13](docs/research/13-english-wordlist-and-detection.md)）
   - [x] 維護者決定：ADR-0017 的三個待決定項照提議、SCOWL 核准並採用形式 B（2026-12-08）
   - [x] 以上游 `scowl` 工具產生 size 35／50／60 的美式詞表放進 `data/scowl/`，data-sources 移到「已採用」、`NOTICE` 加主聲明（2026-12-08）
-  - [x] 英文詞表嵌入二進位時，安裝與發佈一併附上 `data/scowl/Copyright`（同 `data/mcbopomofo/LICENSE.txt` 的做法；2026-12-08，`build.ps1`、`package.ps1`、CMake install 本機已驗證，`install.ps1`、`build.sh` 2026-12-09 CI 通過，release workflow 的檢查等下一個 `v*` tag）
+  - [x] 英文詞表嵌入二進位時，安裝與發佈一併附上 `data/scowl/Copyright`（同 `data/mcbopomofo/LICENSE.txt` 的做法；2026-12-08，`build.ps1`、`package.ps1`、CMake install 本機已驗證，`install.ps1`、`build.sh` 2026-12-09 CI 通過，release workflow 的檢查 2026-12-10 在 `v0.1.0-beta.2` 通過）
   - [ ] 華碩實測 ISSUE-0003 第 4 項的按鍵
   - [x] golden 測試與核心實作（讀音前綴判斷、英文段、Backspace 重新判斷；2026-12-08，實機未驗證）
   - [x] 實機打字：Windows 記事本（ISSUE-0010 的「中英混打」，2026-12-08）
@@ -109,6 +109,8 @@
 - [ ] 候選窗字型大小設定（M4）；高 DPI 與混合 DPI 多螢幕隨各前端的候選窗一起做（研究 12）
 - [x] 測試版 v0.1.0-beta.1：Windows zip（一鍵安裝）、兩個 `.deb`、macOS `.pkg`，由 release workflow 在 CI 建置並公開為 pre-release（2026-12-08，[ADR-0016](docs/adr/0016-beta-release-packaging.md) 提議中）
   - [ ] 維護者實際下載安裝：Windows `install.cmd`（UAC、SmartScreen）、Ubuntu 兩個 `.deb`、Mac `.pkg`，並在實機打字
+- [x] 測試版 v0.1.0-beta.2：智慧模式的中英判斷與切分、中文標點、macOS 的提示框與候選窗、名稱與圖示等，由 release workflow 在 CI 建置、安裝測試後公開為 pre-release（2026-12-10，[發佈說明](docs/releases/v0.1.0-beta.2.md)）
+  - [ ] 維護者實際下載安裝 beta.2 的安裝檔，並在實機打字（macOS 目前只用開發版打過字）
 - [ ] 發佈：AUR、Windows 安裝程式（出現在「應用程式」清單）、Developer ID 簽章與公證、Windows 程式碼簽章（M5）
 - [ ] 自動更新政策 ADR：初版不連網，更新交給 winget／Homebrew／發行版套件；之後的更新提醒只能預設關閉、在獨立行程（M5；研究 12）
 - [ ] 當機處理政策 ADR：panic 不穿過 COM 與 C ABI 邊界、崩潰資訊只留本機、使用者資料原子寫入與 `.bak`、連續失敗時的安全模式（M5；研究 12）
