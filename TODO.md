@@ -96,7 +96,7 @@
   - [x] 中文後按 Space 被吃掉（[ISSUE-0013](docs/issues/0013-space-after-chinese.md)）：維護者選選項 1（[ADR-0018](docs/adr/0018-space-after-chinese.md)），golden 測試、核心、評測門檻（2026-12-08）
   - [x] 實機打字：中文後的 Space（Windows 記事本，ISSUE-0010 的「中英混打」，2026-12-08）
   - [x] 英文或數字後面沒有空白就接注音時切開（`iPhone拍照`、`2026年`；[ADR-0019](docs/adr/0019-split-english-before-zhuyin.md)，[研究 14](docs/research/14-english-zhuyin-split.md)）：golden 測試、嵌入詞表、改核心、評測集加上沒有空白的句子與容易誤切的字（2026-12-08，實機未驗證）
-  - [ ] 實機打字：ADR-0019 的切分，以及 ADR-0021（2026-12-10）的 Shift 開頭的字接注音、切分後 Backspace 刪掉中文字、英文段的讀音提示（Windows 記事本，ISSUE-0010 的「中英混打」與「英文後接注音」；IBus、Fcitx5。macOS 已確認：2026-12-10，ISSUE-0008）
+  - [ ] 實機打字：ADR-0019 的切分，以及 ADR-0021（2026-12-10）的 Shift 開頭的字接注音、切分後 Backspace 刪掉中文字、英文段的讀音提示（IBus、Fcitx5 未驗證。macOS 已確認：2026-12-10，ISSUE-0008；Windows 記事本已確認：2026-12-10，ISSUE-0010 的「中英混打」與「英文後接注音」）
   - [x] 維護者決定：ADR-0019 決策 7 採 V7、決策 8 等華碩實測（2026-12-08）
   - [ ] 單一字母加 Space 是英文還是注音符號（ADR-0019 決策 8）：華碩實測後決定
 - [ ] 下一字建議（灰框，→／Tab 接受）、自動完成（M3）
