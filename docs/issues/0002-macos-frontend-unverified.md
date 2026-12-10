@@ -34,3 +34,4 @@
 - 2026-12-03：第一次 CI（run 47118407322）的 `macos / InputMethodKit bundle` job 通過：Rust 核心 → `swift build`（沒有警告）→ `.app` 組裝 → `plutil -lint` → ad-hoc 簽章與 `codesign --verify`。「編譯」已驗證；在 Mac 上註冊為輸入法、實際打字仍未驗證。
 - 2026-12-06：`te_engine_new` 建立的引擎改為掛上內建詞庫，macOS 前端不用改程式，但 `libte_ime.a` 增加約 5.8 MB；驗證步驟 2 的預期結果改為「你好」。Mac 上的建置與打字仍**未驗證**。
 - 2026-12-10：加上讀音提示框、候選窗、組字游標、模式切換通知（`HintPanel.swift`、`Sources/HintLayout/`），檢查項目在 ISSUE-0008。CI 的 macOS job 加上 `swift test`。`HintLayout` 的 12 個測試在 Linux 的 Swift 6.1 容器通過；AppKit 與 IMK 的程式只做了語法檢查，要等 CI 在 macOS 上編譯，實機**未驗證**。
+- 2026-12-10：第一次 CI 因 `HintLayout` 沒 import CoreGraphics 而編譯失敗，修正後 CI（run 48437405408）的 macOS job 通過：`TeIME` 全部 Swift 檔編譯沒有警告、`codesign --verify` 通過、`swift test` 12 個通過。「編譯」已驗證；在 Mac 上註冊與打字仍**未驗證**。

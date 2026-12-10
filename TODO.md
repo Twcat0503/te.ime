@@ -36,12 +36,12 @@
 - [ ] 華碩實機確認：智慧判斷規則、候選窗細節（[ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md)），可在 Windows 上與 te.ime 並排比對
 - [ ] macOS 鍵位、快捷鍵與模式檢查清單，在 Apple Silicon Mac（台灣注音鍵盤）上執行（[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)）
 - [ ] 記錄 Apple 內建注音的全形標點按鍵，作為 Mac 規格
-- [ ] macOS 讀音提示框（自繪浮動視窗）（2026-12-10 已寫：`HintPanel`，版面計算的測試在 Linux 的 Swift 容器通過；還沒在 macOS 上編譯，實機未驗證）
+- [ ] macOS 讀音提示框（自繪浮動視窗）（2026-12-10 已寫：`HintPanel`；CI 的 macOS job 編譯通過、版面計算的 12 個測試通過；實機未驗證）
 - [ ] 失焦、切換輸入法時的送出規則實機確認（[ISSUE-0005](docs/issues/0005-focus-out-commit-policy.md)；核心與 Linux 前端已在容器驗證）
 - [ ] 加入 cargo-deny（依賴授權）與 REUSE（逐檔 SPDX）檢查
 - [ ] 單按 Shift 門檻與 Mac CapsLock 實機確認（[ISSUE-0009](docs/issues/0009-lone-shift-hold-threshold.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)）
 - [ ] Fcitx5 預設 Shift 熱鍵衝突（[ISSUE-0004](docs/issues/0004-fcitx5-shift-trigger-conflict.md)）
-- [ ] 模式指示：macOS 選單列或游標旁提示、IBus 屬性、Fcitx5 subMode（IBus `InputMode` 屬性、Fcitx5 subMode 與狀態區按鈕已寫，容器建置通過，實機未驗證；macOS 2026-12-10 寫了切換時的「中／英」通知，未驗證，選單列圖示未做）
+- [ ] 模式指示：macOS 選單列或游標旁提示、IBus 屬性、Fcitx5 subMode（IBus `InputMode` 屬性、Fcitx5 subMode 與狀態區按鈕已寫，容器建置通過，實機未驗證；macOS 2026-12-10 寫了切換時的「中／英」通知，CI 編譯通過、實機未驗證，選單列圖示未做）
 - [ ] Ubuntu GNOME Wayland + IBus 實機打字
 - [ ] KDE Plasma + Fcitx5 實機打字
 - [ ] macOS 實機打字
@@ -62,7 +62,7 @@
   - [ ] 實機打字確認轉換：Windows 已確認（2026-12-07 記事本，[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)）；剩 IBus、Fcitx5、macOS（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)）
   - [x] Docker 恢復後跑 `docker compose run --rm linux`（含 `cbindgen --verify` 與 IBus／Fcitx5 建置；2026-12-06 通過，詞庫在 Windows 與 Linux 的 SHA-256 相同）
 - [x] C ABI 候選清單與游標位置（`te_engine_candidate*`、`te_engine_cursor`，ADR-0014 決策 5）
-- [ ] 四個前端的候選窗與組字游標（含 Mac 筆電的翻頁鍵）；完成前前端按 ↓ 會打開看不見的清單（IBus、Fcitx5 已寫，容器建置與煙霧測試通過；Windows 已在記事本實機確認（2026-12-07；翻頁、縮放、高對比未測）；IBus、Fcitx5 還沒在實機確認；macOS 2026-12-10 已寫（含游標與滑鼠點選），還沒在 macOS 上編譯，實機未驗證）
+- [ ] 四個前端的候選窗與組字游標（含 Mac 筆電的翻頁鍵）；完成前前端按 ↓ 會打開看不見的清單（IBus、Fcitx5 已寫，容器建置與煙霧測試通過；Windows 已在記事本實機確認（2026-12-07；翻頁、縮放、高對比未測）；IBus、Fcitx5 還沒在實機確認；macOS 2026-12-10 已寫（含游標與滑鼠點選），CI 編譯通過，實機未驗證）
   - [x] Windows 候選窗的滑鼠點選（同一列按下並放開才選字；2026-12-07 記事本實機確認）
 - [ ] 華碩候選窗實測後確認或修改 ADR-0014（[ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md) 第 6 項）；Space 打開候選、Delete／Home／End／PageUp／PageDown
 - [x] 轉換評測集與每鍵延遲量測（[ADR-0015](docs/adr/0015-conversion-evaluation-and-latency.md) 提議中；改用標準函式庫、不加 criterion）：140 行評測集整句 85.0%、字錯誤率 2.6%；每鍵 P99 一般句子約 25 µs、100 音節長組字約 0.3 ms（Windows 與 Linux 容器，P99 < 5 ms 達標）

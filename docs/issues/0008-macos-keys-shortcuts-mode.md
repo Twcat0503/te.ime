@@ -82,4 +82,4 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 - 2026-12-03：使用者提出 Mac 模式、鍵位與快捷鍵需要另外確認。建立本 issue；Haiku 完成研究 06（多數項目需實機）；程式碼檢查後修正上表「已處理」四項。
 - 2026-12-03：維護者提供測試機（Apple Silicon Mac、台灣注音鍵盤），並決定全形標點依 Apple、快捷鍵交給 app、Caps Lock 一律英文。
 - 2026-12-03：維護者更正華碩的 Caps Lock 行為（只鎖定大寫、照樣組注音，ISSUE-0003）。核心預設改照華碩；維護者確認 macOS 維持一律英文、小寫（Mac 慣例），程式不變。
-- 2026-12-10：macOS 前端補上讀音提示框、候選窗（可滑鼠點選）、組字游標與模式切換通知，檢查清單加上對應項目。提示框與候選窗共用自繪的 `NSPanel`，不用 `IMKCandidates`：它自己處理選字鍵與翻頁，和「輸入行為只寫在核心」衝突；小麥注音也是自繪（研究 03 的補註）。面板位置、UTF-16 游標換算、候選列版面放在不依賴 AppKit 的 `HintLayout`，測試在 Linux 的 Swift 容器跑過；AppKit 與 IMK 的部分還沒在 macOS 上編譯，實機未驗證。
+- 2026-12-10：macOS 前端補上讀音提示框、候選窗（可滑鼠點選）、組字游標與模式切換通知，檢查清單加上對應項目。提示框與候選窗共用自繪的 `NSPanel`，不用 `IMKCandidates`：它自己處理選字鍵與翻頁，和「輸入行為只寫在核心」衝突；小麥注音也是自繪（研究 03 的補註）。面板位置、UTF-16 游標換算、候選列版面放在不依賴 AppKit 的 `HintLayout`，測試在 Linux 的 Swift 容器跑過；AppKit 與 IMK 的部分同日在 CI（run 48437405408）的 macOS job 編譯通過，實機未驗證。
