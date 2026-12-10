@@ -36,12 +36,15 @@
 - [ ] 華碩實機確認：智慧判斷規則、候選窗細節（[ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md)），可在 Windows 上與 te.ime 並排比對
 - [ ] macOS 鍵位、快捷鍵與模式檢查清單，在 Apple Silicon Mac（台灣注音鍵盤）上執行（[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)）
 - [ ] 記錄 Apple 內建注音的全形標點按鍵，作為 Mac 規格
-- [ ] macOS 讀音提示框（自繪浮動視窗）（2026-12-10 已寫：`HintPanel`；CI 的 macOS job 編譯通過、版面計算的 12 個測試通過；實機未驗證）
+- [x] macOS 讀音提示框（自繪浮動視窗）（2026-12-10：`HintPanel`，同日改成原生樣式；版面計算的 28 個測試通過；維護者實機確認）
+- [x] macOS 輸入方式的名稱與圖示（2026-12-10：「te.ime 注音」與「te」徽章，維護者確認選單列與系統設定）
+- [x] macOS 組字中按 ⌘A 不會全選（2026-12-10 維護者回報；改成一按下 ⌘ 就送出組字，維護者實機確認）
+- [x] macOS 提示框、候選窗、切換通知改成原生輸入法的樣式與動畫（維護者 2026-12-10 要求，只改 Mac 版；同日照 Apple 內建注音的截圖重做，維護者實機確認）
 - [ ] 失焦、切換輸入法時的送出規則實機確認（[ISSUE-0005](docs/issues/0005-focus-out-commit-policy.md)；核心與 Linux 前端已在容器驗證）
 - [ ] 加入 cargo-deny（依賴授權）與 REUSE（逐檔 SPDX）檢查
 - [ ] 單按 Shift 門檻與 Mac CapsLock 實機確認（[ISSUE-0009](docs/issues/0009-lone-shift-hold-threshold.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)）
 - [ ] Fcitx5 預設 Shift 熱鍵衝突（[ISSUE-0004](docs/issues/0004-fcitx5-shift-trigger-conflict.md)）
-- [ ] 模式指示：macOS 選單列或游標旁提示、IBus 屬性、Fcitx5 subMode（IBus `InputMode` 屬性、Fcitx5 subMode 與狀態區按鈕已寫，容器建置通過，實機未驗證；macOS 2026-12-10 寫了切換時的「中／英」通知，CI 編譯通過、實機未驗證，選單列圖示未做）
+- [ ] 模式指示：macOS 選單列或游標旁提示、IBus 屬性、Fcitx5 subMode（IBus `InputMode` 屬性、Fcitx5 subMode 與狀態區按鈕已寫，容器建置通過，實機未驗證；macOS 2026-12-10 寫了切換時的「中／英」徽章（游標下方，照系統的輸入來源指示器），實機未驗證，選單列圖示未做）
 - [ ] Ubuntu GNOME Wayland + IBus 實機打字
 - [ ] KDE Plasma + Fcitx5 實機打字
 - [ ] macOS 實機打字
@@ -67,14 +70,14 @@
 - [ ] 華碩候選窗實測後確認或修改 ADR-0014（[ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md) 第 6 項）；Space 打開候選、Delete／Home／End／PageUp／PageDown
 - [x] 轉換評測集與每鍵延遲量測（[ADR-0015](docs/adr/0015-conversion-evaluation-and-latency.md) 提議中；改用標準函式庫、不加 criterion）：140 行評測集整句 85.0%、字錯誤率 2.6%；每鍵 P99 一般句子約 25 µs、100 音節長組字約 0.3 ms（Windows 與 Linux 容器，P99 < 5 ms 達標）
   - [x] CI 加上 `cargo bench -p te-data`（獨立 job、不擋 PR；研究 05；[ADR-0016](docs/adr/0016-beta-release-packaging.md) 決策 8）：三個 runner 一般句子 P99 約 27–29 µs、100 音節長組字 P99 0.18–0.54 ms（2026-12-08，數字記在 ADR-0015）
-  - [ ] 在實體 Mac（Apple Silicon）跑 `cargo bench -p te-data`，記下數字
+  - [x] 在實體 Mac（Apple Silicon）跑 `cargo bench -p te-data`，記下數字（2026-12-10：一般句子 P99 11.3 µs、100 音節長組字 P99 79 µs，記在 ADR-0015）
 - [ ] 中文標點（研究 10 的 B-09；[ISSUE-0014](docs/issues/0014-chinese-punctuation.md)、[ADR-0020](docs/adr/0020-chinese-punctuation.md)）
   - [x] 維護者選擇選項 1：智慧模式的 Shift＋符號與 `'` `[` `]` 打中文標點（2026-12-09）
   - [x] ADR-0020 與 golden 測試（2026-12-09）
   - [x] 維護者確認 ADR-0020 決策 3（英文段之後也是中文標點，2026-12-09）
   - [x] 核心實作、中英混打評測集加上 `punctuation` 類別（2026-12-09，14／14）
   - [x] 實機打字：Windows 記事本（2026-12-09，ISSUE-0010 的「中文標點」；`3:30` 打成「3：30」維護者可以接受）
-  - [ ] 實機打字：IBus、Fcitx5、macOS
+  - [ ] 實機打字：IBus、Fcitx5、macOS（macOS 2026-12-10 確認了 Shift+`,` 與 Shift+`1`，ISSUE-0008）
   - [ ] 華碩與微軟注音實測（ISSUE-0003 第 10 項），不同時以新 ADR 取代
 - [ ] 前後文（bigram）：評測集轉錯的 21 句多半要靠前後文（的／得／地、他／她、同音詞）；需要授權清楚的語料，先登記 data-sources，再以評測集比較
 
@@ -88,12 +91,12 @@
   - [ ] 華碩實測 ISSUE-0003 第 4 項的按鍵
   - [x] golden 測試與核心實作（讀音前綴判斷、英文段、Backspace 重新判斷；2026-12-08，實機未驗證）
   - [x] 實機打字：Windows 記事本（ISSUE-0010 的「中英混打」，2026-12-08）
-  - [ ] 實機打字：IBus、Fcitx5、macOS
+  - [ ] 實機打字：IBus、Fcitx5、macOS（macOS 2026-12-10 確認了 `hello` 加 Space 與 `Hi` 加 Enter，ISSUE-0008）
   - [x] 中英混打評測集（英文句子、中英夾雜、數字與年份），併入 ADR-0015 的評測（2026-12-08，`eval/mixed.tsv`）
   - [x] 中文後按 Space 被吃掉（[ISSUE-0013](docs/issues/0013-space-after-chinese.md)）：維護者選選項 1（[ADR-0018](docs/adr/0018-space-after-chinese.md)），golden 測試、核心、評測門檻（2026-12-08）
   - [x] 實機打字：中文後的 Space（Windows 記事本，ISSUE-0010 的「中英混打」，2026-12-08）
   - [x] 英文或數字後面沒有空白就接注音時切開（`iPhone拍照`、`2026年`；[ADR-0019](docs/adr/0019-split-english-before-zhuyin.md)，[研究 14](docs/research/14-english-zhuyin-split.md)）：golden 測試、嵌入詞表、改核心、評測集加上沒有空白的句子與容易誤切的字（2026-12-08，實機未驗證）
-  - [ ] 實機打字：ADR-0019 的切分與 Backspace 還原（Windows 記事本，ISSUE-0010 的「中英混打」；IBus、Fcitx5、macOS）
+  - [ ] 實機打字：ADR-0019 的切分，以及 ADR-0021（2026-12-10）的 Shift 開頭的字接注音、切分後 Backspace 刪掉中文字、英文段的讀音提示（Windows 記事本，ISSUE-0010 的「中英混打」與「英文後接注音」；IBus、Fcitx5。macOS 已確認：2026-12-10，ISSUE-0008）
   - [x] 維護者決定：ADR-0019 決策 7 採 V7、決策 8 等華碩實測（2026-12-08）
   - [ ] 單一字母加 Space 是英文還是注音符號（ADR-0019 決策 8）：華碩實測後決定
 - [ ] 下一字建議（灰框，→／Tab 接受）、自動完成（M3）

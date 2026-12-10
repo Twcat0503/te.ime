@@ -21,10 +21,10 @@
 高風險點（依研究 03）：
 
 - ~~`module.modulemap` 用相對路徑引用 header，SwiftPM 是否接受~~（CI 編譯通過，已驗證）。
-- `Info.plist` 的 InputMethodKit 鍵值（`ComponentInputModeDict`、`tsInputModeListKey` 等）來自社群範例，未對照 Apple 官方文件。
-- ad-hoc 簽章的輸入法能否被系統註冊未知。
+- ~~`Info.plist` 的 InputMethodKit 鍵值（`ComponentInputModeDict`、`tsInputModeListKey` 等）來自社群範例，未對照 Apple 官方文件~~（2026-12-10：實機可以註冊、加入與打字）。
+- ~~ad-hoc 簽章的輸入法能否被系統註冊未知~~（2026-12-10：可以，不用登出，見處理紀錄）。
 - 單按 Shift 只能靠 `flagsChanged`，在部分情境（NSMenu、開啟／儲存對話框）可能收不到。
-- 骨架尚未處理：universal binary、輸入法圖示、模式指示、Developer ID 簽章與公證。
+- 骨架尚未處理：universal binary、~~輸入法圖示~~（2026-12-10 加上，見處理紀錄）、模式指示、Developer ID 簽章與公證。
 
 ## 處理紀錄
 
@@ -35,3 +35,9 @@
 - 2026-12-06：`te_engine_new` 建立的引擎改為掛上內建詞庫，macOS 前端不用改程式，但 `libte_ime.a` 增加約 5.8 MB；驗證步驟 2 的預期結果改為「你好」。Mac 上的建置與打字仍**未驗證**。
 - 2026-12-10：加上讀音提示框、候選窗、組字游標、模式切換通知（`HintPanel.swift`、`Sources/HintLayout/`），檢查項目在 ISSUE-0008。CI 的 macOS job 加上 `swift test`。`HintLayout` 的 12 個測試在 Linux 的 Swift 6.1 容器通過；AppKit 與 IMK 的程式只做了語法檢查，要等 CI 在 macOS 上編譯，實機**未驗證**。
 - 2026-12-10：第一次 CI 因 `HintLayout` 沒 import CoreGraphics 而編譯失敗，修正後 CI（run 48437405408）的 macOS job 通過：`TeIME` 全部 Swift 檔編譯沒有警告、`codesign --verify` 通過、`swift test` 12 個通過。「編譯」已驗證；在 Mac 上註冊與打字仍**未驗證**。
+- 2026-12-10：第一次在實體 Mac（Apple Silicon、macOS 27.2、Xcode 的 Swift 6.4.2）照 CONTRIBUTING 建置（`e0e8801`）。驗證方式 1 已驗證：`build.sh` 通過，清掉 `.build` 重建時 Swift 沒有警告，`codesign --verify` 通過，`swift test` 12 個通過。`build.sh --install` 後不用登出，Text Input Sources 就列出 `io.github.twcat0503.inputmethod.TeIME.Zhuyin`（還沒加入輸入方式），所以 ad-hoc 簽章的輸入法能被系統註冊；`spctl --assess` 判定 rejected（ad-hoc、沒有公證），安裝的副本沒有隔離屬性。驗證方式 3 已驗證：手動啟動 `TeIME`，log 出現 `te.ime started`、程序沒有結束。驗證方式 2（加入輸入方式、實際打字）等維護者實測。
+- 2026-12-10：維護者在系統設定加入 te.ime：**不用登出**就出現在清單裡（截圖，驗證方式 2 的前半已驗證），但名稱顯示 input mode ID、圖示是預設圖示。加上 `InfoPlist.strings`（`en.lproj`、`zh-Hant.lproj`）後重新安裝，`TISCreateInputSourceList` 的在地化名稱為「te.ime 注音」（已驗證；系統設定與選單列的畫面等維護者確認）；另加 `TISIconLabels`、`TISIconIsTemplate` 與建置時畫的 `MenuIcon.pdf`（ISSUE-0008）。打字（驗證方式 2 的後半）仍等維護者實測。
+- 2026-12-10：安裝含原生樣式的提示框與候選窗、組字中一按下 ⌘ 就送出組字的版本：`build.sh` 沒有警告，`swift test` 28 個通過，安裝的 `TeIME` 連結到新的 C ABI 函式。實機打字仍**未驗證**。
+- 2026-12-10：維護者在 Mac 上用安裝的版本實際打字：組字、候選窗、⌘A、名稱與「te」徽章都正常（回報「都可使用並正常」）。驗證方式 2 的固定步驟（`su3cl3`、單按 Shift 後打英文）沒有另外回報，ISSUE-0008 的其他項目還沒跑。
+- 2026-12-10：維護者在 Mac 的開發版上打英文後接注音時發現，刪回英文字再重打注音仍是英文；原因在核心的 Backspace 規則，不是前端，所以前端的程式沒有改（細節與檢查項目在 [ISSUE-0008](0008-macos-keys-shortcuts-mode.md)、[ADR-0021](../adr/0021-zhuyin-after-english.md)）。核心改了之後的 macOS 實機打字**未驗證**，要重新建置才會有新行為。
+- 2026-12-10：重新建置含 ADR-0021 核心的版本並安裝。維護者實機發現 ⇧+字母打不出大寫，原因在 `KeyMapper.swift` 取字元的欄位：輸入法收到的事件裡，`charactersIgnoringModifiers` 連 Shift 也忽略。改用 `characters` 後重新安裝，維護者確認英文後接注音、⇧+字母的大寫、⇧+符號的中文標點都正常（細節在 ISSUE-0008）。驗證方式 2 的固定步驟（`su3cl3`、單按 Shift 後打英文）仍沒有另外回報。

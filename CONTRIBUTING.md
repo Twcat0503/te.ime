@@ -54,6 +54,8 @@ sh frontends/macos/build.sh --install   # 安裝到 ~/Library/Input Methods
 swift test --package-path frontends/macos -Xlinker -L"$PWD/target/release"   # 彈出視窗幾何的測試（先跑過 build.sh）
 ```
 
+已經用 Homebrew 裝了 `rust` 的話，`/opt/homebrew/bin/cargo` 通常排在 rustup 的 `~/.cargo/bin` 前面，不會讀 `rust-toolchain.toml`，版本不夠時被 `rust-version` 擋下；先 `brew uninstall rust`，或把 `~/.cargo/bin` 排到前面（`which cargo` 確認）。
+
 安裝後到「系統設定 → 鍵盤 → 輸入方式」加入 te.ime（可能需要登出再登入）。查看 log 的方式見 [logging.md](docs/architecture/logging.md)，實機檢查清單見 [ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)。
 
 ### Windows
