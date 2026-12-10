@@ -29,6 +29,11 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 - [ ] Caps Lock：「使用大寫鎖定鍵切換 ABC」關閉時，開啟 Caps Lock 後打字是否一律英文、小寫，⇧+字母為大寫；與 Apple 內建注音比對；開啟該設定時短按是否直接切到 ABC（te.ime 收不到）
 - [ ] 按住 ⇧ 超過 250 ms 再放開、⇧+滑鼠點擊：不應切換模式
 - [ ] 組字區顯示原始按鍵（`5k`）、聲調後顯示注音；Enter 送出看到的內容
+- [ ] 讀音提示框：打 `5k` 時組字區下方出現「ㄓㄜ」，打完聲調後消失；不搶焦點（打字照常進 app）；深色模式、增加對比時看得清楚；TextEdit、Safari、Chrome、終端機、Spotlight 裡的位置
+- [ ] 組字游標：←→ 移動時組字區的游標跟著移動，含 emoji 等兩個 UTF-16 單位的字
+- [ ] 候選窗：↓ 打開，1–9 選字、Space 翻頁（頁碼）、↑↓←→ 移動、Enter 選、Esc 關閉；滑鼠點一列會選字、拖到別列放開不選，點完 app 沒有失焦；靠近螢幕下緣時改到文字上方
+- [ ] 單按 Shift：游標上方出現「中」或「英」約 1.2 秒後消失
+- [ ] 切到別的 app 或輸入法時，提示框與候選窗會收起來
 - [ ] 組字中按 ⌘C／⌘V／⌘Z／⌘S、⌥+字母、⌃+字母：組字區與 app 的反應
 - [ ] 選取文字後按 ⌘C（確認不會刪掉選取內容）
 - [ ] ⌃Space／⌃⌥Space／🌐 切換輸入來源時，組字是否送出、有沒有重複
@@ -65,9 +70,9 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 
 | 項目 | Windows／華碩 | Mac 上的問題 | 提案 |
 | --- | --- | --- | --- |
-| 讀音提示框 | 組字區下方藍框顯示讀音（`ㄓㄜ`） | IMK 沒有現成的提示框 API；IBus／Fcitx5 已用 auxiliary text 顯示 | 自繪不搶焦點的浮動視窗，位置取自 `IMKTextInput` 的游標座標，與候選窗（M2）共用 |
+| 讀音提示框 | 組字區下方藍框顯示讀音（`ㄓㄜ`） | IMK 沒有現成的提示框 API；IBus／Fcitx5 已用 auxiliary text 顯示 | 自繪不搶焦點的浮動視窗，位置取自 `IMKTextInput` 的游標座標，與候選窗（M2）共用。**2026-12-10 照提案實作**（`HintPanel`，未驗證） |
 | 符號選單換分類、候選翻頁 | Tab／PageUp／PageDown | 筆電沒有 PageUp／PageDown（Fn+↑↓） | 同時接受 Fn+↑↓（系統送出的仍是 PageUp／PageDown）與替代鍵，M2 設計候選窗時定案 |
-| 模式指示 | 工作列圖示隨模式切換 | 單一 input mode 的選單列圖示能否動態更換未知 | 方案 A：智慧／英文做成兩個 input mode；方案 B：切換時在游標旁短暫提示。實機確認後開 ADR |
+| 模式指示 | 工作列圖示隨模式切換 | 單一 input mode 的選單列圖示能否動態更換未知 | 方案 A：智慧／英文做成兩個 input mode；方案 B：切換時在游標旁短暫提示。實機確認後開 ADR。**2026-12-10**：方案 B 先實作成基本的指示（和 Windows 的切換通知相同，未驗證）；選單列圖示（方案 A）仍待實機確認 |
 | ABC 與純英文模式 | — | 使用者可能同時有系統 ABC 與 te.ime 純英文模式，兩個英文入口 | 說明文件建議以 te.ime 內部切換為主 |
 | ⇧+滑鼠點擊 | 待確認 | IMK 能否收到滑鼠事件未知；不處理會誤切 | 核心已加按住時間門檻 250 ms（[ISSUE-0009](0009-lone-shift-hold-threshold.md)），快速的 ⇧+點擊仍可能誤切；實機確認後決定是否另外監聽滑鼠事件 |
 | 左右 Shift 同按 | — | 目前以 `.shift` 旗標判斷放開，同時按住時放開其中一個不會被視為放開 | 改用裝置相依旗標（`NX_DEVICELSHIFTKEYMASK`／`NX_DEVICERSHIFTKEYMASK`），實機驗證 |
@@ -77,3 +82,4 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 - 2026-12-03：使用者提出 Mac 模式、鍵位與快捷鍵需要另外確認。建立本 issue；Haiku 完成研究 06（多數項目需實機）；程式碼檢查後修正上表「已處理」四項。
 - 2026-12-03：維護者提供測試機（Apple Silicon Mac、台灣注音鍵盤），並決定全形標點依 Apple、快捷鍵交給 app、Caps Lock 一律英文。
 - 2026-12-03：維護者更正華碩的 Caps Lock 行為（只鎖定大寫、照樣組注音，ISSUE-0003）。核心預設改照華碩；維護者確認 macOS 維持一律英文、小寫（Mac 慣例），程式不變。
+- 2026-12-10：macOS 前端補上讀音提示框、候選窗（可滑鼠點選）、組字游標與模式切換通知，檢查清單加上對應項目。提示框與候選窗共用自繪的 `NSPanel`，不用 `IMKCandidates`：它自己處理選字鍵與翻頁，和「輸入行為只寫在核心」衝突；小麥注音也是自繪（研究 03 的補註）。面板位置、UTF-16 游標換算、候選列版面放在不依賴 AppKit 的 `HintLayout`，測試在 Linux 的 Swift 容器跑過；AppKit 與 IMK 的部分還沒在 macOS 上編譯，實機未驗證。

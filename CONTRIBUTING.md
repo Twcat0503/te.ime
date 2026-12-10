@@ -51,6 +51,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --defaul
 rustup toolchain install                # 依 rust-toolchain.toml
 sh frontends/macos/build.sh             # cargo → swift build → dist/macos/TeIME.app
 sh frontends/macos/build.sh --install   # 安裝到 ~/Library/Input Methods
+swift test --package-path frontends/macos -Xlinker -L"$PWD/target/release"   # 彈出視窗幾何的測試（先跑過 build.sh）
 ```
 
 安裝後到「系統設定 → 鍵盤 → 輸入方式」加入 te.ime（可能需要登出再登入）。查看 log 的方式見 [logging.md](docs/architecture/logging.md)，實機檢查清單見 [ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)。

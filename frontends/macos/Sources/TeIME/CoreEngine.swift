@@ -1,7 +1,15 @@
 import CTeIME
+import HintLayout
 
-/// Thin owner of a te-core engine handle; one per IMKInputController.
+/// Thin owner of a te-core engine handle; one per IMKInputController. Strings are copied out at
+/// once: the engine keeps them only until its next mutating call.
 final class CoreEngine {
+    struct Composition {
+        let text: String
+        /// The caret in UTF-16 units, as marked text counts.
+        let caret: Int
+    }
+
     private let handle: OpaquePointer
 
     init() {
@@ -27,11 +35,36 @@ final class CoreEngine {
         te_engine_reset(handle)
     }
 
-    var preedit: String {
-        String(cString: te_engine_preedit(handle))
+    var composition: Composition {
+        let text = String(cString: te_engine_preedit(handle))
+        let caret = TextPosition.utf16Count(ofUTF8: text.utf8.prefix(te_engine_cursor(handle)))
+        return Composition(text: text, caret: caret)
+    }
+
+    var reading: String {
+        String(cString: te_engine_reading(handle))
     }
 
     var commitText: String? {
         te_engine_commit_text(handle).map { String(cString: $0) }
+    }
+
+    var isEnglish: Bool {
+        te_engine_mode(handle) == UInt32(TE_MODE_ENGLISH)
+    }
+
+    var candidates: CandidatePage? {
+        guard te_engine_candidates_open(handle) else { return nil }
+        let texts = (0..<te_engine_candidate_count(handle)).compactMap { index in
+            te_engine_candidate(handle, index).map { String(cString: $0) }
+        }
+        return CandidatePage(
+            texts: texts, highlighted: te_engine_candidate_highlighted(handle),
+            page: te_engine_candidate_page(handle), pageCount: te_engine_candidate_page_count(handle))
+    }
+
+    /// Chooses row `index` of the open page as its digit key would.
+    func chooseCandidate(_ index: Int) -> Bool {
+        te_engine_choose_candidate(handle, index)
     }
 }

@@ -58,6 +58,7 @@ cargo test --workspace                 # 核心（需要 rustup）
 docker compose run --rm linux          # 完整驗證：fmt、clippy、test、header、IBus／Fcitx5 建置、安裝、煙霧測試
 uv run scripts/logtool.py check        # 紀錄索引、欄位、SITEMAP 涵蓋
 sh frontends/macos/build.sh            # macOS 前端（只能在 Mac 上）
+swift test --package-path frontends/macos -Xlinker -L"$PWD/target/release"   # macOS 前端的測試（build.sh 之後）
 frontends/windows/build.ps1            # Windows 前端 x64＋x86（只能在 Windows 上，需要 MSVC）
 ```
 

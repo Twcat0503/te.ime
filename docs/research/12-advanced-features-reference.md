@@ -92,7 +92,7 @@ te.ime 的建議：
 | 小狼毫的 DPI 問題 | 有 issue 回報調整 DPI 後部分軟體的候選窗變空白 | 【搜尋摘要】 |
 | IBus（GNOME） | 候選窗由 gnome-shell 畫，`ibus-setup` 的自訂字型在 GNOME 不生效；引擎只能提供文字與標號 | 【已驗證，社群】（gnome-shell issue） |
 | Fcitx5 | classic UI 的主題與字型設定 | 【未查到】（說明頁抓取失敗） |
-| macOS | `IMKCandidates` 或自繪 `NSPanel`；小麥注音、威注音的做法沒查 | 【未查到】 |
+| macOS | `IMKCandidates` 或自繪 `NSPanel`；小麥注音、威注音的做法沒查。**2026-12-10 補註**：小麥注音的候選窗是自繪 `NSPanel`（`Packages/CandidateKit`，commit `34fad82`）；威注音仍沒查 | 【未查到】；小麥注音【已驗證，原始碼】 |
 | te.ime 現況 | Windows 讀音提示框已用 `GetDpiForWindow`（`frontends/windows/src/hint.rs`）；四個前端都還沒有候選窗 | 【已驗證】 |
 
 te.ime 的建議：

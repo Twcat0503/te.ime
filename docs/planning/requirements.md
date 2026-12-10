@@ -21,9 +21,9 @@
 | 模式範圍 | 全域共用：一個視窗切換，所有視窗一起變；組字區各視窗獨立。之後加「每個 app 各自」設定（主流輸入法的預設） | 骨架（C ABI 測試涵蓋）；設定待 M4 |
 | 數字鍵盤 | 只輸出數字，不當注音鍵（維護者決定，華碩未實測）；組字中按下時加入組字區（與 libchewing 相同） | 骨架（golden 測試涵蓋；前端以 keypad 旗標標記） |
 | 組字中的快捷鍵 | Ctrl／Alt／⌘ 組合交給 app，組字保留 | 骨架（golden 測試涵蓋） |
-| 組字區顯示 | 未完成的讀音顯示原始按鍵（`5k`），讀音（`ㄓㄜ`）顯示在浮動提示框；聲調鍵完成後轉成中文；Enter 送出看到的內容 | 骨架（IBus／Fcitx5 已顯示提示框；Windows 已實作、實機未驗證；macOS 未做；轉中文需 M2 詞庫） |
+| 組字區顯示 | 未完成的讀音顯示原始按鍵（`5k`），讀音（`ㄓㄜ`）顯示在浮動提示框；聲調鍵完成後轉成中文；Enter 送出看到的內容 | 骨架（IBus／Fcitx5 已顯示提示框；Windows 記事本實機已驗證（2026-12-07）；macOS 已寫、未驗證（還沒在 macOS 上編譯）；轉中文需 M2 詞庫） |
 | 下一字建議 | 轉成中文後以灰框建議下一字（例：「這」→「是」） | —（M3，F-06） |
-| 模式指示 | 各平台顯示目前模式：Windows 工作列的輸入指示器（`GUID_LBI_INPUTMODE`）、macOS 選單列、IBus 引擎屬性、Fcitx5 subMode | Windows 已實作（中／英圖示、切換通知）；IBus（`InputMode` 屬性）、Fcitx5（subMode、狀態區按鈕）已實作；都還沒在實機確認；macOS — |
+| 模式指示 | 各平台顯示目前模式：Windows 工作列的輸入指示器（`GUID_LBI_INPUTMODE`）、macOS 選單列、IBus 引擎屬性、Fcitx5 subMode | Windows 已實作（中／英圖示、切換通知）；IBus（`InputMode` 屬性）、Fcitx5（subMode、狀態區按鈕）已實作；都還沒在實機確認；macOS 切換時在游標上方短暫顯示「中／英」（同 Windows 的切換通知；已寫、未驗證；選單列圖示未做） |
 | 不誤切 | Shift 按下或放開時同時按著 Ctrl／Alt／Super（⌘），或中間按過任何鍵（含單獨的修飾鍵），都不切換 | 骨架（核心單元測試涵蓋） |
 
 ## 平台差異：Windows（[ISSUE-0010](../issues/0010-windows-frontend-hands-on.md)）
@@ -51,9 +51,9 @@ Windows 是華碩規格原本的平台，鍵位與快捷鍵照華碩與微軟注
 | 全形標點 | **依 Apple 內建注音的按鍵**，不沿用 Windows 的 Ctrl+符號（維護者決定）；在記錄之前，智慧模式的中文標點照 F-16（ADR-0020，四個前端共用） | Apple 內建注音的實際按鍵（在測試機上記錄），不同時加平台設定 |
 | PageUp／PageDown | 尚未實作 | 筆電以 Fn+↑↓ 代替，候選翻頁與符號選單的替代鍵 |
 | Caps Lock | 一律英文；沒按 Shift 的字母為**小寫**，⇧+字母為大寫（維護者決定 Mac 特製，依 vChewing、McBopomofo 的慣例） | 與華碩不同（華碩照樣組注音），維護者確認 Mac 維持此慣例；與 Apple 內建注音比對；系統的「大寫鎖定鍵切換 ABC」開啟時，短按會切到 ABC、te.ime 收不到；建議關閉 |
-| 讀音提示框 | 尚未實作（IMK 沒有現成 API） | 自繪浮動視窗的位置與焦點行為 |
+| 讀音提示框、候選窗 | 自繪不搶焦點的 `NSPanel`（`.nonactivatingPanel`、層級在選單之上），位置取自 `IMKTextInput` 的 `attributes(forCharacterIndex:lineHeightRectangle:)`；系統動態色（深色模式、增加對比）；候選窗可滑鼠點選。IMK 沒有現成的提示框；`IMKCandidates` 自己處理按鍵與翻頁，和「行為只在核心」衝突，所以兩者共用自繪面板 | Safari、Chrome／Electron、終端機、Spotlight 的位置；點選候選時 app 是否失焦；多螢幕、全螢幕 app |
 | 數字鍵盤 | 以 `kVK_ANSI_Keypad*` 鍵碼標記為 keypad，只輸出數字（不看 `.numericPad`，方向鍵也帶這個旗標） | 外接數字鍵盤實測 |
-| 模式指示 | 尚未實作 | 選單列圖示能否隨內部模式更換；或改用游標旁提示 |
+| 模式指示 | 切換時在游標上方短暫顯示「中／英」1.2 秒（ISSUE-0008 的方案 B，同 Windows 的切換通知） | 選單列圖示能否隨內部模式更換（方案 A） |
 | 系統切換輸入來源 | ⌃Space／🌐 由系統處理，切走時送出組字 | 是否遺失或重複（[ISSUE-0005](../issues/0005-focus-out-commit-policy.md)） |
 
 ## 功能清單
@@ -63,8 +63,8 @@ Windows 是華碩規格原本的平台，鍵位與快捷鍵照華碩與微軟注
 | F-01 | 標準（大千）注音鍵盤 | US 鍵位對應 37 個注音符號與 4 個聲調鍵 | P0 | 確認 | 骨架 |
 | F-02 | 注音組字 | 聲母／介音／韻母／聲調各佔一格，依序填入；Space 為一聲。智慧模式不做同格取代：讓按鍵不再是合法讀音開頭的那一鍵，使整段變成英文，Backspace 後重新判斷（維護者 2026-12-08 決定，[ADR-0017](../adr/0017-smart-english-detection.md)；原為「同格新鍵取代舊鍵」） | P0 | 確認 | 核心：依序填入、不做同格取代（golden 測試涵蓋）；Windows 記事本實機已驗證（2026-12-08），其他平台未驗證 |
 | F-03 | 智慧注音／英文判斷 | 不切換模式即可中英混打，自動判斷每段按鍵是注音或英文；判斷前顯示原始按鍵與讀音提示。規則見 [ADR-0017](../adr/0017-smart-english-detection.md)：讀音前綴判斷、碰撞時取注音、只有英文的組字在 Space 時送出；中文後的 Space 是組字區裡的空白（[ADR-0018](../adr/0018-space-after-chinese.md)）；英文或數字後直接接注音時切開（[ADR-0019](../adr/0019-split-english-before-zhuyin.md)） | P0 | 確認 | 核心：讀音前綴判斷（golden 測試與內建詞庫測試涵蓋）；Windows 記事本實機已驗證（2026-12-08，含 ADR-0018 的空白），其他平台未驗證；ADR-0019 的切分以英文詞表（SCOWLv2 size 50）完成核心與 golden 測試，實機未驗證；自動完成未做 |
-| F-04 | 整句選字 | 依詞庫與語言模型自動選出最可能的字詞，可逐字修正 | P0 | 待確認（微軟有） | 核心：unigram 轉換（ADR-0011）、組字游標與固定選字（[ADR-0014](../adr/0014-candidates-and-correction.md)，golden 測試涵蓋）；IBus、Fcitx5、Windows 顯示游標（實機未驗證），macOS 尚未 |
-| F-05 | 候選窗 | ↓ 叫出候選、選字鍵、翻頁 | P0 | 待確認 | 核心：↓ 打開、1–9 選字、Space 翻頁（每頁 9 個）、Enter／Esc，照微軟注音（ADR-0014）；C ABI 已提供；IBus、Fcitx5、Windows 候選窗已寫（實機未驗證；Windows 也能滑鼠點選），macOS 未做 |
+| F-04 | 整句選字 | 依詞庫與語言模型自動選出最可能的字詞，可逐字修正 | P0 | 待確認（微軟有） | 核心：unigram 轉換（ADR-0011）、組字游標與固定選字（[ADR-0014](../adr/0014-candidates-and-correction.md)，golden 測試涵蓋）；IBus、Fcitx5、Windows 顯示游標（實機未驗證），macOS 已寫、未驗證 |
+| F-05 | 候選窗 | ↓ 叫出候選、選字鍵、翻頁 | P0 | 待確認 | 核心：↓ 打開、1–9 選字、Space 翻頁（每頁 9 個）、Enter／Esc，照微軟注音（ADR-0014）；C ABI 已提供；IBus、Fcitx5、Windows、macOS 候選窗已寫；Windows 記事本實機已驗證（2026-12-07，含滑鼠點選），IBus、Fcitx5 實機未驗證，macOS 已寫、未驗證（也能滑鼠點選） |
 | F-06 | 自動完成 | 建議以虛線底線顯示，→ 或 Tab 接受，不阻擋繼續輸入 | P1 | 來源（官方） | — |
 | F-07 | 自動刪除贅字 | 偵測多餘按鍵自動修正，可 undo；規則**待確認** | P1 | 來源（說法矛盾） | — |
 | F-08 | 修正替換選單 | 游標移到字前按 ↑ 叫出替換清單，←→ 選、Enter 確認 | P1 | 來源 | 部分：組字中游標移到字前按 ↓ 列出從那裡開始的詞（ADR-0014）；↑ 與送出後的修正待華碩實測 |

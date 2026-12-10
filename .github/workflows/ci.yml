@@ -83,6 +83,8 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: sh frontends/macos/build.sh
+      # Builds every target, so the executable needs the Rust library build.sh made.
+      - run: swift test --package-path frontends/macos -Xlinker -L"$GITHUB_WORKSPACE/target/release"
 
   windows-frontend:
     name: windows / TSF DLL

@@ -62,7 +62,7 @@
 ### 1. 候選視窗：IMKCandidates vs 自繪
 - 【已驗證，社群】私有 API 問題：自繪或控制 window level 常需私有 API（ShikiSuen gist）。
 - 【已驗證，社群】每個 `IMKInputController` 應有自己的候選視窗，不應共用；工作階段停用時可能關閉另一個新工作階段的候選視窗（同上）。
-- 【推論】建議：先以 `IMKCandidates` 作為基準，確認多螢幕、深色模式、螢幕邊緣定位；若需要注音風格（如 ASUS 類似的字型、註音欄位、符號列），再自繪 `NSPanel`（level 需高於 NSMenu 與 Spotlight）。定位需以 `IMKTextInput` 的 `attributes(forCharacterIndex:lineHeightRectangle:)` 取得游標位置（【推論，未驗證 API 名稱】）。
+- 【推論】建議：先以 `IMKCandidates` 作為基準，確認多螢幕、深色模式、螢幕邊緣定位；若需要注音風格（如 ASUS 類似的字型、註音欄位、符號列），再自繪 `NSPanel`（level 需高於 NSMenu 與 Spotlight）。定位需以 `IMKTextInput` 的 `attributes(forCharacterIndex:lineHeightRectangle:)` 取得游標位置（【推論，未驗證 API 名稱】）。**2026-12-10 補註**：小麥注音（`Source/InputMethodController.swift`，commit `34fad82`）以這個 API 取游標位置，索引是組字區內的 UTF-16 位置、游標在最後時改用前一個字，回傳螢幕座標；它的候選窗與提示框都是自繪的 `NSPanel`（`[.borderless, .nonactivatingPanel]`，層級 `kCGPopUpMenuWindowLevel + 1`）。te.ime 照這個做法自繪，不用 `IMKCandidates`（需求規格的 macOS 平台差異表）。
 - 【推論】深色模式需以 `NSAppearance` 處理，IMKCandidates 行為需實測。
 
 ### 2. Shift 鍵中英切換（單獨 Shift）

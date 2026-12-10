@@ -77,16 +77,19 @@
 | `frontends/fcitx5/teime.conf` | 輸入法項目設定 |
 | `frontends/fcitx5/src/teime.h` | addon 類別宣告 |
 | `frontends/fcitx5/src/teime.cpp` | Fcitx5 按鍵轉換、每個輸入情境的引擎、組字顯示、讀音提示（`setAuxUp`）、log 轉接 |
-| `frontends/macos/Package.swift` | SwiftPM 設定（不使用 `.xcodeproj`） |
+| `frontends/macos/Package.swift` | SwiftPM 設定（不使用 `.xcodeproj`）：`CTeIME`、`HintLayout`、`TeIME`、`HintLayoutTests` |
 | `frontends/macos/build.sh` | 建置 Rust 核心與 Swift，組成 `.app`（含授權檔）、ad-hoc 簽章、選用安裝 |
 | `frontends/macos/package.sh` | 把 `TeIME.app` 包成安裝到 `/Library/Input Methods` 的 `.pkg`（不可搬移、未簽章；檢查 `Info.plist` 版本與 `Cargo.toml` 一致；ADR-0016） |
 | `frontends/macos/Resources/Info.plist` | IMK 輸入法 bundle 設定 |
 | `frontends/macos/Sources/CTeIME/module.modulemap` | 把 `te_ime.h` 匯入 Swift |
 | `frontends/macos/Sources/TeIME/main.swift` | 啟動 `IMKServer` |
-| `frontends/macos/Sources/TeIME/InputController.swift` | IMK 控制器：按鍵處理、組字顯示、送出 |
+| `frontends/macos/Sources/HintLayout/HintLayout.swift` | 不依賴 AppKit 的彈出視窗幾何：候選頁的列標與頁碼、UTF-8 游標換成 UTF-16、靠近文字的位置與螢幕夾限、候選列的版面與點選列 |
+| `frontends/macos/Sources/TeIME/InputController.swift` | IMK 控制器：按鍵處理、組字與游標、讀音提示框、候選窗與滑鼠點選、模式切換通知、送出 |
+| `frontends/macos/Sources/TeIME/HintPanel.swift` | 讀音提示框、候選窗、模式切換通知的浮動面板（不搶焦點、系統動態色、限制在螢幕可見範圍） |
 | `frontends/macos/Sources/TeIME/KeyMapper.swift` | `NSEvent` → `TeKeyEvent`（含所有修飾鍵的 `flagsChanged`） |
-| `frontends/macos/Sources/TeIME/CoreEngine.swift` | 核心引擎的 Swift 包裝 |
+| `frontends/macos/Sources/TeIME/CoreEngine.swift` | 核心引擎的 Swift 包裝（組字與 UTF-16 游標、讀音、候選頁、模式） |
 | `frontends/macos/Sources/TeIME/Log.swift` | os_log 轉接 |
+| `frontends/macos/Tests/HintLayoutTests/HintLayoutTests.swift` | `HintLayout` 的 XCTest（`swift test`，CI 的 macOS job） |
 | `frontends/windows/Cargo.toml` | Windows TSF 前端 crate（cdylib `teime.dll`；windows-rs 只在 Windows 啟用） |
 | `frontends/windows/build.rs` | MSVC 連結時套用 `teime.def`，並把建置時畫出的 profile 圖示資源（`.res`）交給連結器內嵌進 DLL；非 MSVC 目標略過 |
 | `frontends/windows/build/icon.rs` | 建置時以程式畫出 profile 圖示（不用字型的「te」、深色圓角方塊，9 個尺寸），產生 `.res`（內嵌）與 `.ico`（預覽）；只供 `build.rs` 使用，不進 DLL |
