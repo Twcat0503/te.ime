@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.1.0-beta.2] - 2026-12-10
+
+第二個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.2.md)）。
+
 ### Added
 
 - `te-core`：`Engine::set_commit_on_shortcut`（預設關閉）。開啟時組字中按 Ctrl／Alt／Super 組合鍵會先照原樣送出組字，再交給應用程式；單按修飾鍵不送出。`Engine::set_commit_on_super_press`（預設關閉）開啟時，組字中一按下 Super（⌘）就照原樣送出組字。C ABI 是 `te_engine_set_commit_on_shortcut` 與 `te_engine_set_commit_on_super_press`（預設關閉，只有 macOS 前端開啟）。
@@ -73,5 +77,6 @@
 - 專案授權：Apache-2.0（`LICENSE`、`NOTICE`）。
 - 社群文件：行為準則（Contributor Covenant 2.1 正體中文版）、安全政策（GitHub 私下回報）、issue 表單與 PR 範本；README 加上 CI 與授權徽章、英文簡介，以及與華碩無關的聲明。
 
-[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.1...HEAD
+[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.2...HEAD
+[0.1.0-beta.2]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.2
 [0.1.0-beta.1]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.1
