@@ -89,17 +89,6 @@ enum Unit {
     Char(char),
 }
 
-/// English and a syllable split by the last key (docs/adr/0019-split-english-before-zhuyin.md),
-/// as the keys were before.
-#[derive(Debug, Clone)]
-struct SplitUndo {
-    /// The English keys, with the tone key that split them.
-    keys: String,
-    shifted: Vec<usize>,
-    /// The units the split inserted before the cursor: the word and the syllable.
-    units: usize,
-}
-
 /// `len` units from `start` shown as `text`: a candidate, and once chosen, a phrase that stays
 /// as chosen while the rest of the composition converts again.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -177,13 +166,6 @@ pub struct Engine {
     /// Positions in `keys` (in characters) of the letters typed with Shift; while one is left,
     /// the keys stay English whatever Backspace removes.
     shifted: Vec<usize>,
-    /// Backspace undid a split, so `keys` stay English.
-    split_undone: bool,
-    /// The split the last key made, for Backspace to undo.
-    split_undo: Option<SplitUndo>,
-    /// The application received a letter typed with Shift; keys after it continue the word
-    /// (`Hi`) until a key that is not a character.
-    english_word: bool,
     commit: Option<String>,
 }
 
@@ -401,8 +383,16 @@ impl Engine {
         (start, end)
     }
 
-    /// Zhuyin reading of the unfinished keys at the end of the preedit; empty when none.
+    /// Zhuyin reading of the unfinished keys at the end of the preedit; empty when none. In
+    /// English keys it is the reading a tone key would split off after a word or a number
+    /// (`ㄆㄞ` for `iphoneq9`), when that takes two keys or more
+    /// (docs/adr/0021-zhuyin-after-english.md).
     pub fn reading(&self) -> String {
+        if self.english {
+            return self
+                .split_hint()
+                .map_or_else(String::new, |syllable| syllable.to_string());
+        }
         self.reading.to_string()
     }
 
@@ -444,7 +434,6 @@ impl Engine {
     pub fn flush(&mut self) -> bool {
         self.commit = None;
         self.pending_shift = None;
-        self.english_word = false;
         if !self.is_composing() {
             return false;
         }
@@ -459,7 +448,6 @@ impl Engine {
     pub fn reset(&mut self) {
         self.commit = None;
         self.pending_shift = None;
-        self.english_word = false;
         self.clear_composition();
     }
 
@@ -519,23 +507,11 @@ impl Engine {
             Mode::Smart => Mode::English,
             Mode::English => Mode::Smart,
         };
-        self.english_word = false;
-        self.split_undo = None;
         log::debug!(target: log_target::ENGINE, "mode={:?}", self.mode);
     }
 
     fn dispatch(&mut self, event: KeyEvent) -> bool {
         let shortcut = event.modifiers.has_shortcut_modifier();
-        if let Some(undo) = self.split_undo.take()
-            && event.key == Key::Backspace
-            && !shortcut
-        {
-            self.undo_split(undo);
-            return true;
-        }
-        if shortcut || !matches!(event.key, Key::Char(_) | Key::Modifier) {
-            self.english_word = false;
-        }
         if shortcut {
             let commit = if event.key == Key::Modifier {
                 self.settings.commit_on_super_press && event.modifiers.contains(Modifiers::SUPER)
@@ -574,10 +550,9 @@ impl Engine {
             Key::Char(c) if event.modifiers.contains(Modifiers::SHIFT) => {
                 self.input_shifted(c, event.modifiers)
             }
-            Key::Char(_) if self.english_word && !composing => false,
             Key::Char(c) if self.english => {
                 if let Some(Symbol::Tone(tone)) = layout(c)
-                    && self.split_english(tone, Some(c))
+                    && self.split_english(tone)
                 {
                     return true;
                 }
@@ -759,7 +734,7 @@ impl Engine {
                 return true;
             }
             self.become_english();
-            if self.split_english(tone, Some(c)) {
+            if self.split_english(tone) {
                 return true;
             }
         } else if let Some(reading) = self
@@ -787,7 +762,7 @@ impl Engine {
             }
             self.become_english();
         }
-        if !self.keys.is_empty() && self.split_english(Tone::First, None) {
+        if !self.keys.is_empty() && self.split_english(Tone::First) {
             return true;
         }
         if !self.units.iter().any(|u| matches!(u, Unit::Syllable(_))) {
@@ -798,40 +773,34 @@ impl Engine {
         true
     }
 
-    /// Shift+character in Smart mode. A letter is English and so are the keys it joins; with
-    /// nothing composed it goes to the application and the keys after it continue the word.
-    /// A symbol is Chinese punctuation even after English: there Shift+, would be `<`, which
-    /// Chinese text after `OK` never wants (docs/adr/0020-chinese-punctuation.md).
+    /// Shift+character in Smart mode. A letter is English and so are the keys it joins, with
+    /// or without a composition open: it starts one, so Zhuyin can follow a capitalized word
+    /// (docs/adr/0021-zhuyin-after-english.md). A symbol is Chinese punctuation even after
+    /// English: there Shift+, would be `<`, which Chinese text after `OK` never wants
+    /// (docs/adr/0020-chinese-punctuation.md).
     fn input_shifted(&mut self, c: char, modifiers: Modifiers) -> bool {
         if let Some(punctuation) = zhuyin::standard_punctuation(c) {
             return self.input_punctuation(punctuation);
         }
         if !c.is_ascii_alphabetic() {
-            self.english_word = false;
             return self.input_english(c, modifiers);
         }
-        let caps_lock = modifiers.contains(Modifiers::CAPS_LOCK);
-        // Caps Lock with Shift types lowercase, which the application would not.
-        let letter = if caps_lock { c.to_ascii_lowercase() } else { c };
-        if self.is_composing() {
-            self.shifted.push(self.keys.chars().count());
-            self.keys.push(letter);
-            self.become_english();
-            return true;
-        }
-        self.english_word = true;
-        if caps_lock {
-            self.commit = Some(letter.to_string());
-            return true;
-        }
-        false
+        // Caps Lock with Shift types lowercase.
+        let letter = if modifiers.contains(Modifiers::CAPS_LOCK) {
+            c.to_ascii_lowercase()
+        } else {
+            c
+        };
+        self.shifted.push(self.keys.chars().count());
+        self.keys.push(letter);
+        self.become_english();
+        true
     }
 
     /// Punctuation joins an open composition at the cursor, after the unfinished keys as typed,
     /// and splits the conversion like a space; with nothing composed it is committed, since
     /// there is nothing to convert.
     fn input_punctuation(&mut self, c: char) -> bool {
-        self.english_word = false;
         if self.is_composing() {
             self.close_reading();
             self.insert(Unit::Char(c));
@@ -867,19 +836,16 @@ impl Engine {
 
     /// English typed without a space before Zhuyin: when `keys` end in a syllable after a
     /// listed word or a number, the word joins the composition and the syllable completes
-    /// with `tone`, typed by `tone_key` or by Space (`None`).
-    fn split_english(&mut self, tone: Tone, tone_key: Option<char>) -> bool {
+    /// with `tone`, typed by a tone key or by Space. There is no undo: Backspace deletes the
+    /// syllable like any converted one, and Zhuyin typed after the word is read afresh
+    /// (docs/adr/0021-zhuyin-after-english.md).
+    fn split_english(&mut self, tone: Tone) -> bool {
         let Some((at, syllable)) = self.split_point(tone) else {
             return false;
         };
-        let mut keys = std::mem::take(&mut self.keys);
+        let keys = std::mem::take(&mut self.keys);
         let word: String = keys.chars().take(at).collect();
-        keys.extend(tone_key);
-        self.split_undo = Some(SplitUndo {
-            keys,
-            shifted: std::mem::take(&mut self.shifted),
-            units: at + 1,
-        });
+        self.shifted.clear();
         self.push_latin(&word);
         self.insert(Unit::Syllable(syllable));
         self.reading = Syllable::default();
@@ -888,13 +854,41 @@ impl Engine {
     }
 
     /// Where `keys` end in a syllable with `tone` after a listed word or a number, and the
-    /// syllable: the longest word, or after a number the longest syllable. Not when `keys` are
-    /// a word themselves, or the syllable has a letter typed with Shift.
+    /// syllable (docs/adr/0019-split-english-before-zhuyin.md).
     fn split_point(&self, tone: Tone) -> Option<(usize, Syllable)> {
-        let (Some(words), Some(dictionary)) = (&self.word_list, &self.dictionary) else {
-            return None;
-        };
-        if self.split_undone || words.contains(&self.keys) {
+        let dictionary = self.dictionary.as_deref()?;
+        self.find_split(|tail| {
+            split_syllable(tail, Some(tone))
+                .filter(|s| s.code().is_some_and(|code| dictionary.knows_syllable(code)))
+        })
+    }
+
+    /// The syllable a tone key would split off `keys`, without its tone, for the reading hint
+    /// (docs/adr/0021-zhuyin-after-english.md). It searches as the split does, with the tone
+    /// left open, so the two agree on where the word ends.
+    fn split_hint(&self) -> Option<Syllable> {
+        // With one key the hint would show in the middle of most English words.
+        const MIN_KEYS: usize = 2;
+        let dictionary = self.dictionary.as_deref()?;
+        let (at, syllable) = self.find_split(|tail| {
+            split_syllable(tail, None)
+                .filter(|s| s.completable(|code| dictionary.knows_syllable(code)))
+        })?;
+        // A short tail is no hint, not a reason to try a shorter word with a longer tail:
+        // `catsu3` splits as `cats` and one key, so `catsu` shows nothing.
+        (self.keys.chars().count() - at >= MIN_KEYS).then_some(syllable)
+    }
+
+    /// Where `keys` split into a listed word or a number and a tail that `tail_syllable`
+    /// accepts, with the syllable it returns: the longest word, or after a number the longest
+    /// tail. Not when `keys` are a word themselves, or a letter typed with Shift is in the
+    /// tail. The split and its reading hint both search here.
+    fn find_split(
+        &self,
+        tail_syllable: impl Fn(&[char]) -> Option<Syllable>,
+    ) -> Option<(usize, Syllable)> {
+        let words = self.word_list.as_deref()?;
+        if words.contains(&self.keys) {
             return None;
         }
         let keys: Vec<char> = self.keys.chars().collect();
@@ -904,39 +898,29 @@ impl Engine {
             if at < shifted_end {
                 break;
             }
-            let (word, rest) = keys.split_at(at);
-            let Some(syllable) = split_syllable(rest, tone)
-                .filter(|s| s.code().is_some_and(|code| dictionary.knows_syllable(code)))
-            else {
+            let (word, tail) = keys.split_at(at);
+            let is_number = word.iter().all(char::is_ascii_digit);
+            let is_word =
+                !is_number && word.len() >= 2 && words.contains(&word.iter().collect::<String>());
+            if !is_number && !is_word {
+                continue;
+            }
+            let Some(syllable) = tail_syllable(tail) else {
                 continue;
             };
-            if word.iter().all(char::is_ascii_digit) {
-                after_number = Some((at, syllable));
-            } else if word.len() >= 2 && words.contains(&word.iter().collect::<String>()) {
+            if is_word {
                 return Some((at, syllable));
             }
+            after_number = Some((at, syllable));
         }
         after_number
-    }
-
-    fn undo_split(&mut self, undo: SplitUndo) {
-        for _ in 0..undo.units {
-            self.delete_before_cursor();
-        }
-        self.keys = undo.keys;
-        self.shifted = undo.shifted;
-        self.split_undone = true;
-        self.become_english();
     }
 
     /// Reads `keys` again from the start, as after Backspace.
     fn reparse(&mut self) {
         self.reading = Syllable::default();
         self.english = false;
-        if self.keys.is_empty() {
-            self.split_undone = false;
-        }
-        if !self.shifted.is_empty() || self.split_undone {
+        if !self.shifted.is_empty() {
             self.become_english();
             return;
         }
@@ -998,7 +982,6 @@ impl Engine {
         self.keys.clear();
         self.english = false;
         self.shifted.clear();
-        self.split_undone = false;
     }
 
     /// Inserts at the cursor. A chosen word the unit lands inside is no longer fixed.
@@ -1041,7 +1024,6 @@ impl Engine {
         self.reading = Syllable::default();
         self.english = false;
         self.shifted.clear();
-        self.split_undone = false;
     }
 
     fn backspace(&mut self) {
@@ -1066,8 +1048,6 @@ impl Engine {
         self.keys.clear();
         self.english = false;
         self.shifted.clear();
-        self.split_undone = false;
-        self.split_undo = None;
         self.units.clear();
         self.cursor = 0;
         self.choices.clear();
@@ -1082,11 +1062,11 @@ fn layout(c: char) -> Option<Symbol> {
     zhuyin::standard_layout(c.to_ascii_lowercase())
 }
 
-/// `keys` as one syllable with `tone` where English splits from Zhuyin: typed in order, not
-/// digit keys alone (`win10`), not a bare initial, and a single key only with a tone key, not
-/// Space (`jpg`).
-fn split_syllable(keys: &[char], tone: Tone) -> Option<Syllable> {
-    if keys.iter().all(char::is_ascii_digit) || (keys.len() == 1 && tone == Tone::First) {
+/// `keys` as one syllable where English splits from Zhuyin: typed in order, not digit keys
+/// alone (`win10`), not a bare initial, and a single key only with a tone key, not Space
+/// (`jpg`). `tone` is `None` while it is not typed yet, as in the reading hint.
+fn split_syllable(keys: &[char], tone: Option<Tone>) -> Option<Syllable> {
+    if keys.iter().all(char::is_ascii_digit) || (keys.len() == 1 && tone == Some(Tone::First)) {
         return None;
     }
     let mut syllable = Syllable::default();
@@ -1096,7 +1076,9 @@ fn split_syllable(keys: &[char], tone: Tone) -> Option<Syllable> {
     if syllable.is_bare_initial() {
         return None;
     }
-    syllable.push(Symbol::Tone(tone));
+    if let Some(tone) = tone {
+        syllable.push(Symbol::Tone(tone));
+    }
     Some(syllable)
 }
 

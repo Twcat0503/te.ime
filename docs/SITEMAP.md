@@ -37,13 +37,13 @@
 | `core/te-core/Cargo.toml` | 核心 crate 設定 |
 | `core/te-core/src/lib.rs` | 模組宣告與公開型別 |
 | `core/te-core/src/key.rs` | 平台中立按鍵：`Key`（含 `Shift`、`Modifier`）、`Modifiers`、`KeyEvent` |
-| `core/te-core/src/engine.rs` | 輸入狀態機：模式、單按 Shift 判斷、CapsLock、組字單位與游標（原始按鍵＋讀音在游標處）、掛上詞庫時的轉換顯示、候選清單與固定選字（ADR-0014）、智慧模式的注音／英文判斷與英文後接注音的切分（ADR-0017、ADR-0019）、中文標點（ADR-0020）、送出 |
+| `core/te-core/src/engine.rs` | 輸入狀態機：模式、單按 Shift 判斷、CapsLock、組字單位與游標（原始按鍵＋讀音在游標處）、掛上詞庫時的轉換顯示、候選清單與固定選字（ADR-0014）、智慧模式的注音／英文判斷與英文後接注音的切分及讀音提示（ADR-0017、ADR-0019、ADR-0021）、中文標點（ADR-0020）、送出 |
 | `core/te-core/src/zhuyin.rs` | 注音符號、聲調、標準（大千）鍵盤與其中文標點對照（ADR-0020）、音節組字、音節編碼（`u16`）與字串解析 |
 | `core/te-core/src/dict.rs` | 唯讀二進位詞庫：載入時驗證、依讀音查詞、分數；`Builder` 把來源文字建成詞庫（ADR-0011） |
 | `core/te-core/src/wordlist.rs` | 英文詞表 `WordList`：小寫、排序、每行一字的文字，原地二分搜尋、查詢不分大小寫；`from_text` 整理任意文字，`from_static` 驗證建置時產生的詞表（ADR-0019） |
 | `core/te-core/src/convert.rs` | 音節 → 詞的最佳切分（unigram 動態規劃，查不到的音節保留注音；`convert_with` 保留使用者選定的詞） |
 | `core/te-core/src/log_target.rs` | runtime log 分類名稱 |
-| `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試（含掛上測試詞庫的轉換、游標、候選與翻頁案例，以及掛上測試詞表的切分與還原案例、中文標點案例） |
+| `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試（含掛上測試詞庫的轉換、游標、候選與翻頁案例，以及掛上測試詞表的切分、切分後的 Backspace 與讀音提示案例、中文標點案例） |
 | `core/te-core/tests/fixtures/mini-dict.tsv` | golden 測試用的手寫小型詞庫（自編次數，不取自任何詞典或語料；含同音字與超過一頁的候選） |
 | `core/te-core/tests/fixtures/mini-words.txt` | golden 測試用的手寫英文詞表（9 個字，不取自任何詞表；ADR-0019 的切分案例） |
 | `core/te-dict/Cargo.toml` | 詞庫工具 crate（lib＋bin，只依賴 `te-core`） |
@@ -170,7 +170,8 @@
 | `docs/adr/0016-beta-release-packaging.md` | ADR-0016（提議中）：Beta 發佈的安裝檔格式、版本號來源、release workflow、未簽章與只由 CI 建置的理由 |
 | `docs/adr/0017-smart-english-detection.md` | ADR-0017（已接受）：智慧注音／英文判斷的讀音前綴規則、英文段、智慧模式取消同格取代、碰撞時取注音、只有英文的組字在 Space 時送出 |
 | `docs/adr/0018-space-after-chinese.md` | ADR-0018（已接受）：智慧模式組字中、沒有未完成的按鍵時，Space 在游標處加入空白到組字區 |
-| `docs/adr/0019-split-english-before-zhuyin.md` | ADR-0019（已接受）：以 SCOWL size 50 詞表，在英文或數字後直接接注音時切開；排除只有數字鍵、裸聲母、Space 結束的單鍵音節；Backspace 還原 |
+| `docs/adr/0019-split-english-before-zhuyin.md` | ADR-0019（已接受）：以 SCOWL size 50 詞表，在英文或數字後直接接注音時切開；排除只有數字鍵、裸聲母、Space 結束的單鍵音節；Backspace 還原（決策 4，已由 ADR-0021 取代） |
+| `docs/adr/0021-zhuyin-after-english.md` | ADR-0021（已接受）：智慧模式的 Shift+字母一律加入組字區的英文段（大寫開頭的字後面可以接注音）、切分後的 Backspace 刪掉切下來的中文字、英文段結尾像音節時顯示讀音提示；部分取代 ADR-0003、ADR-0017、ADR-0019 |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |

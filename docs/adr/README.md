@@ -31,4 +31,5 @@
 | [ADR-0018](0018-space-after-chinese.md) | 智慧模式中文後的 Space：加入空白到組字區 | 已接受 | 2026-12-08 |
 | [ADR-0019](0019-split-english-before-zhuyin.md) | 英文後直接接注音時切開 | 已接受 | 2026-12-08 |
 | [ADR-0020](0020-chinese-punctuation.md) | 智慧模式的中文標點 | 已接受 | 2026-12-09 |
+| [ADR-0021](0021-zhuyin-after-english.md) | 英文後接注音：Shift 開頭的字、Backspace 與讀音提示 | 已接受 | 2026-12-10 |
 <!-- logtool:index:end -->

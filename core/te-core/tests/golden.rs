@@ -69,22 +69,22 @@ const CASES: &[Case] = &[
     Case { keys: "su3 ok cl3{enter}", document: "ㄋㄧˇ ok ㄏㄠˇ", preedit: "" },
     Case { keys: "su3cl3{left} ", document: "", preedit: "ㄋㄧˇ ㄏㄠˇ" },
     Case { keys: "su{shift}ok{shift} ", document: "suok ", preedit: "" },
-    // Shift+letter makes the keys it joins English; after one the application received, the
-    // keys continue the word until a key that is not a character
+    // Shift+letter makes the keys it joins English, and with nothing composed it starts the
+    // composition: the keys after it continue the word until Space or Enter commits it
     Case { keys: "su{S-A} ", document: "suA ", preedit: "" },
     Case { keys: "su3{S-A}b ", document: "", preedit: "ㄋㄧˇAb " },
     Case { keys: "su{S-A}{bs}3", document: "", preedit: "ㄋㄧˇ" },
     Case { keys: "{S-H}i ", document: "Hi ", preedit: "" },
     Case { keys: "{S-H}i su3", document: "Hi ", preedit: "ㄋㄧˇ" },
-    Case { keys: "{S-H}i{enter}su3", document: "Hi
-", preedit: "ㄋㄧˇ" },
-    Case { keys: "{S-H}{shift}{shift}su3", document: "H", preedit: "ㄋㄧˇ" },
+    Case { keys: "{S-H}i{enter}su3", document: "Hi", preedit: "ㄋㄧˇ" },
+    // A mode switch keeps the composition, English included, and the keys continue it
+    Case { keys: "{S-H}{shift}{shift}su3", document: "", preedit: "Hsu3" },
     // Shortcuts go to the application; the composition stays
     Case { keys: "su{C-c}", document: "", preedit: "su" },
     Case { keys: "su3{C-c}", document: "", preedit: "ㄋㄧˇ" },
     Case { keys: "su3{ctrl}", document: "", preedit: "ㄋㄧˇ" },
-    // Shift+letter gives uppercase English; it joins an open composition
-    Case { keys: "{S-A}", document: "A", preedit: "" },
+    // Shift+letter gives uppercase English in the composition, which it opens if none is
+    Case { keys: "{S-A}", document: "", preedit: "A" },
     Case { keys: "su3{S-A}", document: "", preedit: "ㄋㄧˇA" },
     Case { keys: "su{S-A}", document: "", preedit: "suA" },
     // Lone Shift toggles Smart <-> English; the composition is kept, not committed
@@ -113,7 +113,7 @@ const CASES: &[Case] = &[
     Case { keys: "{caps}5k{shift}ab", document: "", preedit: "5KAB" },
     Case { keys: "{caps}{shift}ab", document: "AB", preedit: "" },
     // ... and Shift+letter types lowercase English, in either mode
-    Case { keys: "{caps}{S-A}", document: "a", preedit: "" },
+    Case { keys: "{caps}{S-A}", document: "", preedit: "a" },
     Case { keys: "{caps}5k{S-A}", document: "", preedit: "5Ka" },
     Case { keys: "su3{caps}{S-A}{S-B}", document: "", preedit: "ㄋㄧˇab" },
     Case { keys: "{caps}{shift}{S-A}b", document: "aB", preedit: "" },
@@ -222,11 +222,11 @@ const PUNCTUATION_CASES: &[Case] = &[
     Case { keys: "ok{S-<}su3{enter}", document: "ok，你", preedit: "" },
     Case { keys: "su3ok{S-?}", document: "", preedit: "你ok？" },
     Case { keys: "su{S-<}", document: "", preedit: "su，" },
-    Case { keys: "{S-H}i{S-!}", document: "Hi！", preedit: "" },
+    Case { keys: "{S-H}i{S-!}", document: "", preedit: "Hi！" },
     // With no Chinese composed, Space still commits everything
     Case { keys: "ok{S-<} ", document: "ok， ", preedit: "" },
     // Without Shift, ' [ ] after unfinished keys (English, or a reading without its tone) are
-    // part of an English word; after a word the application received they stay with it
+    // part of an English word, one that starts with Shift included
     Case { keys: "don't ", document: "don't ", preedit: "" },
     Case { keys: "su'", document: "", preedit: "su'" },
     Case { keys: "a[0] ", document: "a[0] ", preedit: "" },
@@ -286,6 +286,9 @@ const WORD_LIST_CASES: &[Case] = &[
     Case { keys: "iphoneq9 ", document: "", preedit: "iphone拍" },
     Case { keys: "i{S-P}honeq9 5l4{enter}", document: "iPhone拍照", preedit: "" },
     Case { keys: "su3iphoneq9 ", document: "", preedit: "你iphone拍" },
+    // A word that starts with Shift is English keys too (docs/adr/0021-zhuyin-after-english.md)
+    Case { keys: "{S-I}phoneq9 ", document: "", preedit: "Iphone拍" },
+    Case { keys: "{S-I}phoneq9 5l4{enter}", document: "Iphone拍照", preedit: "" },
     Case { keys: "2026su06", document: "", preedit: "2026年" },
     Case { keys: "2au/6", document: "", preedit: "2名" },
     Case { keys: "jpg4", document: "", preedit: "jp是" },
@@ -303,13 +306,17 @@ const WORD_LIST_CASES: &[Case] = &[
     Case { keys: "win10 ", document: "win10 ", preedit: "" },
     Case { keys: "jpg ", document: "jpg ", preedit: "" },
     Case { keys: "iphone{S-Q}9 ", document: "iphoneQ9 ", preedit: "" },
-    // Backspace right after a split brings the English back, and it does not split again
-    Case { keys: "iphoneq9 {bs}", document: "", preedit: "iphoneq9" },
-    Case { keys: "iphoneq9 {bs} ", document: "iphoneq9 ", preedit: "" },
-    Case { keys: "iphoneq9 {bs}{bs}", document: "", preedit: "iphoneq" },
-    Case { keys: "jpg4{bs}", document: "", preedit: "jpg4" },
-    Case { keys: "su3iphoneq9 {bs}", document: "", preedit: "你iphoneq9" },
-    Case { keys: "su3iphoneq9 {bs} cl3{enter}", document: "你iphoneq9 好", preedit: "" },
+    // Backspace right after a split deletes the syllable like any converted one: the word stays,
+    // and Zhuyin typed after it is read afresh and splits as before
+    // (docs/adr/0021-zhuyin-after-english.md)
+    Case { keys: "iphoneq9 {bs}", document: "", preedit: "iphone" },
+    Case { keys: "iphoneq9 {bs} ", document: "iphone ", preedit: "" },
+    Case { keys: "iphoneq9 {bs}{bs}", document: "", preedit: "iphon" },
+    Case { keys: "jpg4{bs}", document: "", preedit: "jp" },
+    Case { keys: "su3iphoneq9 {bs}", document: "", preedit: "你iphone" },
+    Case { keys: "su3iphoneq9 {bs} cl3{enter}", document: "你iphone 好", preedit: "" },
+    Case { keys: "iphoneq9 {bs}q9 ", document: "", preedit: "iphone拍" },
+    Case { keys: "iphoneq9 5l4{bs}{bs}", document: "", preedit: "iphone" },
 ];
 
 struct CandidateCase {
@@ -423,6 +430,38 @@ const READINGS: &[(&str, &str)] = &[
     ("{caps}suk{bs}", "ㄋㄧ"),
     ("5k{blur}", ""),
     ("gj z83{left}bj", "ㄖㄨ"),
+];
+
+/// Keys → reading shown while English keys end in what a tone key would split off, with
+/// `tests/fixtures/mini-dict.tsv` and `tests/fixtures/mini-words.txt`
+/// (docs/adr/0021-zhuyin-after-english.md): the tail's Zhuyin without its tone, from two keys.
+#[rustfmt::skip]
+const WORD_LIST_READINGS: &[(&str, &str)] = &[
+    // After a listed word, with or without Shift in it, and after Chinese
+    ("iphoneq9", "ㄆㄞ"),
+    ("{S-I}phoneq9", "ㄆㄞ"),
+    ("i{S-P}honeq9", "ㄆㄞ"),
+    ("su3iphoneq9", "ㄆㄞ"),
+    // After a number: the longest syllable that can still get a tone
+    ("2026su", "ㄋㄧ"),
+    ("2026su0", "ㄋㄧㄢ"),
+    ("25l", "ㄓㄠ"),
+    // A single key after the word shows nothing: it would flash in the middle of most words
+    ("iphoneq", ""),
+    ("iphoneu", ""),
+    // The longest word decides, as in the split (`catsu3`): `cats` and one key, not `cat` and two
+    ("catsu", ""),
+    // No hint where the split does not happen: a letter typed with Shift in the tail, digit keys
+    // only, a tail that is no syllable, a listed word as a whole
+    ("iphone{S-Q}9", ""),
+    ("win10", ""),
+    ("xyzq9", ""),
+    ("normal", ""),
+    // After the split there is no English left, and Backspace leaves a single key after the word
+    ("iphoneq9 ", ""),
+    ("iphoneq9{bs}", ""),
+    // Zhuyin that does not follow English shows its reading as before
+    ("5k", "ㄓㄜ"),
 ];
 
 fn shift(side: ShiftSide, released: bool, modifiers: Modifiers) -> KeyEvent {
@@ -733,6 +772,14 @@ fn golden_candidates() {
 fn golden_readings() {
     for &(keys, reading) in READINGS {
         let (_, engine) = run(keys);
+        assert_eq!(engine.reading(), reading, "keys: {keys}");
+    }
+}
+
+#[test]
+fn golden_word_list_readings() {
+    for &(keys, reading) in WORD_LIST_READINGS {
+        let (_, engine) = run_on(word_list_engine(), keys);
         assert_eq!(engine.reading(), reading, "keys: {keys}");
     }
 }
