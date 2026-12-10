@@ -184,6 +184,24 @@ bool te_engine_set_shift_tap_timeout(struct TeEngine *engine, uint32_t ms);
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 bool te_engine_set_caps_lock_case(struct TeEngine *engine, uint32_t letter_case);
 
+// Commits the composition as shown before a Ctrl / Alt / Super (⌘) shortcut goes to the
+// application, instead of keeping it (the default; lone modifier keys never commit). macOS
+// turns it on, so that applications do not act on a shortcut while the input method still
+// holds a composition (docs/adr/0003-smart-and-english-modes.md). Returns false for NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+bool te_engine_set_commit_on_shortcut(struct TeEngine *engine, bool commit);
+
+// Commits the composition as shown as soon as Super (⌘) goes down, before the shortcut key
+// arrives, instead of keeping it (the default). macOS turns it on: while there is marked text,
+// applications hand a shortcut such as ⌘A to the input method and do not run it once the input
+// method commits (docs/adr/0003-smart-and-english-modes.md). Returns false for NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+bool te_engine_set_commit_on_super_press(struct TeEngine *engine, bool commit);
+
 // Current preedit (composition) text; never NULL, "" when idle.
 //
 // # Safety

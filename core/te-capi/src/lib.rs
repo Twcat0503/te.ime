@@ -366,6 +366,46 @@ pub unsafe extern "C" fn te_engine_set_caps_lock_case(
     true
 }
 
+/// Commits the composition as shown before a Ctrl / Alt / Super (⌘) shortcut goes to the
+/// application, instead of keeping it (the default; lone modifier keys never commit). macOS
+/// turns it on, so that applications do not act on a shortcut while the input method still
+/// holds a composition (docs/adr/0003-smart-and-english-modes.md). Returns false for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_set_commit_on_shortcut(
+    engine: *mut TeEngine,
+    commit: bool,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(engine) = (unsafe { engine.as_mut() }) else {
+        return false;
+    };
+    engine.engine.set_commit_on_shortcut(commit);
+    true
+}
+
+/// Commits the composition as shown as soon as Super (⌘) goes down, before the shortcut key
+/// arrives, instead of keeping it (the default). macOS turns it on: while there is marked text,
+/// applications hand a shortcut such as ⌘A to the input method and do not run it once the input
+/// method commits (docs/adr/0003-smart-and-english-modes.md). Returns false for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_set_commit_on_super_press(
+    engine: *mut TeEngine,
+    commit: bool,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(engine) = (unsafe { engine.as_mut() }) else {
+        return false;
+    };
+    engine.engine.set_commit_on_super_press(commit);
+    true
+}
+
 /// Current preedit (composition) text; never NULL, "" when idle.
 ///
 /// # Safety
@@ -710,6 +750,14 @@ mod tests {
                 std::ptr::null_mut(),
                 TE_CAPS_LOCK_LOWERCASE
             ));
+            assert!(!te_engine_set_commit_on_shortcut(
+                std::ptr::null_mut(),
+                true
+            ));
+            assert!(!te_engine_set_commit_on_super_press(
+                std::ptr::null_mut(),
+                true
+            ));
             assert_eq!(te_engine_mode(std::ptr::null()), TE_MODE_SMART);
             te_engine_reset(std::ptr::null_mut());
             assert_eq!(
@@ -946,6 +994,62 @@ mod tests {
             assert!(te_engine_set_caps_lock_case(engine, TE_CAPS_LOCK_LOWERCASE));
             assert!(te_engine_process_key(engine, caps_a));
             assert_eq!(read(te_engine_commit_text(engine)).as_deref(), Some("a"));
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some(""));
+            te_engine_free(engine);
+        }
+    }
+
+    #[test]
+    fn commit_on_shortcut_setting() {
+        let _mode = exclusive_smart_mode();
+        let engine = te_engine_new();
+        let super_a = TeKeyEvent {
+            modifiers: TE_MOD_SUPER,
+            ..key('a')
+        };
+        let super_down = TeKeyEvent {
+            modifiers: TE_MOD_SUPER,
+            ..special(TE_KEY_MODIFIER)
+        };
+        // SAFETY: `engine` is live until te_engine_free below.
+        unsafe {
+            type_keys(engine, "su3");
+            assert!(!te_engine_process_key(engine, super_a));
+            assert_eq!(read(te_engine_commit_text(engine)), None);
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("你"));
+
+            assert!(te_engine_set_commit_on_shortcut(engine, true));
+            assert!(!te_engine_process_key(engine, super_down));
+            assert_eq!(read(te_engine_commit_text(engine)), None);
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("你"));
+            assert!(!te_engine_process_key(engine, super_a));
+            assert_eq!(read(te_engine_commit_text(engine)).as_deref(), Some("你"));
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some(""));
+            te_engine_free(engine);
+        }
+    }
+
+    #[test]
+    fn commit_on_super_press_setting() {
+        let _mode = exclusive_smart_mode();
+        let engine = te_engine_new();
+        let super_down = TeKeyEvent {
+            modifiers: TE_MOD_SUPER,
+            ..special(TE_KEY_MODIFIER)
+        };
+        let control_down = TeKeyEvent {
+            modifiers: TE_MOD_CONTROL,
+            ..special(TE_KEY_MODIFIER)
+        };
+        // SAFETY: `engine` is live until te_engine_free below.
+        unsafe {
+            assert!(te_engine_set_commit_on_super_press(engine, true));
+            type_keys(engine, "su3");
+            assert!(!te_engine_process_key(engine, control_down));
+            assert_eq!(read(te_engine_commit_text(engine)), None);
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("你"));
+            assert!(!te_engine_process_key(engine, super_down));
+            assert_eq!(read(te_engine_commit_text(engine)).as_deref(), Some("你"));
             assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some(""));
             te_engine_free(engine);
         }

@@ -6,7 +6,7 @@
 
 ### Added
 
-- `te-core`：`Engine::set_commit_on_shortcut`（預設關閉）。開啟時組字中按 Ctrl／Alt／Super 組合鍵會先照原樣送出組字，再交給應用程式；單按修飾鍵不送出。C ABI 不變。
+- `te-core`：`Engine::set_commit_on_shortcut`（預設關閉）。開啟時組字中按 Ctrl／Alt／Super 組合鍵會先照原樣送出組字，再交給應用程式；單按修飾鍵不送出。`Engine::set_commit_on_super_press`（預設關閉）開啟時，組字中一按下 Super（⌘）就照原樣送出組字。C ABI 是 `te_engine_set_commit_on_shortcut` 與 `te_engine_set_commit_on_super_press`（預設關閉，只有 macOS 前端開啟）。
 - 智慧模式自動判斷注音或英文（ADR-0017）：按鍵要依聲母、介音、韻母的順序，而且是詞庫裡某個讀音的開頭；第一個做不到的按鍵讓這段變成英文（例如 `hello` 打到 `e` 就是英文），之後的按鍵照字面加入，到 Space 為止。組字只有英文時，Space 連同空白送出；有中文時英文與空白留在組字區。Backspace 後依剩下的按鍵重新判斷。Shift+字母是英文，直接交給 app 時後面的按鍵接著那個字（`Hi`）。合法讀音同時也是英文或數字時取注音（`up` 是「因」）。所有前端都適用，C ABI 不變。已在 Windows 記事本實機確認，其他平台未確認。
 - `te-core`：`Dictionary::knows_syllable`，查詢詞庫是否有用到某個音節。
 - 英文詞表資料：SCOWLv2 的美式 size 35／50／60 詞表（以上游工具產生、原樣放在 `data/scowl/`，`NOTICE` 已加授權聲明）。size 50 的詞表轉成小寫後嵌入二進位（下一項）。
@@ -26,6 +26,7 @@
 ### Fixed
 
 - macOS：系統設定與輸入方式選單裡的名稱顯示成 `io.github.twcat0503.inputmethod.TeIME.Zhuyin`，改為「te.ime 注音」（所有系統語言都一樣，和 IBus、Fcitx5 相同）。已在 Mac 實機確認。
+- macOS：組字中（有虛線時）按 ⌘A 不會全選。組字中一按下 ⌘ 就照原樣送出組字，⌘A 送到 app 時已沒有組字；⌃／⌥ 組合鍵也先照原樣送出組字再交給 app（和 Windows 相同），單按 ⌃／⌥ 不送出。IBus、Fcitx5 不變。已在 Mac 實機確認。
 - Windows：組字或選字時按 Ctrl+A 要按兩次才全選，接著的 Backspace 因此刪不掉選取的文字（ISSUE-0012）。記事本等 app 收到快捷鍵時會自己結束組字並吃掉那次按鍵；Windows 前端改為在快捷鍵交給 app 前先照原樣送出組字（例如 Ctrl+C 也會先送出組字），一次 Ctrl+A 就全選。另外 app 不經按鍵選了文字或把游標移出組字時（例如滑鼠拖曳），組字也照原樣送出。已在記事本實機確認（滑鼠拖曳的情況未確認）。
 
 ## [0.1.0-beta.1] - 2026-12-08

@@ -61,6 +61,7 @@ struct Settings {
     shift_tap_timeout_ms: u32,
     caps_lock_case: CapsLockCase,
     commit_on_shortcut: bool,
+    commit_on_super_press: bool,
 }
 
 impl Default for Settings {
@@ -70,6 +71,7 @@ impl Default for Settings {
             shift_tap_timeout_ms: DEFAULT_SHIFT_TAP_TIMEOUT_MS,
             caps_lock_case: CapsLockCase::default(),
             commit_on_shortcut: false,
+            commit_on_super_press: false,
         }
     }
 }
@@ -223,6 +225,14 @@ impl Engine {
     /// as Notepad end an open composition themselves on a shortcut and drop the key.
     pub fn set_commit_on_shortcut(&mut self, commit: bool) {
         self.settings.commit_on_shortcut = commit;
+    }
+
+    /// Commits the composition as shown as soon as Super (Command) goes down, before the
+    /// shortcut key arrives, instead of keeping it (the default). macOS needs it: while there is
+    /// marked text, applications hand a shortcut such as Command+A to the input method and do
+    /// not run it once the input method commits, so committing at the key would lose it.
+    pub fn set_commit_on_super_press(&mut self, commit: bool) {
+        self.settings.commit_on_super_press = commit;
     }
 
     /// Attaches the dictionary completed readings convert with; `None` shows them as Zhuyin.
@@ -527,7 +537,12 @@ impl Engine {
             self.english_word = false;
         }
         if shortcut {
-            if self.settings.commit_on_shortcut && event.key != Key::Modifier {
+            let commit = if event.key == Key::Modifier {
+                self.settings.commit_on_super_press && event.modifiers.contains(Modifiers::SUPER)
+            } else {
+                self.settings.commit_on_shortcut
+            };
+            if commit {
                 self.flush();
             }
             return false;

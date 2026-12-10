@@ -16,6 +16,10 @@ final class CoreEngine {
         handle = te_engine_new()
         // Mac Zhuyin input methods type lowercase with Caps Lock on (docs/adr/0003).
         _ = te_engine_set_caps_lock_case(handle, UInt32(TE_CAPS_LOCK_LOWERCASE))
+        // With marked text, applications hand shortcuts to the input method and do not run them
+        // after it commits, so the composition is committed as soon as ⌘ goes down (docs/adr/0003).
+        _ = te_engine_set_commit_on_shortcut(handle, true)
+        _ = te_engine_set_commit_on_super_press(handle, true)
     }
 
     deinit {

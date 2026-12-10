@@ -6,7 +6,8 @@
 //! `{shift-up}` press and release left Shift separately; `{S-x}` types `x` while holding left
 //! Shift, as a US layout reports it (`{S-<}` is Shift+comma, `{S-}}` Shift+]); `{C-x}` presses
 //! `x` with Control held, `{ctrl}` presses and releases Control on
-//! its own; `{K-x}` presses `x` on the numeric keypad;
+//! its own; `{s-x}` presses Super (⌘), `x` and releases Super, as macOS reports a shortcut,
+//! `{super}` presses and releases Super on its own; `{K-x}` presses `x` on the numeric keypad;
 //! `{caps}` toggles Caps Lock for the keys after it; `{blur}` is focus leaving the text field
 //! (another window, an input method switch, a mouse click), where the frontend ends the
 //! composition with `Engine::flush`. "Document" simulates the application: committed text
@@ -253,9 +254,27 @@ const COMMIT_ON_SHORTCUT_CASES: &[Case] = &[
     Case { keys: "su3{shift}ok{C-a}", document: "你ok", preedit: "" },
     Case { keys: "w8 {down}{C-a}", document: "他", preedit: "" },
     Case { keys: "su3{C-a}cl3", document: "你", preedit: "好" },
-    // Control on its own is not a shortcut yet, and with nothing composed nothing is committed
+    Case { keys: "su3{s-a}", document: "你", preedit: "" },
+    // Control or Super on its own is not a shortcut yet, and with nothing composed nothing is
+    // committed
     Case { keys: "su3{ctrl}", document: "", preedit: "你" },
+    Case { keys: "su3{super}", document: "", preedit: "你" },
     Case { keys: "{C-a}su3", document: "", preedit: "你" },
+];
+
+/// macOS also commits as soon as Super (⌘) goes down, before the shortcut key arrives, with
+/// `tests/fixtures/mini-dict.tsv`.
+#[rustfmt::skip]
+const COMMIT_ON_SUPER_PRESS_CASES: &[Case] = &[
+    Case { keys: "su3{super}", document: "你", preedit: "" },
+    Case { keys: "su{super}", document: "su", preedit: "" },
+    Case { keys: "w8 {down}{super}", document: "他", preedit: "" },
+    Case { keys: "su3{s-a}", document: "你", preedit: "" },
+    Case { keys: "su3{s-a}cl3", document: "你", preedit: "好" },
+    // Control still waits for the shortcut key, and with nothing composed nothing is committed
+    Case { keys: "su3{ctrl}", document: "", preedit: "你" },
+    Case { keys: "su3{C-a}", document: "你", preedit: "" },
+    Case { keys: "{super}su3", document: "", preedit: "你" },
 ];
 
 /// English or a number typed without a space before Zhuyin splits where a word ends
@@ -498,6 +517,11 @@ fn parse(keys: &str) -> Vec<Step> {
                     .push(KeyEvent::press(Key::Modifier).with_modifiers(Modifiers::CONTROL | lock));
                 timeline.push(KeyEvent::release(Key::Modifier).with_modifiers(lock));
             }
+            "super" => {
+                timeline
+                    .push(KeyEvent::press(Key::Modifier).with_modifiers(Modifiers::SUPER | lock));
+                timeline.push(KeyEvent::release(Key::Modifier).with_modifiers(lock));
+            }
             "shift-down" => timeline.push(shift(ShiftSide::Left, false, lock)),
             "shift-up" => timeline.push(shift(ShiftSide::Left, true, lock)),
             "blur" => timeline.steps.push(Step::Blur),
@@ -517,6 +541,14 @@ fn parse(keys: &str) -> Vec<Step> {
                 let ch = key_after("C-");
                 timeline
                     .push(KeyEvent::press(Key::Char(ch)).with_modifiers(Modifiers::CONTROL | lock));
+            }
+            t if t.starts_with("s-") => {
+                let ch = key_after("s-");
+                timeline
+                    .push(KeyEvent::press(Key::Modifier).with_modifiers(Modifiers::SUPER | lock));
+                timeline
+                    .push(KeyEvent::press(Key::Char(ch)).with_modifiers(Modifiers::SUPER | lock));
+                timeline.push(KeyEvent::release(Key::Modifier).with_modifiers(lock));
             }
             other => panic!("unknown key token {{{other}}}"),
         }
@@ -631,6 +663,17 @@ fn golden_commit_on_shortcut() {
     check(COMMIT_ON_SHORTCUT_CASES, commit_on_shortcut_engine);
 }
 
+fn commit_on_super_press_engine() -> Engine {
+    let mut engine = commit_on_shortcut_engine();
+    engine.set_commit_on_super_press(true);
+    engine
+}
+
+#[test]
+fn golden_commit_on_super_press() {
+    check(COMMIT_ON_SUPER_PRESS_CASES, commit_on_super_press_engine);
+}
+
 fn word_list_engine() -> Engine {
     static WORD_LIST: OnceLock<Arc<WordList>> = OnceLock::new();
     let word_list = WORD_LIST
@@ -719,6 +762,7 @@ fn focus_out_commits_what_is_shown() {
     check_focus_out(DICTIONARY_CASES, dictionary_engine);
     check_focus_out(PUNCTUATION_CASES, dictionary_engine);
     check_focus_out(COMMIT_ON_SHORTCUT_CASES, commit_on_shortcut_engine);
+    check_focus_out(COMMIT_ON_SUPER_PRESS_CASES, commit_on_super_press_engine);
     check_focus_out(WORD_LIST_CASES, word_list_engine);
     let candidate_cases: Vec<Case> = CANDIDATE_CASES
         .iter()
