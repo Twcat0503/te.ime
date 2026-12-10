@@ -3,11 +3,11 @@
 [![CI](https://github.com/Twcat0503/te.ime/actions/workflows/ci.yml/badge.svg)](https://github.com/Twcat0503/te.ime/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-*Zhuyin + English smart input method for Windows, macOS and Linux, modeled on the typing experience of ASUS Smart Input on Windows. Work in progress; documentation is in Traditional Chinese.*
+*Zhuyin + English smart input method for Windows, macOS and Linux, modeled on the typing experience of ASUS Smart Input on Windows. In beta and not ready for daily use; documentation is in Traditional Chinese.*
 
 在 Windows、macOS 與 Linux 上提供一致的「華碩智慧輸入法」式注音＋英文體驗：預設的智慧模式不用切換就能中英混打，單按 Shift 切換純英文。
 
-> **狀態：第一個測試版 [v0.1.0-beta.1](https://github.com/Twcat0503/te.ime/releases)，還不建議日常使用。** 內建小麥注音資料建成的詞庫，打完聲調轉成中文，可以選字與逐字修正；Windows 已在記事本實機打字，Linux 與 macOS 還沒在實機打過字；macOS 還沒有候選窗；還沒有中英自動判斷。
+> **狀態：第二個測試版 [v0.1.0-beta.2](https://github.com/Twcat0503/te.ime/releases)，還不建議日常使用。** 內建小麥注音資料建成的詞庫，打完聲調轉成中文，可以選字與逐字修正；智慧模式會自己判斷注音或英文，也能打中文標點。Windows 已在記事本實機打字；macOS 用從原始碼建置的開發版在一台 Apple Silicon Mac 上打過字，但發佈的 `.pkg` 還沒在 Mac 上裝過；Linux 的 IBus 與 Fcitx5 還沒在桌面上實機打過字。
 
 ## 下載與平台
 
@@ -15,10 +15,10 @@
 
 | 平台 | 前端 | 安裝檔 | 狀態 |
 | --- | --- | --- | --- |
-| Windows 10 22H2+／11（x64） | TSF 輸入法（Rust） | zip（`install.cmd`） | 記事本實機打字通過；其他應用程式與部分項目待測（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)） |
+| Windows 10 22H2+／11（x64） | TSF 輸入法（Rust） | zip（`install.cmd`） | 記事本實機打字通過（含中英自動判斷、中文標點）；英文後直接接注音的切分、其他應用程式與部分項目待測（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)） |
 | Ubuntu 24.04+（GNOME） | IBus engine | `te-ime-ibus` `.deb` | 建置、安裝與煙霧測試通過，未實機打字 |
 | KDE Plasma 等 | Fcitx5 addon | `te-ime-fcitx5` `.deb` | 建置、安裝與煙霧測試通過，未實機打字 |
-| macOS 13+（Apple Silicon） | InputMethodKit | `.pkg` | CI 建置與安裝通過，未實機打字（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)） |
+| macOS 13+（Apple Silicon） | InputMethodKit | `.pkg` | 開發版（`build.sh --install`）在一台 Mac 上實機打字：組字、候選窗、讀音提示框、組字中 ⌘A、英文後接注音、Shift+字母、Shift+`,` 與 Shift+`1` 的中文標點正常，檢查清單的其餘項目未跑；`.pkg` 只在 CI 安裝測試過（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)） |
 
 ## 設計
 
@@ -45,9 +45,34 @@ docker compose run --rm linux
 
 文件與紀錄的索引在 [docs/README.md](docs/README.md)；待辦清單在 [TODO.md](TODO.md)；變更紀錄在 [CHANGELOG.md](CHANGELOG.md)。
 
+## 致謝
+
+te.ime 用到、也參考了許多專案與社群的成果，謝謝這些作者與維護者。列出專案不代表它們認可 te.ime。
+
+**資料**：隨安裝檔散布，授權全文一併附上。
+
+- [小麥注音（McBopomofo）](https://github.com/openvanilla/McBopomofo)：內建詞庫由它的 `BPMFBase.txt`、`BPMFMappings.txt`、`phrase.occ` 轉成（MIT，Mengjuei Hsieh 等貢獻者）。
+- [SCOWLv2](https://github.com/en-wl/wordlist)（Kevin Atkinson）：內建英文詞表由它產生的美式詞表轉成。SCOWL 自己的資料來源見 `data/scowl/Copyright`。
+
+**設計參考**：以下專案 te.ime 只參考設計與行為，沒有複製程式碼（專案規則：開源專案只參考設計，見 [AGENTS.md](AGENTS.md)）。除了上面兩項資料，也沒有使用它們的詞庫或詞頻；[資料來源登記表](docs/data-sources.md)把 vChewing 的詞頻資料與 libchewing-data 列為禁用。
+
+- 小麥注音：詞圖加語言模型的轉換思路、詞頻的長度加權、標準鍵盤的中文標點、macOS 的 CapsLock 慣例、macOS 提示框與游標位置的做法。
+- [vChewing（威注音）](https://github.com/vChewing/vChewing-macOS)：macOS 輸入法的做法，例如 CapsLock 慣例與輸入方式的圖示。
+- [新酷音（libchewing）](https://codeberg.org/chewing/libchewing)與它的 Windows 版 windows-chewing-tsf：標準鍵盤的中文標點、候選清單針對哪些字、Windows 輸入法的按鍵過濾與單按 Shift。
+- Microsoft 的 TSF 範例 SampleIME（[Windows-classic-samples](https://github.com/microsoft/Windows-classic-samples)）與 PIME：Windows 輸入法的元件組成與做法。
+- ibus-chewing、fcitx5-chewing、Rime（librime、Squirrel）、Fcitx5、IBus：熱門輸入法的行為對照，例如單按 Shift 的時間門檻與失焦時送出組字（[研究 07](docs/research/07-popular-ime-behaviors.md)、[研究 08](docs/research/08-focus-out-commit.md)）。
+- 微軟注音、Apple 內建注音：微軟注音的候選窗按鍵、Apple 內建注音的 macOS 候選窗外觀與輸入方式圖示。
+
+**工具與框架**：
+
+- Rust 的 `log` 與 [windows-rs](https://github.com/microsoft/windows-rs)（Windows 前端，Microsoft 維護；含它依賴的 `syn`、`quote`、`proc-macro2`、`unicode-ident`）。
+- [cbindgen](https://github.com/mozilla/cbindgen)：產生 C header。[Corrosion](https://github.com/corrosion-rs/corrosion)：在 CMake 裡建置 Rust。
+- 輸入法框架：Linux 的 [IBus](https://github.com/ibus/ibus) 與 [Fcitx5](https://github.com/fcitx/fcitx5)、macOS 的 InputMethodKit、Windows 的 Text Services Framework。
+- 行為準則改編自[貢獻者公約（Contributor Covenant）](https://www.contributor-covenant.org) 2.1。
+
 ## 授權
 
-[Apache License 2.0](LICENSE)。詞庫等資料的授權另行標示（[資料來源登記表](docs/data-sources.md)）。
+[Apache License 2.0](LICENSE)。內建詞庫由小麥注音的資料轉成（MIT），內建英文詞表由 SCOWLv2 產生；兩者的授權檔（`data/mcbopomofo/LICENSE.txt`、`data/scowl/Copyright`）隨每個安裝檔附上，標示見 [NOTICE](NOTICE)。資料的授權另行標示（[資料來源登記表](docs/data-sources.md)）。
 
 ## 聲明
 
