@@ -1,3 +1,8 @@
+// The CGRect geometry (minX, insetBy, …) comes with CoreGraphics on macOS and with Foundation
+// elsewhere, so the tests also run in a Linux Swift container.
+#if canImport(CoreGraphics)
+    import CoreGraphics
+#endif
 import Foundation
 
 /// The side of the text a popup goes on; it takes the other side when the preferred one does
