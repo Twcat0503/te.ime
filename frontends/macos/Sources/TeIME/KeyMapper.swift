@@ -64,8 +64,13 @@ enum KeyMapper {
         }
     }
 
+    /// The core expects the character the key types, Shift included (`S`, `!`), but in an input
+    /// method `charactersIgnoringModifiers` drops Shift too. Shortcuts keep it, as `characters`
+    /// holds control characters with ⌃ and other symbols with ⌥.
     private static func codepoint(for event: NSEvent) -> UInt32 {
-        guard let scalar = event.charactersIgnoringModifiers?.unicodeScalars.first,
+        let shortcut = !event.modifierFlags.isDisjoint(with: [.control, .option, .command])
+        let text = shortcut ? event.charactersIgnoringModifiers : event.characters
+        guard let scalar = text?.unicodeScalars.first,
               scalar.properties.generalCategory != .control
         else { return 0 }
         return scalar.value
