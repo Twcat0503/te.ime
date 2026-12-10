@@ -13,16 +13,11 @@ final class CandidatePageTests: XCTestCase {
     }
 
     func testRowsAreNumberedFromOne() {
+        XCTAssertEqual(CandidatePage.indexLabel(0), "1")
+        XCTAssertEqual(CandidatePage.indexLabel(8), "9")
         XCTAssertEqual(CandidatePage.rowLabel(0, "的"), "1. 的")
         XCTAssertEqual(CandidatePage.rowLabel(8, "得到"), "9. 得到")
         XCTAssertEqual(page(["的", "地"]).rows, ["1. 的", "2. 地"])
-    }
-
-    func testFooterOnlyForSeveralPages() {
-        XCTAssertNil(page([], of: 0).footer)
-        XCTAssertNil(page(["的"]).footer)
-        XCTAssertEqual(page(["的"], page: 0, of: 3).footer, "1/3")
-        XCTAssertEqual(page(["的"], page: 2, of: 3).footer, "3/3")
     }
 
     func testAccessibilityLabelListsTheRows() {
@@ -94,30 +89,161 @@ final class PopupLayoutTests: XCTestCase {
 }
 
 final class HintFrameTests: XCTestCase {
-    private let frame = HintFrame(textHeight: 20)
-    private let bounds = CGRect(x: 0, y: 0, width: 68, height: 74)
-
     func testLinePadsTheText() {
-        XCTAssertEqual(HintFrame.lineSize(text: CGSize(width: 30, height: 18)), CGSize(width: 46, height: 26))
+        XCTAssertEqual(HintFrame.lineSize(text: CGSize(width: 30, height: 22)), CGSize(width: 50, height: 28))
     }
 
-    func testListStacksRowsInsideTheBorder() {
-        XCTAssertEqual(frame.rowHeight, 24)
-        XCTAssertEqual(frame.listSize(textWidth: 50, lines: 3), CGSize(width: 68, height: 74))
-        let second = frame.row(1, in: bounds)
-        XCTAssertEqual(second, CGRect(x: 1, y: 25, width: 66, height: 24))
-        XCTAssertEqual(frame.textArea(second), CGRect(x: 9, y: 25, width: 50, height: 24))
-        XCTAssertEqual(frame.row(2, in: bounds).maxY, bounds.maxY - HintFrame.border)
+    func testLineIsNoLowerThanARowAndGrowsWithALargerFont() {
+        let short = HintFrame.lineSize(text: CGSize(width: 30, height: 10))
+        XCTAssertEqual(short.height, CandidateListFrame.minimumRowHeight)
+        XCTAssertEqual(HintFrame.lineSize(text: CGSize(width: 30, height: 30)).height, 36)
+    }
+
+    func testReadingCornersAreSmallerThanTheListsAndTheBadgeIsACapsule() {
+        XCTAssertLessThan(HintFrame.lineCornerRadius, HintFrame.listCornerRadius)
+        XCTAssertGreaterThan(HintFrame.badgeSize.width, HintFrame.badgeSize.height)
+    }
+}
+
+final class CandidateListFrameTests: XCTestCase {
+    /// Wide enough that the minimum width does not decide.
+    private func frame(rows: Int = 3, textWidth: CGFloat = 120, textHeight: CGFloat = 22, pages: Int = 1)
+        -> CandidateListFrame
+    {
+        CandidateListFrame(rows: rows, textWidth: textWidth, textHeight: textHeight, pageCount: pages)
+    }
+
+    func testSizeIsTheTextWithItsPaddingAndTheOutline() {
+        // 16 before the text, 14 after it, 2 capsule inset and half a point of outline.
+        XCTAssertEqual(frame().size, CGSize(width: 153, height: 85))
+        XCTAssertEqual(frame(rows: 0).size.height, 2 * HintFrame.border)
+    }
+
+    func testShortTextKeepsTheMinimumWidth() {
+        XCTAssertEqual(frame(textWidth: 16).size.width, CandidateListFrame.minimumWidth)
+        XCTAssertEqual(frame(textWidth: 16, pages: 3).size.width, CandidateListFrame.minimumWidth)
+    }
+
+    func testSeveralPagesMakeRoomForTheScroller() {
+        XCTAssertFalse(frame().hasScroller)
+        XCTAssertTrue(frame(pages: 2).hasScroller)
+        XCTAssertEqual(frame(pages: 2).size.width, frame().size.width + 17)
+    }
+
+    func testRowsAreStackedInsideTheOutline() {
+        let list = frame()
+        XCTAssertEqual(list.rowFrame(0), CGRect(x: 0.5, y: 0.5, width: 152, height: 28))
+        XCTAssertEqual(list.rowFrame(1), CGRect(x: 0.5, y: 28.5, width: 152, height: 28))
+        XCTAssertEqual(list.rowFrame(2).maxY, list.size.height - HintFrame.border)
+        XCTAssertEqual(list.capsuleFrame(1), CGRect(x: 2.5, y: 30.5, width: 148, height: 24))
+    }
+
+    func testRowsKeepRoomForTheScroller() {
+        let list = frame(textWidth: 16, pages: 3)
+        XCTAssertEqual(list.size.width, 112)
+        XCTAssertEqual(list.rowFrame(0).maxX, 112 - 0.5 - 17)
+        XCTAssertEqual(list.capsuleFrame(0).maxX, 92.5)
+        XCTAssertEqual(list.scrollerTrack?.minX, 97.5, "5 points right of the capsule")
+        XCTAssertEqual(list.scrollerTrack?.maxX, 108.5, "3.5 points from the edge")
+    }
+
+    func testTallTextMakesTallerRows() {
+        XCTAssertEqual(frame(textHeight: 30).rowFrame(0).height, 36)
+        XCTAssertEqual(frame(textHeight: 30).size.height, 3 * 36 + 1)
+    }
+
+    func testRowsAreCentredOnTheirContentWithoutTheSeparator() {
+        let list = frame()
+        XCTAssertEqual(list.contentMidY(0), 14)
+        XCTAssertEqual(list.contentMidY(2), 14 + 2 * 28)
+    }
+
+    func testSeparatorStopsInsideTheEndsOfTheCapsule() {
+        let line = frame().separator(after: 0, highlighted: nil)
+        XCTAssertEqual(line, CGRect(x: 8.5, y: 27.5, width: 136, height: 1))
+    }
+
+    func testNoSeparatorUnderTheLastRowOrOutsideTheList() {
+        let list = frame(rows: 3)
+        XCTAssertNotNil(list.separator(after: 1, highlighted: nil))
+        XCTAssertNil(list.separator(after: 2, highlighted: nil))
+        XCTAssertNil(list.separator(after: 3, highlighted: nil))
+        XCTAssertNil(list.separator(after: -1, highlighted: nil))
+    }
+
+    func testNoSeparatorTouchesTheChosenRow() {
+        let list = frame(rows: 5)
+        let drawn = (0..<5).filter { list.separator(after: $0, highlighted: 2) != nil }
+        XCTAssertEqual(drawn, [0, 3], "none above or below row 2, and none under the last")
+        let first = (0..<5).filter { list.separator(after: $0, highlighted: 0) != nil }
+        XCTAssertEqual(first, [1, 2, 3])
+        let nothingChosen = (0..<5).filter { list.separator(after: $0, highlighted: nil) != nil }
+        XCTAssertEqual(nothingChosen, [0, 1, 2, 3])
+    }
+
+    func testNoScrollerForASinglePage() {
+        let list = frame()
+        XCTAssertNil(list.scrollerTrack)
+        XCTAssertNil(list.scrollerThumb(page: 0))
+        XCTAssertNil(frame(pages: 0).scrollerTrack)
+    }
+
+    func testThumbIsAPageOfTheTrackAndRunsFromTopToBottom() throws {
+        let list = frame(rows: 9, textWidth: 16, pages: 3)
+        let track = try XCTUnwrap(list.scrollerTrack)
+        XCTAssertEqual(track.minY, 6)
+        XCTAssertEqual(track.height, 253 - 12)
+        let first = try XCTUnwrap(list.scrollerThumb(page: 0))
+        let middle = try XCTUnwrap(list.scrollerThumb(page: 1))
+        let last = try XCTUnwrap(list.scrollerThumb(page: 2))
+        XCTAssertEqual(first.height, track.height / 3, accuracy: 0.001)
+        XCTAssertEqual(first.minY, track.minY, accuracy: 0.001)
+        XCTAssertEqual(middle.minY, track.minY + track.height / 3, accuracy: 0.001, "page / pageCount of the track")
+        XCTAssertEqual(last.maxY, track.maxY, accuracy: 0.001)
+        XCTAssertEqual(first.width, CandidateListFrame.scrollerWidth)
+        XCTAssertEqual(first.minX, track.minX)
+    }
+
+    func testThumbIsNeverShorterThanWideAndStaysInTheTrack() throws {
+        let list = frame(rows: 1, textWidth: 16, pages: 30)
+        let track = try XCTUnwrap(list.scrollerTrack)
+        let first = try XCTUnwrap(list.scrollerThumb(page: 0))
+        let last = try XCTUnwrap(list.scrollerThumb(page: 29))
+        XCTAssertEqual(first.height, CandidateListFrame.scrollerWidth)
+        XCTAssertEqual(first.minY, track.minY)
+        XCTAssertEqual(last.maxY, track.maxY, accuracy: 0.001)
+    }
+
+    func testThumbOfAPageOutOfRangeStopsAtTheEnds() throws {
+        let list = frame(rows: 9, textWidth: 16, pages: 3)
+        let track = try XCTUnwrap(list.scrollerTrack)
+        XCTAssertEqual(list.scrollerThumb(page: -4)?.minY, track.minY)
+        XCTAssertEqual(try XCTUnwrap(list.scrollerThumb(page: 9)).maxY, track.maxY, accuracy: 0.001)
     }
 
     func testClicksLandOnCandidateRowsOnly() {
-        XCTAssertNil(frame.row(at: 0, in: bounds, rows: 2))
-        XCTAssertEqual(frame.row(at: 1, in: bounds, rows: 2), 0)
-        XCTAssertEqual(frame.row(at: 24.9, in: bounds, rows: 2), 0)
-        XCTAssertEqual(frame.row(at: 25, in: bounds, rows: 2), 1)
-        XCTAssertEqual(frame.row(at: 48.9, in: bounds, rows: 2), 1)
-        XCTAssertNil(frame.row(at: 49, in: bounds, rows: 2), "the footer row")
-        XCTAssertNil(frame.row(at: -5, in: bounds, rows: 2))
-        XCTAssertNil(frame.row(at: 500, in: bounds, rows: 2))
+        let list = frame(rows: 2)
+        XCTAssertNil(list.row(at: CGPoint(x: 50, y: 0.2)), "the outline")
+        XCTAssertEqual(list.row(at: CGPoint(x: 50, y: 0.5)), 0)
+        XCTAssertEqual(list.row(at: CGPoint(x: 50, y: 28.4)), 0)
+        XCTAssertEqual(list.row(at: CGPoint(x: 50, y: 28.5)), 1)
+        XCTAssertEqual(list.row(at: CGPoint(x: 50, y: 56.4)), 1)
+        XCTAssertNil(list.row(at: CGPoint(x: 50, y: 56.5)), "under the last row")
+        XCTAssertNil(list.row(at: CGPoint(x: 50, y: -5)))
+        XCTAssertNil(list.row(at: CGPoint(x: 50, y: 500)))
+        XCTAssertNil(list.row(at: CGPoint(x: 0.2, y: 10)), "the outline")
+        XCTAssertNil(list.row(at: CGPoint(x: list.size.width, y: 10)))
+    }
+
+    func testClicksOnTheScrollerChooseNothing() {
+        let list = frame(rows: 2, pages: 3)
+        let edge = list.rowFrame(0).maxX
+        XCTAssertEqual(list.row(at: CGPoint(x: edge - 1, y: 10)), 0)
+        XCTAssertNil(list.row(at: CGPoint(x: edge, y: 10)))
+        XCTAssertNil(list.row(at: CGPoint(x: list.size.width - 8, y: 10)))
+    }
+
+    func testEmptyListHasNoRows() {
+        XCTAssertNil(frame(rows: 0).row(at: CGPoint(x: 10, y: 0.5)))
     }
 }

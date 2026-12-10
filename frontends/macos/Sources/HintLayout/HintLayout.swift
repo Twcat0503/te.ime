@@ -27,18 +27,18 @@ public struct CandidatePage: Equatable, Sendable {
         self.pageCount = pageCount
     }
 
-    /// A row shows the digit key that chooses it, then the text.
+    /// The digit of the key that chooses row `index`.
+    public static func indexLabel(_ index: Int) -> String {
+        "\(index + 1)"
+    }
+
+    /// A row as a screen reader gets it: the digit, then the text.
     public static func rowLabel(_ index: Int, _ text: String) -> String {
-        "\(index + 1). \(text)"
+        "\(indexLabel(index)). \(text)"
     }
 
     public var rows: [String] {
         texts.enumerated().map { Self.rowLabel($0.offset, $0.element) }
-    }
-
-    /// The page counter, only for a list of several pages.
-    public var footer: String? {
-        pageCount > 1 ? "\(page + 1)/\(pageCount)" : nil
     }
 
     /// What a screen reader gets: the rows in order.
@@ -91,51 +91,148 @@ public enum PopupLayout {
     }
 }
 
-/// Sizes of a popup apart from its measured text, in points. In a list every line, the
-/// footer included, takes one row; rows are counted from the top.
-public struct HintFrame: Equatable, Sendable {
-    public static let border: CGFloat = 1
-    public static let padX: CGFloat = 8
-    public static let lineExtra = CGSize(width: 16, height: 8)
-
-    public var rowHeight: CGFloat
-
-    public init(textHeight: CGFloat) {
-        rowHeight = textHeight + 4
-    }
+/// What the popups share, in points. The sizes follow the candidate window of the macOS Zhuyin
+/// input method; the list itself is `CandidateListFrame`.
+public enum HintFrame {
+    /// The outline of a popup; half a point is one pixel on a Retina display.
+    public static let border: CGFloat = 0.5
+    public static let listCornerRadius: CGFloat = 14
+    public static let lineCornerRadius: CGFloat = 10
+    /// The mode badge, a capsule.
+    public static let badgeSize = CGSize(width: 30, height: 23)
+    /// The reading is as high as a row of the list, so both start alike when one replaces the other.
+    public static let lineMinimumHeight: CGFloat = 28
+    /// Between the text of a line and its edge, the outline included.
+    public static let linePadding = CGSize(width: 10, height: 3)
 
     /// A single line, such as the reading, with its padding and border.
     public static func lineSize(text: CGSize) -> CGSize {
-        CGSize(width: text.width + lineExtra.width, height: text.height + lineExtra.height)
-    }
-
-    public func listSize(textWidth: CGFloat, lines: Int) -> CGSize {
         CGSize(
-            width: textWidth + 2 * Self.padX + 2 * Self.border,
-            height: CGFloat(lines) * rowHeight + 2 * Self.border
+            width: text.width + 2 * linePadding.width,
+            height: max(lineMinimumHeight, text.height + 2 * linePadding.height)
+        )
+    }
+}
+
+/// Where everything of the candidate list goes, in the coordinates of a flipped view (the origin
+/// at the top left, rows counted from the top). A row has a small digit and the text; the chosen
+/// one gets an accent capsule; several pages add a scroll indicator at the right.
+public struct CandidateListFrame: Equatable, Sendable {
+    /// A row takes at least this much, whatever the font; the capsule is inset from it all around.
+    public static let minimumRowHeight: CGFloat = 28
+    /// A taller font than the 16 points the minimum is made for gets this much more than its
+    /// own height, so its row still has room.
+    public static let rowPadding: CGFloat = 6
+    public static let capsuleInset: CGFloat = 2
+    /// Left edges of the digit and of the text, from the left edge of the popup.
+    public static let indexX: CGFloat = 6.5
+    public static let textX: CGFloat = 16
+    /// The small digit sits this much below the middle of the text, which looks level with it.
+    public static let indexDrop: CGFloat = 0.5
+    /// Between the end of the longest text and the end of the capsule.
+    public static let textTrailing: CGFloat = 14
+    /// Separators stop this far inside the ends of the capsule, whose ends are round.
+    public static let separatorInset: CGFloat = 6
+    public static let separatorHeight: CGFloat = 1
+    /// A one-character list stays this wide at least.
+    public static let minimumWidth: CGFloat = 112
+
+    public static let scrollerWidth: CGFloat = 11
+    /// Between the scroller and the edge of the popup, and between it and the rows.
+    public static let scrollerMargin: CGFloat = 3
+    public static let scrollerGap: CGFloat = 3
+    /// The scroller keeps this clear of the top and bottom of the popup, away from its round corners.
+    public static let scrollerInsetY: CGFloat = 6
+    /// What the scroller takes at the right of the rows, with its gaps.
+    private static let scrollerColumn = scrollerWidth + scrollerMargin + scrollerGap
+
+    public let rows: Int
+    public let rowHeight: CGFloat
+    public let pageCount: Int
+    public let size: CGSize
+
+    /// `textWidth` and `textHeight` are the largest measured text of the page, the digit apart.
+    public init(rows: Int, textWidth: CGFloat, textHeight: CGFloat, pageCount: Int) {
+        self.rows = max(rows, 0)
+        self.pageCount = pageCount
+        rowHeight = max(Self.minimumRowHeight, ceil(textHeight) + Self.rowPadding)
+        let width =
+            Self.textX + textWidth + Self.textTrailing + Self.capsuleInset + HintFrame.border
+            + (pageCount > 1 ? Self.scrollerColumn : 0)
+        size = CGSize(
+            width: max(Self.minimumWidth, ceil(width)),
+            height: CGFloat(self.rows) * rowHeight + 2 * HintFrame.border
         )
     }
 
-    /// Row `index` in `bounds` of a flipped view; the highlight fills all of it.
-    public func row(_ index: Int, in bounds: CGRect) -> CGRect {
+    /// Several pages: the scroller takes a column at the right.
+    public var hasScroller: Bool { pageCount > 1 }
+
+    /// Row `index`: its capsule goes inside, a click anywhere in it chooses it. The scroller
+    /// column is not part of it.
+    public func rowFrame(_ index: Int) -> CGRect {
         CGRect(
-            x: bounds.minX + Self.border,
-            y: bounds.minY + Self.border + CGFloat(index) * rowHeight,
-            width: bounds.width - 2 * Self.border,
+            x: HintFrame.border,
+            y: HintFrame.border + CGFloat(index) * rowHeight,
+            width: size.width - 2 * HintFrame.border - (hasScroller ? Self.scrollerColumn : 0),
             height: rowHeight
         )
     }
 
-    public func textArea(_ row: CGRect) -> CGRect {
-        row.insetBy(dx: Self.padX, dy: 0)
+    public func capsuleFrame(_ index: Int) -> CGRect {
+        rowFrame(index).insetBy(dx: Self.capsuleInset, dy: Self.capsuleInset)
     }
 
-    /// The candidate row at height `y` of a flipped view, of `rows`; the border and footer
-    /// are none.
-    public func row(at y: CGFloat, in bounds: CGRect, rows: Int) -> Int? {
-        let offset = y - bounds.minY - Self.border
-        guard offset >= 0, rowHeight > 0 else { return nil }
-        let index = Int(offset / rowHeight)
+    /// The middle of what a row shows, its digit and its text. A separator takes the bottom of
+    /// the row, so it is the middle of what is left.
+    public func contentMidY(_ index: Int) -> CGFloat {
+        rowFrame(index).minY + (rowHeight - Self.separatorHeight) / 2
+    }
+
+    /// The line under row `index`. Rows next to the chosen one have none, as its capsule would
+    /// touch it, and the last row has none.
+    public func separator(after index: Int, highlighted: Int?) -> CGRect? {
+        guard index >= 0, index < rows - 1 else { return nil }
+        if let highlighted, highlighted == index || highlighted == index + 1 {
+            return nil
+        }
+        let capsule = capsuleFrame(index)
+        return CGRect(
+            x: capsule.minX + Self.separatorInset,
+            y: rowFrame(index).maxY - Self.separatorHeight,
+            width: capsule.width - 2 * Self.separatorInset,
+            height: Self.separatorHeight
+        )
+    }
+
+    /// The groove the scroller's thumb runs in; none for a single page.
+    public var scrollerTrack: CGRect? {
+        guard hasScroller else { return nil }
+        return CGRect(
+            x: size.width - HintFrame.border - Self.scrollerMargin - Self.scrollerWidth,
+            y: Self.scrollerInsetY,
+            width: Self.scrollerWidth,
+            height: max(size.height - 2 * Self.scrollerInsetY, 0)
+        )
+    }
+
+    /// The thumb of `page`: as long as the track is, divided by the pages, and no shorter than it
+    /// is wide, moving from the top of the track to its bottom.
+    public func scrollerThumb(page: Int) -> CGRect? {
+        guard let track = scrollerTrack else { return nil }
+        let length = min(max(track.height / CGFloat(pageCount), Self.scrollerWidth), track.height)
+        let fraction = CGFloat(min(max(page, 0), pageCount - 1)) / CGFloat(pageCount - 1)
+        return CGRect(
+            x: track.minX, y: track.minY + (track.height - length) * fraction, width: track.width,
+            height: length)
+    }
+
+    /// The row under `point`; the outline, the scroller and what is under the last row are none.
+    public func row(at point: CGPoint) -> Int? {
+        guard rows > 0, rowHeight > 0 else { return nil }
+        let area = rowFrame(0)
+        guard point.x >= area.minX, point.x < area.maxX, point.y >= area.minY else { return nil }
+        let index = Int((point.y - area.minY) / rowHeight)
         return index < rows ? index : nil
     }
 }

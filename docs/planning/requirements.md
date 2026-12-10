@@ -23,7 +23,7 @@
 | 組字中的快捷鍵 | Ctrl／Alt／⌘ 組合交給 app，組字保留 | 骨架（golden 測試涵蓋） |
 | 組字區顯示 | 未完成的讀音顯示原始按鍵（`5k`），讀音（`ㄓㄜ`）顯示在浮動提示框；聲調鍵完成後轉成中文；Enter 送出看到的內容 | 骨架（IBus／Fcitx5 已顯示提示框；Windows 記事本實機已驗證（2026-12-07）；macOS 已寫，CI 編譯通過，實機未驗證；轉中文需 M2 詞庫） |
 | 下一字建議 | 轉成中文後以灰框建議下一字（例：「這」→「是」） | —（M3，F-06） |
-| 模式指示 | 各平台顯示目前模式：Windows 工作列的輸入指示器（`GUID_LBI_INPUTMODE`）、macOS 選單列、IBus 引擎屬性、Fcitx5 subMode | Windows 已實作（中／英圖示、切換通知）；IBus（`InputMode` 屬性）、Fcitx5（subMode、狀態區按鈕）已實作；都還沒在實機確認；macOS 切換時在游標上方短暫顯示「中／英」（同 Windows 的切換通知；CI 編譯通過，實機未驗證；選單列圖示未做） |
+| 模式指示 | 各平台顯示目前模式：Windows 工作列的輸入指示器（`GUID_LBI_INPUTMODE`）、macOS 選單列、IBus 引擎屬性、Fcitx5 subMode | Windows 已實作（中／英圖示、切換通知）；IBus（`InputMode` 屬性）、Fcitx5（subMode、狀態區按鈕）已實作；都還沒在實機確認；macOS 切換時在游標下方短暫顯示「中／英」徽章（同 Windows 的切換通知；CI 編譯通過，實機未驗證；選單列圖示未做） |
 | 不誤切 | Shift 按下或放開時同時按著 Ctrl／Alt／Super（⌘），或中間按過任何鍵（含單獨的修飾鍵），都不切換 | 骨架（核心單元測試涵蓋） |
 
 ## 平台差異：Windows（[ISSUE-0010](../issues/0010-windows-frontend-hands-on.md)）
@@ -51,9 +51,9 @@ Windows 是華碩規格原本的平台，鍵位與快捷鍵照華碩與微軟注
 | 全形標點 | **依 Apple 內建注音的按鍵**，不沿用 Windows 的 Ctrl+符號（維護者決定）；在記錄之前，智慧模式的中文標點照 F-16（ADR-0020，四個前端共用） | Apple 內建注音的實際按鍵（在測試機上記錄），不同時加平台設定 |
 | PageUp／PageDown | 尚未實作 | 筆電以 Fn+↑↓ 代替，候選翻頁與符號選單的替代鍵 |
 | Caps Lock | 一律英文；沒按 Shift 的字母為**小寫**，⇧+字母為大寫（維護者決定 Mac 特製，依 vChewing、McBopomofo 的慣例） | 與華碩不同（華碩照樣組注音），維護者確認 Mac 維持此慣例；與 Apple 內建注音比對；系統的「大寫鎖定鍵切換 ABC」開啟時，短按會切到 ABC、te.ime 收不到；建議關閉 |
-| 讀音提示框、候選窗 | 自繪不搶焦點的 `NSPanel`（`.nonactivatingPanel`、層級在選單之上），位置取自 `IMKTextInput` 的 `attributes(forCharacterIndex:lineHeightRectangle:)`；系統動態色（深色模式、增加對比）；候選窗可滑鼠點選。IMK 沒有現成的提示框；`IMKCandidates` 自己處理按鍵與翻頁，和「行為只在核心」衝突，所以兩者共用自繪面板 | Safari、Chrome／Electron、終端機、Spotlight 的位置；點選候選時 app 是否失焦；多螢幕、全螢幕 app |
+| 讀音提示框、候選窗 | 自繪不搶焦點的 `NSPanel`（`.nonactivatingPanel`、層級在選單之上），位置取自 `IMKTextInput` 的 `attributes(forCharacterIndex:lineHeightRectangle:)`；系統動態色（深色模式、增加對比）；候選窗可滑鼠點選。樣式照 macOS 注音輸入法的候選窗（2026-12-10）：系統毛玻璃材質（`NSVisualEffectView` 的 `.popover`）的圓角面板、直式清單、選中的候選以強調色膠囊標示、多頁時右側捲動指示，淡入淡出（「減少動態效果」時不播放）。IMK 沒有現成的提示框；`IMKCandidates` 自己處理按鍵與翻頁，和「行為只在核心」衝突，所以兩者共用自繪面板 | Safari、Chrome／Electron、終端機、Spotlight 的位置；點選候選時 app 是否失焦；多螢幕、全螢幕 app |
 | 數字鍵盤 | 以 `kVK_ANSI_Keypad*` 鍵碼標記為 keypad，只輸出數字（不看 `.numericPad`，方向鍵也帶這個旗標） | 外接數字鍵盤實測 |
-| 模式指示 | 切換時在游標上方短暫顯示「中／英」1.2 秒（ISSUE-0008 的方案 B，同 Windows 的切換通知） | 選單列圖示能否隨內部模式更換（方案 A） |
+| 模式指示 | 切換時在游標下方短暫顯示強調色的「中／英」徽章 1.2 秒，提示框或候選窗在下方時改到上方（ISSUE-0008 的方案 B；外形照系統游標旁的輸入來源指示器） | 選單列圖示能否隨內部模式更換（方案 A） |
 | 系統切換輸入來源 | ⌃Space／🌐 由系統處理，切走時送出組字 | 是否遺失或重複（[ISSUE-0005](../issues/0005-focus-out-commit-policy.md)） |
 
 ## 功能清單

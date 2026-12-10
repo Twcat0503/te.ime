@@ -7,10 +7,9 @@ import InputMethodKit
 @objc(TeIMEInputController)
 final class InputController: IMKInputController {
     private static let noReplacement = NSRange(location: NSNotFound, length: NSNotFound)
-    // The pixel sizes of the Windows popups at 100 % scaling (12, 14 and 16 pt at 96 dpi).
+    // The text size of the candidate window of the macOS Zhuyin input method.
     private static let readingFontSize: CGFloat = 16
-    private static let candidateFontSize: CGFloat = 19
-    private static let noticeFontSize: CGFloat = 21
+    private static let candidateFontSize: CGFloat = 16
     private static let noticeSeconds: TimeInterval = 1.2
 
     private let engine = CoreEngine()
@@ -88,7 +87,7 @@ final class InputController: IMKInputController {
             )
         }
         if let page = engine.candidates {
-            Self.panel(&compositionPanel, fontSize: Self.readingFontSize).showCandidates(
+            Self.panel(&compositionPanel).showCandidates(
                 page, fontSize: Self.candidateFontSize, near: caretRect(client, composition),
                 placement: .below
             ) { [weak self] index in
@@ -100,16 +99,18 @@ final class InputController: IMKInputController {
         if reading.isEmpty {
             compositionPanel?.hide()
         } else {
-            Self.panel(&compositionPanel, fontSize: Self.readingFontSize).showLine(
+            Self.panel(&compositionPanel).showLine(
                 reading, near: caretRect(client, composition), placement: .below)
         }
     }
 
-    /// Above the text, so it does not cover the reading.
+    /// Below the caret, or above it while the reading or the candidates are below, so it does
+    /// not cover them.
     private func showMode(_ client: IMKTextInput) {
-        Self.panel(&noticePanel, fontSize: Self.noticeFontSize).flash(
+        let composing = compositionPanel?.isPresented ?? false
+        Self.panel(&noticePanel).flash(
             engine.isEnglish ? "英" : "中", near: caretRect(client, engine.composition),
-            placement: .above, seconds: Self.noticeSeconds)
+            placement: composing ? .above : .below, seconds: Self.noticeSeconds)
     }
 
     private func candidateClicked(_ index: Int) {
@@ -117,11 +118,11 @@ final class InputController: IMKInputController {
         render(client)
     }
 
-    private static func panel(_ slot: inout HintPanel?, fontSize: CGFloat) -> HintPanel {
+    private static func panel(_ slot: inout HintPanel?) -> HintPanel {
         if let panel = slot {
             return panel
         }
-        let panel = HintPanel(fontSize: fontSize)
+        let panel = HintPanel(fontSize: readingFontSize)
         slot = panel
         return panel
     }
