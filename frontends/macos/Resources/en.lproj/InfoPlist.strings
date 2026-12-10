@@ -1,0 +1,3 @@
+/* Same entry as zh-Hant.lproj: the name is the same in every language, and an English system
+   picks this file instead of falling back to the input mode ID. */
+"io.github.twcat0503.inputmethod.TeIME.Zhuyin" = "te.ime 注音";

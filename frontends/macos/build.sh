@@ -18,6 +18,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/TeIME"
 cp "$PKG/Resources/Info.plist" "$APP/Contents/Info.plist"
+cp -R "$PKG/Resources/"*.lproj "$APP/Contents/Resources/"
+# Drawn at build time like the Windows icon, so the repo keeps no image file.
+swift "$PKG/make-icon.swift" "$APP/Contents/Resources/MenuIcon.pdf"
 # The binary embeds a dictionary derived from McBopomofo data (MIT) and a word list from
 # SCOWLv2, so their notices and licenses go with it (ADR-0013, ADR-0019), at the paths NOTICE
 # refers to.
@@ -25,7 +28,7 @@ mkdir -p "$APP/Contents/Resources/data/mcbopomofo" "$APP/Contents/Resources/data
 cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$APP/Contents/Resources/"
 cp "$ROOT/data/mcbopomofo/LICENSE.txt" "$APP/Contents/Resources/data/mcbopomofo/"
 cp "$ROOT/data/scowl/Copyright" "$APP/Contents/Resources/data/scowl/"
-plutil -lint "$APP/Contents/Info.plist"
+plutil -lint "$APP/Contents/Info.plist" "$APP/Contents/Resources/"*.lproj/InfoPlist.strings
 codesign --force --sign - --timestamp=none "$APP"
 codesign --verify --verbose "$APP"
 echo "built $APP"

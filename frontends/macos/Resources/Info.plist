@@ -32,8 +32,12 @@
 	<string>TeIMEInputController</string>
 	<key>TISInputSourceID</key>
 	<string>io.github.twcat0503.inputmethod.TeIME</string>
+	<key>TISIconIsTemplate</key>
+	<true/>
 	<key>TISIntendedLanguage</key>
 	<string>zh-Hant</string>
+	<key>tsInputMethodIconFileKey</key>
+	<string>MenuIcon.pdf</string>
 	<key>tsInputMethodCharacterRepertoireKey</key>
 	<array>
 		<string>Hant</string>
@@ -45,6 +49,11 @@
 		<dict>
 			<key>io.github.twcat0503.inputmethod.TeIME.Zhuyin</key>
 			<dict>
+				<key>TISIconLabels</key>
+				<dict>
+					<key>Primary</key>
+					<string>te</string>
+				</dict>
 				<key>TISInputSourceID</key>
 				<string>io.github.twcat0503.inputmethod.TeIME.Zhuyin</string>
 				<key>TISIntendedLanguage</key>
@@ -57,6 +66,12 @@
 				<true/>
 				<key>tsInputModeDefaultStateKey</key>
 				<true/>
+				<key>tsInputModeMenuIconFileKey</key>
+				<string>MenuIcon.pdf</string>
+				<key>tsInputModeAlternateMenuIconFileKey</key>
+				<string>MenuIcon.pdf</string>
+				<key>tsInputModePaletteIconFileKey</key>
+				<string>MenuIcon.pdf</string>
 			</dict>
 		</dict>
 		<key>tsVisibleInputModeOrderedArrayKey</key>

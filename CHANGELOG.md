@@ -14,6 +14,7 @@
 - 智慧模式打中文標點（ADR-0020）：Shift+`,` `.` 是「，。」、Shift+`;` `'` `/` `1` 是「：；？！」、`'` 是「、」、`[` `]` 是「」、Shift+`[` `]` 是『』、Shift+`9` `0` 是（）、Shift+`` ` `` 是「～」，按鍵和小麥注音、新酷音的標準鍵盤相同。有組字時標點留在組字區、切開轉換，沒有組字時直接送出；接在英文後面也是中文標點（`OK，`）。`'` `[` `]` 接在未完成的按鍵後面時照字面當成英文（`i'm`、`don't`）。`@ # $ % & * + =` 等照舊半形；英文模式照舊。所有前端都適用，C ABI 不變。已在 Windows 記事本實機確認，其他平台未確認。
 - `te-core`：`zhuyin::standard_punctuation`，標準鍵盤的中文標點對照。
 - macOS：讀音提示框（組字區下方顯示「ㄓㄜ」）、候選窗（↓ 打開，每列「n. 詞」，多頁時顯示頁碼，可滑鼠點選）、組字區的游標跟著 ←→ 移動、單按 Shift 切換時在游標上方短暫顯示「中／英」。提示框與候選窗是不搶焦點的浮動面板，跟著系統的深色模式與增加對比設定。在這之前 macOS 按 ↓ 會打開看不見的候選清單。未在 Mac 上驗證。
+- macOS：輸入方式的圖示。選單列、輸入方式選單顯示「te」徽章（和系統的「注」「A」同一種樣式，跟著深色模式），系統設定的清單顯示同一個「te」圖示（建置時畫成 `MenuIcon.pdf`，和 Windows 圖示相同的設計）。已在 Mac 實機確認選單列與系統設定。
 - `te-core`：英文詞表 `WordList`（嵌入時不複製）與 `Engine::set_word_list`；`te-data`：`word_list()` 提供內建詞表（SCOWLv2 size 50，70,631 個字），`te_engine_new` 與 Windows 前端預設掛上。每個 DLL／二進位增加約 0.6 MB。安裝時一併附上 SCOWLv2 的授權檔 `data/scowl/Copyright`（Windows 的 `build.ps1`、`package.ps1`、`install.ps1`，CMake install，macOS 的 `build.sh`），路徑和 `NOTICE` 所寫的相同。
 
 ### Changed
@@ -24,6 +25,7 @@
 
 ### Fixed
 
+- macOS：系統設定與輸入方式選單裡的名稱顯示成 `io.github.twcat0503.inputmethod.TeIME.Zhuyin`，改為「te.ime 注音」（所有系統語言都一樣，和 IBus、Fcitx5 相同）。已在 Mac 實機確認。
 - Windows：組字或選字時按 Ctrl+A 要按兩次才全選，接著的 Backspace 因此刪不掉選取的文字（ISSUE-0012）。記事本等 app 收到快捷鍵時會自己結束組字並吃掉那次按鍵；Windows 前端改為在快捷鍵交給 app 前先照原樣送出組字（例如 Ctrl+C 也會先送出組字），一次 Ctrl+A 就全選。另外 app 不經按鍵選了文字或把游標移出組字時（例如滑鼠拖曳），組字也照原樣送出。已在記事本實機確認（滑鼠拖曳的情況未確認）。
 
 ## [0.1.0-beta.1] - 2026-12-08
