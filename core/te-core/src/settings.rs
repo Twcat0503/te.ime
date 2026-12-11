@@ -1,0 +1,953 @@
+//! The user settings file every frontend reads (docs/adr/0023-user-settings.md): one UTF-8
+//! `key = value` file per user, parsed here so all platforms accept and reject the same text.
+
+use std::ffi::OsString;
+use std::fs;
+use std::io;
+use std::ops::RangeInclusive;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use crate::engine::{CapsLockCase, DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode, ShiftToggle};
+use crate::log_target;
+use crate::plugins::valid_id;
+
+/// Folder under the platform's per-user settings folder.
+pub const DIR_NAME: &str = "te.ime";
+pub const FILE_NAME: &str = "settings.ini";
+/// Larger files are not settings anyone wrote by hand; they are ignored whole.
+pub const MAX_FILE_BYTES: u64 = 64 * 1024;
+pub const SHIFT_TAP_TIMEOUT_RANGE_MS: RangeInclusive<u32> = 0..=5000;
+pub const FONT_SCALE_RANGE: RangeInclusive<u32> = 50..=300;
+
+const HEADER: &str = "# te.ime 設定：一行一個「名稱 = 值」，# 開頭的是註解。\n\
+# 存檔後切換到其他視窗再切回來就會生效。\n\
+# 說明：https://github.com/Twcat0503/te.ime/blob/main/docs/settings.md";
+
+/// Where defaults differ: macOS follows Mac conventions for Caps Lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+    Windows,
+    MacOs,
+    Linux,
+}
+
+impl Platform {
+    pub const fn current() -> Self {
+        if cfg!(windows) {
+            Platform::Windows
+        } else if cfg!(target_os = "macos") {
+            Platform::MacOs
+        } else {
+            Platform::Linux
+        }
+    }
+}
+
+/// Whether one input mode is shared by every application or each keeps its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ModeScope {
+    #[default]
+    Global,
+    App,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    pub shift_toggle: ShiftToggle,
+    /// 0 means no limit.
+    pub shift_tap_timeout_ms: u32,
+    pub caps_lock_case: CapsLockCase,
+    /// Applied by frontends: how they keep the mode.
+    pub mode_scope: ModeScope,
+    /// Applied by frontends: the mode when te.ime starts, or when an application is first
+    /// focused with [`ModeScope::App`].
+    pub default_mode: Mode,
+    pub chinese_punctuation: bool,
+    pub ctrl_punctuation: bool,
+    /// Applied by frontends that draw their own popups: their font size in percent.
+    pub font_scale: u32,
+    /// Chosen candidates are learned (docs/adr/0025-user-dictionary-and-learning.md).
+    pub learning: bool,
+    /// IDs of plugins the user turned off, sorted, without repeats
+    /// (docs/adr/0027-plugin-descriptor-and-data-packs.md).
+    pub disabled_plugins: Vec<String>,
+}
+
+impl Settings {
+    pub fn defaults(platform: Platform) -> Self {
+        Self {
+            shift_toggle: ShiftToggle::Both,
+            shift_tap_timeout_ms: DEFAULT_SHIFT_TAP_TIMEOUT_MS,
+            caps_lock_case: match platform {
+                Platform::MacOs => CapsLockCase::Lower,
+                Platform::Windows | Platform::Linux => CapsLockCase::Upper,
+            },
+            mode_scope: ModeScope::Global,
+            default_mode: Mode::Smart,
+            chinese_punctuation: true,
+            ctrl_punctuation: false,
+            font_scale: 100,
+            learning: true,
+            disabled_plugins: Vec::new(),
+        }
+    }
+
+    /// Reads settings file text over the platform defaults. Lines that cannot be used are
+    /// reported and skipped; the rest still apply.
+    pub fn parse(text: &str, platform: Platform) -> Parsed {
+        let mut settings = Settings::defaults(platform);
+        let mut problems = Vec::new();
+        for (index, line) in strip_bom(text).lines().enumerate() {
+            let line_number = index + 1;
+            let Some(entry) = entry(line) else {
+                continue;
+            };
+            let Some((key, value)) = entry else {
+                problems.push(Problem::new(line_number, "", ProblemKind::Malformed));
+                continue;
+            };
+            let Some(field) = Field::named(key) else {
+                problems.push(Problem::new(line_number, key, ProblemKind::UnknownKey));
+                continue;
+            };
+            if !field.set(&mut settings, value) {
+                problems.push(Problem::new(line_number, key, ProblemKind::InvalidValue));
+            }
+        }
+        Parsed { settings, problems }
+    }
+
+    /// `original` with these settings written into it: lines of known keys get the new
+    /// values, everything else (comments, unknown keys) stays as it was. A setting with no
+    /// line is added, commented out while it has its default value, so the file still lists
+    /// every option without pinning defaults that later versions may change.
+    pub fn write_into(&self, original: &str, platform: Platform) -> String {
+        let defaults = Settings::defaults(platform);
+        let newline = if original.contains("\r\n") {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        let body = strip_bom(original);
+        let lines: Vec<&str> = body.lines().collect();
+        let active: Vec<Field> = lines
+            .iter()
+            .filter_map(|line| entry(line).flatten())
+            .filter_map(|(key, _)| Field::named(key))
+            .collect();
+        let mut written = Vec::new();
+        let mut out: Vec<String> = Vec::new();
+        for line in &lines {
+            if let Some(Some((key, _))) = entry(line)
+                && let Some(field) = Field::named(key)
+            {
+                out.push(field.line(self, comment_of(line)));
+                written.push(field);
+                continue;
+            }
+            if let Some(field) = example_field(line)
+                && !active.contains(&field)
+                && !written.contains(&field)
+                && field.value(self) != field.value(&defaults)
+            {
+                out.push(field.line(self, None));
+                written.push(field);
+                continue;
+            }
+            out.push((*line).to_owned());
+        }
+        let missing: Vec<Field> = FIELDS
+            .iter()
+            .copied()
+            .filter(|field| {
+                !written.contains(field) && !lines.iter().any(|l| example_field(l) == Some(*field))
+            })
+            .collect();
+        if !missing.is_empty() {
+            if out.iter().all(|line| line.trim().is_empty()) {
+                out.clear();
+                out.extend(HEADER.lines().map(str::to_owned));
+            }
+            for field in missing {
+                out.push(String::new());
+                out.push(field.comment().to_owned());
+                let line = field.line(self, None);
+                if field.value(self) == field.value(&defaults) {
+                    out.push(format!("# {line}"));
+                } else {
+                    out.push(line);
+                }
+            }
+        }
+        let bom = if original.starts_with('\u{feff}') {
+            "\u{feff}"
+        } else {
+            ""
+        };
+        let mut text = out.join(newline);
+        text.push_str(newline);
+        format!("{bom}{text}")
+    }
+
+    /// Setting `key` as the settings file writes it (`"both"`, `"250"`, `"on"`); `None` for
+    /// a key the file does not have.
+    pub fn value(&self, key: &str) -> Option<String> {
+        Field::named(key).map(|field| field.value(self))
+    }
+
+    /// Sets `key` from text as the settings file takes it. False, changing nothing, for an
+    /// unknown key or a value the key does not take.
+    pub fn set_value(&mut self, key: &str, value: &str) -> bool {
+        Field::named(key).is_some_and(|field| field.set(self, value.trim()))
+    }
+
+    /// Turns plugin `id` on or off. IDs of plugins not installed keep their place, so a plugin
+    /// taken out and put back stays off. False, changing nothing, for text that is not an ID.
+    pub fn set_plugin_enabled(&mut self, id: &str, on: bool) -> bool {
+        if !valid_id(id) {
+            return false;
+        }
+        self.disabled_plugins.retain(|disabled| disabled != id);
+        if !on {
+            self.disabled_plugins.push(id.to_owned());
+            self.disabled_plugins.sort();
+        }
+        true
+    }
+}
+
+/// Writes `settings` into the file at `path`, created with its folder if needed, keeping the
+/// user's own lines ([`Settings::write_into`]). The text goes beside it first and is then
+/// moved over it, so no reader sees half a file; `before_replace` gets that new file first.
+pub fn save(
+    path: &Path,
+    settings: &Settings,
+    platform: Platform,
+    before_replace: impl FnOnce(&Path),
+) -> io::Result<()> {
+    let original = match fs::metadata(path) {
+        Ok(metadata) if metadata.len() <= MAX_FILE_BYTES => {
+            String::from_utf8_lossy(&fs::read(path)?).into_owned()
+        }
+        // Readers ignore a file this large; a fresh one is read again.
+        Ok(_) => String::new(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error),
+    };
+    let text = settings.write_into(&original, platform);
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let temporary = path.with_extension("ini.new");
+    fs::write(&temporary, text)?;
+    before_replace(&temporary);
+    fs::rename(&temporary, path).inspect_err(|_| {
+        let _ = fs::remove_file(&temporary);
+    })
+}
+
+impl Engine {
+    /// Applies the settings the engine handles; the frontend handles `mode_scope`,
+    /// `default_mode` and `font_scale`. The current mode and composition are kept.
+    pub fn apply_settings(&mut self, settings: &Settings) {
+        self.set_shift_toggle(settings.shift_toggle);
+        self.set_shift_tap_timeout(settings.shift_tap_timeout_ms);
+        self.set_caps_lock_case(settings.caps_lock_case);
+        self.set_chinese_punctuation(settings.chinese_punctuation);
+        self.set_ctrl_punctuation(settings.ctrl_punctuation);
+        self.set_learning(settings.learning);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Parsed {
+    pub settings: Settings,
+    pub problems: Vec<Problem>,
+}
+
+/// A line that was skipped. `key` is empty for a line without `=`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    pub line: usize,
+    pub key: String,
+    pub kind: ProblemKind,
+}
+
+impl Problem {
+    fn new(line: usize, key: &str, kind: ProblemKind) -> Self {
+        // Keys go to the log: anything longer than a real key is cut, as it is not one.
+        let key = key.chars().take(32).collect();
+        Self { line, key, kind }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProblemKind {
+    Malformed,
+    UnknownKey,
+    InvalidValue,
+}
+
+/// The settings file at `path`, read again only when it appears, disappears or changes size
+/// or modification time, so frontends can call [`SettingsFile::refresh`] on every focus change.
+#[derive(Debug)]
+pub struct SettingsFile {
+    path: Option<PathBuf>,
+    platform: Platform,
+    settings: Settings,
+    /// `None` until the first refresh; then `Some(None)` while there is no file.
+    stamp: Option<Option<Stamp>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    modified: Option<SystemTime>,
+    len: u64,
+}
+
+impl SettingsFile {
+    /// `None` for a platform where no settings folder was found: defaults only.
+    pub fn new(path: Option<PathBuf>, platform: Platform) -> Self {
+        Self {
+            path,
+            platform,
+            settings: Settings::defaults(platform),
+            stamp: None,
+        }
+    }
+
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    pub fn platform(&self) -> Platform {
+        self.platform
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// Re-reads the file if needed; true when the settings differ from before the call.
+    pub fn refresh(&mut self) -> bool {
+        let Some(path) = &self.path else {
+            self.stamp = Some(None);
+            return false;
+        };
+        let stamp = fs::metadata(path)
+            .ok()
+            .filter(|m| m.is_file())
+            .map(|m| Stamp {
+                modified: m.modified().ok(),
+                len: m.len(),
+            });
+        if self.stamp == Some(stamp) {
+            return false;
+        }
+        self.stamp = Some(stamp);
+        let settings = match stamp {
+            None => Settings::defaults(self.platform),
+            Some(stamp) if stamp.len > MAX_FILE_BYTES => {
+                log::warn!(
+                    target: log_target::CONFIG,
+                    "settings file ignored: {} bytes is over {MAX_FILE_BYTES}",
+                    stamp.len
+                );
+                Settings::defaults(self.platform)
+            }
+            Some(_) => match fs::read(path) {
+                Ok(bytes) => {
+                    let parsed = Settings::parse(&String::from_utf8_lossy(&bytes), self.platform);
+                    for problem in &parsed.problems {
+                        log::warn!(
+                            target: log_target::CONFIG,
+                            "settings line {} skipped: {:?} {:?}",
+                            problem.line,
+                            problem.kind,
+                            problem.key
+                        );
+                    }
+                    parsed.settings
+                }
+                Err(error) => {
+                    log::warn!(target: log_target::CONFIG, "settings file unreadable: {}", error.kind());
+                    Settings::defaults(self.platform)
+                }
+            },
+        };
+        let changed = settings != self.settings;
+        if changed {
+            log::info!(target: log_target::CONFIG, "settings loaded");
+        }
+        self.settings = settings;
+        changed
+    }
+}
+
+/// `<folder>/te.ime/settings.ini` in the per-user settings folder of the running platform,
+/// found from the environment: `%APPDATA%`, `~/Library/Application Support`, or
+/// `$XDG_CONFIG_HOME` / `~/.config`.
+pub fn default_path() -> Option<PathBuf> {
+    path_from_env(Platform::current(), |name| std::env::var_os(name))
+}
+
+fn path_from_env(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let absolute = |name: &str| {
+        var(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    let folder = match platform {
+        Platform::Windows => absolute("APPDATA")?,
+        Platform::MacOs => absolute("HOME")?
+            .join("Library")
+            .join("Application Support"),
+        Platform::Linux => {
+            absolute("XDG_CONFIG_HOME").or_else(|| Some(absolute("HOME")?.join(".config")))?
+        }
+    };
+    Some(folder.join(DIR_NAME).join(FILE_NAME))
+}
+
+fn strip_bom(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
+}
+
+/// `None` for blank and comment lines, `Some(None)` for a line without `=`, otherwise the
+/// trimmed key and value with any trailing `#` comment removed.
+fn entry(line: &str) -> Option<Option<(&str, &str)>> {
+    let line = line.trim();
+    if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+        return None;
+    }
+    let content = line.split('#').next().unwrap_or_default();
+    Some(
+        content
+            .split_once('=')
+            .map(|(key, value)| (key.trim(), value.trim())),
+    )
+}
+
+/// The trailing `# comment` of an entry line, kept when the value is rewritten.
+fn comment_of(line: &str) -> Option<&str> {
+    line.find('#').map(|at| line[at..].trim_end())
+}
+
+/// A commented-out entry such as `# font_scale = 100`, as [`Settings::write_into`] adds.
+fn example_field(line: &str) -> Option<Field> {
+    let rest = line.trim().strip_prefix('#')?;
+    let (key, _) = rest.split_once('=')?;
+    Field::named(key.trim())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Field {
+    ShiftToggle,
+    ShiftTapTimeout,
+    CapsLock,
+    ModeScope,
+    DefaultMode,
+    ChinesePunctuation,
+    CtrlPunctuation,
+    FontScale,
+    Learning,
+    DisabledPlugins,
+}
+
+const FIELDS: [Field; 10] = [
+    Field::ShiftToggle,
+    Field::ShiftTapTimeout,
+    Field::CapsLock,
+    Field::ModeScope,
+    Field::DefaultMode,
+    Field::ChinesePunctuation,
+    Field::CtrlPunctuation,
+    Field::FontScale,
+    Field::Learning,
+    Field::DisabledPlugins,
+];
+
+impl Field {
+    fn named(key: &str) -> Option<Self> {
+        FIELDS
+            .iter()
+            .copied()
+            .find(|field| field.key().eq_ignore_ascii_case(key))
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Field::ShiftToggle => "shift_toggle",
+            Field::ShiftTapTimeout => "shift_tap_timeout_ms",
+            Field::CapsLock => "caps_lock",
+            Field::ModeScope => "mode_scope",
+            Field::DefaultMode => "default_mode",
+            Field::ChinesePunctuation => "chinese_punctuation",
+            Field::CtrlPunctuation => "ctrl_punctuation",
+            Field::FontScale => "font_scale",
+            Field::Learning => "learning",
+            Field::DisabledPlugins => "disabled_plugins",
+        }
+    }
+
+    fn comment(self) -> &'static str {
+        match self {
+            Field::ShiftToggle => {
+                "# 單按哪一個 Shift 切換中英：both（兩側）、left、right、off（不切換）"
+            }
+            Field::ShiftTapTimeout => "# Shift 按住多久（毫秒）以內放開才算單按，0–5000；0 是不限",
+            Field::CapsLock => {
+                "# Caps Lock：upper（只鎖定大寫，照樣打注音）、lower（一律打英文小寫）"
+            }
+            Field::ModeScope => "# 中英模式：global（所有 app 共用）、app（每個 app 各自）",
+            Field::DefaultMode => "# 開始時的模式：smart（智慧注音）、english（英文）",
+            Field::ChinesePunctuation => {
+                "# 智慧模式用 Shift＋符號與 ' [ ] 打中文標點：on、off（半形）"
+            }
+            Field::CtrlPunctuation => {
+                "# Ctrl＋, . ' ; / 與 Ctrl＋Shift＋1 打「，。、；？！」：on、off（交給 app 當快捷鍵）"
+            }
+            Field::FontScale => {
+                "# 提示框、候選窗與切換通知的字級（百分比，50–300；Windows 與 macOS）"
+            }
+            Field::Learning => {
+                "# 記住在候選窗選過的詞，下次優先使用：on、off（不再記新的詞，已記住的照樣使用）"
+            }
+            Field::DisabledPlugins => {
+                "# 關閉的外掛：plugins 資料夾裡的資料夾名稱，以逗號分隔；空白是全部使用"
+            }
+        }
+    }
+
+    fn line(self, settings: &Settings, comment: Option<&str>) -> String {
+        let line = format!("{} = {}", self.key(), self.value(settings));
+        match comment {
+            Some(comment) => format!("{line} {comment}"),
+            None => line,
+        }
+    }
+
+    fn value(self, settings: &Settings) -> String {
+        let on_off = |on: bool| if on { "on" } else { "off" };
+        match self {
+            Field::ShiftToggle => match settings.shift_toggle {
+                ShiftToggle::Both => "both",
+                ShiftToggle::Left => "left",
+                ShiftToggle::Right => "right",
+                ShiftToggle::Off => "off",
+            }
+            .to_owned(),
+            Field::ShiftTapTimeout => settings.shift_tap_timeout_ms.to_string(),
+            Field::CapsLock => match settings.caps_lock_case {
+                CapsLockCase::Upper => "upper",
+                CapsLockCase::Lower => "lower",
+            }
+            .to_owned(),
+            Field::ModeScope => match settings.mode_scope {
+                ModeScope::Global => "global",
+                ModeScope::App => "app",
+            }
+            .to_owned(),
+            Field::DefaultMode => match settings.default_mode {
+                Mode::Smart => "smart",
+                Mode::English => "english",
+            }
+            .to_owned(),
+            Field::ChinesePunctuation => on_off(settings.chinese_punctuation).to_owned(),
+            Field::CtrlPunctuation => on_off(settings.ctrl_punctuation).to_owned(),
+            Field::FontScale => settings.font_scale.to_string(),
+            Field::Learning => on_off(settings.learning).to_owned(),
+            Field::DisabledPlugins => settings.disabled_plugins.join(","),
+        }
+    }
+
+    /// False, changing nothing, for a value this key does not take.
+    fn set(self, settings: &mut Settings, value: &str) -> bool {
+        let value = value.to_ascii_lowercase();
+        let value = value.as_str();
+        let number =
+            |range: RangeInclusive<u32>| value.parse::<u32>().ok().filter(|n| range.contains(n));
+        let on_off = match value {
+            "on" | "true" | "yes" | "1" => Some(true),
+            "off" | "false" | "no" | "0" => Some(false),
+            _ => None,
+        };
+        match self {
+            Field::ShiftToggle => assign(
+                &mut settings.shift_toggle,
+                match value {
+                    "both" => Some(ShiftToggle::Both),
+                    "left" => Some(ShiftToggle::Left),
+                    "right" => Some(ShiftToggle::Right),
+                    "off" => Some(ShiftToggle::Off),
+                    _ => None,
+                },
+            ),
+            Field::ShiftTapTimeout => assign(
+                &mut settings.shift_tap_timeout_ms,
+                number(SHIFT_TAP_TIMEOUT_RANGE_MS),
+            ),
+            Field::CapsLock => assign(
+                &mut settings.caps_lock_case,
+                match value {
+                    "upper" => Some(CapsLockCase::Upper),
+                    "lower" => Some(CapsLockCase::Lower),
+                    _ => None,
+                },
+            ),
+            Field::ModeScope => assign(
+                &mut settings.mode_scope,
+                match value {
+                    "global" => Some(ModeScope::Global),
+                    "app" => Some(ModeScope::App),
+                    _ => None,
+                },
+            ),
+            Field::DefaultMode => assign(
+                &mut settings.default_mode,
+                match value {
+                    "smart" => Some(Mode::Smart),
+                    "english" => Some(Mode::English),
+                    _ => None,
+                },
+            ),
+            Field::ChinesePunctuation => assign(&mut settings.chinese_punctuation, on_off),
+            Field::CtrlPunctuation => assign(&mut settings.ctrl_punctuation, on_off),
+            Field::FontScale => assign(&mut settings.font_scale, number(FONT_SCALE_RANGE)),
+            Field::Learning => assign(&mut settings.learning, on_off),
+            Field::DisabledPlugins => assign(&mut settings.disabled_plugins, plugin_ids(value)),
+        }
+    }
+}
+
+/// Comma-separated plugin IDs, sorted and without repeats; `None` if any is not an ID.
+fn plugin_ids(value: &str) -> Option<Vec<String>> {
+    let mut ids: Vec<String> = value
+        .split(',')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(|id| valid_id(id).then(|| id.to_owned()))
+        .collect::<Option<_>>()?;
+    ids.sort();
+    ids.dedup();
+    Some(ids)
+}
+
+fn assign<T>(slot: &mut T, value: Option<T>) -> bool {
+    match value {
+        Some(value) => {
+            *slot = value;
+            true
+        }
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(text: &str) -> Parsed {
+        Settings::parse(text, Platform::Windows)
+    }
+
+    #[test]
+    fn empty_text_gives_the_platform_defaults() {
+        let windows = parse("").settings;
+        assert_eq!(windows, Settings::defaults(Platform::Windows));
+        assert_eq!(windows.caps_lock_case, CapsLockCase::Upper);
+        let mac = Settings::parse("", Platform::MacOs).settings;
+        assert_eq!(mac.caps_lock_case, CapsLockCase::Lower);
+        assert_eq!(windows.font_scale, 100);
+        assert!(windows.chinese_punctuation && !windows.ctrl_punctuation);
+        assert!(windows.learning);
+    }
+
+    #[test]
+    fn reads_every_key() {
+        let text = "shift_toggle = right\nshift_tap_timeout_ms = 400\ncaps_lock = lower\n\
+                    mode_scope = app\ndefault_mode = english\nchinese_punctuation = off\n\
+                    ctrl_punctuation = on\nfont_scale = 150\nlearning = off\n\
+                    disabled_plugins = sync, places,places\n";
+        let parsed = parse(text);
+        assert_eq!(parsed.problems, []);
+        assert_eq!(
+            parsed.settings,
+            Settings {
+                shift_toggle: ShiftToggle::Right,
+                shift_tap_timeout_ms: 400,
+                caps_lock_case: CapsLockCase::Lower,
+                mode_scope: ModeScope::App,
+                default_mode: Mode::English,
+                chinese_punctuation: false,
+                ctrl_punctuation: true,
+                font_scale: 150,
+                learning: false,
+                disabled_plugins: vec!["places".to_owned(), "sync".to_owned()],
+            }
+        );
+        assert!(parse("disabled_plugins =\n").problems.is_empty());
+        assert_eq!(
+            parse("disabled_plugins = ../x\n").problems,
+            [Problem::new(
+                1,
+                "disabled_plugins",
+                ProblemKind::InvalidValue
+            )]
+        );
+    }
+
+    #[test]
+    fn tolerates_bom_crlf_case_spacing_and_comments() {
+        let text = "\u{feff}# comment\r\n; also a comment\r\n\r\n  Shift_Toggle=LEFT  # trailing\r\n\
+                    ctrl_punctuation\t=\tyes\r\n";
+        let parsed = parse(text);
+        assert_eq!(parsed.problems, []);
+        assert_eq!(parsed.settings.shift_toggle, ShiftToggle::Left);
+        assert!(parsed.settings.ctrl_punctuation);
+    }
+
+    #[test]
+    fn skips_bad_lines_and_keeps_the_rest() {
+        let text = "shift_toggle = sideways\nwhat is this\nfont_size = 12\nfont_scale = 20\n\
+                    shift_tap_timeout_ms = -1\ncaps_lock = lower\n";
+        let parsed = parse(text);
+        assert_eq!(
+            parsed.problems,
+            [
+                Problem::new(1, "shift_toggle", ProblemKind::InvalidValue),
+                Problem::new(2, "", ProblemKind::Malformed),
+                Problem::new(3, "font_size", ProblemKind::UnknownKey),
+                Problem::new(4, "font_scale", ProblemKind::InvalidValue),
+                Problem::new(5, "shift_tap_timeout_ms", ProblemKind::InvalidValue),
+            ]
+        );
+        let mut expected = Settings::defaults(Platform::Windows);
+        expected.caps_lock_case = CapsLockCase::Lower;
+        assert_eq!(parsed.settings, expected);
+    }
+
+    #[test]
+    fn the_last_line_of_a_key_wins() {
+        assert_eq!(
+            parse("font_scale = 125\nfont_scale = 175\n")
+                .settings
+                .font_scale,
+            175
+        );
+    }
+
+    #[test]
+    fn problem_keys_are_cut_for_the_log() {
+        let long = "k".repeat(100);
+        let parsed = parse(&format!("{long} = 1\n"));
+        assert_eq!(parsed.problems[0].key.chars().count(), 32);
+    }
+
+    #[test]
+    fn writing_into_nothing_lists_every_option_and_reads_back() {
+        let mut settings = Settings::defaults(Platform::Windows);
+        settings.shift_toggle = ShiftToggle::Right;
+        let text = settings.write_into("", Platform::Windows);
+        assert!(text.starts_with("# te.ime 設定"));
+        assert!(text.contains("\nshift_toggle = right\n"));
+        // Defaults stay commented out
+        assert!(text.contains("\n# font_scale = 100\n"));
+        for field in FIELDS {
+            assert!(text.contains(field.key()), "{}", field.key());
+        }
+        let parsed = parse(&text);
+        assert_eq!(parsed.problems, []);
+        assert_eq!(parsed.settings, settings);
+    }
+
+    #[test]
+    fn writing_keeps_comments_unknown_keys_and_line_endings() {
+        let original = "# mine\r\nshift_toggle = left # my comment\r\nmystery = 1\r\n";
+        let mut settings = parse(original).settings;
+        settings.shift_toggle = ShiftToggle::Off;
+        settings.font_scale = 200;
+        let text = settings.write_into(original, Platform::Windows);
+        assert!(text.starts_with("# mine\r\nshift_toggle = off # my comment\r\nmystery = 1\r\n"));
+        assert!(text.contains("\r\nfont_scale = 200\r\n"));
+        assert!(!text.replace("\r\n", "").contains('\n'));
+        assert_eq!(parse(&text).settings, settings);
+    }
+
+    #[test]
+    fn writing_twice_changes_nothing_more() {
+        let mut settings = Settings::defaults(Platform::Windows);
+        settings.ctrl_punctuation = true;
+        let once = settings.write_into("", Platform::Windows);
+        assert_eq!(settings.write_into(&once, Platform::Windows), once);
+    }
+
+    #[test]
+    fn a_changed_default_uncomments_its_example_and_back() {
+        let defaults = Settings::defaults(Platform::Windows);
+        let file = defaults.write_into("", Platform::Windows);
+        let mut settings = defaults.clone();
+        settings.font_scale = 125;
+        let changed = settings.write_into(&file, Platform::Windows);
+        assert!(changed.contains("\nfont_scale = 125\n"));
+        assert!(!changed.contains("# font_scale"));
+        // Once written, the line stays and takes the default value back
+        let back = defaults.write_into(&changed, Platform::Windows);
+        assert!(back.contains("\nfont_scale = 100\n"));
+        assert_eq!(parse(&back).settings, defaults);
+    }
+
+    #[test]
+    fn writing_keeps_a_bom() {
+        let text =
+            Settings::defaults(Platform::Windows).write_into("\u{feff}# x\n", Platform::Windows);
+        assert!(text.starts_with("\u{feff}# x\n"));
+    }
+
+    #[test]
+    fn paths_follow_each_platform() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| OsString::from(*value))
+            }
+        };
+        let root = if cfg!(windows) {
+            "C:\\Users\\u"
+        } else {
+            "/home/u"
+        };
+        let joined = |parts: &[&str]| {
+            parts
+                .iter()
+                .fold(PathBuf::from(root), |p, part| p.join(part))
+        };
+        let home: &'static [(&str, &str)] = if cfg!(windows) {
+            &[("HOME", "C:\\Users\\u"), ("APPDATA", "C:\\Users\\u")]
+        } else {
+            &[("HOME", "/home/u"), ("APPDATA", "/home/u")]
+        };
+        assert_eq!(
+            path_from_env(Platform::Windows, env(home)),
+            Some(joined(&["te.ime", "settings.ini"]))
+        );
+        assert_eq!(
+            path_from_env(Platform::MacOs, env(home)),
+            Some(joined(&[
+                "Library",
+                "Application Support",
+                "te.ime",
+                "settings.ini"
+            ]))
+        );
+        assert_eq!(
+            path_from_env(Platform::Linux, env(home)),
+            Some(joined(&[".config", "te.ime", "settings.ini"]))
+        );
+        // A relative folder is not used
+        assert_eq!(
+            path_from_env(Platform::Linux, env(&[("HOME", "relative")])),
+            None
+        );
+        assert_eq!(path_from_env(Platform::Windows, env(&[])), None);
+    }
+
+    #[test]
+    fn the_file_is_read_again_only_when_it_changes() {
+        let dir = std::env::temp_dir().join(format!("te-ime-settings-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        let _ = fs::remove_file(&path);
+        let mut file = SettingsFile::new(Some(path.clone()), Platform::Windows);
+        // No file: defaults, and nothing changed
+        assert!(!file.refresh());
+        assert_eq!(file.settings(), &Settings::defaults(Platform::Windows));
+        fs::write(&path, "font_scale = 150\n").unwrap();
+        assert!(file.refresh());
+        assert_eq!(file.settings().font_scale, 150);
+        assert!(!file.refresh());
+        // A different size is a change even within the same modification time
+        fs::write(&path, "font_scale = 1755\n").unwrap();
+        assert!(file.refresh());
+        assert_eq!(file.settings().font_scale, 100);
+        fs::write(&path, vec![b'#'; MAX_FILE_BYTES as usize + 1]).unwrap();
+        file.refresh();
+        assert_eq!(file.settings(), &Settings::defaults(Platform::Windows));
+        fs::remove_file(&path).unwrap();
+        file.refresh();
+        assert_eq!(file.settings(), &Settings::defaults(Platform::Windows));
+        fs::remove_dir(&dir).unwrap();
+        assert!(!SettingsFile::new(None, Platform::Linux).refresh());
+    }
+
+    #[test]
+    fn single_settings_read_and_write_as_the_file_does() {
+        let mut settings = Settings::defaults(Platform::MacOs);
+        assert_eq!(settings.value("caps_lock").as_deref(), Some("lower"));
+        assert_eq!(settings.value("Font_Scale").as_deref(), Some("100"));
+        assert_eq!(settings.value("disabled_plugins").as_deref(), Some(""));
+        assert_eq!(settings.value("nope"), None);
+        assert!(settings.set_value("shift_toggle", " Right "));
+        assert!(settings.set_value("learning", "no"));
+        assert!(settings.set_value("disabled_plugins", "b, a"));
+        assert!(!settings.set_value("font_scale", "999"));
+        assert!(!settings.set_value("nope", "1"));
+        assert_eq!(settings.value("shift_toggle").as_deref(), Some("right"));
+        assert_eq!(settings.value("learning").as_deref(), Some("off"));
+        assert_eq!(settings.value("disabled_plugins").as_deref(), Some("a,b"));
+        assert_eq!(settings.font_scale, 100);
+    }
+
+    #[test]
+    fn plugins_turn_on_and_off_keeping_the_others() {
+        let mut settings = Settings::defaults(Platform::Linux);
+        settings.disabled_plugins = vec!["gone".to_owned()];
+        assert!(settings.set_plugin_enabled("places", false));
+        assert_eq!(settings.disabled_plugins, ["gone", "places"]);
+        assert!(settings.set_plugin_enabled("places", false));
+        assert_eq!(settings.disabled_plugins, ["gone", "places"]);
+        assert!(settings.set_plugin_enabled("places", true));
+        assert_eq!(settings.disabled_plugins, ["gone"]);
+        assert!(!settings.set_plugin_enabled("a,b", false));
+        assert_eq!(settings.disabled_plugins, ["gone"]);
+    }
+
+    #[test]
+    fn saving_replaces_the_file_and_keeps_the_users_lines() {
+        let dir = std::env::temp_dir().join(format!("te-ime-settings-save-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join(FILE_NAME);
+        let mut settings = Settings::defaults(Platform::MacOs);
+        settings.font_scale = 125;
+        let mut seen = None;
+        save(&path, &settings, Platform::MacOs, |new| {
+            seen = Some(new.to_path_buf())
+        })
+        .unwrap();
+        assert_eq!(seen, Some(path.with_extension("ini.new")));
+        assert!(!path.with_extension("ini.new").exists());
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# te.ime 設定"));
+        assert_eq!(Settings::parse(&text, Platform::MacOs).settings, settings);
+        fs::write(&path, "# mine\r\nfont_scale = 90 # small\r\nzoom = 2\r\n").unwrap();
+        save(&path, &settings, Platform::MacOs, |_| {}).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# mine\r\nfont_scale = 125 # small\r\nzoom = 2\r\n"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn engines_take_the_settings_they_handle() {
+        let mut settings = Settings::defaults(Platform::Windows);
+        settings.shift_toggle = ShiftToggle::Off;
+        settings.learning = false;
+        let mut engine = Engine::new();
+        assert!(engine.learning());
+        engine.apply_settings(&settings);
+        assert_eq!(engine.shift_toggle(), ShiftToggle::Off);
+        assert!(!engine.learning());
+    }
+}

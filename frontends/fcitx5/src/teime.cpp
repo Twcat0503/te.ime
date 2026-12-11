@@ -186,6 +186,14 @@ uint32_t State::mode() const { return te_engine_mode(engine_); }
 
 void State::setMode(uint32_t mode) { te_engine_set_mode(engine_, mode); }
 
+// The program name lets mode_scope = app keep one mode per program; without one the input
+// context keeps its own (docs/adr/0023-user-settings.md).
+void State::applySettings() {
+    te_settings_refresh();
+    te_engine_set_app(engine_, ic_->program().c_str());
+    te_engine_apply_settings(engine_);
+}
+
 void State::sync() {
     if (const char *commit = te_engine_commit_text(engine_))
         ic_->commitString(commit);
@@ -224,9 +232,11 @@ Engine::Engine(fcitx::Instance *instance)
     FCITX_LOGC(teime_log, Info) << "te.ime core " << te_version() << " loaded";
 }
 
-// Fcitx5 clears the input method's status group before every activate.
+// Fcitx5 clears the input method's status group before every activate, which also comes with
+// every focus change.
 void Engine::activate(const fcitx::InputMethodEntry & /*entry*/, fcitx::InputContextEvent &event) {
     fcitx::InputContext *ic = event.inputContext();
+    ic->propertyFor(&factory_)->applySettings();
     updateModeAction(ic);
     ic->statusArea().addAction(fcitx::StatusGroup::InputMethod, &modeAction_);
 }
@@ -259,7 +269,7 @@ std::string Engine::subModeLabelImpl(const fcitx::InputMethodEntry & /*entry*/,
     return modeLabel(ic.propertyFor(&factory_)->mode());
 }
 
-// The mode is shared, so the action shows the mode of whichever context asks last.
+// The mode may be shared, so the action shows the mode of whichever context asks last.
 void Engine::updateModeAction(fcitx::InputContext *ic) {
     modeAction_.setShortText(modeName(ic->propertyFor(&factory_)->mode()));
     modeAction_.update(ic);

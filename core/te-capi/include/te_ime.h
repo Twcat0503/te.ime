@@ -56,6 +56,11 @@
 
 #define TE_CAPS_LOCK_LOWERCASE 1
 
+// `mode_scope` of the settings: one mode for every application, or one per application.
+#define TE_MODE_SCOPE_GLOBAL 0
+
+#define TE_MODE_SCOPE_APP 1
+
 #define TE_MOD_SHIFT 1
 
 #define TE_MOD_CONTROL 2
@@ -84,8 +89,18 @@
 // Most candidates on one page; the digit key `n` chooses candidate `n - 1` of the open page.
 #define TE_CANDIDATES_PER_PAGE 9
 
+// `TePluginInfo::kind`: a data pack te.ime reads, or a program the user runs on its own
+// (docs/adr/0027-plugin-descriptor-and-data-packs.md).
+#define TE_PLUGIN_DATA 0
+
+#define TE_PLUGIN_PROGRAM 1
+
 // Opaque engine handle.
 typedef struct TeEngine TeEngine;
+
+// A copy of the user's settings being edited by a settings window, and the plugins installed
+// when it was made.
+typedef struct TeSettingsEditor TeSettingsEditor;
 
 // A key event in US-QWERTY terms. `kind` is a `TE_KEY_*` value; `codepoint` is the Unicode
 // scalar the key produces when `kind == TE_KEY_CHAR`; `modifiers` is a set of `TE_MOD_*` bits.
@@ -98,6 +113,23 @@ typedef struct TeKeyEvent {
   bool released;
   uint32_t time_ms;
 } TeKeyEvent;
+
+// One plugin as `te_settings_editor_plugin` reports it. The strings are UTF-8 and valid
+// until the editor is freed.
+typedef struct TePluginInfo {
+  // The plugin's folder name, which is its ID.
+  const char *id;
+  // Empty when the plugin cannot be used.
+  const char *name;
+  const char *version;
+  // Why the plugin cannot be used, as a phrase to show (Traditional Chinese); NULL when it
+  // can be.
+  const char *problem;
+  // `TE_PLUGIN_*`; `TE_PLUGIN_DATA` when it cannot be used.
+  uint32_t kind;
+  // Whether the edited settings use it; always false when it cannot be used.
+  bool enabled;
+} TePluginInfo;
 
 // Receives core log records. `level` is a `TE_LOG_*` value, `target` a category such as
 // "te::engine". Messages never contain typed text. Strings are valid only during the call.
@@ -113,7 +145,9 @@ extern "C" {
 // Returns the library version, e.g. "0.1.0". The string is static.
 const char *te_version(void);
 
-// Creates an engine. Free it with `te_engine_free`.
+// Creates an engine with the built-in dictionary and the user's words, which every engine of
+// the process shares and which learns the candidates chosen in it. Free it with
+// `te_engine_free`.
 struct TeEngine *te_engine_new(void);
 
 // Frees an engine. NULL is ignored.
@@ -144,9 +178,9 @@ bool te_engine_flush(struct TeEngine *engine);
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 void te_engine_reset(struct TeEngine *engine);
 
-// Current input mode (`TE_MODE_*`), shared by every engine in the process, for the mode
-// indicator. Query after every key event: a lone Shift tap changes it. Returns
-// `TE_MODE_SMART` for NULL.
+// Current input mode (`TE_MODE_*`) of the engine, shared with the other engines as the
+// settings say, for the mode indicator. Query after every key event and focus change: a lone
+// Shift tap in this or another engine changes it. Returns `TE_MODE_SMART` for NULL.
 //
 // # Safety
 // `engine` must be NULL or a live pointer from `te_engine_new`.
@@ -158,6 +192,47 @@ uint32_t te_engine_mode(const struct TeEngine *engine);
 // # Safety
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 bool te_engine_set_mode(struct TeEngine *engine, uint32_t mode);
+
+// Names the application the engine types into (UTF-8, e.g. a bundle identifier or program
+// name), so that with `mode_scope = app` the engines of one application share a mode. NULL
+// or "" clears it: the engine then keeps its own mode. Returns false for a NULL engine.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`; `app` must be NULL or a
+// NUL-terminated string.
+bool te_engine_set_app(struct TeEngine *engine, const char *app);
+
+// Reads the user's settings file again if it appeared, disappeared or changed since the last
+// call (docs/adr/0023-user-settings.md), and likewise the files of the user's words, which
+// other processes may have added to (docs/adr/0025-user-dictionary-and-learning.md), and of
+// the data packs (docs/adr/0027-plugin-descriptor-and-data-packs.md); a few stats when nothing
+// changed. Call it when an input context gets focus, then `te_engine_apply_settings`. The
+// first call also starts the shared mode at the `default_mode` setting. Returns true when the
+// settings changed.
+bool te_settings_refresh(void);
+
+// Applies the settings read by `te_settings_refresh` that the engine handles (Shift, Caps
+// Lock, punctuation, learning). The composition and the mode are kept, except that an engine keeping its
+// own mode starts at `default_mode` the first time. Returns false for NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+bool te_engine_apply_settings(struct TeEngine *engine);
+
+// `mode_scope` of the settings (`TE_MODE_SCOPE_*`), for frontends that show a mode per
+// application.
+uint32_t te_settings_mode_scope(void);
+
+// `default_mode` of the settings (`TE_MODE_*`).
+uint32_t te_settings_default_mode(void);
+
+// `font_scale` of the settings in percent (100 is the frontend's own size), for frontends
+// that draw their own popups.
+uint32_t te_settings_font_scale(void);
+
+// Path of the user's settings file (UTF-8), whether or not it exists, e.g. to open it in an
+// editor; NULL when no settings folder was found. The string is static.
+const char *te_settings_path(void);
 
 // Chooses which lone Shift tap toggles the mode (`TE_SHIFT_TOGGLE_*`, user setting).
 // Returns false and changes nothing for an unknown value.
@@ -280,6 +355,80 @@ size_t te_engine_candidate_page_count(const struct TeEngine *engine);
 // # Safety
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 bool te_engine_choose_candidate(struct TeEngine *engine, size_t index);
+
+// Starts editing the user's settings for a settings window: reads the settings file now
+// (defaults while there is none) and lists the plugins installed in the te.ime folder
+// (docs/adr/0027-plugin-descriptor-and-data-packs.md). Edits change nothing until
+// `te_settings_editor_save`. Free it with `te_settings_editor_free`; one thread at a time.
+struct TeSettingsEditor *te_settings_editor_new(void);
+
+// Frees an editor without saving. NULL is ignored.
+//
+// # Safety
+// `editor` must be NULL or a pointer from `te_settings_editor_new` that has not been freed.
+void te_settings_editor_free(struct TeSettingsEditor *editor);
+
+// Setting `name`, a name of the settings file such as "shift_toggle", as the file writes it:
+// "both", "250", "on", or plugin IDs joined by commas (docs/settings.md). NULL for an unknown
+// name, text that is not UTF-8, or NULL. Valid until the next call with this editor.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` NULL or a
+// NUL-terminated string.
+const char *te_settings_editor_get(struct TeSettingsEditor *editor, const char *name);
+
+// Sets setting `name` from text as the settings file takes it ("right", "400", "off").
+// Returns false, changing nothing, for an unknown name, a value the setting does not take,
+// text that is not UTF-8, or NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` and `value`
+// NULL or NUL-terminated strings.
+bool te_settings_editor_set(struct TeSettingsEditor *editor, const char *name, const char *value);
+
+// Writes the edited settings into the settings file, creating it and its folder if needed.
+// Lines the user wrote (comments, names this version does not know) stay, and the file is
+// replaced whole, so no reader sees half of it. Input contexts apply it at their next
+// `te_settings_refresh`. Returns false when there is no settings folder, the file could not
+// be written (the reason goes to the log), or for NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+bool te_settings_editor_save(struct TeSettingsEditor *editor);
+
+// Number of plugin folders in the te.ime folder when the editor was made; 0 for NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+size_t te_settings_editor_plugin_count(const struct TeSettingsEditor *editor);
+
+// Fills `info` with plugin `index` (from 0, sorted by ID). Returns false, leaving `info` as it
+// was, when `index` is not below `te_settings_editor_plugin_count` or for NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `info` NULL or
+// writable.
+bool te_settings_editor_plugin(const struct TeSettingsEditor *editor,
+                               size_t index,
+                               struct TePluginInfo *info);
+
+// Turns plugin `id` on or off in the edited settings (`disabled_plugins`). A plugin that is
+// not installed keeps its place there. Returns false, changing nothing, for text that is not
+// a plugin ID or for NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `id` NULL or a
+// NUL-terminated string.
+bool te_settings_editor_set_plugin_enabled(struct TeSettingsEditor *editor,
+                                           const char *id,
+                                           bool enabled);
+
+// Forgets every learned word in the te.ime folder; custom words and settings stay
+// (docs/adr/0026-forgetting-and-the-shared-folder.md). Other processes drop the words at
+// their next `te_settings_refresh`, this one at once. Returns how many words were forgotten,
+// or -1 when there is no settings folder or they could not be forgotten (the reason goes to
+// the log).
+int64_t te_user_words_forget(void);
 
 // Routes core logs to `callback` up to `max_level` (a `TE_LOG_*` value). Pass a NULL
 // callback or `TE_LOG_OFF` to disable. Process-wide; call once at frontend start-up.

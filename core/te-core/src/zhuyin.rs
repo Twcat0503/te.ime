@@ -148,6 +148,22 @@ pub const fn standard_punctuation(key: char) -> Option<char> {
     Some(punctuation)
 }
 
+/// Chinese punctuation typed with Control held (requirement F-10), as McBopomofo's
+/// `_ctrl_punctuation_` (docs/adr/0023-user-settings.md). `shift` tells whether Shift is held:
+/// Windows and Linux report Control+Shift+1 as `!`, macOS as `1`.
+pub const fn ctrl_punctuation(key: char, shift: bool) -> Option<char> {
+    let punctuation = match (key, shift) {
+        (',', false) => '，',
+        ('.', false) => '。',
+        ('\'', false) => '、',
+        (';', false) => '；',
+        ('/', false) => '？',
+        ('!', _) | ('1', true) => '！',
+        _ => return None,
+    };
+    Some(punctuation)
+}
+
 /// A Zhuyin syllable: initial, medial, rime and tone slots.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Syllable {
@@ -375,6 +391,16 @@ mod tests {
             .filter(|&c| standard_punctuation(c).is_some())
             .count();
         assert_eq!(count, keys.len());
+    }
+
+    #[test]
+    fn ctrl_punctuation_keys_are_unshifted_except_the_exclamation_mark() {
+        assert_eq!(ctrl_punctuation(',', false), Some('，'));
+        assert_eq!(ctrl_punctuation(',', true), None);
+        assert_eq!(ctrl_punctuation('!', true), Some('！'));
+        assert_eq!(ctrl_punctuation('1', true), Some('！'));
+        assert_eq!(ctrl_punctuation('1', false), None);
+        assert_eq!(ctrl_punctuation('[', false), None);
     }
 
     #[test]

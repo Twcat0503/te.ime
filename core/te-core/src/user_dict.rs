@@ -1,0 +1,1410 @@
+//! The user's own words: candidates they chose (learned words), phrases from their own file
+//! (custom words) and phrases of the data packs they installed (pack words), shared by every
+//! engine of a process (docs/adr/0025-user-dictionary-and-learning.md,
+//! docs/adr/0026-forgetting-and-the-shared-folder.md,
+//! docs/adr/0027-plugin-descriptor-and-data-packs.md).
+
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+
+use crate::log_target;
+use crate::plugins::{self, Kind};
+use crate::user_files::{self, Files, Reset, new_reset_id};
+use crate::zhuyin::Syllable;
+
+pub use crate::user_files::{BASE_FILE, CUSTOM_FILE, LEARNED_DIR, RESET_FILE};
+
+/// The journal the sync plugin writes words from other devices to.
+pub const SYNC_JOURNAL: &str = "journal-sync.txt";
+
+/// A larger phrases file of a data pack is not read at all.
+pub const MAX_PACK_BYTES: usize = 4 << 20;
+
+/// Pack words kept across all data packs; every process holds them in memory.
+pub const MAX_PACK_WORDS: usize = 100_000;
+
+/// Learned words kept; past this the least recently chosen is forgotten.
+pub const MAX_LEARNED: usize = 10_000;
+
+/// A larger custom words file is not read at all.
+pub const MAX_FILE_BYTES: usize = 1 << 20;
+
+/// A larger learned words file is not read at all; [`MAX_LEARNED`] words of
+/// [`MAX_TEXT_CHARS`] stay below it.
+pub const MAX_LEARNED_FILE_BYTES: usize = 8 << 20;
+
+/// Longest reading a user word may have; bounds the work of every conversion.
+pub const MAX_SYLLABLES: usize = 16;
+
+/// Longest user word, in characters.
+pub const MAX_TEXT_CHARS: usize = 32;
+
+/// First line of the learned words file; the number is the format version.
+pub const LEARNED_HEADER: &str = "# te.ime user dictionary 1";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserWord {
+    pub text: String,
+    /// Times the user chose it from the candidates.
+    pub count: u32,
+    /// When it was last chosen, on the dictionary's own clock; 0 if never.
+    pub last_used: u64,
+    /// Listed in the custom words file.
+    pub custom: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadError {
+    TooLarge,
+    /// The learned words file does not start with [`LEARNED_HEADER`].
+    UnknownFormat,
+}
+
+impl fmt::Display for LoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LoadError::TooLarge => write!(f, "file larger than {MAX_FILE_BYTES} bytes"),
+            LoadError::UnknownFormat => write!(f, "not a te.ime user dictionary of version 1"),
+        }
+    }
+}
+
+impl std::error::Error for LoadError {}
+
+/// What a load took in: the number of words and the 1-based lines it skipped.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Loaded {
+    pub words: usize,
+    pub skipped: Vec<usize>,
+}
+
+/// Phrases of the data packs, in pack and file order. Shared between rebuilds of the user's
+/// words, as they change only when a pack does.
+#[derive(Debug, Default, Clone)]
+pub struct PackWords {
+    by_reading: HashMap<Box<[u16]>, Vec<String>>,
+    syllables: HashSet<u16>,
+    max_syllables: usize,
+    count: usize,
+}
+
+impl PackWords {
+    /// False when [`MAX_PACK_WORDS`] are held already.
+    fn add(&mut self, reading: &[u16], text: &str) -> bool {
+        if self.count >= MAX_PACK_WORDS {
+            return false;
+        }
+        let words = self.by_reading.entry(reading.into()).or_default();
+        if !words.iter().any(|w| w == text) {
+            words.push(text.to_owned());
+            self.count += 1;
+            self.syllables.extend(reading.iter().copied());
+            self.max_syllables = self.max_syllables.max(reading.len());
+        }
+        true
+    }
+}
+
+/// The words of a [`UserDictionary`], read under its lock.
+#[derive(Debug, Default)]
+pub struct UserWords {
+    /// Per reading: chosen words, most recent first, then custom words never chosen, in file order.
+    by_reading: HashMap<Box<[u16]>, Vec<UserWord>>,
+    /// Syllables of the user's words: a reading the built-in dictionary lacks is still Zhuyin
+    /// when a user word has it.
+    syllables: HashSet<u16>,
+    packs: Arc<PackWords>,
+    clock: u64,
+    learned: usize,
+    max_syllables: usize,
+    revision: u64,
+}
+
+impl UserWords {
+    /// Words of exactly this reading, the most recently chosen first.
+    pub fn lookup(&self, reading: &[u16]) -> &[UserWord] {
+        self.by_reading.get(reading).map_or(&[], Vec::as_slice)
+    }
+
+    /// Data pack phrases of exactly this reading, in pack order.
+    pub fn pack_lookup(&self, reading: &[u16]) -> &[String] {
+        self.packs
+            .by_reading
+            .get(reading)
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// Syllables in the longest reading that has words.
+    pub fn max_syllables(&self) -> usize {
+        self.max_syllables.max(self.packs.max_syllables)
+    }
+
+    /// Whether a user word or a pack word has this syllable.
+    pub fn knows_syllable(&self, code: u16) -> bool {
+        self.syllables.contains(&code) || self.packs.syllables.contains(&code)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.by_reading.is_empty() && self.packs.count == 0
+    }
+
+    pub fn pack_word_count(&self) -> usize {
+        self.packs.count
+    }
+
+    /// Number of words the user has chosen at least once.
+    pub fn learned_count(&self) -> usize {
+        self.learned
+    }
+
+    /// Records a choice; returns the word as it now stands.
+    fn learn(&mut self, reading: &[u16], text: &str) -> UserWord {
+        self.clock += 1;
+        let clock = self.clock;
+        let words = self.by_reading.entry(reading.into()).or_default();
+        let mut word = match words.iter().position(|w| w.text == text) {
+            Some(i) => words.remove(i),
+            None => UserWord {
+                text: text.to_owned(),
+                count: 0,
+                last_used: 0,
+                custom: false,
+            },
+        };
+        if word.last_used == 0 {
+            self.learned += 1;
+        }
+        word.count = word.count.saturating_add(1);
+        word.last_used = clock;
+        let learned = word.clone();
+        words.insert(0, word);
+        self.syllables.extend(reading.iter().copied());
+        self.max_syllables = self.max_syllables.max(reading.len());
+        while self.learned > MAX_LEARNED {
+            self.forget_oldest();
+        }
+        self.revision += 1;
+        learned
+    }
+
+    /// Forgets the least recently chosen words past [`MAX_LEARNED`], all in one pass.
+    fn trim(&mut self) {
+        let excess = self.learned.saturating_sub(MAX_LEARNED);
+        if excess == 0 {
+            return;
+        }
+        let mut learned: Vec<(u64, Box<[u16]>, String)> = self
+            .by_reading
+            .iter()
+            .flat_map(|(reading, words)| {
+                words
+                    .iter()
+                    .filter(|w| w.last_used > 0)
+                    .map(move |w| (w.last_used, reading.clone(), w.text.clone()))
+            })
+            .collect();
+        // Words from other devices can share a use: the reading and text break ties, so the
+        // same words are dropped whatever order the map holds them in.
+        learned.sort_unstable();
+        let oldest: HashSet<(Box<[u16]>, String)> = learned
+            .into_iter()
+            .take(excess)
+            .map(|(_, reading, text)| (reading, text))
+            .collect();
+        for (reading, words) in &mut self.by_reading {
+            for word in words.iter_mut() {
+                if word.last_used > 0 && oldest.contains(&(reading.clone(), word.text.clone())) {
+                    word.count = 0;
+                    word.last_used = 0;
+                }
+            }
+            // Never chosen now: custom words stay, after the chosen ones; the rest go.
+            words.retain(|w| w.last_used > 0 || w.custom);
+            words.sort_by_key(|w| std::cmp::Reverse(w.last_used));
+        }
+        self.by_reading.retain(|_, words| !words.is_empty());
+        self.learned -= excess;
+    }
+
+    /// Adds a learned word from a file or another copy, moving the clock past it.
+    fn merge_learned(&mut self, reading: &[u16], word: UserWord) {
+        self.clock = self.clock.max(word.last_used);
+        self.add_learned(reading, word);
+    }
+
+    fn learned_entries(&self) -> impl Iterator<Item = (&[u16], &UserWord)> {
+        self.by_reading
+            .iter()
+            .flat_map(|(reading, list)| list.iter().map(move |w| (&reading[..], w)))
+            .filter(|(_, w)| w.last_used > 0)
+    }
+
+    /// The learned words as a learned words file, oldest first. Words sharing a use (learned on
+    /// different devices) follow their reading and text, so the same words always give the
+    /// same text: the sync plugin uploads only when it changes.
+    fn learned_text(&self) -> String {
+        let mut learned: Vec<(&[u16], &UserWord)> = self.learned_entries().collect();
+        learned.sort_by(|(a_reading, a), (b_reading, b)| {
+            (a.last_used, a_reading, &a.text).cmp(&(b.last_used, b_reading, &b.text))
+        });
+        let mut out = format!("{LEARNED_HEADER}\n");
+        for (reading, word) in learned {
+            out.push_str(&learned_line(reading, word));
+        }
+        out
+    }
+
+    /// Drops the least recently chosen word; a custom word stays as one never chosen.
+    fn forget_oldest(&mut self) {
+        let oldest = self
+            .by_reading
+            .iter()
+            .flat_map(|(reading, words)| {
+                words
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, w)| w.last_used > 0)
+                    .map(move |(i, w)| (w.last_used, reading.clone(), i))
+            })
+            .min();
+        let Some((_, reading, i)) = oldest else {
+            return;
+        };
+        let Some(words) = self.by_reading.get_mut(&reading) else {
+            return;
+        };
+        let mut word = words.remove(i);
+        self.learned -= 1;
+        if word.custom {
+            word.count = 0;
+            word.last_used = 0;
+            let first_unchosen = words.iter().position(|w| w.last_used == 0);
+            words.insert(first_unchosen.unwrap_or(words.len()), word);
+        } else if words.is_empty() {
+            self.by_reading.remove(&reading);
+        }
+    }
+
+    fn add_custom(&mut self, reading: &[u16], text: &str) {
+        let words = self.by_reading.entry(reading.into()).or_default();
+        match words.iter_mut().find(|w| w.text == text) {
+            Some(word) => word.custom = true,
+            None => words.push(UserWord {
+                text: text.to_owned(),
+                count: 0,
+                last_used: 0,
+                custom: true,
+            }),
+        }
+        self.syllables.extend(reading.iter().copied());
+        self.max_syllables = self.max_syllables.max(reading.len());
+    }
+
+    fn add_learned(&mut self, reading: &[u16], word: UserWord) {
+        let words = self.by_reading.entry(reading.into()).or_default();
+        match words.iter_mut().find(|w| w.text == word.text) {
+            Some(existing) => {
+                if existing.last_used == 0 {
+                    self.learned += 1;
+                }
+                existing.count = existing.count.max(word.count);
+                existing.last_used = existing.last_used.max(word.last_used);
+            }
+            None => {
+                self.learned += 1;
+                words.push(word);
+            }
+        }
+        words.sort_by_key(|w| std::cmp::Reverse(w.last_used));
+        self.syllables.extend(reading.iter().copied());
+        self.max_syllables = self.max_syllables.max(reading.len());
+    }
+
+    /// Only the learned words used after `through`, as a fresh set.
+    fn learned_after(&self, through: u64) -> UserWords {
+        let mut kept = UserWords::default();
+        for (reading, word) in self.learned_entries() {
+            if word.last_used > through {
+                let word = UserWord {
+                    custom: false,
+                    ..word.clone()
+                };
+                kept.merge_learned(reading, word);
+            }
+        }
+        kept
+    }
+}
+
+/// Words the user chose and wrote down, consulted before the built-in dictionary. Engines of
+/// one process share it, so a word chosen in one window is known in every other.
+#[derive(Debug, Default)]
+pub struct UserDictionary {
+    words: RwLock<UserWords>,
+    /// `None` for a dictionary kept in memory only.
+    store: Mutex<Option<Store>>,
+}
+
+/// The folder a [`UserDictionary`] was opened from, and what it last read there.
+#[derive(Debug)]
+struct Store {
+    files: Files,
+    /// IDs of plugins the user turned off.
+    disabled: Vec<String>,
+    /// The data packs are read again at the next refresh.
+    packs_stale: bool,
+}
+
+/// Custom words read from a file, and the 1-based lines skipped.
+type CustomWords = (Vec<(Vec<u16>, String)>, Loaded);
+/// Learned words read from a file, and the 1-based lines skipped.
+type LearnedWords = (Vec<(Vec<u16>, UserWord)>, Loaded);
+
+impl UserDictionary {
+    /// A dictionary in memory only, for tests and for frontends with no te.ime folder.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The user's words in `dir`, the te.ime folder: custom words from [`CUSTOM_FILE`],
+    /// learned words from the [`LEARNED_DIR`] folder, which every process using te.ime
+    /// shares, and the phrases of the data packs in the plugins folder. With `save` false, for
+    /// a process that may not write there, words learned stay in this process's memory.
+    pub fn open(dir: &Path, save: bool) -> Self {
+        Self::open_with_disabled(dir, save, &[])
+    }
+
+    /// Like [`UserDictionary::open`], leaving out the data packs whose IDs are in `disabled`.
+    pub fn open_with_disabled(dir: &Path, save: bool, disabled: &[String]) -> Self {
+        let user = Self {
+            words: RwLock::default(),
+            store: Mutex::new(Some(Store {
+                files: Files::new(dir, save),
+                disabled: disabled.to_vec(),
+                packs_stale: true,
+            })),
+        };
+        user.refresh();
+        user
+    }
+
+    /// Leaves out the data packs whose IDs are in `disabled` from the next refresh on; true
+    /// when that changed anything.
+    pub fn set_disabled_plugins(&self, disabled: &[String]) -> bool {
+        let mut store = self.store();
+        let Some(store) = store.as_mut() else {
+            return false;
+        };
+        if store.disabled == disabled {
+            return false;
+        }
+        store.disabled = disabled.to_vec();
+        store.packs_stale = true;
+        store.files.forget_seen();
+        true
+    }
+
+    /// Reads the files again if any of them appeared, disappeared or changed, and saves
+    /// words learned while the journal could not be written. A few stats when nothing changed,
+    /// so frontends call it whenever an input field gets focus. True when the words were read
+    /// again.
+    pub fn refresh(&self) -> bool {
+        let mut store = self.store();
+        let Some(store) = store.as_mut() else {
+            return false;
+        };
+        store.files.save_pending();
+        let Some(contents) = store.files.read_if_changed() else {
+            return false;
+        };
+        let reset = contents.reset;
+        // Another process forgot the learned words, or the user deleted the folder.
+        let forgotten = contents.forgotten;
+        if forgotten {
+            store.files.clear_pending();
+            log::info!(target: log_target::DICT, "learned words forgotten elsewhere");
+        }
+        let mut next = UserWords::default();
+        if let Some(text) = &contents.custom
+            && let Ok((custom, loaded)) = parse_custom_text(text)
+        {
+            for (reading, word) in custom {
+                next.add_custom(&reading, &word);
+            }
+            log_loaded("custom", &loaded);
+        }
+        for (_, text) in &contents.learned {
+            if let Ok((learned, loaded)) = parse_learned_text(text) {
+                for (reading, word) in learned {
+                    next.merge_learned(&reading, word);
+                }
+                log_loaded("learned", &loaded);
+            }
+        }
+        {
+            let current = self.words();
+            if !forgotten {
+                // Words this process learned but could not save, or saved after the files
+                // were read.
+                for (reading, word) in current.learned_entries() {
+                    let word = UserWord {
+                        custom: false,
+                        ..word.clone()
+                    };
+                    next.merge_learned(reading, word);
+                }
+            }
+            // Words learned from now on come after every word forgotten.
+            next.clock = next
+                .clock
+                .max(current.clock)
+                .max(reset.map_or(0, |r| r.through));
+            next.revision = current.revision + 1;
+            next.packs = if contents.plugins_changed || store.packs_stale {
+                Arc::new(load_packs(store.files.dir(), &store.disabled))
+            } else {
+                Arc::clone(&current.packs)
+            };
+        }
+        store.packs_stale = false;
+        next.trim();
+        *self.words_mut() = next;
+        if store.files.wants_compaction() {
+            compact(&mut store.files);
+        }
+        true
+    }
+
+    /// Read access. Do not call again on the same thread while the guard is alive.
+    pub fn words(&self) -> RwLockReadGuard<'_, UserWords> {
+        self.words.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn words_mut(&self) -> RwLockWriteGuard<'_, UserWords> {
+        self.words.write().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn store(&self) -> MutexGuard<'_, Option<Store>> {
+        self.store.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Records that the user chose `text` for `reading` (syllable codes), and saves it when
+    /// the dictionary was opened from a folder. Empty or overlong readings and text are
+    /// ignored.
+    pub fn learn(&self, reading: &[u16], text: &str) {
+        if reading.is_empty() || reading.len() > MAX_SYLLABLES || !valid_text(text) {
+            return;
+        }
+        let word = self.words_mut().learn(reading, text);
+        if let Some(store) = self.store().as_mut() {
+            store.files.record(learned_line(reading, &word));
+        }
+    }
+
+    /// Whether a user word or a pack word has the syllable `code`.
+    pub fn knows_syllable(&self, code: u16) -> bool {
+        self.words().knows_syllable(code)
+    }
+
+    /// Changes whenever a word is learned or loaded.
+    pub fn revision(&self) -> u64 {
+        self.words().revision
+    }
+
+    /// Adds the custom words of a file: `text<Tab>reading` per line, the reading as Zhuyin
+    /// syllables separated by spaces, `#` starting a comment line.
+    pub fn load_custom(&self, text: &str) -> Result<Loaded, LoadError> {
+        let (custom, loaded) = parse_custom_text(text)?;
+        let mut words = self.words_mut();
+        for (reading, word) in custom {
+            words.add_custom(&reading, &word);
+        }
+        words.revision += 1;
+        drop(words);
+        log_loaded("custom", &loaded);
+        Ok(loaded)
+    }
+
+    /// Adds the phrases of a data pack, in the custom words format, after those of the packs
+    /// already loaded.
+    pub fn load_pack(&self, text: &str) -> Result<Loaded, LoadError> {
+        let (phrases, loaded) = parse_phrases(text, MAX_PACK_BYTES)?;
+        let mut words = self.words_mut();
+        let mut packs = PackWords::clone(&words.packs);
+        for (reading, word) in phrases {
+            if !packs.add(&reading, &word) {
+                break;
+            }
+        }
+        words.packs = Arc::new(packs);
+        words.revision += 1;
+        drop(words);
+        log_pack_loaded(&loaded);
+        Ok(loaded)
+    }
+
+    /// Adds the learned words of a file written by [`UserDictionary::learned_text`]. Words
+    /// already known keep the larger count and the later use.
+    pub fn load_learned(&self, text: &str) -> Result<Loaded, LoadError> {
+        let (learned, loaded) = parse_learned_text(text)?;
+        let mut words = self.words_mut();
+        for (reading, word) in learned {
+            words.merge_learned(&reading, word);
+        }
+        words.trim();
+        words.revision += 1;
+        drop(words);
+        log_loaded("learned", &loaded);
+        Ok(loaded)
+    }
+
+    /// The learned words in the file format [`UserDictionary::load_learned`] reads, oldest
+    /// first. Custom words never chosen are left to their own file.
+    pub fn learned_text(&self) -> String {
+        self.words().learned_text()
+    }
+}
+
+/// The phrases of every data pack the user installed and did not turn off, in folder order,
+/// up to [`MAX_PACK_WORDS`] in all.
+fn load_packs(dir: &Path, disabled: &[String]) -> PackWords {
+    let mut packs = PackWords::default();
+    for listed in plugins::list(dir) {
+        let Ok(plugin) = listed.plugin else {
+            continue;
+        };
+        if plugin.kind != Kind::Data || disabled.contains(&plugin.id) {
+            continue;
+        }
+        let Some(text) = plugin
+            .phrases_path()
+            .and_then(|path| user_files::read(&path, MAX_PACK_BYTES))
+        else {
+            continue;
+        };
+        let Ok((phrases, loaded)) = parse_phrases(&text, MAX_PACK_BYTES) else {
+            continue;
+        };
+        log_pack_loaded(&loaded);
+        for (reading, word) in phrases {
+            if !packs.add(&reading, &word) {
+                log::warn!(target: log_target::DICT, "pack words past the limit of {MAX_PACK_WORDS} skipped");
+                return packs;
+            }
+        }
+    }
+    packs
+}
+
+/// What [`forget_learned`] did: the latest use forgotten, and how many words went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Forgotten {
+    pub through: u64,
+    pub words: usize,
+}
+
+/// Forgets the learned words of the te.ime folder `dir` last used up to `through`, or all of
+/// them with `None`, and writes a new reset marker, so that every process drops its copies at
+/// its next refresh. Custom words stay. Fails, changing nothing, when the base file is of a
+/// format this version cannot read.
+pub fn forget_learned(dir: &Path, through: Option<u64>) -> io::Result<Forgotten> {
+    let mut files = Files::new(dir, true);
+    let _lock = files.lock_exclusive()?;
+    let base = files.base();
+    let mut words = UserWords::default();
+    let mut merged = Vec::new();
+    for (path, text) in files.read_learned() {
+        match parse_learned_text(&text) {
+            Ok((learned, _)) => {
+                for (reading, word) in learned {
+                    words.merge_learned(&reading, word);
+                }
+                merged.push(path);
+            }
+            Err(_) if path == base => return Err(io::ErrorKind::InvalidData.into()),
+            Err(_) => {}
+        }
+    }
+    let previous = files.reset().map_or(0, |r| r.through);
+    let through = through.unwrap_or(words.clock).max(previous);
+    let kept = words.learned_after(through);
+    if kept.learned > 0 {
+        files.replace_base(&kept.learned_text())?;
+        merged.retain(|path| *path != base);
+    }
+    files.remove(&merged);
+    files.write_reset(Reset {
+        id: new_reset_id(),
+        through,
+    })?;
+    log::info!(
+        target: log_target::DICT,
+        "learned words forgotten count={} kept={}",
+        words.learned - kept.learned,
+        kept.learned
+    );
+    Ok(Forgotten {
+        through,
+        words: words.learned - kept.learned,
+    })
+}
+
+/// The learned words of a te.ime folder as one learned words file, for the sync plugin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LearnedState {
+    /// Every learned word, merged and within [`MAX_LEARNED`], oldest first.
+    pub text: String,
+    pub words: usize,
+    /// Learned words used up to this were forgotten (0 if never).
+    pub forgotten_through: u64,
+}
+
+/// Reads every learned file of `dir` without locking: what the text services see.
+pub fn read_learned_state(dir: &Path) -> LearnedState {
+    let files = Files::new(dir, false);
+    let mut words = UserWords::default();
+    for (_, text) in files.read_learned() {
+        if let Ok((learned, _)) = parse_learned_text(&text) {
+            for (reading, word) in learned {
+                words.merge_learned(&reading, word);
+            }
+        }
+    }
+    words.trim();
+    LearnedState {
+        text: words.learned_text(),
+        words: words.learned,
+        forgotten_through: files.reset().map_or(0, |r| r.through),
+    }
+}
+
+/// Adds the words of a learned words file from elsewhere (another device) that are new or
+/// newer here, through [`SYNC_JOURNAL`]; words used no later than what was forgotten here are
+/// left out. Returns how many were added.
+pub fn import_learned(dir: &Path, text: &str) -> io::Result<usize> {
+    let (remote, _) =
+        parse_learned_text(text).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
+    let state = read_learned_state(dir);
+    let mut local = UserWords::default();
+    if let Ok((learned, _)) = parse_learned_text(&state.text) {
+        for (reading, word) in learned {
+            local.merge_learned(&reading, word);
+        }
+    }
+    let lines: Vec<String> = remote
+        .iter()
+        .filter(|(_, word)| word.last_used > state.forgotten_through)
+        .filter(|(reading, word)| {
+            local
+                .lookup(reading)
+                .iter()
+                .find(|w| w.text == word.text && w.last_used > 0)
+                .is_none_or(|w| word.count > w.count || word.last_used > w.last_used)
+        })
+        .map(|(reading, word)| learned_line(reading, word))
+        .collect();
+    if lines.is_empty() {
+        return Ok(0);
+    }
+    let added = lines.len();
+    Files::with_journal(dir, true, SYNC_JOURNAL).append_now(lines)?;
+    Ok(added)
+}
+
+/// Merges every learned file into the base file and removes the journals merged, under the
+/// exclusive lock so no process appends meanwhile. Skipped while another process holds the
+/// lock, and when the base file cannot be read, so a newer format is never overwritten.
+fn compact(files: &mut Files) {
+    let Ok(_lock) = files.lock_exclusive() else {
+        return;
+    };
+    let base = files.base();
+    let mut words = UserWords::default();
+    let mut merged: Vec<PathBuf> = Vec::new();
+    for (path, text) in files.read_learned() {
+        match parse_learned_text(&text) {
+            Ok((learned, _)) => {
+                for (reading, word) in learned {
+                    words.merge_learned(&reading, word);
+                }
+                if path != base {
+                    merged.push(path);
+                }
+            }
+            Err(_) if path == base => return,
+            Err(_) => {}
+        }
+    }
+    words.trim();
+    match files.replace_base(&words.learned_text()) {
+        Ok(()) => {
+            files.remove(&merged);
+            log::info!(
+                target: log_target::DICT,
+                "learned words merged journals={} count={}",
+                merged.len(),
+                words.learned
+            );
+        }
+        Err(error) => {
+            log::warn!(target: log_target::DICT, "learned words not merged: {}", error.kind());
+        }
+    }
+}
+
+fn parse_custom_text(text: &str) -> Result<CustomWords, LoadError> {
+    parse_phrases(text, MAX_FILE_BYTES)
+}
+
+/// `text<Tab>reading` lines, as in the custom words file and the phrases of data packs.
+fn parse_phrases(text: &str, max_bytes: usize) -> Result<CustomWords, LoadError> {
+    if text.len() > max_bytes {
+        log::warn!(target: log_target::DICT, "phrases file too large bytes={}", text.len());
+        return Err(LoadError::TooLarge);
+    }
+    let mut loaded = Loaded::default();
+    let mut custom = Vec::new();
+    for (number, line) in lines(text) {
+        let mut fields = line.split('\t');
+        let parsed = match (fields.next(), fields.next(), fields.next()) {
+            (Some(word), Some(reading), None) if valid_text(word) => {
+                parse_reading(reading).map(|codes| (codes, word.to_owned()))
+            }
+            _ => None,
+        };
+        match parsed {
+            Some(entry) => {
+                custom.push(entry);
+                loaded.words += 1;
+            }
+            None => loaded.skipped.push(number),
+        }
+    }
+    Ok((custom, loaded))
+}
+fn parse_learned_text(text: &str) -> Result<LearnedWords, LoadError> {
+    if text.len() > MAX_LEARNED_FILE_BYTES {
+        log::warn!(target: log_target::DICT, "learned words file too large bytes={}", text.len());
+        return Err(LoadError::TooLarge);
+    }
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let header = text.lines().next().map(|l| l.trim_end_matches('\r'));
+    if header != Some(LEARNED_HEADER) {
+        log::warn!(target: log_target::DICT, "learned words file has an unknown format");
+        return Err(LoadError::UnknownFormat);
+    }
+    let mut loaded = Loaded::default();
+    let mut learned = Vec::new();
+    for (number, line) in lines(text) {
+        match parse_learned(line) {
+            Some(entry) => {
+                learned.push(entry);
+                loaded.words += 1;
+            }
+            None => loaded.skipped.push(number),
+        }
+    }
+    Ok((learned, loaded))
+}
+
+fn learned_line(reading: &[u16], word: &UserWord) -> String {
+    format!(
+        "{}\t{}\t{}\t{}\n",
+        word.text,
+        reading_text(reading),
+        word.count,
+        word.last_used
+    )
+}
+
+fn valid_text(text: &str) -> bool {
+    !text.trim().is_empty()
+        && !text.contains(['\t', '\n', '\r'])
+        && text.chars().count() <= MAX_TEXT_CHARS
+}
+
+/// Numbered lines without the BOM, line ends, blank lines and `#` comments.
+fn lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    text.lines()
+        .enumerate()
+        .map(|(i, line)| (i + 1, line.trim_end_matches('\r')))
+        .filter(|(_, line)| !line.trim().is_empty() && !line.starts_with('#'))
+}
+
+fn parse_reading(reading: &str) -> Option<Vec<u16>> {
+    let codes: Option<Vec<u16>> = reading
+        .split(' ')
+        .filter(|s| !s.is_empty())
+        .map(|s| s.parse::<Syllable>().ok()?.code())
+        .collect();
+    codes.filter(|c| !c.is_empty() && c.len() <= MAX_SYLLABLES)
+}
+
+/// `text<Tab>reading<Tab>count<Tab>last_used`, with a count and a last use above zero.
+fn parse_learned(line: &str) -> Option<(Vec<u16>, UserWord)> {
+    let fields: Vec<&str> = line.split('\t').collect();
+    let [text, reading, count, last_used] = fields.as_slice() else {
+        return None;
+    };
+    if !valid_text(text) {
+        return None;
+    }
+    let codes = parse_reading(reading)?;
+    let count = count.parse::<u32>().ok().filter(|&c| c > 0)?;
+    let last_used = last_used.parse::<u64>().ok().filter(|&t| t > 0)?;
+    Some((
+        codes,
+        UserWord {
+            text: (*text).to_owned(),
+            count,
+            last_used,
+            custom: false,
+        },
+    ))
+}
+
+fn reading_text(reading: &[u16]) -> String {
+    reading
+        .iter()
+        .filter_map(|&code| Syllable::from_code(code))
+        .map(|s| s.to_string())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A pack may have many lines this version skips: only their number is logged.
+fn log_pack_loaded(loaded: &Loaded) {
+    log::info!(
+        target: log_target::DICT,
+        "pack words loaded count={} skipped={}",
+        loaded.words,
+        loaded.skipped.len()
+    );
+}
+
+fn log_loaded(kind: &str, loaded: &Loaded) {
+    log::info!(
+        target: log_target::DICT,
+        "{kind} words loaded count={} skipped={}",
+        loaded.words,
+        loaded.skipped.len()
+    );
+    for number in &loaded.skipped {
+        log::warn!(target: log_target::DICT, "{kind} words line={number} skipped");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn codes(reading: &str) -> Vec<u16> {
+        parse_reading(reading).unwrap()
+    }
+
+    fn texts(user: &UserDictionary, reading: &str) -> Vec<String> {
+        user.words()
+            .lookup(&codes(reading))
+            .iter()
+            .map(|w| w.text.clone())
+            .collect()
+    }
+
+    #[test]
+    fn the_latest_choice_comes_first() {
+        let user = UserDictionary::new();
+        user.learn(&codes("ㄊㄚ"), "她");
+        user.learn(&codes("ㄊㄚ"), "它");
+        assert_eq!(texts(&user, "ㄊㄚ"), ["它", "她"]);
+        user.learn(&codes("ㄊㄚ"), "她");
+        assert_eq!(texts(&user, "ㄊㄚ"), ["她", "它"]);
+        let words = user.words();
+        let first = &words.lookup(&codes("ㄊㄚ"))[0];
+        assert_eq!((first.count, first.last_used), (2, 3));
+        assert_eq!(words.learned_count(), 2);
+        assert!(texts_is_empty(&words, "ㄋㄧˇ"));
+    }
+
+    fn texts_is_empty(words: &UserWords, reading: &str) -> bool {
+        words.lookup(&codes(reading)).is_empty()
+    }
+
+    #[test]
+    fn invalid_words_are_not_learned() {
+        let user = UserDictionary::new();
+        user.learn(&[], "她");
+        user.learn(&codes("ㄊㄚ"), "");
+        user.learn(&codes("ㄊㄚ"), "她\t們");
+        user.learn(&[codes("ㄊㄚ")[0]; MAX_SYLLABLES + 1], "她");
+        assert!(user.words().is_empty());
+        assert_eq!(user.revision(), 0);
+    }
+
+    #[test]
+    fn custom_words_follow_chosen_ones() {
+        let user = UserDictionary::new();
+        let loaded = user
+            .load_custom("\u{feff}# comment\r\n妳好\tㄋㄧˇ ㄏㄠˇ\r\n\r\n伊\tㄧ\n依\tㄧ\nbad line\n亦\tㄧ\textra\n怪\tㄅㄆ\n")
+            .unwrap();
+        assert_eq!(
+            loaded,
+            Loaded {
+                words: 3,
+                skipped: vec![6, 7, 8]
+            }
+        );
+        assert_eq!(texts(&user, "ㄋㄧˇ ㄏㄠˇ"), ["妳好"]);
+        assert_eq!(texts(&user, "ㄧ"), ["伊", "依"]);
+        user.learn(&codes("ㄧ"), "依");
+        assert_eq!(texts(&user, "ㄧ"), ["依", "伊"]);
+        let words = user.words();
+        assert_eq!(words.max_syllables(), 2);
+        assert_eq!(words.learned_count(), 1);
+        assert!(words.lookup(&codes("ㄧ")).iter().all(|w| w.custom));
+    }
+
+    #[test]
+    fn too_large_files_are_not_read() {
+        let user = UserDictionary::new();
+        let large = "伊\tㄧ\n".repeat(MAX_FILE_BYTES / 4);
+        assert_eq!(user.load_custom(&large), Err(LoadError::TooLarge));
+        assert!(user.words().is_empty());
+    }
+
+    #[test]
+    fn learned_words_round_trip() {
+        let user = UserDictionary::new();
+        user.learn(&codes("ㄊㄚ ㄇㄣ˙"), "她們");
+        user.learn(&codes("ㄊㄚ"), "它");
+        user.learn(&codes("ㄊㄚ"), "它");
+        let text = user.learned_text();
+        assert_eq!(
+            text,
+            "# te.ime user dictionary 1\n她們\tㄊㄚ ㄇㄣ˙\t1\t1\n它\tㄊㄚ\t2\t3\n"
+        );
+        let copy = UserDictionary::new();
+        assert_eq!(
+            copy.load_learned(&text).unwrap(),
+            Loaded {
+                words: 2,
+                skipped: vec![]
+            }
+        );
+        assert_eq!(copy.learned_text(), text);
+        // The clock goes on from the loaded words
+        copy.learn(&codes("ㄊㄚ"), "她");
+        assert_eq!(texts(&copy, "ㄊㄚ"), ["她", "它"]);
+        assert_eq!(copy.words().lookup(&codes("ㄊㄚ"))[0].last_used, 4);
+    }
+
+    #[test]
+    fn learned_text_does_not_depend_on_the_order_words_came_in() {
+        // The first words of two devices share a use
+        let lines = [
+            "她\tㄊㄚ\t1\t1\n",
+            "妳\tㄋㄧˇ\t1\t1\n",
+            "伊\tㄧ\t1\t1\n",
+            "它\tㄊㄚ\t1\t1\n",
+            "你\tㄋㄧˇ\t1\t2\n",
+        ];
+        let text_of = |lines: &[&str]| {
+            let user = UserDictionary::new();
+            user.load_learned(&format!("{LEARNED_HEADER}\n{}", lines.concat()))
+                .unwrap();
+            user.learned_text()
+        };
+        let expected = text_of(&lines);
+        assert!(expected.ends_with("你\tㄋㄧˇ\t1\t2\n"));
+        for round in 0..20 {
+            let mut order = lines.to_vec();
+            order.rotate_left(round % lines.len());
+            if round % 2 == 1 {
+                order.reverse();
+            }
+            assert_eq!(text_of(&order), expected, "round {round}");
+        }
+    }
+
+    #[test]
+    fn learned_files_are_checked() {
+        let user = UserDictionary::new();
+        assert_eq!(
+            user.load_learned("她\tㄊㄚ\t1\t1\n"),
+            Err(LoadError::UnknownFormat)
+        );
+        assert_eq!(
+            user.load_learned("# te.ime user dictionary 2\n她\tㄊㄚ\t1\t1\n"),
+            Err(LoadError::UnknownFormat)
+        );
+        let loaded = user
+            .load_learned(
+                "\u{feff}# te.ime user dictionary 1\r\n她\tㄊㄚ\t1\t5\r\n它\tㄊㄚ\t0\t6\n他\tㄊㄚ\t1\t0\n他\tㄊㄚ\t1\n她\tㄊㄚ\t3\t2\n",
+            )
+            .unwrap();
+        assert_eq!(
+            loaded,
+            Loaded {
+                words: 2,
+                skipped: vec![3, 4, 5]
+            }
+        );
+        let words = user.words();
+        let word = &words.lookup(&codes("ㄊㄚ"))[0];
+        assert_eq!(
+            (word.text.as_str(), word.count, word.last_used),
+            ("她", 3, 5)
+        );
+        assert_eq!(words.learned_count(), 1);
+    }
+
+    #[test]
+    fn the_oldest_learned_word_is_forgotten() {
+        let mut words = UserWords::default();
+        words.add_custom(&codes("ㄧ"), "伊");
+        words.learn(&codes("ㄧ"), "伊");
+        words.learn(&codes("ㄊㄚ"), "她");
+        words.forget_oldest();
+        // The custom word stays, as never chosen
+        let custom = &words.lookup(&codes("ㄧ"))[0];
+        assert_eq!(
+            (custom.count, custom.last_used, custom.custom),
+            (0, 0, true)
+        );
+        assert_eq!(words.learned_count(), 1);
+        words.forget_oldest();
+        assert!(words.lookup(&codes("ㄊㄚ")).is_empty());
+        assert_eq!(words.learned_count(), 0);
+        words.forget_oldest();
+        assert_eq!(words.lookup(&codes("ㄧ")).len(), 1);
+    }
+
+    /// A folder of the test's own under the system temp folder, never the user's te.ime folder.
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("te-ime-user-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn journal(dir: &Path) -> PathBuf {
+        dir.join(LEARNED_DIR)
+            .join(format!("journal-{}.txt", std::process::id()))
+    }
+
+    #[test]
+    fn learned_words_are_saved_and_read_back() {
+        let dir = temp_dir("saved");
+        let user = UserDictionary::open(&dir, true);
+        assert!(user.words().is_empty());
+        user.learn(&codes("ㄊㄚ"), "她");
+        user.learn(&codes("ㄊㄚ"), "它");
+        assert_eq!(
+            std::fs::read_to_string(journal(&dir)).unwrap(),
+            "# te.ime user dictionary 1\n她\tㄊㄚ\t1\t1\n它\tㄊㄚ\t1\t2\n"
+        );
+        // Its own write is not a change to read again
+        assert!(!user.refresh());
+        let again = UserDictionary::open(&dir, true);
+        assert_eq!(texts(&again, "ㄊㄚ"), ["它", "她"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn processes_see_each_others_words_on_refresh() {
+        let dir = temp_dir("shared");
+        let first = UserDictionary::open(&dir, true);
+        let second = UserDictionary::open(&dir, true);
+        first.learn(&codes("ㄊㄚ"), "她");
+        assert!(texts(&second, "ㄊㄚ").is_empty());
+        assert!(second.refresh());
+        assert_eq!(texts(&second, "ㄊㄚ"), ["她"]);
+        // The clock moved past the word read, so a later choice elsewhere wins
+        second.learn(&codes("ㄊㄚ"), "它");
+        assert!(first.refresh());
+        assert_eq!(texts(&first, "ㄊㄚ"), ["它", "她"]);
+        assert!(!first.refresh());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn custom_words_follow_their_file() {
+        let dir = temp_dir("custom");
+        let file = dir.join(CUSTOM_FILE);
+        std::fs::write(&file, "伊班\tㄧ ㄅㄢ\n妳好\tㄋㄧˇ ㄏㄠˇ\n").unwrap();
+        let user = UserDictionary::open(&dir, true);
+        assert_eq!(texts(&user, "ㄧ ㄅㄢ"), ["伊班"]);
+        user.learn(&codes("ㄋㄧˇ ㄏㄠˇ"), "妳好");
+        std::fs::write(&file, "# both removed\n").unwrap();
+        assert!(user.refresh());
+        assert!(texts(&user, "ㄧ ㄅㄢ").is_empty());
+        // Chosen, it stays as a learned word
+        let words = user.words();
+        let learned = &words.lookup(&codes("ㄋㄧˇ ㄏㄠˇ"))[0];
+        assert_eq!((learned.text.as_str(), learned.custom), ("妳好", false));
+        drop(words);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_process_that_may_not_save_keeps_its_words_in_memory() {
+        let dir = temp_dir("memory");
+        let memory = UserDictionary::open(&dir, false);
+        memory.learn(&codes("ㄊㄚ"), "她");
+        assert!(!dir.join(LEARNED_DIR).exists());
+        let saving = UserDictionary::open(&dir, true);
+        saving.learn(&codes("ㄋㄧˇ"), "妳");
+        assert!(memory.refresh());
+        assert_eq!(texts(&memory, "ㄊㄚ"), ["她"]);
+        assert_eq!(texts(&memory, "ㄋㄧˇ"), ["妳"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn journals_are_merged_into_the_base_file() {
+        let dir = temp_dir("merge");
+        let learned = dir.join(LEARNED_DIR);
+        std::fs::create_dir_all(&learned).unwrap();
+        for i in 1..=17u64 {
+            std::fs::write(
+                learned.join(format!("journal-{i}.txt")),
+                format!("{LEARNED_HEADER}\n她\tㄊㄚ\t{i}\t{i}\n"),
+            )
+            .unwrap();
+        }
+        let newer = learned.join("journal-99.txt");
+        std::fs::write(&newer, "# te.ime user dictionary 2\n").unwrap();
+        let user = UserDictionary::open(&dir, true);
+        assert_eq!(
+            std::fs::read_to_string(learned.join(BASE_FILE)).unwrap(),
+            format!("{LEARNED_HEADER}\n她\tㄊㄚ\t17\t17\n")
+        );
+        let left: Vec<String> = std::fs::read_dir(&learned)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with("journal-"))
+            .collect();
+        // A journal it could not read is kept for the version that wrote it
+        assert_eq!(left, ["journal-99.txt"]);
+        assert_eq!(user.words().lookup(&codes("ㄊㄚ"))[0].count, 17);
+        // Read again from the base file alone
+        let again = UserDictionary::open(&dir, true);
+        assert_eq!(texts(&again, "ㄊㄚ"), ["她"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_line_cut_short_does_not_swallow_the_next() {
+        let dir = temp_dir("cut");
+        std::fs::create_dir_all(dir.join(LEARNED_DIR)).unwrap();
+        std::fs::write(journal(&dir), format!("{LEARNED_HEADER}\n她\tㄊ")).unwrap();
+        let user = UserDictionary::open(&dir, true);
+        user.learn(&codes("ㄊㄚ"), "它");
+        let again = UserDictionary::open(&dir, true);
+        assert_eq!(texts(&again, "ㄊㄚ"), ["它"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn words_learned_while_locked_are_saved_later() {
+        let dir = temp_dir("locked");
+        let user = UserDictionary::open(&dir, true);
+        user.learn(&codes("ㄊㄚ"), "她");
+        let lock = std::fs::File::open(dir.join(LEARNED_DIR).join("lock")).unwrap();
+        lock.lock().unwrap();
+        user.learn(&codes("ㄊㄚ"), "它");
+        assert!(!user.refresh());
+        assert_eq!(
+            std::fs::read_to_string(journal(&dir))
+                .unwrap()
+                .lines()
+                .count(),
+            2
+        );
+        lock.unlock().unwrap();
+        user.refresh();
+        let again = UserDictionary::open(&dir, true);
+        assert_eq!(texts(&again, "ㄊㄚ"), ["它", "她"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn words_are_read_while_another_process_holds_the_lock() {
+        let dir = temp_dir("read-locked");
+        let writer = UserDictionary::open(&dir, true);
+        let reader = UserDictionary::open(&dir, true);
+        writer.learn(&codes("ㄊㄚ"), "她");
+        let lock = std::fs::File::open(dir.join(LEARNED_DIR).join("lock")).unwrap();
+        lock.lock().unwrap();
+        assert!(reader.refresh());
+        assert_eq!(texts(&reader, "ㄊㄚ"), ["她"]);
+        lock.unlock().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn learning_past_the_limit_forgets() {
+        let mut words = UserWords::default();
+        let reading = codes("ㄊㄚ");
+        for i in 0..=MAX_LEARNED {
+            words.learn(&reading, &format!("w{i}"));
+        }
+        assert_eq!(words.learned_count(), MAX_LEARNED);
+        let list = words.lookup(&reading);
+        assert_eq!(list.len(), MAX_LEARNED);
+        assert_eq!(list[0].text, format!("w{MAX_LEARNED}"));
+        assert!(list.iter().all(|w| w.text != "w0"));
+    }
+
+    #[test]
+    fn forgetting_reaches_every_process_and_keeps_custom_words() {
+        let dir = temp_dir("forget");
+        std::fs::write(dir.join(CUSTOM_FILE), "伊班\tㄧ ㄅㄢ\n").unwrap();
+        let user = UserDictionary::open(&dir, true);
+        user.learn(&codes("ㄊㄚ"), "她");
+        user.learn(&codes("ㄋㄧˇ"), "妳");
+        let forgotten = forget_learned(&dir, None).unwrap();
+        assert_eq!(
+            forgotten,
+            Forgotten {
+                through: 2,
+                words: 2
+            }
+        );
+        assert!(!journal(&dir).exists());
+        assert!(user.refresh());
+        assert!(texts(&user, "ㄊㄚ").is_empty());
+        assert_eq!(texts(&user, "ㄧ ㄅㄢ"), ["伊班"]);
+        // Words learned afterwards come after what was forgotten, and are kept
+        user.learn(&codes("ㄊㄚ"), "它");
+        assert_eq!(user.words().lookup(&codes("ㄊㄚ"))[0].last_used, 3);
+        let again = UserDictionary::open(&dir, true);
+        assert_eq!(texts(&again, "ㄊㄚ"), ["它"]);
+        assert!(texts(&again, "ㄋㄧˇ").is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn forgetting_up_to_a_use_keeps_later_words() {
+        let dir = temp_dir("forget-through");
+        let user = UserDictionary::open(&dir, true);
+        user.learn(&codes("ㄊㄚ"), "她");
+        user.learn(&codes("ㄋㄧˇ"), "妳");
+        assert_eq!(forget_learned(&dir, Some(1)).unwrap().words, 1);
+        let again = UserDictionary::open(&dir, true);
+        assert!(texts(&again, "ㄊㄚ").is_empty());
+        assert_eq!(texts(&again, "ㄋㄧˇ"), ["妳"]);
+        assert_eq!(read_learned_state(&dir).forgotten_through, 1);
+        // A later call never forgets less than an earlier one
+        assert_eq!(forget_learned(&dir, Some(0)).unwrap().through, 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn forgetting_in_a_folder_without_a_marker_reaches_running_processes() {
+        let dir = temp_dir("no-marker");
+        std::fs::create_dir_all(dir.join(LEARNED_DIR)).unwrap();
+        std::fs::write(
+            dir.join(LEARNED_DIR).join(BASE_FILE),
+            format!("{LEARNED_HEADER}\n她\tㄊㄚ\t1\t1\n"),
+        )
+        .unwrap();
+        let user = UserDictionary::open(&dir, false);
+        assert_eq!(texts(&user, "ㄊㄚ"), ["她"]);
+        forget_learned(&dir, None).unwrap();
+        assert!(user.refresh());
+        assert!(texts(&user, "ㄊㄚ").is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn deleting_the_learned_folder_forgets_in_running_processes() {
+        let dir = temp_dir("deleted");
+        let user = UserDictionary::open(&dir, true);
+        user.learn(&codes("ㄊㄚ"), "她");
+        std::fs::remove_dir_all(dir.join(LEARNED_DIR)).unwrap();
+        assert!(user.refresh());
+        assert!(texts(&user, "ㄊㄚ").is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn write_pack(dir: &Path, id: &str, phrases: &str) {
+        let folder = dir.join(plugins::PLUGINS_DIR).join(id);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join(plugins::DESCRIPTOR),
+            format!(
+                "format = 1\nid = {id}\nname = {id}\nversion = 1.0.0\nkind = data\n\
+                 license = CC0-1.0\nphrases = phrases.txt\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(folder.join("phrases.txt"), phrases).unwrap();
+    }
+
+    fn pack_texts(user: &UserDictionary, reading: &str) -> Vec<String> {
+        user.words().pack_lookup(&codes(reading)).to_vec()
+    }
+
+    #[test]
+    fn data_packs_are_read_and_can_be_turned_off() {
+        let dir = temp_dir("packs");
+        write_pack(&dir, "a-places", "塔\tㄊㄚ\n吃飯\tㄔ ㄈㄢˋ\n");
+        write_pack(&dir, "b-more", "踏\tㄊㄚ\n塔\tㄊㄚ\n");
+        let user = UserDictionary::open(&dir, true);
+        assert_eq!(pack_texts(&user, "ㄊㄚ"), ["塔", "踏"]);
+        assert_eq!(user.words().pack_word_count(), 3);
+        assert!(user.knows_syllable(codes("ㄈㄢˋ")[0]));
+        assert!(user.words().lookup(&codes("ㄊㄚ")).is_empty());
+        assert!(user.set_disabled_plugins(&["a-places".to_owned()]));
+        assert!(user.refresh());
+        assert_eq!(pack_texts(&user, "ㄊㄚ"), ["踏", "塔"]);
+        assert!(!user.knows_syllable(codes("ㄈㄢˋ")[0]));
+        assert!(!user.set_disabled_plugins(&["a-places".to_owned()]));
+        assert!(user.set_disabled_plugins(&[]));
+        assert!(user.refresh());
+        assert_eq!(pack_texts(&user, "ㄊㄚ"), ["塔", "踏"]);
+        // A pack changed or removed is read again
+        write_pack(&dir, "b-more", "他\tㄊㄚ\n");
+        assert!(user.refresh());
+        assert_eq!(pack_texts(&user, "ㄊㄚ"), ["塔", "他"]);
+        std::fs::remove_dir_all(dir.join(plugins::PLUGINS_DIR).join("a-places")).unwrap();
+        assert!(user.refresh());
+        assert_eq!(pack_texts(&user, "ㄊㄚ"), ["他"]);
+        let opened = UserDictionary::open_with_disabled(&dir, true, &["b-more".to_owned()]);
+        assert!(opened.words().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn learned_words_from_another_device_are_imported_once() {
+        let here = temp_dir("import-here");
+        let there = temp_dir("import-there");
+        let remote = UserDictionary::open(&there, true);
+        remote.learn(&codes("ㄊㄚ"), "她");
+        remote.learn(&codes("ㄋㄧˇ"), "妳");
+        let state = read_learned_state(&there);
+        assert_eq!((state.words, state.forgotten_through), (2, 0));
+        assert_eq!(import_learned(&here, &state.text).unwrap(), 2);
+        assert!(here.join(LEARNED_DIR).join(SYNC_JOURNAL).exists());
+        let user = UserDictionary::open(&here, true);
+        assert_eq!(texts(&user, "ㄊㄚ"), ["她"]);
+        assert_eq!(import_learned(&here, &state.text).unwrap(), 0);
+        // Forgotten here: the same words from elsewhere do not come back
+        forget_learned(&here, None).unwrap();
+        assert_eq!(import_learned(&here, &state.text).unwrap(), 0);
+        assert_eq!(read_learned_state(&here).words, 0);
+        // A newer use does
+        remote.learn(&codes("ㄊㄚ"), "她");
+        assert_eq!(
+            import_learned(&here, &read_learned_state(&there).text).unwrap(),
+            1
+        );
+        assert!(import_learned(&here, "not a learned file").is_err());
+        std::fs::remove_dir_all(&here).unwrap();
+        std::fs::remove_dir_all(&there).unwrap();
+    }
+}

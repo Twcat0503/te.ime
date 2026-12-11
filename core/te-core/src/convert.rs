@@ -4,6 +4,7 @@
 use std::cmp::Ordering;
 
 use crate::dict::Dictionary;
+use crate::user_dict::UserWords;
 use crate::zhuyin::Syllable;
 
 /// `len` syllables starting at syllable `start`, shown as `text`. `known` is false for a
@@ -53,6 +54,26 @@ pub fn convert(dict: &Dictionary, reading: &[u16]) -> Vec<Phrase> {
 /// Like [`convert`], but every phrase in `fixed` is kept as given and no other phrase crosses
 /// it. Fixed phrases that are empty, out of range or overlap an earlier one are ignored.
 pub fn convert_with<'a>(dict: &'a Dictionary, reading: &[u16], fixed: &[Fixed<'a>]) -> Vec<Phrase> {
+    convert_with_user(dict, None, reading, fixed)
+}
+
+/// How much a user word scores above the best the dictionary does for the same syllables.
+const USER_WORD_BONUS: f64 = 0.5;
+/// The same for a data pack phrase: less, so a word the user chose inside it still wins.
+const PACK_WORD_BONUS: f64 = 0.25;
+
+/// Like [`convert_with`], with the user's words first: a stretch of syllables that has user words
+/// is their most recent one, scored a little above the dictionary's best for that stretch, so
+/// it wins wherever the segmentation has a boundary on both of its ends and changes nothing
+/// across them (docs/adr/0025-user-dictionary-and-learning.md). A stretch the dictionary has no
+/// word for may be a data pack phrase, scored the same way with a smaller bonus
+/// (docs/adr/0027-plugin-descriptor-and-data-packs.md).
+pub fn convert_with_user<'a>(
+    dict: &'a Dictionary,
+    user: Option<&'a UserWords>,
+    reading: &[u16],
+    fixed: &[Fixed<'a>],
+) -> Vec<Phrase> {
     // owner[i]: the fixed phrase that syllable i belongs to.
     let mut owner: Vec<Option<Fixed<'a>>> = vec![None; reading.len()];
     for phrase in fixed {
@@ -66,7 +87,11 @@ pub fn convert_with<'a>(dict: &'a Dictionary, reading: &[u16], fixed: &[Fixed<'a
         owner[phrase.start..end].fill(Some(*phrase));
     }
 
-    let longest = dict.max_syllables().max(1);
+    let user = user.filter(|u| !u.is_empty());
+    let longest = dict
+        .max_syllables()
+        .max(user.map_or(0, UserWords::max_syllables))
+        .max(1);
     // best[i]: the best way to cover reading[..i].
     let mut best: Vec<Option<Best<'a>>> = vec![None; reading.len() + 1];
     best[0] = Some(Best {
@@ -98,10 +123,23 @@ pub fn convert_with<'a>(dict: &'a Dictionary, reading: &[u16], fixed: &[Fixed<'a
             let Some(before) = best[start] else {
                 continue;
             };
-            let (score, text) = match dict.lookup(&reading[start..end]).next() {
-                Some(entry) => (dict.score(entry.count), Some(entry.text)),
-                None if end - start == 1 => (dict.unknown_score(), None),
-                None => continue,
+            let span = &reading[start..end];
+            let user_word = user.and_then(|u| u.lookup(span).first());
+            let pack_word = || user.and_then(|u| u.pack_lookup(span).first());
+            let (score, text) = match (user_word, dict.lookup(span).next()) {
+                (Some(word), _) => (
+                    dictionary_best(dict, span) + USER_WORD_BONUS,
+                    Some(word.text.as_str()),
+                ),
+                (None, Some(entry)) => (dict.score(entry.count), Some(entry.text)),
+                (None, None) => match pack_word() {
+                    Some(text) => (
+                        dictionary_best(dict, span) + PACK_WORD_BONUS,
+                        Some(text.as_str()),
+                    ),
+                    None if end - start == 1 => (dict.unknown_score(), None),
+                    None => continue,
+                },
             };
             let candidate = Best {
                 score: before.score + score,
@@ -136,6 +174,24 @@ pub fn convert_with<'a>(dict: &'a Dictionary, reading: &[u16], fixed: &[Fixed<'a
     }
     phrases.reverse();
     phrases
+}
+
+/// Score of the best segmentation of `reading` with the dictionary alone.
+fn dictionary_best(dict: &Dictionary, reading: &[u16]) -> f64 {
+    let longest = dict.max_syllables().max(1);
+    let mut best = vec![f64::NEG_INFINITY; reading.len() + 1];
+    best[0] = 0.0;
+    for end in 1..=reading.len() {
+        for start in end.saturating_sub(longest)..end {
+            let score = match dict.lookup(&reading[start..end]).next() {
+                Some(entry) => dict.score(entry.count),
+                None if end - start == 1 => dict.unknown_score(),
+                None => continue,
+            };
+            best[end] = best[end].max(best[start] + score);
+        }
+    }
+    best[reading.len()]
 }
 
 #[cfg(test)]

@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
-use crate::convert::{Fixed, convert_with};
+use crate::convert::{Fixed, convert_with_user};
 use crate::dict::Dictionary;
 use crate::key::{Key, KeyEvent, Modifiers, ShiftSide};
 use crate::log_target;
+use crate::user_dict::UserDictionary;
 use crate::wordlist::WordList;
 use crate::zhuyin::{self, Syllable, Symbol, Tone};
 
@@ -56,15 +57,18 @@ pub enum CapsLockCase {
 pub const DEFAULT_SHIFT_TAP_TIMEOUT_MS: u32 = 250;
 
 #[derive(Debug, Clone, Copy)]
-struct Settings {
+struct Behavior {
     shift_toggle: ShiftToggle,
     shift_tap_timeout_ms: u32,
     caps_lock_case: CapsLockCase,
     commit_on_shortcut: bool,
     commit_on_super_press: bool,
+    chinese_punctuation: bool,
+    ctrl_punctuation: bool,
+    learning: bool,
 }
 
-impl Default for Settings {
+impl Default for Behavior {
     fn default() -> Self {
         Self {
             shift_toggle: ShiftToggle::default(),
@@ -72,6 +76,9 @@ impl Default for Settings {
             caps_lock_case: CapsLockCase::default(),
             commit_on_shortcut: false,
             commit_on_super_press: false,
+            chinese_punctuation: true,
+            ctrl_punctuation: false,
+            learning: true,
         }
     }
 }
@@ -148,9 +155,12 @@ struct Piece {
 #[derive(Debug, Clone, Default)]
 pub struct Engine {
     mode: Mode,
-    settings: Settings,
+    behavior: Behavior,
     dictionary: Option<Arc<Dictionary>>,
+    user_dictionary: Option<Arc<UserDictionary>>,
     word_list: Option<Arc<WordList>>,
+    /// A copy that only answers [`Engine::wants_key`]: it must not learn.
+    probe: bool,
     /// Shift pressed on its own so far, and when.
     pending_shift: Option<(ShiftSide, u32)>,
     units: Vec<Unit>,
@@ -185,28 +195,28 @@ impl Engine {
     }
 
     pub fn shift_toggle(&self) -> ShiftToggle {
-        self.settings.shift_toggle
+        self.behavior.shift_toggle
     }
 
     pub fn set_shift_toggle(&mut self, toggle: ShiftToggle) {
-        self.settings.shift_toggle = toggle;
+        self.behavior.shift_toggle = toggle;
     }
 
     /// Longest Shift hold in milliseconds that still toggles the mode; 0 means no limit.
     /// Defaults to [`DEFAULT_SHIFT_TAP_TIMEOUT_MS`].
     pub fn set_shift_tap_timeout(&mut self, ms: u32) {
-        self.settings.shift_tap_timeout_ms = ms;
+        self.behavior.shift_tap_timeout_ms = ms;
     }
 
     pub fn set_caps_lock_case(&mut self, case: CapsLockCase) {
-        self.settings.caps_lock_case = case;
+        self.behavior.caps_lock_case = case;
     }
 
     /// Commits the composition as shown before a Ctrl / Alt / Super shortcut goes to the
     /// application, instead of keeping it (the default). Windows needs it: applications such
     /// as Notepad end an open composition themselves on a shortcut and drop the key.
     pub fn set_commit_on_shortcut(&mut self, commit: bool) {
-        self.settings.commit_on_shortcut = commit;
+        self.behavior.commit_on_shortcut = commit;
     }
 
     /// Commits the composition as shown as soon as Super (Command) goes down, before the
@@ -214,13 +224,44 @@ impl Engine {
     /// marked text, applications hand a shortcut such as Command+A to the input method and do
     /// not run it once the input method commits, so committing at the key would lose it.
     pub fn set_commit_on_super_press(&mut self, commit: bool) {
-        self.settings.commit_on_super_press = commit;
+        self.behavior.commit_on_super_press = commit;
+    }
+
+    /// Smart mode types Chinese punctuation with Shift+symbols and `'` `[` `]` (the default);
+    /// off, they are half-width as in English mode
+    /// (docs/adr/0020-chinese-punctuation.md, docs/adr/0023-user-settings.md).
+    pub fn set_chinese_punctuation(&mut self, on: bool) {
+        self.behavior.chinese_punctuation = on;
+    }
+
+    /// Smart mode types Chinese punctuation with Control and the keys of
+    /// [`zhuyin::ctrl_punctuation`] instead of passing them on as shortcuts; off by default,
+    /// since it takes those shortcuts from applications (requirement F-10).
+    pub fn set_ctrl_punctuation(&mut self, on: bool) {
+        self.behavior.ctrl_punctuation = on;
     }
 
     /// Attaches the dictionary completed readings convert with; `None` shows them as Zhuyin.
     /// Engines can share one dictionary.
     pub fn set_dictionary(&mut self, dictionary: Option<Arc<Dictionary>>) {
         self.dictionary = dictionary;
+    }
+
+    /// Words the user chose or wrote down, consulted before the dictionary; candidates chosen
+    /// in a composition are learned into it when it commits
+    /// (docs/adr/0025-user-dictionary-and-learning.md). Engines of a process share one.
+    pub fn set_user_dictionary(&mut self, user_dictionary: Option<Arc<UserDictionary>>) {
+        self.user_dictionary = user_dictionary;
+    }
+
+    /// Off, chosen candidates are no longer learned; words already learned are still used
+    /// (the `learning` setting, docs/adr/0025-user-dictionary-and-learning.md).
+    pub fn set_learning(&mut self, on: bool) {
+        self.behavior.learning = on;
+    }
+
+    pub fn learning(&self) -> bool {
+        self.behavior.learning
     }
 
     /// Attaches the English words that end English typed without a space before Zhuyin
@@ -339,6 +380,7 @@ impl Engine {
         let codes: Option<Vec<u16>> = syllables.iter().map(|s| s.code()).collect();
         match (&self.dictionary, codes) {
             (Some(dictionary), Some(codes)) => {
+                let user = self.user_dictionary.as_deref().map(UserDictionary::words);
                 let fixed: Vec<Fixed<'_>> = self
                     .choices
                     .iter()
@@ -349,7 +391,7 @@ impl Engine {
                         text: &c.text,
                     })
                     .collect();
-                for phrase in convert_with(dictionary, &codes, &fixed) {
+                for phrase in convert_with_user(dictionary, user.as_deref(), &codes, &fixed) {
                     pieces.push(Piece {
                         start: start + phrase.start,
                         len: phrase.len,
@@ -425,6 +467,7 @@ impl Engine {
     /// a key that is passed through.
     pub fn wants_key(&self, event: KeyEvent) -> bool {
         let mut probe = self.clone();
+        probe.probe = true;
         probe.process_key(event) || probe.commit.is_some()
     }
 
@@ -439,6 +482,7 @@ impl Engine {
         }
         let text = self.preedit();
         log::debug!(target: log_target::ENGINE, "flush units={}", self.units.len());
+        self.learn_choices();
         self.clear_composition();
         self.commit = Some(text);
         true
@@ -473,7 +517,7 @@ impl Engine {
                 let tap = armed.is_some_and(|(pending, pressed)| {
                     pending == side
                         && !shortcut
-                        && self.settings.shift_toggle.accepts(side)
+                        && self.behavior.shift_toggle.accepts(side)
                         && self.is_tap(pressed, event.time_ms)
                 });
                 if tap {
@@ -498,7 +542,7 @@ impl Engine {
     }
 
     fn is_tap(&self, pressed_ms: u32, released_ms: u32) -> bool {
-        let limit = self.settings.shift_tap_timeout_ms;
+        let limit = self.behavior.shift_tap_timeout_ms;
         limit == 0 || released_ms.wrapping_sub(pressed_ms) <= limit
     }
 
@@ -513,10 +557,14 @@ impl Engine {
     fn dispatch(&mut self, event: KeyEvent) -> bool {
         let shortcut = event.modifiers.has_shortcut_modifier();
         if shortcut {
+            if let Some(punctuation) = self.ctrl_punctuation(event) {
+                self.candidates = None;
+                return self.input_punctuation(punctuation);
+            }
             let commit = if event.key == Key::Modifier {
-                self.settings.commit_on_super_press && event.modifiers.contains(Modifiers::SUPER)
+                self.behavior.commit_on_super_press && event.modifiers.contains(Modifiers::SUPER)
             } else {
-                self.settings.commit_on_shortcut
+                self.behavior.commit_on_shortcut
             };
             if commit {
                 self.flush();
@@ -536,7 +584,7 @@ impl Engine {
         let caps_lock = event.modifiers.contains(Modifiers::CAPS_LOCK);
         let literal = self.mode == Mode::English
             || event.modifiers.contains(Modifiers::KEYPAD)
-            || (caps_lock && self.settings.caps_lock_case == CapsLockCase::Lower);
+            || (caps_lock && self.behavior.caps_lock_case == CapsLockCase::Lower);
         // Keys as shown: Caps Lock shows them in uppercase, as English would commit them.
         let shown = |c: char| {
             if caps_lock {
@@ -567,8 +615,10 @@ impl Engine {
                     self.become_english();
                     true
                 }
-                (None, Some(punctuation)) => self.input_punctuation(punctuation),
-                (None, None) => self.commit_and_pass_through(),
+                (None, Some(punctuation)) if self.behavior.chinese_punctuation => {
+                    self.input_punctuation(punctuation)
+                }
+                (None, _) => self.commit_and_pass_through(),
             },
             Key::Space if literal => self.input_latin(' '),
             Key::Space if composing => self.input_space(),
@@ -662,19 +712,42 @@ impl Engine {
         } else {
             self.cursor - run_start
         };
-        let mut items = Vec::new();
-        for len in (1..=room.min(dictionary.max_syllables())).rev() {
-            let start = if from_cursor {
-                self.cursor
-            } else {
-                self.cursor - len
-            };
-            let reading = &codes[start - run_start..start - run_start + len];
-            items.extend(dictionary.lookup(reading).map(|entry| Choice {
-                start,
-                len,
-                text: entry.text.to_owned(),
-            }));
+        let mut items: Vec<Choice> = Vec::new();
+        {
+            // The guard ends before `pieces` converts, which takes the lock again.
+            let user = self.user_dictionary.as_deref().map(UserDictionary::words);
+            let longest = dictionary
+                .max_syllables()
+                .max(user.as_ref().map_or(0, |u| u.max_syllables()));
+            for len in (1..=room.min(longest)).rev() {
+                let start = if from_cursor {
+                    self.cursor
+                } else {
+                    self.cursor - len
+                };
+                let reading = &codes[start - run_start..start - run_start + len];
+                let first = items.len();
+                let user_texts = user
+                    .iter()
+                    .flat_map(|u| u.lookup(reading))
+                    .map(|w| w.text.as_str());
+                let pack_texts = user
+                    .iter()
+                    .flat_map(|u| u.pack_lookup(reading))
+                    .map(String::as_str);
+                let texts = user_texts
+                    .chain(dictionary.lookup(reading).map(|entry| entry.text))
+                    .chain(pack_texts);
+                for text in texts {
+                    if items[first..].iter().all(|item| item.text != text) {
+                        items.push(Choice {
+                            start,
+                            len,
+                            text: text.to_owned(),
+                        });
+                    }
+                }
+            }
         }
         if items.is_empty() {
             return;
@@ -779,7 +852,9 @@ impl Engine {
     /// English: there Shift+, would be `<`, which Chinese text after `OK` never wants
     /// (docs/adr/0020-chinese-punctuation.md).
     fn input_shifted(&mut self, c: char, modifiers: Modifiers) -> bool {
-        if let Some(punctuation) = zhuyin::standard_punctuation(c) {
+        if let Some(punctuation) = zhuyin::standard_punctuation(c)
+            && self.behavior.chinese_punctuation
+        {
             return self.input_punctuation(punctuation);
         }
         if !c.is_ascii_alphabetic() {
@@ -795,6 +870,25 @@ impl Engine {
         self.keys.push(letter);
         self.become_english();
         true
+    }
+
+    /// Control+key that types punctuation instead of being a shortcut: Smart mode with the
+    /// setting on, Control without Alt or Super.
+    fn ctrl_punctuation(&self, event: KeyEvent) -> Option<char> {
+        let modifiers = event.modifiers;
+        if !self.behavior.ctrl_punctuation
+            || self.mode != Mode::Smart
+            || !modifiers.contains(Modifiers::CONTROL)
+            || modifiers.contains(Modifiers::ALT)
+            || modifiers.contains(Modifiers::SUPER)
+            || modifiers.contains(Modifiers::KEYPAD)
+        {
+            return None;
+        }
+        let Key::Char(c) = event.key else {
+            return None;
+        };
+        zhuyin::ctrl_punctuation(c, modifiers.contains(Modifiers::SHIFT))
     }
 
     /// Punctuation joins an open composition at the cursor, after the unfinished keys as typed,
@@ -815,23 +909,31 @@ impl Engine {
         self.reading = Syllable::default();
     }
 
-    /// Whether the reading with `tone` is one to convert: one the dictionary knows, or any
-    /// without a dictionary.
+    /// Whether a syllable is one the dictionary or one of the user's words has
+    /// (docs/adr/0026-forgetting-and-the-shared-folder.md); `None` without a dictionary. The
+    /// closure holds the user dictionary's read lock, so nothing it is passed to may take it.
+    fn known_syllables(&self) -> Option<impl Fn(u16) -> bool + '_> {
+        let dictionary = self.dictionary.as_deref()?;
+        let user = self.user_dictionary.as_deref().map(UserDictionary::words);
+        Some(move |code| {
+            dictionary.knows_syllable(code) || user.as_ref().is_some_and(|u| u.knows_syllable(code))
+        })
+    }
+
+    /// Whether the reading with `tone` is one to convert: one the dictionary or a user word
+    /// knows, or any without a dictionary.
     fn completes(&self, tone: Tone) -> bool {
-        let Some(dictionary) = &self.dictionary else {
+        let Some(known) = self.known_syllables() else {
             return true;
         };
         let mut syllable = self.reading.clone();
         syllable.push(Symbol::Tone(tone));
-        syllable
-            .code()
-            .is_some_and(|code| dictionary.knows_syllable(code))
+        syllable.code().is_some_and(known)
     }
 
     fn can_become_known(&self, reading: &Syllable) -> bool {
-        self.dictionary
-            .as_ref()
-            .is_none_or(|dictionary| reading.completable(|code| dictionary.knows_syllable(code)))
+        self.known_syllables()
+            .is_none_or(|known| reading.completable(known))
     }
 
     /// English typed without a space before Zhuyin: when `keys` end in a syllable after a
@@ -856,10 +958,9 @@ impl Engine {
     /// Where `keys` end in a syllable with `tone` after a listed word or a number, and the
     /// syllable (docs/adr/0019-split-english-before-zhuyin.md).
     fn split_point(&self, tone: Tone) -> Option<(usize, Syllable)> {
-        let dictionary = self.dictionary.as_deref()?;
+        let known = self.known_syllables()?;
         self.find_split(|tail| {
-            split_syllable(tail, Some(tone))
-                .filter(|s| s.code().is_some_and(|code| dictionary.knows_syllable(code)))
+            split_syllable(tail, Some(tone)).filter(|s| s.code().is_some_and(&known))
         })
     }
 
@@ -869,11 +970,9 @@ impl Engine {
     fn split_hint(&self) -> Option<Syllable> {
         // With one key the hint would show in the middle of most English words.
         const MIN_KEYS: usize = 2;
-        let dictionary = self.dictionary.as_deref()?;
-        let (at, syllable) = self.find_split(|tail| {
-            split_syllable(tail, None)
-                .filter(|s| s.completable(|code| dictionary.knows_syllable(code)))
-        })?;
+        let known = self.known_syllables()?;
+        let (at, syllable) =
+            self.find_split(|tail| split_syllable(tail, None).filter(|s| s.completable(&known)))?;
         // A short tail is no hint, not a reason to try a shorter word with a longer tail:
         // `catsu3` splits as `cats` and one key, so `catsu` shows nothing.
         (self.keys.chars().count() - at >= MIN_KEYS).then_some(syllable)
@@ -946,7 +1045,7 @@ impl Engine {
             return self.input_latin(c);
         }
         let shift = modifiers.contains(Modifiers::SHIFT);
-        let letter = match (self.settings.caps_lock_case, shift) {
+        let letter = match (self.behavior.caps_lock_case, shift) {
             (CapsLockCase::Upper, false) | (CapsLockCase::Lower, true) => {
                 return self.input_latin(c.to_ascii_uppercase());
             }
@@ -1036,6 +1135,32 @@ impl Engine {
             return;
         }
         self.delete_before_cursor();
+    }
+
+    /// Records every candidate chosen in the composition about to commit.
+    fn learn_choices(&self) {
+        let Some(user) = self.user_dictionary.as_deref() else {
+            return;
+        };
+        if self.probe || !self.behavior.learning || self.choices.is_empty() {
+            return;
+        }
+        for choice in &self.choices {
+            let codes: Option<Vec<u16>> = self
+                .units
+                .get(choice.start..choice.start + choice.len)
+                .into_iter()
+                .flatten()
+                .map(|unit| match unit {
+                    Unit::Syllable(syllable) => syllable.code(),
+                    Unit::Char(_) => None,
+                })
+                .collect();
+            if let Some(codes) = codes.filter(|c| c.len() == choice.len) {
+                user.learn(&codes, &choice.text);
+            }
+        }
+        log::debug!(target: log_target::ENGINE, "learned count={}", self.choices.len());
     }
 
     fn commit_and_pass_through(&mut self) -> bool {

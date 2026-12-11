@@ -26,9 +26,12 @@ public:
     void reset();
     // Chooses candidate `index` of the open page, e.g. on a mouse click in the candidate window.
     void chooseCandidate(size_t index);
-    // The mode (`TE_MODE_*`), shared by every input context.
+    // The mode (`TE_MODE_*`), shared by every input context or, as the settings say, by
+    // those of one program.
     uint32_t mode() const;
     void setMode(uint32_t mode);
+    // Reads the settings file again if it changed and applies it.
+    void applySettings();
 
 private:
     void sync();

@@ -210,9 +210,18 @@ static void te_ibus_engine_property_activate(IBusEngine *engine, const gchar *na
     te_ibus_engine_update_mode(self);
 }
 
+/* The settings file is read again only if it changed (docs/adr/0023-user-settings.md). IBus
+ * does not tell the engine which application it serves, so with mode_scope = app each input
+ * context keeps its own mode. */
+static void te_ibus_engine_apply_settings(TeIbusEngine *self) {
+    te_settings_refresh();
+    te_engine_apply_settings(self->core);
+}
+
 /* Properties belong to the focused engine, so each one registers its own on focus in. */
 static void te_ibus_engine_focus_in(IBusEngine *engine) {
     TeIbusEngine *self = (TeIbusEngine *)engine;
+    te_ibus_engine_apply_settings(self);
     te_ibus_engine_set_mode_texts(self, te_engine_mode(self->core));
     ibus_engine_register_properties(engine, self->properties);
     IBUS_ENGINE_CLASS(te_ibus_engine_parent_class)->focus_in(engine);
@@ -262,6 +271,7 @@ static void te_ibus_engine_destroy(IBusObject *object) {
 
 static void te_ibus_engine_init(TeIbusEngine *self) {
     self->core = te_engine_new();
+    te_ibus_engine_apply_settings(self);
     self->mode_property = ibus_property_new(
         TE_IBUS_MODE_PROPERTY, PROP_TYPE_NORMAL, ibus_text_new_from_static_string(""), "",
         ibus_text_new_from_static_string("切換智慧模式／英文模式"), TRUE, TRUE,

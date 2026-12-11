@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use te_core::dict::Dictionary;
 use te_core::zhuyin::{Syllable, Symbol, standard_layout, standard_punctuation};
-use te_core::{Engine, Key, KeyEvent, Modifiers, WordList};
+use te_core::{Engine, Key, KeyEvent, Modifiers, UserDictionary, WordList};
 
 /// One line of an evaluation set: the text meant and the reading typed for it, one syllable
 /// per character.
@@ -249,7 +249,20 @@ pub fn run(dictionary: &Arc<Dictionary>, samples: &[Sample]) -> Report {
 /// reaches `syllables` syllables: every key converts the whole composition again, so its
 /// cost grows with the composition's length.
 pub fn run_long(dictionary: &Arc<Dictionary>, samples: &[Sample], syllables: usize) -> Latencies {
+    run_long_with_user(dictionary, None, samples, syllables)
+}
+
+/// Like [`run_long`], with the user's words (docs/adr/0025-user-dictionary-and-learning.md).
+pub fn run_long_with_user(
+    dictionary: &Arc<Dictionary>,
+    user: Option<&Arc<UserDictionary>>,
+    samples: &[Sample],
+    syllables: usize,
+) -> Latencies {
     let mut typist = Typist::new(dictionary);
+    typist.engine.set_user_dictionary(user.cloned());
+    // Measured on the words given, not on what the run itself would learn.
+    typist.engine.set_learning(false);
     let mut composed = 0;
     for syllable in samples.iter().flat_map(|sample| &sample.reading) {
         for key in keys(syllable) {

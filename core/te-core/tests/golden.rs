@@ -5,8 +5,9 @@
 //! right Shift on its own, `{shift:N}` holds it for N ms first; `{shift-down}` /
 //! `{shift-up}` press and release left Shift separately; `{S-x}` types `x` while holding left
 //! Shift, as a US layout reports it (`{S-<}` is Shift+comma, `{S-}}` Shift+]); `{C-x}` presses
-//! `x` with Control held, `{ctrl}` presses and releases Control on
-//! its own; `{s-x}` presses Super (⌘), `x` and releases Super, as macOS reports a shortcut,
+//! `x` with Control held, `{CS-x}` presses `x` with Control and left Shift held (`x` as the
+//! frontend reports it: `!` on Windows and Linux, `1` on macOS), `{ctrl}` presses and releases
+//! Control on its own; `{s-x}` presses Super (⌘), `x` and releases Super, as macOS reports a shortcut,
 //! `{super}` presses and releases Super on its own; `{K-x}` presses `x` on the numeric keypad;
 //! `{caps}` toggles Caps Lock for the keys after it; `{blur}` is focus leaving the text field
 //! (another window, an input method switch, a mouse click), where the frontend ends the
@@ -17,7 +18,8 @@ use std::sync::{Arc, OnceLock};
 
 use te_core::dict::{Builder, Dictionary};
 use te_core::{
-    CANDIDATES_PER_PAGE, CapsLockCase, Engine, Key, KeyEvent, Modifiers, ShiftSide, WordList,
+    CANDIDATES_PER_PAGE, CapsLockCase, Engine, Key, KeyEvent, Modifiers, ShiftSide, UserDictionary,
+    WordList,
 };
 
 struct Case {
@@ -244,6 +246,58 @@ const PUNCTUATION_CASES: &[Case] = &[
     Case { keys: "{caps}{S-<}", document: "，", preedit: "" },
 ];
 
+/// `chinese_punctuation = off` (docs/adr/0023-user-settings.md): Smart mode types symbols as
+/// before docs/adr/0020-chinese-punctuation.md, with `tests/fixtures/mini-dict.tsv`.
+#[rustfmt::skip]
+const NO_CHINESE_PUNCTUATION_CASES: &[Case] = &[
+    // Shift+symbols are half-width: the application types them, or a composition takes them
+    Case { keys: "{S-<}{S->}", document: "<>", preedit: "" },
+    Case { keys: "{S-!}{S-?}", document: "!?", preedit: "" },
+    Case { keys: "su3cl3{S-<}", document: "", preedit: "你好<" },
+    Case { keys: "ok{S-<} ", document: "ok< ", preedit: "" },
+    // ' [ ] commit the composition and go to the application
+    Case { keys: "'[]", document: "'[]", preedit: "" },
+    Case { keys: "su3[", document: "你[", preedit: "" },
+    Case { keys: "su3'cl3", document: "你'", preedit: "好" },
+    // After unfinished keys they still belong to an English word
+    Case { keys: "don't ", document: "don't ", preedit: "" },
+    Case { keys: "su'", document: "", preedit: "su'" },
+    Case { keys: "{S-I}'m ", document: "I'm ", preedit: "" },
+    Case { keys: "{caps}{S-<}", document: "<", preedit: "" },
+];
+
+/// `ctrl_punctuation = on` (requirement F-10, docs/adr/0023-user-settings.md): Control with
+/// the keys of McBopomofo's `_ctrl_punctuation_` types Chinese punctuation in Smart mode, with
+/// `tests/fixtures/mini-dict.tsv`.
+#[rustfmt::skip]
+const CTRL_PUNCTUATION_CASES: &[Case] = &[
+    Case { keys: "{C-,}{C-.}", document: "，。", preedit: "" },
+    Case { keys: "{C-'}{C-;}{C-/}", document: "、；？", preedit: "" },
+    Case { keys: "{CS-!}", document: "！", preedit: "" },
+    Case { keys: "{CS-1}", document: "！", preedit: "" },
+    // Like other punctuation it joins a composition at the cursor and splits the conversion
+    Case { keys: "su3{C-,}", document: "", preedit: "你，" },
+    Case { keys: "su3{C-,}cl3{C-.}{enter}", document: "你，好。", preedit: "" },
+    Case { keys: "su{C-,}", document: "", preedit: "su，" },
+    Case { keys: "su3cl3{left}{C-,}", document: "", preedit: "你，好" },
+    Case { keys: "w8 {down}{C-,}", document: "", preedit: "他，" },
+    // Other Control keys, and English mode, stay shortcuts for the application
+    Case { keys: "su3{C-a}", document: "", preedit: "你" },
+    Case { keys: "su3{C-[}", document: "", preedit: "你" },
+    Case { keys: "{C-1}", document: "", preedit: "" },
+    Case { keys: "{shift}{C-,}", document: "", preedit: "" },
+    Case { keys: "su3{shift}{C-,}", document: "", preedit: "你" },
+];
+
+/// Windows commits the composition before a shortcut (ISSUE-0012); Control+punctuation is
+/// typed, not a shortcut, so it does not commit.
+#[rustfmt::skip]
+const CTRL_PUNCTUATION_ON_WINDOWS_CASES: &[Case] = &[
+    Case { keys: "su3{C-,}", document: "", preedit: "你，" },
+    Case { keys: "su3{C-,}{C-a}", document: "你，", preedit: "" },
+    Case { keys: "su3{C-[}", document: "你", preedit: "" },
+];
+
 /// Windows text services: applications such as Notepad end a composition themselves on a
 /// shortcut and drop the key, so Ctrl+A took two presses. The composition is committed as
 /// shown first and the shortcut then acts on the document (ISSUE-0012).
@@ -408,6 +462,86 @@ const CANDIDATE_CASES: &[CandidateCase] = &[
     CandidateCase { keys: "u4{down}{down}{down}{down}{down}{down}{down}{down}{down}", document: "", preedit: "意", cursor: 1, candidates: "意 億 義 易 藝 議 異 益 [亦]" },
     CandidateCase { keys: "u4{down}{down}{down}{down}{down}{down}{down}{down}{down}{down}", document: "", preedit: "意", cursor: 1, candidates: "[役] 譯" },
     CandidateCase { keys: "u4{down} {up}", document: "", preedit: "意", cursor: 1, candidates: "意 億 義 易 藝 議 異 益 [亦]" },
+];
+
+/// Learning (docs/adr/0025-user-dictionary-and-learning.md) with `tests/fixtures/mini-dict.tsv`
+/// and an empty user dictionary of the case's own: a candidate chosen before the composition
+/// commits wins its reading next time.
+#[rustfmt::skip]
+const LEARNING_CASES: &[Case] = &[
+    // Learned when the composition commits, by Enter or by focus loss
+    Case { keys: "w8 {down}2{enter}w8 ", document: "她", preedit: "她" },
+    Case { keys: "w8 {down}3{enter}w8 {enter}", document: "它它", preedit: "" },
+    Case { keys: "w8 {down}2{blur}w8 ", document: "她", preedit: "她" },
+    // Not learned: deleted or discarded before the commit, or never chosen
+    Case { keys: "w8 {down}2{bs}w8 {enter}w8 ", document: "他", preedit: "他" },
+    Case { keys: "w8 {down}2{esc}w8 ", document: "", preedit: "他" },
+    Case { keys: "w8 {down}{esc}{enter}w8 ", document: "他", preedit: "他" },
+    // The latest choice wins, so choosing the dictionary's first word again undoes the learning
+    Case { keys: "w8 {down}2{enter}w8 {down}2{enter}w8 ", document: "她他", preedit: "他" },
+    // A learned word wins its own reading only: words of the dictionary across it stay
+    Case { keys: "w8 {down}2{enter}w8 ap7", document: "她", preedit: "他們" },
+    Case { keys: "w8 ap7{left}{left}{down}2{enter}w8 ap7", document: "她們", preedit: "她們" },
+    Case { keys: "w8 ap7{left}{left}{down}2{enter}5k4w8 ap7", document: "她們", preedit: "這她們" },
+    // Every choice in the composition is learned
+    Case { keys: "w8 {down}2u4{down}3{enter}u4w8 ", document: "她義", preedit: "義她" },
+];
+
+/// Candidates after learning: words the user chose come first in their length, most recent
+/// first, and are not listed twice.
+#[rustfmt::skip]
+const LEARNING_CANDIDATE_CASES: &[CandidateCase] = &[
+    CandidateCase { keys: "w8 {down}3{enter}w8 {down}", document: "它", preedit: "它", cursor: 1, candidates: "[它] 他 她" },
+    CandidateCase { keys: "w8 {down}3{enter}w8 {down}3{enter}w8 {down}", document: "它她", preedit: "她", cursor: 1, candidates: "[她] 它 他" },
+    CandidateCase { keys: "w8 ap7{left}{left}{down}2{enter}w8 ap7{left}{left}{down}", document: "她們", preedit: "她們", cursor: 0, candidates: "[她們] 他們 他 她 它" },
+];
+
+/// Custom words (docs/adr/0025-user-dictionary-and-learning.md): a phrase in the user's file wins
+/// its reading, also when the dictionary has no such word.
+const CUSTOM_WORDS: &str = "\
+# Custom words for the golden tests
+妳好\tㄋㄧˇ ㄏㄠˇ
+伊班\tㄧ ㄅㄢ
+覅\tㄈㄧㄠˋ
+";
+
+#[rustfmt::skip]
+const CUSTOM_WORD_CASES: &[Case] = &[
+    Case { keys: "su3cl3", document: "", preedit: "妳好" },
+    Case { keys: "u 10 ", document: "", preedit: "伊班" },
+    Case { keys: "su3", document: "", preedit: "你" },
+    Case { keys: "u 10 w8 ", document: "", preedit: "伊班他" },
+    // A syllable the dictionary lacks is still Zhuyin when a custom word has it
+    // (docs/adr/0026-forgetting-and-the-shared-folder.md)
+    Case { keys: "zul4", document: "", preedit: "覅" },
+];
+
+/// Phrases of a data pack (docs/adr/0027-plugin-descriptor-and-data-packs.md): they fill in what
+/// the dictionary lacks and never push its own words aside; the user's choices beat them.
+const PACK_WORDS: &str = "\
+# Pack phrases for the golden tests
+妳們\tㄋㄧˇ ㄇㄣ˙
+塔\tㄊㄚ
+吃飯\tㄔ ㄈㄢˋ
+";
+
+#[rustfmt::skip]
+const PACK_CASES: &[Case] = &[
+    // A phrase of a reading the dictionary has no word for wins over the words it splits into
+    Case { keys: "su3ap7", document: "", preedit: "妳們" },
+    // The dictionary's own words for a reading come first
+    Case { keys: "w8 ", document: "", preedit: "他" },
+    // Its syllables are Zhuyin even when the dictionary has none of them
+    Case { keys: "t z04", document: "", preedit: "吃飯" },
+    // A word the user chose beats a pack phrase across it
+    Case { keys: "su3ap7{left}{left}{down}2{enter}su3ap7", document: "你們", preedit: "你們" },
+];
+
+/// Candidates with a data pack: its phrases follow the dictionary's words of their length.
+#[rustfmt::skip]
+const PACK_CANDIDATE_CASES: &[CandidateCase] = &[
+    CandidateCase { keys: "w8 {down}", document: "", preedit: "他", cursor: 1, candidates: "[他] 她 它 塔" },
+    CandidateCase { keys: "su3ap7{left}{left}{down}", document: "", preedit: "妳們", cursor: 0, candidates: "[妳們] 你" },
 ];
 
 /// Keys → Zhuyin reading of the unfinished keys (the hint shown beside the preedit).
@@ -576,6 +710,15 @@ fn parse(keys: &str) -> Vec<Step> {
                 timeline
                     .push(KeyEvent::press(Key::Char(ch)).with_modifiers(Modifiers::KEYPAD | lock));
             }
+            t if t.starts_with("CS-") => {
+                let ch = key_after("CS-");
+                timeline.push(shift(ShiftSide::Left, false, lock));
+                timeline.push(
+                    KeyEvent::press(Key::Char(ch))
+                        .with_modifiers(Modifiers::CONTROL | Modifiers::SHIFT | lock),
+                );
+                timeline.push(shift(ShiftSide::Left, true, lock));
+            }
             t if t.starts_with("C-") => {
                 let ch = key_after("C-");
                 timeline
@@ -691,6 +834,51 @@ fn golden_punctuation() {
     check(PUNCTUATION_CASES, dictionary_engine);
 }
 
+fn no_chinese_punctuation_engine() -> Engine {
+    let mut engine = dictionary_engine();
+    engine.set_chinese_punctuation(false);
+    engine
+}
+
+#[test]
+fn golden_no_chinese_punctuation() {
+    check(NO_CHINESE_PUNCTUATION_CASES, no_chinese_punctuation_engine);
+}
+
+fn ctrl_punctuation_engine() -> Engine {
+    let mut engine = dictionary_engine();
+    engine.set_ctrl_punctuation(true);
+    engine
+}
+
+#[test]
+fn golden_ctrl_punctuation() {
+    check(CTRL_PUNCTUATION_CASES, ctrl_punctuation_engine);
+    // Off by default: Control+symbols are shortcuts (requirement F-10)
+    check(
+        &[Case {
+            keys: "su3{C-,}",
+            document: "",
+            preedit: "你",
+        }],
+        dictionary_engine,
+    );
+}
+
+fn ctrl_punctuation_on_windows_engine() -> Engine {
+    let mut engine = commit_on_shortcut_engine();
+    engine.set_ctrl_punctuation(true);
+    engine
+}
+
+#[test]
+fn golden_ctrl_punctuation_on_windows() {
+    check(
+        CTRL_PUNCTUATION_ON_WINDOWS_CASES,
+        ctrl_punctuation_on_windows_engine,
+    );
+}
+
 fn commit_on_shortcut_engine() -> Engine {
     let mut engine = dictionary_engine();
     engine.set_commit_on_shortcut(true);
@@ -768,6 +956,117 @@ fn golden_candidates() {
     }
 }
 
+fn learning_engine() -> Engine {
+    let mut engine = dictionary_engine();
+    engine.set_user_dictionary(Some(Arc::new(UserDictionary::new())));
+    engine
+}
+
+#[test]
+fn golden_learning() {
+    check(LEARNING_CASES, learning_engine);
+    // An empty user dictionary changes nothing
+    check(DICTIONARY_CASES, learning_engine);
+    check(PUNCTUATION_CASES, learning_engine);
+    for case in LEARNING_CANDIDATE_CASES.iter().chain(CANDIDATE_CASES) {
+        let (document, engine) = run_on(learning_engine(), case.keys);
+        assert_eq!(
+            (
+                document.as_str(),
+                engine.preedit().as_str(),
+                engine.cursor(),
+                shown_candidates(&engine).as_str()
+            ),
+            (case.document, case.preedit, case.cursor, case.candidates),
+            "keys: {}",
+            case.keys
+        );
+    }
+}
+
+#[test]
+fn golden_learning_is_shared_and_never_probed() {
+    let user = Arc::new(UserDictionary::new());
+    let with_user = || {
+        let mut engine = dictionary_engine();
+        engine.set_user_dictionary(Some(Arc::clone(&user)));
+        engine
+    };
+    // Asking whether a key is wanted must not learn, even when the key would commit
+    let (_, mut engine) = run_on(with_user(), "w8 {down}2");
+    assert!(engine.wants_key(KeyEvent::press(Key::Enter)));
+    engine.reset();
+    let (_, engine) = run_on(engine, "w8 ");
+    assert_eq!(engine.preedit(), "他");
+    // Engines sharing a user dictionary learn from each other, as frontends share one per process
+    let (document, _) = run_on(with_user(), "w8 {down}2{enter}");
+    assert_eq!(document, "她");
+    let (_, engine) = run_on(with_user(), "w8 ");
+    assert_eq!(engine.preedit(), "她");
+}
+
+#[test]
+fn golden_learning_can_be_turned_off() {
+    let user = Arc::new(UserDictionary::new());
+    let with_user = |learning: bool| {
+        let mut engine = dictionary_engine();
+        engine.set_user_dictionary(Some(Arc::clone(&user)));
+        engine.set_learning(learning);
+        engine
+    };
+    let (document, _) = run_on(with_user(true), "w8 {down}2{enter}");
+    assert_eq!(document, "她");
+    // Off: a new choice is not learned, and what was learned is still used
+    let (document, engine) = run_on(with_user(false), "w8 {down}3{enter}w8 ");
+    assert_eq!((document.as_str(), engine.preedit().as_str()), ("它", "她"));
+    let (_, engine) = run_on(with_user(false), "w8 ");
+    assert_eq!(engine.preedit(), "她");
+}
+
+fn custom_words_engine() -> Engine {
+    let user = UserDictionary::new();
+    let loaded = user.load_custom(CUSTOM_WORDS).expect("custom words load");
+    assert_eq!((loaded.words, loaded.skipped), (3, Vec::new()));
+    let mut engine = dictionary_engine();
+    engine.set_user_dictionary(Some(Arc::new(user)));
+    engine
+}
+
+#[test]
+fn golden_custom_words() {
+    check(CUSTOM_WORD_CASES, custom_words_engine);
+    let (_, engine) = run_on(custom_words_engine(), "su3cl3{down}");
+    assert_eq!(shown_candidates(&engine), "[妳好] 你好 好");
+}
+
+fn pack_engine() -> Engine {
+    let user = UserDictionary::new();
+    let loaded = user.load_pack(PACK_WORDS).expect("pack words load");
+    assert_eq!((loaded.words, loaded.skipped), (3, Vec::new()));
+    let mut engine = dictionary_engine();
+    engine.set_user_dictionary(Some(Arc::new(user)));
+    engine
+}
+
+#[test]
+fn golden_pack_words() {
+    check(PACK_CASES, pack_engine);
+    for case in PACK_CANDIDATE_CASES {
+        let (document, engine) = run_on(pack_engine(), case.keys);
+        assert_eq!(
+            (
+                document.as_str(),
+                engine.preedit().as_str(),
+                engine.cursor(),
+                shown_candidates(&engine).as_str()
+            ),
+            (case.document, case.preedit, case.cursor, case.candidates),
+            "keys: {}",
+            case.keys
+        );
+    }
+}
+
 #[test]
 fn golden_readings() {
     for &(keys, reading) in READINGS {
@@ -808,6 +1107,12 @@ fn focus_out_commits_what_is_shown() {
     check_focus_out(LOWERCASE_CAPS_LOCK_CASES, lowercase_caps_lock_engine);
     check_focus_out(DICTIONARY_CASES, dictionary_engine);
     check_focus_out(PUNCTUATION_CASES, dictionary_engine);
+    check_focus_out(NO_CHINESE_PUNCTUATION_CASES, no_chinese_punctuation_engine);
+    check_focus_out(CTRL_PUNCTUATION_CASES, ctrl_punctuation_engine);
+    check_focus_out(
+        CTRL_PUNCTUATION_ON_WINDOWS_CASES,
+        ctrl_punctuation_on_windows_engine,
+    );
     check_focus_out(COMMIT_ON_SHORTCUT_CASES, commit_on_shortcut_engine);
     check_focus_out(COMMIT_ON_SUPER_PRESS_CASES, commit_on_super_press_engine);
     check_focus_out(WORD_LIST_CASES, word_list_engine);

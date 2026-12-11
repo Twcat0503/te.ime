@@ -1,12 +1,16 @@
 //! Release-build report for the built-in dictionary: conversion accuracy over the evaluation
 //! set and per-key latency against the target
-//! (docs/adr/0015-conversion-evaluation-and-latency.md). Fails when the 99th percentile
-//! misses the target.
+//! (docs/adr/0015-conversion-evaluation-and-latency.md), also with a full user dictionary
+//! (docs/adr/0025-user-dictionary-and-learning.md). Fails when the 99th percentile misses the
+//! target.
 
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Duration;
 
-use te_dict::eval::{self, Latencies};
+use te_core::UserDictionary;
+use te_core::user_dict::MAX_LEARNED;
+use te_dict::eval::{self, Latencies, Sample};
 
 /// Per key, in the core, as frontends drive it (docs/planning/requirements.md).
 const TARGET_P99: Duration = Duration::from_millis(5);
@@ -14,6 +18,10 @@ const TARGET_P99: Duration = Duration::from_millis(5);
 const ROUNDS: usize = 20;
 /// About a paragraph typed without committing.
 const LONG_SYLLABLES: usize = 100;
+/// Data pack phrases beside the learned words: a large pack.
+const PACK_PHRASES: usize = 10_000;
+/// Longest word made from the evaluation set.
+const MAX_WORD_SYLLABLES: usize = 4;
 
 fn main() -> ExitCode {
     let samples =
@@ -37,20 +45,82 @@ fn main() -> ExitCode {
     }
     println!("{mixed}");
 
+    let user = Arc::new(full_user_dictionary(&samples));
     let mut sentences = Latencies::default();
     let mut long = Latencies::default();
+    let mut with_user = Latencies::default();
     for _ in 0..ROUNDS {
         sentences.extend(eval::run(&dictionary, &samples).latencies);
         long.extend(eval::run_long(&dictionary, &samples, LONG_SYLLABLES));
+        with_user.extend(eval::run_long_with_user(
+            &dictionary,
+            Some(&user),
+            &samples,
+            LONG_SYLLABLES,
+        ));
     }
     println!("sentences, {ROUNDS} rounds: {sentences}");
     println!("{LONG_SYLLABLES}-syllable compositions, {ROUNDS} rounds: {long}");
+    println!(
+        "{LONG_SYLLABLES}-syllable compositions with {MAX_LEARNED} learned words and \
+         {PACK_PHRASES} pack phrases, {ROUNDS} rounds: {with_user}"
+    );
 
-    let worst = sentences.percentile(99.0).max(long.percentile(99.0));
+    let worst = sentences
+        .percentile(99.0)
+        .max(long.percentile(99.0))
+        .max(with_user.percentile(99.0));
     if worst > TARGET_P99 {
         eprintln!("p99 {worst:?} misses the {TARGET_P99:?} target");
         return ExitCode::FAILURE;
     }
     println!("p99 {worst:?} is within the {TARGET_P99:?} target");
     ExitCode::SUCCESS
+}
+
+/// As many learned words as a user dictionary keeps, and a large data pack, all made from the
+/// evaluation set's own words so that they overlap what is typed.
+fn full_user_dictionary(samples: &[Sample]) -> UserDictionary {
+    let mut words: Vec<(Vec<u16>, String)> = Vec::new();
+    for sample in samples {
+        let chars: Vec<char> = sample.text.chars().collect();
+        let codes: Option<Vec<u16>> = sample.reading.iter().map(|s| s.code()).collect();
+        let Some(codes) = codes.filter(|codes| codes.len() == chars.len()) else {
+            continue;
+        };
+        for len in 1..=MAX_WORD_SYLLABLES {
+            for start in 0..codes.len().saturating_sub(len - 1) {
+                let text: String = chars[start..start + len].iter().collect();
+                words.push((codes[start..start + len].to_vec(), text));
+            }
+        }
+    }
+    words.sort();
+    words.dedup();
+    assert!(!words.is_empty(), "the evaluation set has words");
+    let user = UserDictionary::new();
+    // Repeats get a mark of their own, so every learned word is a separate one.
+    for i in 0..MAX_LEARNED {
+        let (reading, text) = &words[i % words.len()];
+        let text = if i < words.len() {
+            text.clone()
+        } else {
+            format!("{text}{i}")
+        };
+        user.learn(reading, &text);
+    }
+    let mut pack = String::new();
+    for i in 0..PACK_PHRASES {
+        let (reading, text) = &words[(i * 7) % words.len()];
+        let reading: Vec<String> = reading
+            .iter()
+            .filter_map(|&code| te_core::zhuyin::Syllable::from_code(code))
+            .map(|syllable| syllable.to_string())
+            .collect();
+        pack.push_str(&format!("{text}{i}\t{}\n", reading.join(" ")));
+    }
+    let loaded = user.load_pack(&pack).expect("the pack loads");
+    assert_eq!(loaded.words, PACK_PHRASES);
+    assert_eq!(user.words().learned_count(), MAX_LEARNED);
+    user
 }

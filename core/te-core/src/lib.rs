@@ -10,10 +10,15 @@ pub mod dict;
 mod engine;
 mod key;
 pub mod log_target;
+pub mod plugins;
+pub mod settings;
+pub mod user_dict;
+mod user_files;
 pub mod wordlist;
 pub mod zhuyin;
 
 pub use dict::Dictionary;
+pub use user_dict::UserDictionary;
 pub use wordlist::WordList;
 
 pub use engine::{
@@ -21,5 +26,6 @@ pub use engine::{
     ShiftToggle,
 };
 pub use key::{Key, KeyEvent, Modifiers, ShiftSide};
+pub use settings::{ModeScope, Platform, Settings, SettingsFile};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

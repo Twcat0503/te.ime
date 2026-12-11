@@ -2,7 +2,11 @@
 //!
 //! Contract for frontends:
 //! - One `TeEngine` per input context; not thread-safe, call from one thread. The input
-//!   mode is shared by all engines in the process (`te_engine_mode`).
+//!   mode is shared by all engines in the process (`te_engine_mode`), or by the engines of one
+//!   application when the settings say so (`te_engine_set_app`).
+//! - When an input context gets focus, call `te_settings_refresh` and then
+//!   `te_engine_apply_settings`: the user's settings file is read again only if it changed
+//!   (docs/adr/0023-user-settings.md).
 //! - After `te_engine_process_key` / `te_engine_flush` / `te_engine_choose_candidate`, commit
 //!   `te_engine_commit_text` (if not NULL) first, then render `te_engine_preedit` with the
 //!   caret at `te_engine_cursor`, show `te_engine_reading` in a hint popup (hidden when
@@ -10,15 +14,25 @@
 //!   (docs/adr/0014-candidates-and-correction.md). Returned strings are UTF-8, owned by the
 //!   engine and valid until the next call that takes a mutable engine pointer.
 //! - Every engine converts completed readings with the built-in dictionary (`te-data`,
-//!   docs/adr/0013-builtin-dictionary.md); frontends load nothing themselves.
+//!   docs/adr/0013-builtin-dictionary.md) and the user's words in the te.ime folder
+//!   (docs/adr/0025-user-dictionary-and-learning.md); frontends load nothing themselves.
+//! - Settings windows edit the settings file through `te_settings_editor_*` and forget learned
+//!   words with `te_user_words_forget`, so every platform writes the same file the same way.
 //! - Only C types cross this boundary.
 
-use std::ffi::{CString, c_char, c_void};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::collections::BTreeMap;
+use std::ffi::{CStr, CString, c_char, c_void};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
-use te_core::{CapsLockCase, Engine, Key, KeyEvent, Mode, Modifiers, ShiftSide, ShiftToggle};
+use te_core::plugins::{self, Kind, Listed};
+use te_core::{
+    CapsLockCase, Engine, Key, KeyEvent, Mode, ModeScope, Modifiers, Platform, Settings,
+    SettingsFile, ShiftSide, ShiftToggle, UserDictionary,
+};
+use te_core::{log_target, settings, user_dict};
 
 pub const TE_KEY_CHAR: u32 = 0;
 pub const TE_KEY_SPACE: u32 = 1;
@@ -49,6 +63,10 @@ pub const TE_SHIFT_TOGGLE_OFF: u32 = 3;
 pub const TE_CAPS_LOCK_UPPERCASE: u32 = 0;
 pub const TE_CAPS_LOCK_LOWERCASE: u32 = 1;
 
+/// `mode_scope` of the settings: one mode for every application, or one per application.
+pub const TE_MODE_SCOPE_GLOBAL: u32 = 0;
+pub const TE_MODE_SCOPE_APP: u32 = 1;
+
 // Plain literals (not `1 << n`) so Swift imports them as constants.
 pub const TE_MOD_SHIFT: u32 = 1;
 pub const TE_MOD_CONTROL: u32 = 2;
@@ -67,6 +85,11 @@ pub const TE_LOG_TRACE: u32 = 5;
 
 /// Most candidates on one page; the digit key `n` chooses candidate `n - 1` of the open page.
 pub const TE_CANDIDATES_PER_PAGE: usize = 9;
+
+/// `TePluginInfo::kind`: a data pack te.ime reads, or a program the user runs on its own
+/// (docs/adr/0027-plugin-descriptor-and-data-packs.md).
+pub const TE_PLUGIN_DATA: u32 = 0;
+pub const TE_PLUGIN_PROGRAM: u32 = 1;
 
 /// A key event in US-QWERTY terms. `kind` is a `TE_KEY_*` value; `codepoint` is the Unicode
 /// scalar the key produces when `kind == TE_KEY_CHAR`; `modifiers` is a set of `TE_MOD_*` bits.
@@ -113,6 +136,105 @@ impl TeKeyEvent {
 /// methods: a lone Shift in one window switches all of them.
 static MODE: AtomicU32 = AtomicU32::new(TE_MODE_SMART);
 
+/// The user's settings file, shared by every engine in the process.
+static SETTINGS: Mutex<Option<SettingsFile>> = Mutex::new(None);
+/// Set by the first `te_settings_refresh`, which also starts the shared mode at the default.
+static SETTINGS_READ: AtomicBool = AtomicBool::new(false);
+/// Copies of the settings read on every key, kept apart so keys never wait on `SETTINGS`.
+static SCOPE: AtomicU32 = AtomicU32::new(TE_MODE_SCOPE_GLOBAL);
+static DEFAULT_MODE: AtomicU32 = AtomicU32::new(TE_MODE_SMART);
+/// With `TE_MODE_SCOPE_APP`: the mode of each application named by `te_engine_set_app`.
+static APP_MODES: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new());
+static SETTINGS_PATH: OnceLock<Option<CString>> = OnceLock::new();
+/// The user's words (docs/adr/0025-user-dictionary-and-learning.md) and the data packs they
+/// installed (docs/adr/0027-plugin-descriptor-and-data-packs.md), shared by every engine in
+/// the process; opened by the first `te_engine_new` from the folder of the settings file.
+static USER: Mutex<Option<Arc<UserDictionary>>> = Mutex::new(None);
+
+fn user_dictionary() -> Option<Arc<UserDictionary>> {
+    let mut guard = USER.lock().unwrap_or_else(|e| e.into_inner());
+    // Tests never touch the user's own folder; the one that needs files sets its own.
+    if guard.is_none() && !cfg!(test) {
+        let (dir, disabled) = with_settings(|file| {
+            let dir = file.path().and_then(Path::parent).map(Path::to_path_buf);
+            (dir, file.settings().disabled_plugins.clone())
+        });
+        *guard = Some(Arc::new(match dir {
+            Some(dir) => UserDictionary::open_with_disabled(&dir, true, &disabled),
+            None => UserDictionary::new(),
+        }));
+    }
+    guard.clone()
+}
+
+fn settings_file() -> MutexGuard<'static, Option<SettingsFile>> {
+    let mut guard = SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.is_none() {
+        *guard = Some(SettingsFile::new(
+            settings::default_path(),
+            Platform::current(),
+        ));
+    }
+    guard
+}
+
+fn with_settings<T>(body: impl FnOnce(&mut SettingsFile) -> T) -> T {
+    let mut guard = settings_file();
+    // `settings_file` has just filled it.
+    body(guard.as_mut().expect("settings file is set"))
+}
+
+fn app_modes() -> MutexGuard<'static, BTreeMap<String, u32>> {
+    APP_MODES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Where an engine's mode is kept.
+enum ModeHome<'a> {
+    Process,
+    App(&'a str),
+    /// `TE_MODE_SCOPE_APP` without an application name: the engine's own mode.
+    Engine,
+}
+
+impl TeEngine {
+    fn mode_home(&self) -> ModeHome<'_> {
+        if SCOPE.load(Ordering::Relaxed) != TE_MODE_SCOPE_APP {
+            return ModeHome::Process;
+        }
+        match &self.app {
+            Some(app) => ModeHome::App(app),
+            None => ModeHome::Engine,
+        }
+    }
+
+    fn shared_mode(&self) -> u32 {
+        match self.mode_home() {
+            ModeHome::Process => MODE.load(Ordering::Relaxed),
+            ModeHome::App(app) => app_modes()
+                .get(app)
+                .copied()
+                .unwrap_or_else(|| DEFAULT_MODE.load(Ordering::Relaxed)),
+            ModeHome::Engine => mode_to_c(self.engine.mode()),
+        }
+    }
+
+    fn load_mode(&mut self) {
+        let mode = mode_from_c(self.shared_mode()).unwrap_or_default();
+        self.engine.set_mode(mode);
+    }
+
+    fn store_mode(&self) {
+        let mode = mode_to_c(self.engine.mode());
+        match self.mode_home() {
+            ModeHome::Process => MODE.store(mode, Ordering::Relaxed),
+            ModeHome::App(app) => {
+                app_modes().insert(app.to_owned(), mode);
+            }
+            ModeHome::Engine => {}
+        }
+    }
+}
+
 fn mode_to_c(mode: Mode) -> u32 {
     match mode {
         Mode::Smart => TE_MODE_SMART,
@@ -138,6 +260,10 @@ pub struct TeEngine {
     reading: CString,
     commit: Option<CString>,
     candidates: Option<Candidates>,
+    /// The application the engine types into, for `TE_MODE_SCOPE_APP`.
+    app: Option<String>,
+    /// The first `te_engine_apply_settings` starts an engine with its own mode at the default.
+    settings_applied: bool,
 }
 
 /// The open candidate page, copied so the strings outlive the core's borrow.
@@ -154,6 +280,7 @@ impl TeEngine {
         let mut engine = Engine::new();
         engine.set_dictionary(te_data::dictionary());
         engine.set_word_list(te_data::word_list());
+        engine.set_user_dictionary(user_dictionary());
         Self {
             engine,
             preedit: CString::default(),
@@ -161,6 +288,8 @@ impl TeEngine {
             reading: CString::default(),
             commit: None,
             candidates: None,
+            app: None,
+            settings_applied: false,
         }
     }
 
@@ -201,7 +330,9 @@ pub extern "C" fn te_version() -> *const c_char {
     concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
 }
 
-/// Creates an engine. Free it with `te_engine_free`.
+/// Creates an engine with the built-in dictionary and the user's words, which every engine of
+/// the process shares and which learns the candidates chosen in it. Free it with
+/// `te_engine_free`.
 #[unsafe(no_mangle)]
 pub extern "C" fn te_engine_new() -> *mut TeEngine {
     Box::into_raw(Box::new(TeEngine::new()))
@@ -230,10 +361,9 @@ pub unsafe extern "C" fn te_engine_process_key(engine: *mut TeEngine, event: TeK
     let Some(engine) = (unsafe { engine.as_mut() }) else {
         return false;
     };
-    let shared = mode_from_c(MODE.load(Ordering::Relaxed)).unwrap_or_default();
-    engine.engine.set_mode(shared);
+    engine.load_mode();
     let handled = engine.engine.process_key(event.to_core());
-    MODE.store(mode_to_c(engine.engine.mode()), Ordering::Relaxed);
+    engine.store_mode();
     engine.sync();
     handled
 }
@@ -269,18 +399,19 @@ pub unsafe extern "C" fn te_engine_reset(engine: *mut TeEngine) {
     }
 }
 
-/// Current input mode (`TE_MODE_*`), shared by every engine in the process, for the mode
-/// indicator. Query after every key event: a lone Shift tap changes it. Returns
-/// `TE_MODE_SMART` for NULL.
+/// Current input mode (`TE_MODE_*`) of the engine, shared with the other engines as the
+/// settings say, for the mode indicator. Query after every key event and focus change: a lone
+/// Shift tap in this or another engine changes it. Returns `TE_MODE_SMART` for NULL.
 ///
 /// # Safety
 /// `engine` must be NULL or a live pointer from `te_engine_new`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn te_engine_mode(engine: *const TeEngine) -> u32 {
-    if engine.is_null() {
-        return TE_MODE_SMART;
+    // SAFETY: guaranteed by the caller contract above.
+    match unsafe { engine.as_ref() } {
+        Some(engine) => engine.shared_mode(),
+        None => TE_MODE_SMART,
     }
-    MODE.load(Ordering::Relaxed)
 }
 
 /// Sets the shared input mode (`TE_MODE_*`), e.g. from a mode menu; the composition is
@@ -298,8 +429,119 @@ pub unsafe extern "C" fn te_engine_set_mode(engine: *mut TeEngine, mode: u32) ->
         return false;
     };
     engine.engine.set_mode(mode);
-    MODE.store(mode_to_c(mode), Ordering::Relaxed);
+    engine.store_mode();
     true
+}
+
+/// Names the application the engine types into (UTF-8, e.g. a bundle identifier or program
+/// name), so that with `mode_scope = app` the engines of one application share a mode. NULL
+/// or "" clears it: the engine then keeps its own mode. Returns false for a NULL engine.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`; `app` must be NULL or a
+/// NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_set_app(engine: *mut TeEngine, app: *const c_char) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(engine) = (unsafe { engine.as_mut() }) else {
+        return false;
+    };
+    let app = if app.is_null() {
+        None
+    } else {
+        // SAFETY: non-NULL `app` is NUL-terminated per the contract above.
+        let name = unsafe { CStr::from_ptr(app) }.to_string_lossy();
+        Some(name.into_owned()).filter(|name| !name.is_empty())
+    };
+    engine.app = app;
+    true
+}
+
+/// Reads the user's settings file again if it appeared, disappeared or changed since the last
+/// call (docs/adr/0023-user-settings.md), and likewise the files of the user's words, which
+/// other processes may have added to (docs/adr/0025-user-dictionary-and-learning.md), and of
+/// the data packs (docs/adr/0027-plugin-descriptor-and-data-packs.md); a few stats when nothing
+/// changed. Call it when an input context gets focus, then `te_engine_apply_settings`. The
+/// first call also starts the shared mode at the `default_mode` setting. Returns true when the
+/// settings changed.
+#[unsafe(no_mangle)]
+pub extern "C" fn te_settings_refresh() -> bool {
+    let (changed, disabled) = with_settings(|file| {
+        let changed = file.refresh();
+        let settings = file.settings();
+        SCOPE.store(
+            match settings.mode_scope {
+                ModeScope::Global => TE_MODE_SCOPE_GLOBAL,
+                ModeScope::App => TE_MODE_SCOPE_APP,
+            },
+            Ordering::Relaxed,
+        );
+        let default_mode = mode_to_c(settings.default_mode);
+        DEFAULT_MODE.store(default_mode, Ordering::Relaxed);
+        if !SETTINGS_READ.swap(true, Ordering::Relaxed) {
+            MODE.store(default_mode, Ordering::Relaxed);
+        }
+        (changed, settings.disabled_plugins.clone())
+    });
+    let user = USER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(user) = user {
+        user.set_disabled_plugins(&disabled);
+        user.refresh();
+    }
+    changed
+}
+
+/// Applies the settings read by `te_settings_refresh` that the engine handles (Shift, Caps
+/// Lock, punctuation, learning). The composition and the mode are kept, except that an engine keeping its
+/// own mode starts at `default_mode` the first time. Returns false for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_apply_settings(engine: *mut TeEngine) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(engine) = (unsafe { engine.as_mut() }) else {
+        return false;
+    };
+    let settings = with_settings(|file| file.settings().clone());
+    engine.engine.apply_settings(&settings);
+    if !engine.settings_applied {
+        engine.settings_applied = true;
+        engine.engine.set_mode(settings.default_mode);
+    }
+    true
+}
+
+/// `mode_scope` of the settings (`TE_MODE_SCOPE_*`), for frontends that show a mode per
+/// application.
+#[unsafe(no_mangle)]
+pub extern "C" fn te_settings_mode_scope() -> u32 {
+    SCOPE.load(Ordering::Relaxed)
+}
+
+/// `default_mode` of the settings (`TE_MODE_*`).
+#[unsafe(no_mangle)]
+pub extern "C" fn te_settings_default_mode() -> u32 {
+    DEFAULT_MODE.load(Ordering::Relaxed)
+}
+
+/// `font_scale` of the settings in percent (100 is the frontend's own size), for frontends
+/// that draw their own popups.
+#[unsafe(no_mangle)]
+pub extern "C" fn te_settings_font_scale() -> u32 {
+    with_settings(|file| file.settings().font_scale)
+}
+
+/// Path of the user's settings file (UTF-8), whether or not it exists, e.g. to open it in an
+/// editor; NULL when no settings folder was found. The string is static.
+#[unsafe(no_mangle)]
+pub extern "C" fn te_settings_path() -> *const c_char {
+    SETTINGS_PATH
+        .get_or_init(|| {
+            with_settings(|file| file.path().map(|path| to_c_string(&path.to_string_lossy())))
+        })
+        .as_ref()
+        .map_or(std::ptr::null(), |path| path.as_ptr())
 }
 
 /// Chooses which lone Shift tap toggles the mode (`TE_SHIFT_TOGGLE_*`, user setting).
@@ -556,6 +798,291 @@ pub unsafe extern "C" fn te_engine_choose_candidate(engine: *mut TeEngine, index
     chosen
 }
 
+/// A copy of the user's settings being edited by a settings window, and the plugins installed
+/// when it was made.
+#[derive(Debug)]
+pub struct TeSettingsEditor {
+    path: Option<PathBuf>,
+    platform: Platform,
+    settings: Settings,
+    plugins: Vec<EditorPlugin>,
+    value: CString,
+}
+
+#[derive(Debug)]
+struct EditorPlugin {
+    id: String,
+    c_id: CString,
+    name: CString,
+    version: CString,
+    problem: Option<CString>,
+    kind: u32,
+}
+
+impl EditorPlugin {
+    fn new(listed: &Listed) -> Self {
+        let (name, version, problem, kind) = match &listed.plugin {
+            Ok(plugin) => (
+                to_c_string(&plugin.name),
+                to_c_string(&plugin.version),
+                None,
+                match plugin.kind {
+                    Kind::Data => TE_PLUGIN_DATA,
+                    Kind::Program => TE_PLUGIN_PROGRAM,
+                },
+            ),
+            Err(problem) => (
+                CString::default(),
+                CString::default(),
+                Some(to_c_string(&problem.to_string())),
+                TE_PLUGIN_DATA,
+            ),
+        };
+        Self {
+            id: listed.folder.clone(),
+            c_id: to_c_string(&listed.folder),
+            name,
+            version,
+            problem,
+            kind,
+        }
+    }
+}
+
+/// One plugin as `te_settings_editor_plugin` reports it. The strings are UTF-8 and valid
+/// until the editor is freed.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct TePluginInfo {
+    /// The plugin's folder name, which is its ID.
+    pub id: *const c_char,
+    /// Empty when the plugin cannot be used.
+    pub name: *const c_char,
+    pub version: *const c_char,
+    /// Why the plugin cannot be used, as a phrase to show (Traditional Chinese); NULL when it
+    /// can be.
+    pub problem: *const c_char,
+    /// `TE_PLUGIN_*`; `TE_PLUGIN_DATA` when it cannot be used.
+    pub kind: u32,
+    /// Whether the edited settings use it; always false when it cannot be used.
+    pub enabled: bool,
+}
+
+/// Reads `name` and `value` as UTF-8 text; `None` for NULL or other bytes.
+///
+/// # Safety
+/// `text` must be NULL or point to a NUL-terminated string.
+unsafe fn c_text<'a>(text: *const c_char) -> Option<&'a str> {
+    if text.is_null() {
+        return None;
+    }
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { CStr::from_ptr(text) }.to_str().ok()
+}
+
+/// Starts editing the user's settings for a settings window: reads the settings file now
+/// (defaults while there is none) and lists the plugins installed in the te.ime folder
+/// (docs/adr/0027-plugin-descriptor-and-data-packs.md). Edits change nothing until
+/// `te_settings_editor_save`. Free it with `te_settings_editor_free`; one thread at a time.
+#[unsafe(no_mangle)]
+pub extern "C" fn te_settings_editor_new() -> *mut TeSettingsEditor {
+    let (path, platform) =
+        with_settings(|file| (file.path().map(Path::to_path_buf), file.platform()));
+    let mut file = SettingsFile::new(path.clone(), platform);
+    file.refresh();
+    let plugins = path
+        .as_deref()
+        .and_then(Path::parent)
+        .map(plugins::list)
+        .unwrap_or_default()
+        .iter()
+        .map(EditorPlugin::new)
+        .collect();
+    Box::into_raw(Box::new(TeSettingsEditor {
+        path,
+        platform,
+        settings: file.settings().clone(),
+        plugins,
+        value: CString::default(),
+    }))
+}
+
+/// Frees an editor without saving. NULL is ignored.
+///
+/// # Safety
+/// `editor` must be NULL or a pointer from `te_settings_editor_new` that has not been freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_free(editor: *mut TeSettingsEditor) {
+    if !editor.is_null() {
+        // SAFETY: guaranteed by the caller contract above.
+        drop(unsafe { Box::from_raw(editor) });
+    }
+}
+
+/// Setting `name`, a name of the settings file such as "shift_toggle", as the file writes it:
+/// "both", "250", "on", or plugin IDs joined by commas (docs/settings.md). NULL for an unknown
+/// name, text that is not UTF-8, or NULL. Valid until the next call with this editor.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` NULL or a
+/// NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_get(
+    editor: *mut TeSettingsEditor,
+    name: *const c_char,
+) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(editor), Some(name)) = (unsafe { editor.as_mut() }, unsafe { c_text(name) }) else {
+        return std::ptr::null();
+    };
+    match editor.settings.value(name) {
+        Some(value) => {
+            editor.value = to_c_string(&value);
+            editor.value.as_ptr()
+        }
+        None => std::ptr::null(),
+    }
+}
+
+/// Sets setting `name` from text as the settings file takes it ("right", "400", "off").
+/// Returns false, changing nothing, for an unknown name, a value the setting does not take,
+/// text that is not UTF-8, or NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` and `value`
+/// NULL or NUL-terminated strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_set(
+    editor: *mut TeSettingsEditor,
+    name: *const c_char,
+    value: *const c_char,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(editor), Some(name), Some(value)) = (
+        unsafe { editor.as_mut() },
+        unsafe { c_text(name) },
+        unsafe { c_text(value) },
+    ) else {
+        return false;
+    };
+    editor.settings.set_value(name, value)
+}
+
+/// Writes the edited settings into the settings file, creating it and its folder if needed.
+/// Lines the user wrote (comments, names this version does not know) stay, and the file is
+/// replaced whole, so no reader sees half of it. Input contexts apply it at their next
+/// `te_settings_refresh`. Returns false when there is no settings folder, the file could not
+/// be written (the reason goes to the log), or for NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_save(editor: *mut TeSettingsEditor) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(editor) = (unsafe { editor.as_ref() }) else {
+        return false;
+    };
+    let Some(path) = &editor.path else {
+        return false;
+    };
+    match settings::save(path, &editor.settings, editor.platform, |_| {}) {
+        Ok(()) => true,
+        Err(error) => {
+            log::warn!(target: log_target::CONFIG, "settings file not saved: {}", error.kind());
+            false
+        }
+    }
+}
+
+/// Number of plugin folders in the te.ime folder when the editor was made; 0 for NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_plugin_count(editor: *const TeSettingsEditor) -> usize {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { editor.as_ref() }.map_or(0, |editor| editor.plugins.len())
+}
+
+/// Fills `info` with plugin `index` (from 0, sorted by ID). Returns false, leaving `info` as it
+/// was, when `index` is not below `te_settings_editor_plugin_count` or for NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `info` NULL or
+/// writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_plugin(
+    editor: *const TeSettingsEditor,
+    index: usize,
+    info: *mut TePluginInfo,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(editor), Some(info)) = (unsafe { editor.as_ref() }, unsafe { info.as_mut() }) else {
+        return false;
+    };
+    let Some(plugin) = editor.plugins.get(index) else {
+        return false;
+    };
+    *info = TePluginInfo {
+        id: plugin.c_id.as_ptr(),
+        name: plugin.name.as_ptr(),
+        version: plugin.version.as_ptr(),
+        problem: plugin
+            .problem
+            .as_ref()
+            .map_or(std::ptr::null(), |problem| problem.as_ptr()),
+        kind: plugin.kind,
+        enabled: plugin.problem.is_none() && !editor.settings.disabled_plugins.contains(&plugin.id),
+    };
+    true
+}
+
+/// Turns plugin `id` on or off in the edited settings (`disabled_plugins`). A plugin that is
+/// not installed keeps its place there. Returns false, changing nothing, for text that is not
+/// a plugin ID or for NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `id` NULL or a
+/// NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_set_plugin_enabled(
+    editor: *mut TeSettingsEditor,
+    id: *const c_char,
+    enabled: bool,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(editor), Some(id)) = (unsafe { editor.as_mut() }, unsafe { c_text(id) }) else {
+        return false;
+    };
+    editor.settings.set_plugin_enabled(id, enabled)
+}
+
+/// Forgets every learned word in the te.ime folder; custom words and settings stay
+/// (docs/adr/0026-forgetting-and-the-shared-folder.md). Other processes drop the words at
+/// their next `te_settings_refresh`, this one at once. Returns how many words were forgotten,
+/// or -1 when there is no settings folder or they could not be forgotten (the reason goes to
+/// the log).
+#[unsafe(no_mangle)]
+pub extern "C" fn te_user_words_forget() -> i64 {
+    let dir = with_settings(|file| file.path().and_then(Path::parent).map(Path::to_path_buf));
+    let Some(dir) = dir else {
+        return -1;
+    };
+    match user_dict::forget_learned(&dir, None) {
+        Ok(forgotten) => {
+            let user = USER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(user) = user {
+                user.refresh();
+            }
+            i64::try_from(forgotten.words).unwrap_or(i64::MAX)
+        }
+        Err(error) => {
+            log::warn!(target: log_target::DICT, "learned words not forgotten: {}", error.kind());
+            -1
+        }
+    }
+}
+
 /// Receives core log records. `level` is a `TE_LOG_*` value, `target` a category such as
 /// "te::engine". Messages never contain typed text. Strings are valid only during the call.
 pub type TeLogCallback = Option<
@@ -679,12 +1206,20 @@ mod tests {
         TeKeyEvent { kind, ..key('\0') }
     }
 
+    /// Types `keys`, a space as the Space key.
+    ///
     /// # Safety
     /// `engine` must be a live pointer from `te_engine_new`.
     unsafe fn type_keys(engine: *mut TeEngine, keys: &str) {
         for c in keys.chars() {
+            let event = if c == ' ' {
+                special(TE_KEY_SPACE)
+            } else {
+                key(c)
+            };
             // SAFETY: guaranteed by the caller contract above.
-            assert!(unsafe { te_engine_process_key(engine, key(c)) });
+            let handled = unsafe { te_engine_process_key(engine, event) };
+            assert!(handled, "{c:?} of {keys:?}");
         }
     }
 
@@ -699,11 +1234,352 @@ mod tests {
 
     static SHARED_MODE: Mutex<()> = Mutex::new(());
 
-    /// Tests that feed keys touch the process-wide mode: run them one at a time, in Smart.
+    /// Tests that feed keys touch the process-wide mode and settings: run them one at a
+    /// time, in Smart, with one mode for the process.
     fn exclusive_smart_mode() -> std::sync::MutexGuard<'static, ()> {
         let guard = SHARED_MODE.lock().unwrap_or_else(|e| e.into_inner());
         MODE.store(TE_MODE_SMART, Ordering::Relaxed);
+        SCOPE.store(TE_MODE_SCOPE_GLOBAL, Ordering::Relaxed);
+        DEFAULT_MODE.store(TE_MODE_SMART, Ordering::Relaxed);
+        app_modes().clear();
         guard
+    }
+
+    fn ctrl(c: char) -> TeKeyEvent {
+        TeKeyEvent {
+            modifiers: TE_MOD_CONTROL,
+            ..key(c)
+        }
+    }
+
+    /// Never the user's own file: the test points the shared settings at a file of its own.
+    #[test]
+    fn settings_file_applies_to_engines() {
+        let _mode = exclusive_smart_mode();
+        let dir = std::env::temp_dir().join(format!("te-capi-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(settings::FILE_NAME);
+        std::fs::write(
+            &path,
+            "ctrl_punctuation = on\nmode_scope = app\ndefault_mode = english\nfont_scale = 150\n",
+        )
+        .unwrap();
+        *SETTINGS.lock().unwrap() = Some(SettingsFile::new(Some(path.clone()), Platform::Linux));
+        assert!(te_settings_refresh());
+        assert!(!te_settings_refresh());
+        assert_eq!(te_settings_mode_scope(), TE_MODE_SCOPE_APP);
+        assert_eq!(te_settings_default_mode(), TE_MODE_ENGLISH);
+        assert_eq!(te_settings_font_scale(), 150);
+        let engine = te_engine_new();
+        // SAFETY: `engine` is live until te_engine_free below.
+        unsafe {
+            assert!(te_engine_apply_settings(engine));
+            // Its own mode starts at the default, English
+            assert_eq!(te_engine_mode(engine), TE_MODE_ENGLISH);
+            assert!(te_engine_set_mode(engine, TE_MODE_SMART));
+            assert!(te_engine_process_key(engine, ctrl(',')));
+            assert_eq!(read(te_engine_commit_text(engine)).as_deref(), Some("，"));
+            // Applying again keeps the mode
+            assert!(te_engine_apply_settings(engine));
+            assert_eq!(te_engine_mode(engine), TE_MODE_SMART);
+            te_engine_free(engine);
+            assert!(!te_engine_apply_settings(std::ptr::null_mut()));
+        }
+        *SETTINGS.lock().unwrap() = None;
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+    }
+
+    /// Never the user's own folder: the test points the settings and the user's words at a
+    /// folder of its own.
+    #[test]
+    fn engines_learn_into_the_shared_user_words() {
+        let _mode = exclusive_smart_mode();
+        let dir = std::env::temp_dir().join(format!("te-capi-user-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let settings_path = dir.join(settings::FILE_NAME);
+        *SETTINGS.lock().unwrap() = Some(SettingsFile::new(
+            Some(settings_path.clone()),
+            Platform::Linux,
+        ));
+        *USER.lock().unwrap() = Some(Arc::new(UserDictionary::open(&dir, true)));
+        // SAFETY: every engine is live until its te_engine_free.
+        unsafe {
+            let engine = te_engine_new();
+            type_keys(engine, "su3");
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("你"));
+            assert!(te_engine_process_key(engine, special(TE_KEY_DOWN)));
+            let chosen = read(te_engine_candidate(engine, 1)).expect("a second candidate");
+            assert!(te_engine_choose_candidate(engine, 1));
+            assert!(te_engine_process_key(engine, special(TE_KEY_ENTER)));
+            assert_eq!(read(te_engine_commit_text(engine)), Some(chosen.clone()));
+            te_engine_free(engine);
+
+            let other = te_engine_new();
+            type_keys(other, "su3");
+            assert_eq!(read(te_engine_preedit(other)), Some(chosen.clone()));
+            te_engine_reset(other);
+
+            // Custom words and the learning setting are read again on focus
+            std::fs::write(dir.join("user-phrases.txt"), "伊班\tㄧ ㄅㄢ\n").unwrap();
+            std::fs::write(&settings_path, "learning = off\n").unwrap();
+            assert!(te_settings_refresh());
+            assert!(te_engine_apply_settings(other));
+            type_keys(other, "u 10 ");
+            assert_eq!(read(te_engine_preedit(other)).as_deref(), Some("伊班"));
+            te_engine_reset(other);
+            type_keys(other, "su3");
+            assert!(te_engine_process_key(other, special(TE_KEY_DOWN)));
+            // The learned word comes first; the dictionary's first follows it
+            assert_eq!(read(te_engine_candidate(other, 1)).as_deref(), Some("你"));
+            assert!(te_engine_choose_candidate(other, 1));
+            assert!(te_engine_process_key(other, special(TE_KEY_ENTER)));
+            type_keys(other, "su3");
+            assert_eq!(read(te_engine_preedit(other)), Some(chosen));
+            te_engine_reset(other);
+
+            // A data pack fills in a reading the dictionary has no word for, until turned off
+            let pack = dir.join("plugins").join("doubles");
+            std::fs::create_dir_all(&pack).unwrap();
+            std::fs::write(
+                pack.join("plugin.ini"),
+                "id = doubles\nname = d\nversion = 1\nkind = data\nlicense = CC0-1.0\n\
+                 phrases = phrases.txt\n",
+            )
+            .unwrap();
+            std::fs::write(pack.join("phrases.txt"), "塔塔\tㄊㄚ ㄊㄚ\n").unwrap();
+            assert!(!te_settings_refresh());
+            type_keys(other, "w8 w8 ");
+            assert_eq!(read(te_engine_preedit(other)).as_deref(), Some("塔塔"));
+            te_engine_reset(other);
+            std::fs::write(
+                &settings_path,
+                "learning = off\ndisabled_plugins = doubles\n",
+            )
+            .unwrap();
+            assert!(te_settings_refresh());
+            type_keys(other, "w8 w8 ");
+            assert_ne!(read(te_engine_preedit(other)).as_deref(), Some("塔塔"));
+            te_engine_free(other);
+        }
+        let journals = std::fs::read_dir(dir.join("learned"))
+            .unwrap()
+            .filter(|e| {
+                let name = e.as_ref().unwrap().file_name();
+                name.to_string_lossy().starts_with("journal-")
+            })
+            .count();
+        assert_eq!(journals, 1);
+        *USER.lock().unwrap() = None;
+        *SETTINGS.lock().unwrap() = None;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn no_plugin() -> TePluginInfo {
+        TePluginInfo {
+            id: std::ptr::null(),
+            name: std::ptr::null(),
+            version: std::ptr::null(),
+            problem: std::ptr::null(),
+            kind: TE_PLUGIN_PROGRAM,
+            enabled: true,
+        }
+    }
+
+    #[test]
+    fn the_settings_editor_changes_and_saves_the_file() {
+        let _mode = exclusive_smart_mode();
+        let dir = std::env::temp_dir().join(format!("te-capi-editor-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let pack = dir.join("plugins").join("places");
+        std::fs::create_dir_all(&pack).unwrap();
+        std::fs::write(
+            pack.join("plugin.ini"),
+            "id = places\nname = 地名\nversion = 1.2\nkind = data\nlicense = CC0-1.0\n\
+             phrases = phrases.txt\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.join("plugins").join("broken")).unwrap();
+        let path = dir.join(settings::FILE_NAME);
+        std::fs::write(&path, "# mine\nshift_toggle = left # only left\nzoom = 2\n").unwrap();
+        *SETTINGS.lock().unwrap() = Some(SettingsFile::new(Some(path.clone()), Platform::MacOs));
+        // SAFETY: the editor is live until te_settings_editor_free; names are C strings.
+        unsafe {
+            let editor = te_settings_editor_new();
+            let get = |name: &CStr| read(te_settings_editor_get(editor, name.as_ptr()));
+            assert_eq!(get(c"shift_toggle").as_deref(), Some("left"));
+            assert_eq!(get(c"caps_lock").as_deref(), Some("lower"));
+            assert_eq!(get(c"zoom"), None);
+            assert!(te_settings_editor_set(
+                editor,
+                c"font_scale".as_ptr(),
+                c"150".as_ptr()
+            ));
+            assert!(!te_settings_editor_set(
+                editor,
+                c"font_scale".as_ptr(),
+                c"999".as_ptr()
+            ));
+            assert!(!te_settings_editor_set(
+                editor,
+                c"zoom".as_ptr(),
+                c"1".as_ptr()
+            ));
+            assert!(!te_settings_editor_set(
+                editor,
+                std::ptr::null(),
+                c"1".as_ptr()
+            ));
+            assert_eq!(get(c"font_scale").as_deref(), Some("150"));
+
+            assert_eq!(te_settings_editor_plugin_count(editor), 2);
+            let mut info = no_plugin();
+            assert!(te_settings_editor_plugin(editor, 0, &mut info));
+            assert_eq!(read(info.id).as_deref(), Some("broken"));
+            assert_eq!(read(info.name).as_deref(), Some(""));
+            assert!(read(info.problem).is_some_and(|p| p.contains("plugin.ini")));
+            assert!(!info.enabled);
+            assert!(te_settings_editor_plugin(editor, 1, &mut info));
+            assert_eq!(read(info.id).as_deref(), Some("places"));
+            assert_eq!(read(info.name).as_deref(), Some("地名"));
+            assert_eq!(read(info.version).as_deref(), Some("1.2"));
+            assert!(info.problem.is_null());
+            assert_eq!(info.kind, TE_PLUGIN_DATA);
+            assert!(info.enabled);
+            assert!(!te_settings_editor_plugin(editor, 2, &mut info));
+            assert_eq!(read(info.id).as_deref(), Some("places"));
+            assert!(te_settings_editor_set_plugin_enabled(
+                editor,
+                c"places".as_ptr(),
+                false
+            ));
+            assert!(!te_settings_editor_set_plugin_enabled(
+                editor,
+                c"a,b".as_ptr(),
+                false
+            ));
+            assert!(te_settings_editor_plugin(editor, 1, &mut info));
+            assert!(!info.enabled);
+
+            // Nothing is written before saving
+            te_settings_refresh();
+            assert_eq!(te_settings_font_scale(), 100);
+            assert!(te_settings_editor_save(editor));
+            te_settings_editor_free(editor);
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# mine\nshift_toggle = left # only left\nzoom = 2\n"));
+        assert!(text.contains("\nfont_scale = 150\n"));
+        assert!(text.contains("\ndisabled_plugins = places\n"));
+        assert!(te_settings_refresh());
+        assert_eq!(te_settings_font_scale(), 150);
+
+        // SAFETY: NULL is allowed everywhere.
+        unsafe {
+            let null = std::ptr::null_mut();
+            assert!(te_settings_editor_get(null, c"font_scale".as_ptr()).is_null());
+            assert!(!te_settings_editor_set(
+                null,
+                c"font_scale".as_ptr(),
+                c"150".as_ptr()
+            ));
+            assert!(!te_settings_editor_save(null));
+            assert_eq!(te_settings_editor_plugin_count(null), 0);
+            assert!(!te_settings_editor_plugin(null, 0, std::ptr::null_mut()));
+            assert!(!te_settings_editor_set_plugin_enabled(
+                null,
+                c"places".as_ptr(),
+                true
+            ));
+            te_settings_editor_free(null);
+        }
+        // Without a settings folder there is nothing to save to
+        *SETTINGS.lock().unwrap() = Some(SettingsFile::new(None, Platform::MacOs));
+        // SAFETY: the editor is live until te_settings_editor_free.
+        unsafe {
+            let editor = te_settings_editor_new();
+            assert_eq!(te_settings_editor_plugin_count(editor), 0);
+            assert!(!te_settings_editor_save(editor));
+            te_settings_editor_free(editor);
+        }
+        assert_eq!(te_user_words_forget(), -1);
+        *SETTINGS.lock().unwrap() = None;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn forgetting_drops_the_learned_words_at_once() {
+        let _mode = exclusive_smart_mode();
+        let dir = std::env::temp_dir().join(format!("te-capi-forget-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        *SETTINGS.lock().unwrap() = Some(SettingsFile::new(
+            Some(dir.join(settings::FILE_NAME)),
+            Platform::Linux,
+        ));
+        *USER.lock().unwrap() = Some(Arc::new(UserDictionary::open(&dir, true)));
+        // SAFETY: the engine is live until te_engine_free.
+        unsafe {
+            let engine = te_engine_new();
+            type_keys(engine, "su3");
+            let first = read(te_engine_preedit(engine)).expect("a conversion");
+            assert!(te_engine_process_key(engine, special(TE_KEY_DOWN)));
+            assert!(te_engine_choose_candidate(engine, 1));
+            assert!(te_engine_process_key(engine, special(TE_KEY_ENTER)));
+            type_keys(engine, "su3");
+            assert_ne!(read(te_engine_preedit(engine)), Some(first.clone()));
+            te_engine_reset(engine);
+
+            assert_eq!(te_user_words_forget(), 1);
+            type_keys(engine, "su3");
+            assert_eq!(read(te_engine_preedit(engine)), Some(first));
+            te_engine_free(engine);
+        }
+        assert_eq!(te_user_words_forget(), 0);
+        *USER.lock().unwrap() = None;
+        *SETTINGS.lock().unwrap() = None;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn app_scope_keeps_a_mode_per_app() {
+        let _mode = exclusive_smart_mode();
+        SCOPE.store(TE_MODE_SCOPE_APP, Ordering::Relaxed);
+        DEFAULT_MODE.store(TE_MODE_SMART, Ordering::Relaxed);
+        let engines = [
+            te_engine_new(),
+            te_engine_new(),
+            te_engine_new(),
+            te_engine_new(),
+        ];
+        let [editor, editor_too, browser, unnamed] = engines;
+        // SAFETY: the engines are live until te_engine_free below; the names are C strings.
+        unsafe {
+            assert!(te_engine_set_app(editor, c"editor".as_ptr()));
+            assert!(te_engine_set_app(editor_too, c"editor".as_ptr()));
+            assert!(te_engine_set_app(browser, c"browser".as_ptr()));
+            assert!(te_engine_set_app(unnamed, c"".as_ptr()));
+            te_engine_process_key(editor, shift(TE_KEY_SHIFT_LEFT, false));
+            te_engine_process_key(editor, shift(TE_KEY_SHIFT_LEFT, true));
+            assert_eq!(te_engine_mode(editor_too), TE_MODE_ENGLISH);
+            assert_eq!(te_engine_mode(browser), TE_MODE_SMART);
+            assert_eq!(te_engine_mode(unnamed), TE_MODE_SMART);
+            assert!(te_engine_process_key(browser, key('s')));
+            assert!(!te_engine_process_key(editor_too, key('s')));
+            // The process-wide mode is untouched
+            assert_eq!(MODE.load(Ordering::Relaxed), TE_MODE_SMART);
+            assert!(!te_engine_set_app(std::ptr::null_mut(), c"x".as_ptr()));
+            for engine in engines {
+                te_engine_free(engine);
+            }
+        }
+        SCOPE.store(TE_MODE_SCOPE_GLOBAL, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn settings_path_is_stable() {
+        assert_eq!(te_settings_path(), te_settings_path());
     }
 
     /// Also shows that engines come with the built-in dictionary attached.
