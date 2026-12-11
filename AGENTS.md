@@ -25,7 +25,7 @@ Rust 共用核心 + C ABI + 各平台原生薄殼前端；Windows 前端是 Rust
 | `frontends/macos/` | Swift + InputMethodKit（SwiftPM，`build.sh` 組成 `.app`） |
 | `frontends/ibus/` | IBus engine（C／GObject） |
 | `frontends/fcitx5/` | Fcitx5 addon（C++17） |
-| `frontends/windows/` | Windows TSF 輸入法（Rust + windows-rs 的行程內 DLL；`build.ps1`、`install.ps1`） |
+| `frontends/windows/` | Windows TSF 輸入法（Rust + windows-rs 的行程內 DLL；`build.ps1`、`install.ps1`）與設定程式 `te-settings.exe`（`settings/`，[ADR-0023](docs/adr/0023-user-settings.md)） |
 | `CMakeLists.txt` | Linux 前端建置入口（Corrosion 匯入 Rust） |
 | `docker/`、`compose.yaml` | Linux 開發容器（Ubuntu 24.04） |
 | `scripts/` | `linux-check.sh`（一鍵驗證）、`linux-deps.sh`（apt 依賴）、`linux-package.sh`（`.deb`）、`logtool.py`（Log 工具） |

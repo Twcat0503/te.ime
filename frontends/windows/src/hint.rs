@@ -688,7 +688,7 @@ fn same_thread(window: HWND) -> bool {
 pub struct Hint {
     window: Cell<HWND>,
     owner: Cell<HWND>,
-    points: i32,
+    points: Cell<i32>,
 }
 
 impl Hint {
@@ -697,8 +697,13 @@ impl Hint {
         Self {
             window: Cell::new(HWND::default()),
             owner: Cell::new(HWND::default()),
-            points,
+            points: Cell::new(points),
         }
+    }
+
+    /// Changes the font size of text shown from now on.
+    pub fn set_points(&self, points: i32) {
+        self.points.set(points);
     }
 
     fn live_window(&self) -> Option<HWND> {
@@ -745,7 +750,7 @@ impl Hint {
         }
         .ok()?;
         let empty = Box::new(Content {
-            points: self.points,
+            points: self.points.get(),
             body: Body::Line(Vec::new()),
         });
         // SAFETY: stores the content in our own window's user data; WM_NCDESTROY frees it.
@@ -764,7 +769,7 @@ impl Hint {
     /// Shows `text` next to `anchor`; with no anchor a visible popup keeps its place.
     pub fn show(&self, text: &str, anchor: Option<Anchor>, placement: Placement) {
         let content = Content {
-            points: self.points,
+            points: self.points.get(),
             body: Body::Line(units(text)),
         };
         self.present(content, text, anchor, placement);

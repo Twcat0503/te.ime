@@ -37,6 +37,7 @@ use windows::core::{
 use crate::com::{Apartment, guard, module};
 use crate::guids::CLSID_TEXT_SERVICE;
 use crate::icon;
+use crate::launch;
 use crate::logger::APP;
 
 const ID_SMART: u32 = 1;
@@ -81,6 +82,7 @@ impl Indicator {
 pub enum Command {
     Toggle,
     Set(Mode),
+    OpenSettings,
 }
 
 #[derive(Clone, Copy)]
@@ -95,7 +97,7 @@ enum Entry {
 }
 
 /// The one menu both paths show. A closed keyboard types English, so it checks 英文.
-fn entries(indicator: Indicator) -> [Entry; 4] {
+fn entries(indicator: Indicator, settings: bool) -> [Entry; 4] {
     [
         Entry::Item {
             id: ID_SMART,
@@ -112,9 +114,9 @@ fn entries(indicator: Indicator) -> [Entry; 4] {
         Entry::Separator,
         Entry::Item {
             id: ID_SETTINGS,
-            label: "設定（開發中）",
+            label: "設定…",
             checked: false,
-            enabled: false,
+            enabled: settings,
         },
     ]
 }
@@ -123,6 +125,7 @@ fn command_for(id: u32) -> Option<Command> {
     match id {
         ID_SMART => Some(Command::Set(Mode::Smart)),
         ID_ENGLISH => Some(Command::Set(Mode::English)),
+        ID_SETTINGS => Some(Command::OpenSettings),
         _ => None,
     }
 }
@@ -133,6 +136,8 @@ struct Inner {
     sinks: RefCell<Vec<(u32, ITfLangBarItemSink)>>,
     next_cookie: Cell<u32>,
     on_command: Box<dyn Fn(Command)>,
+    /// Whether the menu offers te-settings.exe; looked up once per button.
+    settings: bool,
 }
 
 #[implement(ITfLangBarItem, ITfLangBarItemButton, ITfSource, Agile = false)]
@@ -149,6 +154,7 @@ impl ModeButton {
                 sinks: RefCell::new(Vec::new()),
                 next_cookie: Cell::new(1),
                 on_command: Box::new(on_command),
+                settings: launch::settings_available(),
             }),
         }
     }
@@ -188,9 +194,12 @@ impl ModeButton {
         }
     }
 
+    /// A host may report a grayed item as chosen; it runs nothing.
     fn run(&self, id: u32) {
-        if let Some(command) = command_for(id) {
-            (self.inner.on_command)(command);
+        match command_for(id) {
+            Some(Command::OpenSettings) if !self.inner.settings => {}
+            Some(command) => (self.inner.on_command)(command),
+            None => {}
         }
     }
 
@@ -199,7 +208,7 @@ impl ModeButton {
             log::warn!(target: APP, "no window to own the menu");
             return;
         };
-        let menu = match build_menu(self.inner.indicator.get()) {
+        let menu = match build_menu(self.inner.indicator.get(), self.inner.settings) {
             Ok(menu) => menu,
             Err(error) => {
                 log::warn!(target: APP, "building the menu failed: {error}");
@@ -246,10 +255,10 @@ impl Drop for PopupMenu {
     }
 }
 
-fn build_menu(indicator: Indicator) -> Result<PopupMenu> {
+fn build_menu(indicator: Indicator, settings: bool) -> Result<PopupMenu> {
     // SAFETY: the menu is owned by the returned guard from here on.
     let menu = PopupMenu(unsafe { CreatePopupMenu() }?);
-    for entry in entries(indicator) {
+    for entry in entries(indicator, settings) {
         let (flags, id, label) = match entry {
             Entry::Separator => (MF_SEPARATOR, 0, HSTRING::new()),
             Entry::Item {
@@ -444,7 +453,7 @@ impl ITfLangBarItemButton_Impl for ModeButton_Impl {
         guard(|| {
             let menu = menu.ok()?;
             log::debug!(target: APP, "button menu requested by the host");
-            for entry in entries(self.inner.indicator.get()) {
+            for entry in entries(self.inner.indicator.get(), self.inner.settings) {
                 let (id, flags, label) = match entry {
                     Entry::Separator => (0, TF_LBMENUF_SEPARATOR, ""),
                     Entry::Item {
@@ -656,13 +665,19 @@ mod tests {
             // SAFETY: live objects.
             unsafe { item.InitMenu(&interface) }.unwrap();
             let items = menu.0.lock().unwrap().clone();
+            // Offered only where te-settings.exe sits above the DLL's folder.
+            let settings = if button.inner.settings {
+                0
+            } else {
+                TF_LBMENUF_GRAYED
+            };
             assert_eq!(
                 items,
                 [
                     (ID_SMART, smart, "智慧注音".to_string()),
                     (ID_ENGLISH, english, "英文".to_string()),
                     (0, TF_LBMENUF_SEPARATOR, String::new()),
-                    (ID_SETTINGS, TF_LBMENUF_GRAYED, "設定（開發中）".to_string()),
+                    (ID_SETTINGS, settings, "設定…".to_string()),
                 ],
                 "{indicator:?}"
             );
@@ -681,10 +696,12 @@ mod tests {
             // SAFETY: live object.
             unsafe { item.OnMenuSelect(id) }.unwrap();
         }
-        assert_eq!(
-            *seen.lock().unwrap(),
-            ["Set(English)".to_string(), "Set(Smart)".to_string()]
-        );
+        let expected: &[&str] = if button.inner.settings {
+            &["Set(English)", "OpenSettings", "Set(Smart)"]
+        } else {
+            &["Set(English)", "Set(Smart)"]
+        };
+        assert_eq!(*seen.lock().unwrap(), expected);
     }
 
     #[test]

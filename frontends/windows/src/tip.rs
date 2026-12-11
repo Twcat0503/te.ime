@@ -19,7 +19,10 @@
 //! The mode lives in a global compartment: a Shift tap or a click on the mode button writes
 //! it, and every text service (one per thread, in every application) follows its change
 //! event. Focus changes re-read it and make the taskbar fetch the button again, so a
-//! button that went missing while another thread had the focus comes back.
+//! button that went missing while another thread had the focus comes back. With
+//! `mode_scope = app` the mode lives in the process instead, and the services of its other
+//! threads take it on their next focus. Focus changes also read the settings file again if
+//! it changed (docs/adr/0023-user-settings.md).
 //!
 //! Applications such as Notepad end an open composition themselves when a shortcut arrives and
 //! drop the key, so the engine commits the composition before a shortcut goes through and
@@ -30,9 +33,10 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
+use std::sync::atomic::{AtomicI32, Ordering};
 
-use te_core::{CandidatePage, Engine, Key, KeyEvent, Mode};
-use windows::Win32::Foundation::{LPARAM, WPARAM};
+use te_core::{CandidatePage, Engine, Key, KeyEvent, Mode, ModeScope};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
@@ -42,15 +46,15 @@ use windows::Win32::UI::TextServices::{
     GUID_COMPARTMENT_KEYBOARD_OPENCLOSE, IEnumTfDisplayAttributeInfo, ITfCompartment,
     ITfCompartmentEventSink, ITfCompartmentEventSink_Impl, ITfComposition, ITfCompositionSink,
     ITfCompositionSink_Impl, ITfContext, ITfDisplayAttributeInfo, ITfDisplayAttributeProvider,
-    ITfDisplayAttributeProvider_Impl, ITfDocumentMgr, ITfEditRecord, ITfKeyEventSink,
-    ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfLangBarItem, ITfLangBarItemMgr, ITfSource,
-    ITfTextEditSink, ITfTextEditSink_Impl, ITfTextInputProcessor_Impl, ITfTextInputProcessorEx,
-    ITfTextInputProcessorEx_Impl, ITfThreadMgr, ITfThreadMgrEventSink, ITfThreadMgrEventSink_Impl,
-    TF_ES_ASYNCDONTCARE, TF_ES_READ, TF_ES_READWRITE, TF_ES_SYNC, TF_INVALID_COOKIE,
-    TF_SD_READONLY,
+    ITfDisplayAttributeProvider_Impl, ITfDocumentMgr, ITfEditRecord, ITfFnConfigure,
+    ITfFnConfigure_Impl, ITfFunction_Impl, ITfKeyEventSink, ITfKeyEventSink_Impl, ITfKeystrokeMgr,
+    ITfLangBarItem, ITfLangBarItemMgr, ITfSource, ITfTextEditSink, ITfTextEditSink_Impl,
+    ITfTextInputProcessor_Impl, ITfTextInputProcessorEx, ITfTextInputProcessorEx_Impl,
+    ITfThreadMgr, ITfThreadMgrEventSink, ITfThreadMgrEventSink_Impl, TF_ES_ASYNCDONTCARE,
+    TF_ES_READ, TF_ES_READWRITE, TF_ES_SYNC, TF_INVALID_COOKIE, TF_SD_READONLY,
 };
 use windows::core::{
-    BOOL, ComObject, GUID, IUnknown, IUnknownImpl, Interface, Ref, Result, implement,
+    BOOL, BSTR, ComObject, GUID, IUnknown, IUnknownImpl, Interface, Ref, Result, implement,
 };
 
 use crate::com::{Apartment, guard};
@@ -61,12 +65,17 @@ use crate::guids::GUID_MODE_COMPARTMENT;
 use crate::hint::{Anchor, CandidateView, Chooser, Hint, Placement};
 use crate::keymap::{self, KeyState};
 use crate::langbar::{Command, Indicator, ModeButton};
+use crate::launch;
 use crate::logger::{self, APP};
+use crate::settings;
 
 const READING_POINTS: i32 = 12;
 const CANDIDATE_POINTS: i32 = 14;
 const NOTICE_POINTS: i32 = 16;
 const NOTICE_MS: u32 = 1200;
+
+/// With `mode_scope = app`: the mode of this process, -1 until a text service starts it.
+static PROCESS_MODE: AtomicI32 = AtomicI32::new(-1);
 
 struct State {
     engine: Engine,
@@ -87,6 +96,10 @@ struct State {
     active: bool,
     /// The thread had no document focus when this service started; see `reopen_after_start`.
     reopen_on_focus: bool,
+    /// The settings the frontend applies itself; the engine keeps the rest.
+    mode_scope: ModeScope,
+    default_mode: Mode,
+    font_scale: u32,
 }
 
 impl Default for State {
@@ -94,6 +107,7 @@ impl Default for State {
         let mut engine = Engine::new();
         engine.set_dictionary(te_data::dictionary());
         engine.set_word_list(te_data::word_list());
+        engine.set_user_dictionary(Some(settings::user_dictionary()));
         engine.set_commit_on_shortcut(true);
         Self {
             engine,
@@ -111,6 +125,9 @@ impl Default for State {
             edit_cookie: TF_INVALID_COOKIE,
             active: false,
             reopen_on_focus: false,
+            mode_scope: ModeScope::Global,
+            default_mode: Mode::Smart,
+            font_scale: 100,
         }
     }
 }
@@ -143,6 +160,7 @@ enum Gate {
     ITfTextEditSink,
     ITfCompartmentEventSink,
     ITfDisplayAttributeProvider,
+    ITfFnConfigure,
     Agile = false
 )]
 pub(crate) struct TextService {
@@ -227,6 +245,27 @@ fn mode_indicator(mode: Mode) -> Indicator {
     match mode {
         Mode::Smart => Indicator::Smart,
         Mode::English => Indicator::English,
+    }
+}
+
+/// `points` at `scale` percent, rounded.
+fn scaled(points: i32, scale: u32) -> i32 {
+    let scale = i32::try_from(scale).unwrap_or(100);
+    (points * scale + 50) / 100
+}
+
+/// Saves `mode` where the settings keep it. The compartment notifies every text service;
+/// the process's own mode is read by the others when they get focus.
+fn store_mode(scope: ModeScope, shared: Option<&ITfCompartment>, client_id: u32, mode: Mode) {
+    match scope {
+        ModeScope::Global => {
+            if let Some(shared) = shared
+                && let Err(error) = compartment::write(shared, client_id, mode_value(mode))
+            {
+                log::warn!(target: APP, "mode compartment write failed: {error}");
+            }
+        }
+        ModeScope::App => PROCESS_MODE.store(mode_value(mode), Ordering::Relaxed),
     }
 }
 
@@ -331,13 +370,18 @@ fn run_command(state: &Weak<RefCell<State>>, command: Command) {
     let Some(state) = state.upgrade() else {
         return;
     };
-    let (shared, open, client_id, mode) = {
+    if let Command::OpenSettings = command {
+        launch::open_settings();
+        return;
+    }
+    let (shared, open, client_id, mode, scope) = {
         let state = state.borrow();
         (
             state.mode_compartment.clone(),
             state.open_compartment.clone(),
             state.client_id,
             state.engine.mode(),
+            state.mode_scope,
         )
     };
     let closed = open.as_ref().and_then(compartment::read) == Some(0);
@@ -345,6 +389,7 @@ fn run_command(state: &Weak<RefCell<State>>, command: Command) {
         Command::Toggle if closed => Mode::Smart,
         Command::Toggle => other_mode(mode),
         Command::Set(mode) => mode,
+        Command::OpenSettings => return,
     };
     log::debug!(target: APP, "command {command:?} closed={closed} mode={mode:?} -> {target:?}");
     // The engine first, so the notifications the writes below trigger already show `target`.
@@ -357,11 +402,7 @@ fn run_command(state: &Weak<RefCell<State>>, command: Command) {
         log::warn!(target: APP, "opening the keyboard failed: {error}");
         still_closed = true;
     }
-    if let Some(shared) = &shared
-        && let Err(error) = compartment::write(shared, client_id, mode_value(target))
-    {
-        log::warn!(target: APP, "mode compartment write failed: {error}");
-    }
+    store_mode(scope, shared.as_ref(), client_id, target);
     let button = state.borrow().button.clone();
     if let Some(button) = button {
         button.set_indicator(if still_closed {
@@ -427,19 +468,68 @@ impl TextService_Impl {
     }
 
     fn publish_mode(&self) {
-        let (shared, client_id, mode) = {
+        let (scope, shared, client_id, mode) = {
             let state = self.state.borrow();
             (
+                state.mode_scope,
                 state.mode_compartment.clone(),
                 state.client_id,
                 state.engine.mode(),
             )
         };
-        if let Some(shared) = shared
-            && let Err(error) = compartment::write(&shared, client_id, mode_value(mode))
-        {
-            log::warn!(target: APP, "mode compartment write failed: {error}");
+        store_mode(scope, shared.as_ref(), client_id, mode);
+    }
+
+    /// The mode the settings keep for this service: the shared compartment's, or this
+    /// process's with `mode_scope = app`; `None` while nothing has stored one yet.
+    fn stored_mode(&self) -> Option<Mode> {
+        let (scope, shared) = {
+            let state = self.state.borrow();
+            (state.mode_scope, state.mode_compartment.clone())
+        };
+        match scope {
+            ModeScope::Global => shared
+                .as_ref()
+                .and_then(compartment::read)
+                .and_then(mode_from),
+            ModeScope::App => mode_from(PROCESS_MODE.load(Ordering::Relaxed)),
         }
+    }
+
+    /// Takes the stored mode, or starts at `default_mode` and stores it when there is none:
+    /// in the first text service of the session, or of the process with `mode_scope = app`.
+    fn follow_stored_mode(&self) {
+        let Some(mode) = self.stored_mode() else {
+            let mode = self.state.borrow().default_mode;
+            log::debug!(target: APP, "mode starts at the default {mode:?}");
+            self.state.borrow_mut().engine.set_mode(mode);
+            self.publish_mode();
+            return;
+        };
+        let mut state = self.state.borrow_mut();
+        if state.engine.mode() != mode {
+            log::debug!(target: APP, "mode followed -> {mode:?}");
+            state.engine.set_mode(mode);
+        }
+    }
+
+    /// Reads the settings file again if it changed and applies it, so a saved change shows
+    /// in the next window the user types in.
+    fn apply_settings(&self) {
+        let settings = settings::current();
+        {
+            let mut state = self.state.borrow_mut();
+            state.engine.apply_settings(&settings);
+            state.mode_scope = settings.mode_scope;
+            state.default_mode = settings.default_mode;
+            state.font_scale = settings.font_scale;
+        }
+        self.ui
+            .composition
+            .set_points(scaled(READING_POINTS, settings.font_scale));
+        self.ui
+            .notice
+            .set_points(scaled(NOTICE_POINTS, settings.font_scale));
     }
 
     /// The caret position in `context`. Synchronous sessions are granted while a key is
@@ -538,28 +628,15 @@ impl TextService_Impl {
         }
     }
 
-    /// Focus came back to this thread. Another thread may have changed the mode meanwhile,
-    /// and the taskbar may have lost the button, so it is asked for the icon again, or the
-    /// button is added again if adding it failed earlier.
+    /// Focus came back to this thread. The settings file or another thread may have changed
+    /// the mode meanwhile, and the taskbar may have lost the button, so it is asked for the
+    /// icon again, or the button is added again if adding it failed earlier.
     fn sync_on_focus(&self) {
-        let (active, shared) = {
-            let state = self.state.borrow();
-            (state.active, state.mode_compartment.clone())
-        };
-        if !active {
+        if !self.state.borrow().active {
             return;
         }
-        if let Some(mode) = shared
-            .as_ref()
-            .and_then(compartment::read)
-            .and_then(mode_from)
-        {
-            let mut state = self.state.borrow_mut();
-            if state.engine.mode() != mode {
-                log::debug!(target: APP, "mode followed on focus -> {mode:?}");
-                state.engine.set_mode(mode);
-            }
-        }
+        self.apply_settings();
+        self.follow_stored_mode();
         let (button, thread_mgr) = {
             let state = self.state.borrow();
             (state.button.clone(), state.thread_mgr.clone())
@@ -578,7 +655,7 @@ impl TextService_Impl {
     /// (AGENTS.md). The engine has already given up the commit text, so when the application
     /// refuses a synchronous session the update is queued instead of dropped.
     fn render(&self, context: &ITfContext) -> Result<()> {
-        let (update, reading, candidates, client_id) = {
+        let (update, reading, candidates, client_id, font_scale) = {
             let state = self.state.borrow();
             let preedit = state.engine.preedit();
             let update = Update {
@@ -596,6 +673,7 @@ impl TextService_Impl {
                 state.engine.reading(),
                 state.engine.candidates().map(candidate_view),
                 state.client_id,
+                state.font_scale,
             )
         };
         let anchor = Rc::new(Cell::new(None));
@@ -616,7 +694,7 @@ impl TextService_Impl {
         match &candidates {
             Some(view) => self.ui.composition.show_candidates(
                 view,
-                CANDIDATE_POINTS,
+                scaled(CANDIDATE_POINTS, font_scale),
                 anchor.get(),
                 Placement::Below,
                 self.chooser(),
@@ -849,14 +927,12 @@ impl TextService_Impl {
             let cookie = shared
                 .cast::<ITfSource>()?
                 .AdviseSink(&ITfCompartmentEventSink::IID, &compartment_sink)?;
-            let mode = compartment::read(&shared).and_then(mode_from);
             let mut state = self.state.borrow_mut();
             state.mode_cookie = cookie;
-            if let Some(mode) = mode {
-                state.engine.set_mode(mode);
-            }
             state.mode_compartment = Some(shared);
         }
+        self.apply_settings();
+        self.follow_stored_mode();
         self.open_keyboard(thread_mgr, client_id, &compartment_sink);
         // SAFETY: a live thread manager; no document focus comes back as an error.
         let focus = unsafe { thread_mgr.GetFocus() }.ok();
@@ -1144,10 +1220,15 @@ impl ITfCompartmentEventSink_Impl for TextService_Impl {
             // SAFETY: checked non-null; TSF passes a valid GUID.
             let guid = unsafe { *guid };
             if guid == GUID_MODE_COMPARTMENT {
-                let shared = self.state.borrow().mode_compartment.clone();
+                let (shared, scope) = {
+                    let state = self.state.borrow();
+                    (state.mode_compartment.clone(), state.mode_scope)
+                };
                 let value = shared.as_ref().and_then(compartment::read);
                 log::debug!(target: APP, "mode compartment changed value={value:?}");
-                if let Some(mode) = value.and_then(mode_from) {
+                if scope == ModeScope::Global
+                    && let Some(mode) = value.and_then(mode_from)
+                {
                     self.state.borrow_mut().engine.set_mode(mode);
                 }
                 self.refresh_button();
@@ -1172,6 +1253,20 @@ impl ITfDisplayAttributeProvider_Impl for TextService_Impl {
 
     fn GetDisplayAttributeInfo(&self, guid: *const GUID) -> Result<ITfDisplayAttributeInfo> {
         guard(|| display::info(guid))
+    }
+}
+
+impl ITfFunction_Impl for TextService_Impl {
+    fn GetDisplayName(&self) -> Result<BSTR> {
+        launch::configure_name()
+    }
+}
+
+/// The Options button of the Windows Settings app may create the service and then ask it for
+/// this interface instead of asking the class factory for it directly.
+impl ITfFnConfigure_Impl for TextService_Impl {
+    fn Show(&self, _parent: HWND, _language: u16, _profile: *const GUID) -> Result<()> {
+        launch::configure_show()
     }
 }
 

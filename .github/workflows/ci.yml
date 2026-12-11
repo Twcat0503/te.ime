@@ -112,7 +112,7 @@ jobs:
       - run: swift test --package-path frontends/macos -Xlinker -L"$GITHUB_WORKSPACE/target/release"
 
   windows-frontend:
-    name: windows / TSF DLL
+    name: windows / TSF DLL and settings
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v5
@@ -124,8 +124,11 @@ jobs:
           $tip = 'HKLM:\SOFTWARE\Microsoft\CTF\TIP\{972603EF-AB30-49CD-A4C8-989217204B0D}\LanguageProfile\0x00000404\{D908FED2-36AA-4663-A498-150E3F99C3F4}'
           ./frontends/windows/install.ps1
           if (-not (Test-Path $tip)) { throw 'TSF profile was not registered' }
-          foreach ($file in 'LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt', 'data/scowl/Copyright') {
+          $shortcut = Join-Path $env:ProgramData ('Microsoft/Windows/Start Menu/Programs/te.ime ' + [char]0x8A2D + [char]0x5B9A + '.lnk')
+          foreach ($file in 'te-settings.exe', 'LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt', 'data/scowl/Copyright') {
             if (-not (Test-Path (Join-Path $env:ProgramFiles "te.ime/$file"))) { throw "$file was not installed" }
           }
+          if (-not (Test-Path $shortcut)) { throw 'Start menu shortcut was not created' }
           ./frontends/windows/install.ps1 -Uninstall
           if (Test-Path $tip) { throw 'TSF profile was not removed' }
+          if (Test-Path $shortcut) { throw 'Start menu shortcut was not removed' }

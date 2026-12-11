@@ -1,5 +1,5 @@
 # Packs what build.ps1 put in dist/windows/ into dist/te.ime-<version>-windows.zip: both DLLs,
-# the license files, install.ps1, install.cmd / uninstall.cmd and a README
+# te-settings.exe, the license files, install.ps1, install.cmd / uninstall.cmd and a README
 # (docs/adr/0016-beta-release-packaging.md).
 # Usage: frontends/windows/package.ps1 (after build.ps1)
 # Works in Windows PowerShell 5.1 and PowerShell 7. Keep this file ASCII: 5.1 reads
@@ -18,8 +18,8 @@ $zip = Join-Path $root "dist\$name.zip"
 if (Test-Path (Join-Path $root 'dist\package')) {
     Remove-Item -Recurse -Force (Join-Path $root 'dist\package')
 }
-foreach ($file in @('x64\teime.dll', 'x86\teime.dll', 'LICENSE', 'NOTICE', 'data\mcbopomofo\LICENSE.txt',
-        'data\scowl\Copyright')) {
+foreach ($file in @('x64\teime.dll', 'x86\teime.dll', 'te-settings.exe', 'LICENSE', 'NOTICE',
+        'data\mcbopomofo\LICENSE.txt', 'data\scowl\Copyright')) {
     $from = Join-Path $root "dist\windows\$file"
     if (-not (Test-Path $from)) {
         throw "Missing $from; run frontends/windows/build.ps1 first."

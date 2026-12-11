@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["core/te-core", "core/te-capi", "core/te-data", "core/te-dict", "frontends/windows"]
+members = ["core/te-core", "core/te-capi", "core/te-data", "core/te-dict", "frontends/windows", "frontends/windows/settings"]
 
 [workspace.package]
 version = "0.1.0-beta.2"

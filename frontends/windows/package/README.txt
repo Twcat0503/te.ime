@@ -14,10 +14,17 @@ https://github.com/Twcat0503/te.ime/releases
    清單裡沒有 te.ime 時：設定 → 時間與語言 → 語言與地區 → 中文（台灣）
    → 語言選項 → 新增鍵盤 → te.ime。
 
-解除安裝
-按兩下 uninstall.cmd，在「使用者帳戶控制」按「是」。
+設定
+在工作列的「中／英」按鈕上按右鍵 →「設定…」，或從開始功能表開「te.ime 設定」。
+可以調整單按哪個 Shift 切換、Caps Lock、每個程式各自記住中英模式、標點與字級。
+按「確定」後切換到其他視窗再切回來就會生效。設定存在 %APPDATA%\te.ime\settings.ini，
+也可以用記事本直接編輯（說明：https://github.com/Twcat0503/te.ime/blob/main/docs/settings.md）。
 
-安裝位置：Program Files\te.ime（x64 與 x86 兩個 DLL，64 位元與 32 位元的應用程式都能用）
+解除安裝
+按兩下 uninstall.cmd，在「使用者帳戶控制」按「是」。設定檔會留著，不需要時可以自己刪除。
+
+安裝位置：Program Files\te.ime（x64 與 x86 兩個 DLL，64 位元與 32 位元的應用程式都能用；
+te-settings.exe 是設定視窗）
 回報問題：https://github.com/Twcat0503/te.ime/issues
 授權：Apache-2.0（LICENSE）。內建詞庫由小麥注音的資料轉成（MIT，見 NOTICE 與
 data/mcbopomofo/LICENSE.txt），英文詞表取自 SCOWLv2（見 NOTICE 與

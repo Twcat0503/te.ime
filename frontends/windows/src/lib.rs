@@ -11,6 +11,8 @@
 mod keymap;
 
 #[cfg(windows)]
+mod acl;
+#[cfg(windows)]
 mod com;
 #[cfg(windows)]
 mod compartment;
@@ -27,9 +29,13 @@ mod icon;
 #[cfg(windows)]
 mod langbar;
 #[cfg(windows)]
+mod launch;
+#[cfg(windows)]
 mod logger;
 #[cfg(windows)]
 mod register;
+#[cfg(windows)]
+mod settings;
 #[cfg(windows)]
 mod tip;
 #[cfg(windows)]

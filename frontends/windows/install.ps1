@@ -1,4 +1,6 @@
-# Installs the DLLs built by build.ps1 under Program Files and registers them, or removes them.
+# Installs the DLLs and te-settings.exe built by build.ps1 under Program Files, registers the
+# DLLs and adds a Start menu shortcut to the settings window, or removes all of it. The user's
+# settings file (%APPDATA%\te.ime\settings.ini) is left in place.
 # Usage (elevated PowerShell): frontends/windows/install.ps1 [-Uninstall]
 # The release zip (package.ps1) carries this script beside the DLLs; install.cmd elevates it.
 # Program Files is readable by app containers, which Store apps, Start and search need.
@@ -23,9 +25,38 @@ if (Test-Path (Join-Path $PSScriptRoot 'x64\teime.dll')) {
     $missingHint = 'run frontends/windows/build.ps1 first'
 }
 $installDir = Join-Path $env:ProgramFiles 'te.ime'
+# "te.ime <settings>" in Traditional Chinese, spelled with character codes to keep this file ASCII.
+$shortcut = Join-Path $env:ProgramData ("Microsoft\Windows\Start Menu\Programs\te.ime " +
+    [char]0x8A2D + [char]0x5B9A + '.lnk')
 $regsvr32 = [ordered]@{
     'x64' = Join-Path $env:SystemRoot 'System32\regsvr32.exe'
     'x86' = Join-Path $env:SystemRoot 'SysWOW64\regsvr32.exe'
+}
+
+# Copied beside the installed file first, so a failed copy leaves the old one in place.
+# Applications that loaded an old DLL, or a settings window still open, keep the old file
+# open; an open file can still be renamed, and the .old files are removed below once free.
+function Install-File([string]$built, [string]$target) {
+    if (-not (Test-Path $built)) {
+        throw "Missing $built; $missingHint."
+    }
+    New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+    $incoming = "$target.new"
+    Copy-Item $built $incoming -Force
+    # Files extracted from a downloaded zip carry the mark of the web; installed copies should not.
+    Unblock-File $incoming
+    if (Test-Path $target) {
+        $stale = "$target.$(Get-Date -Format 'yyyyMMddHHmmss').old"
+        Move-Item $target $stale
+        try {
+            Move-Item $incoming $target
+        } catch {
+            Move-Item $stale $target
+            throw
+        }
+    } else {
+        Move-Item $incoming $target
+    }
 }
 
 function Invoke-Regsvr32([string]$exe, [string[]]$arguments) {
@@ -143,31 +174,27 @@ foreach ($arch in $regsvr32.Keys) {
         }
         continue
     }
-    $built = Join-Path $source "$arch\teime.dll"
-    if (-not (Test-Path $built)) {
-        throw "Missing $built; $missingHint."
-    }
-    New-Item -ItemType Directory -Force (Split-Path $dll) | Out-Null
-    # Copied beside the registered file first, so a failed copy leaves the old DLL in place.
-    $incoming = "$dll.new"
-    Copy-Item $built $incoming -Force
-    # Files extracted from a downloaded zip carry the mark of the web; installed copies should not.
-    Unblock-File $incoming
-    if (Test-Path $dll) {
-        # Applications that loaded the old DLL keep it open; a loaded DLL can still be renamed.
-        $stale = "$dll.$(Get-Date -Format 'yyyyMMddHHmmss').old"
-        Move-Item $dll $stale
-        try {
-            Move-Item $incoming $dll
-        } catch {
-            Move-Item $stale $dll
-            throw
-        }
-    } else {
-        Move-Item $incoming $dll
-    }
+    Install-File (Join-Path $source "$arch\teime.dll") $dll
     Invoke-Regsvr32 $regsvr32[$arch] @('/s', "`"$dll`"")
     Write-Host "==> registered $dll"
+}
+
+# The DLLs open the settings window from the folder above theirs, from the taskbar's mode menu.
+$settingsExe = Join-Path $installDir 'te-settings.exe'
+if ($Uninstall) {
+    if (Test-Path $shortcut) {
+        Remove-Item $shortcut -Force
+        Write-Host "==> removed the Start menu shortcut"
+    }
+} else {
+    Install-File (Join-Path $source 'te-settings.exe') $settingsExe
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut($shortcut)
+    $link.TargetPath = $settingsExe
+    $link.WorkingDirectory = $installDir
+    $link.Description = 'te.ime settings'
+    $link.Save()
+    Write-Host "==> installed $settingsExe and its Start menu shortcut"
 }
 
 if (-not $Uninstall) {

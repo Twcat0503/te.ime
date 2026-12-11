@@ -67,7 +67,7 @@ Windows 前端是 TSF 輸入法（`frontends/windows/`，[ADR-0008](docs/adr/000
 winget install --id Microsoft.VisualStudio.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 rustup set default-host x86_64-pc-windows-msvc   # 已用 GNU host 安裝過 rustup 時
 rustup toolchain install                          # 依 rust-toolchain.toml
-frontends/windows/build.ps1                       # x64 與 x86 的 teime.dll → dist/windows/<arch>/
+frontends/windows/build.ps1                       # x64 與 x86 的 teime.dll → dist/windows/<arch>/，te-settings.exe → dist/windows/
 frontends/windows/install.ps1                     # 系統管理員權限：複製到 Program Files、以 regsvr32 註冊、加入鍵盤清單
 frontends/windows/install.ps1 -Uninstall          # 移除（含鍵盤清單）
 ```
@@ -76,6 +76,7 @@ frontends/windows/install.ps1 -Uninstall          # 移除（含鍵盤清單）
 - `install.ps1` 以 `InstallLayoutOrTip` 把 te.ime 加入**執行腳本的帳號**的鍵盤清單（以另一個系統管理員帳號提升權限時，加到的是那個帳號）；用 Win+Space 切換。沒有加入時，到「設定 → 時間與語言 → 語言與地區 → 中文（台灣）→ 語言選項 → 新增鍵盤」手動加入。實機檢查清單見 [ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)。
 - 重新安裝時，已載入舊 DLL 的 app 會繼續用舊版，要重開那個 app 才會載入新版。`install.ps1` 結束時會列出仍載入舊 DLL 的 app（盡力而為：受保護的行程無法檢查），重開那些 app，或登出再登入。
 - `build.rs` 在建置時把 profile 圖示畫成資源並內嵌進 `teime.dll`（`frontends/windows/build/icon.rs`），不需要 `rc.exe`、也沒有圖示的二進位檔放在 repo；非 MSVC 目標會略過。
+- 設定程式 `te-settings.exe`（`frontends/windows/settings/`）由 `install.ps1` 裝到 `Program Files\te.ime` 並建立開始功能表捷徑；工作列輸入指示器的「設定…」只在 DLL 上一層資料夾有 `te-settings.exe` 時可用。設定檔在 `%APPDATA%\te.ime\settings.ini`，選項見 [設定說明](docs/settings.md)。測試時可以把 `APPDATA` 指到暫存資料夾再執行 `cargo run -p te-windows-settings`，不動到自己的設定。從 MSIX 封裝的終端機執行時，寫入會被重導到封裝的私有位置（[ADR-0023](docs/adr/0023-user-settings.md)）。
 - Windows 前端的 runtime log 寫到 `OutputDebugString`，用 DebugView 或偵錯器查看，等級設定見 [logging.md](docs/architecture/logging.md)。
 - `build.ps1`、`install.ps1` 要能在 Windows PowerShell 5.1 執行，內容只用 ASCII（5.1 會用系統字碼頁讀沒有 BOM 的檔案）。
 - Windows PowerShell 5.1 沒有 `&&`，指令要分開執行；傳給 `sh -c` 的參數用單引號包住，裡面不要再用雙引號（會被吃掉）。

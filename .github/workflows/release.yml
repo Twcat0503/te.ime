@@ -58,7 +58,7 @@ jobs:
           }
           & (Join-Path $package 'install.ps1')
           if (-not (Test-Path $tip)) { throw 'TSF profile was not registered' }
-          foreach ($file in 'x64/teime.dll', 'x86/teime.dll', 'LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt', 'data/scowl/Copyright') {
+          foreach ($file in 'x64/teime.dll', 'x86/teime.dll', 'te-settings.exe', 'LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt', 'data/scowl/Copyright') {
             if (-not (Test-Path (Join-Path $env:ProgramFiles "te.ime/$file"))) { throw "$file was not installed" }
           }
           & (Join-Path $package 'install.ps1') -Uninstall

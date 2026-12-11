@@ -8,9 +8,11 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::System::Com::{IClassFactory, IClassFactory_Impl};
 use windows::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
+use windows::Win32::UI::TextServices::{ITfFnConfigure, ITfFunction};
 use windows::core::{BOOL, GUID, HRESULT, IUnknown, Interface, Ref, Result, implement};
 
 use crate::guids::CLSID_TEXT_SERVICE;
+use crate::launch::Configure;
 use crate::logger::APP;
 use crate::tip::TextService;
 
@@ -73,7 +75,16 @@ impl IClassFactory_Impl for ClassFactory_Impl {
             if outer.is_some() {
                 return Err(CLASS_E_NOAGGREGATION.into());
             }
-            let service: IUnknown = TextService::new().into();
+            if iid.is_null() {
+                return Err(E_POINTER.into());
+            }
+            // SAFETY: checked non-null; COM callers pass a readable interface ID.
+            let wanted = unsafe { *iid };
+            let service: IUnknown = if wanted == ITfFnConfigure::IID || wanted == ITfFunction::IID {
+                Configure::new().into()
+            } else {
+                TextService::new().into()
+            };
             // SAFETY: `iid` and `object` come from the caller under the COM contract.
             unsafe { service.query(iid, object).ok() }
         })
