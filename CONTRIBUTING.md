@@ -11,7 +11,8 @@
 | Git | 版本控制 | 一定 |
 | Docker（含 Compose v2） | Linux 開發容器：完整驗證、header 產生、IBus／Fcitx5 建置 | 改 Rust 或 Linux 前端時 |
 | [rustup](https://rustup.rs/) | 核心開發；版本由 `rust-toolchain.toml` 自動安裝 | 想在容器外跑 `cargo`、或要編輯器即時檢查時 |
-| [uv](https://docs.astral.sh/uv/)（或 Python ≥ 3.11） | `scripts/logtool.py`（只用標準函式庫） | 改文件或紀錄時 |
+| [uv](https://docs.astral.sh/uv/)（或 Python ≥ 3.11） | `scripts/logtool.py`（只用標準函式庫）；以 `uvx` 執行 `reuse lint` | 改文件或紀錄時；加入檔案或授權時 |
+| [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) 0.22.3 | 依賴的授權、重複版本、來源與安全公告（`cargo install cargo-deny --locked --version 0.22.3`） | 改 Rust 依賴時（CI 一定會跑） |
 | Xcode Command Line Tools | macOS 前端（Swift、InputMethodKit） | 改 macOS 前端時，只能在 Mac 上 |
 | Visual Studio Build Tools（C++ 建置工具，含 Windows SDK） | Windows 前端（MSVC 連結器）；Windows 上跑 `cargo` 也需要 | 在 Windows 上開發時 |
 
@@ -107,6 +108,13 @@ cargo bench -p te-data      # release：準確度、轉錯的句子、每鍵 P50
 cargo run --release -p te-dict -- eval target/mcbopomofo.dict core/te-data/eval/sentences.tsv
 ```
 
+授權檢查（[ADR-0022](docs/adr/0022-license-compliance-checks.md)；CI 每次都跑，本機在改依賴或加入檔案時跑）：
+
+```sh
+cargo deny check                                           # deny.toml：允許的授權、重複版本、來源、RustSec 公告
+uvx --from 'reuse[charset-normalizer]==6.3.0' reuse lint   # REUSE.toml：每個檔案都有授權標示、LICENSES/ 有全文
+```
+
 容器：
 
 ```sh
@@ -150,8 +158,9 @@ uv run scripts/logtool.py check                                      # 檢查索
 
 ### 新增依賴或資料
 
-- 依賴（Rust crate、apt 套件、Swift package）：先說明為什麼標準函式庫或平台 API 不夠。
+- 依賴（Rust crate、apt 套件、Swift package）：先說明為什麼標準函式庫或平台 API 不夠。Rust crate 的授權不在 `deny.toml` 的允許清單、或造成同一個 crate 有兩個版本時，`cargo deny check` 會失敗；要放寬就更新 ADR-0022 或寫新的 ADR。
 - 詞庫與語言資料：先在 [data-sources.md](docs/data-sources.md) 登記並審過授權。
+- 任何第三方檔案（資料或程式碼）：同一個 commit 在 `REUSE.toml` 加上它的路徑、版權與 SPDX 授權（排在 `**` 之後），授權全文放進 `LICENSES/`（`uvx --from 'reuse[charset-normalizer]==6.3.0' reuse download <SPDX>`）。漏加時檔案會被當成 Apache-2.0，`reuse lint` 照樣通過，所以要靠審查。本專案自己寫的檔案不用標示。
 
 ### 寫紀錄
 

@@ -1,0 +1,15 @@
+# Dependency policy checked by `cargo deny check` (docs/adr/0022-license-compliance-checks.md).
+
+[advisories]
+
+[licenses]
+allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

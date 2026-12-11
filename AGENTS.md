@@ -40,6 +40,8 @@ Rust 共用核心 + C ABI + 各平台原生薄殼前端；Windows 前端是 Rust
 | --- | --- | --- |
 | Rust | 1.100.1，edition 2024 | `rust-toolchain.toml`、`Cargo.toml` |
 | cbindgen | 0.29.4 | Dockerfile、CI |
+| cargo-deny | 0.22.3 | CI、CONTRIBUTING |
+| reuse | 6.3.0（`reuse[charset-normalizer]`） | CI、CONTRIBUTING |
 | Corrosion | v0.6.1 | `CMakeLists.txt` |
 | windows-rs | `windows`、`windows-core` 0.101.0 | `frontends/windows/Cargo.toml` |
 | Windows 建置工具 | Visual Studio Build Tools 2026（MSVC 與 Windows SDK） | CONTRIBUTING、CI 的 `windows-2025` |
@@ -57,6 +59,8 @@ Rust 共用核心 + C ABI + 各平台原生薄殼前端；Windows 前端是 Rust
 cargo test --workspace                 # 核心（需要 rustup）
 docker compose run --rm linux          # 完整驗證：fmt、clippy、test、header、IBus／Fcitx5 建置、安裝、煙霧測試
 uv run scripts/logtool.py check        # 紀錄索引、欄位、SITEMAP 涵蓋
+cargo deny check                       # 依賴的授權、重複版本、來源、安全公告（改依賴時；CI 也會跑）
+uvx --from 'reuse[charset-normalizer]==6.3.0' reuse lint   # 逐檔授權標示（加入檔案或授權時；CI 也會跑）
 sh frontends/macos/build.sh            # macOS 前端（只能在 Mac 上）
 swift test --package-path frontends/macos -Xlinker -L"$PWD/target/release"   # macOS 前端的測試（build.sh 之後）
 frontends/windows/build.ps1            # Windows 前端 x64＋x86（只能在 Windows 上，需要 MSVC）
@@ -83,6 +87,7 @@ frontends/windows/build.ps1            # Windows 前端 x64＋x86（只能在 Wi
 
 - 不複製 LGPL／GPL 程式碼；開源專案只參考設計。
 - 詞庫與語言資料進入 repo 前，先在 [data-sources.md](docs/data-sources.md) 登記並審過（[ADR-0004](docs/adr/0004-license-clean-data.md)）。
+- 第三方檔案進 repo 時，同一個 commit 在 `REUSE.toml` 加上它的授權、在 `LICENSES/` 放授權全文；`reuse lint` 抓不到漏標（[ADR-0022](docs/adr/0022-license-compliance-checks.md)）。Rust 依賴的授權由 `deny.toml` 的允許清單檢查。
 - 禁用：教育部辭典（CC BY-ND）、vChewing 詞頻（非商用）等，清單見 data-sources。
 
 ## 紀錄機制（[ADR-0006](docs/adr/0006-project-records.md)）

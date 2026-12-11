@@ -1,0 +1,23 @@
+version = 1
+
+# Licensing lives here instead of per-file headers (docs/adr/0022-license-compliance-checks.md).
+# "override" keeps reuse from reading tags out of file contents: docs and data quote other
+# projects' notices and SPDX tags as text.
+
+[[annotations]]
+path = "**"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 The te.ime Authors"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["data/mcbopomofo/BPMFBase.txt", "data/mcbopomofo/BPMFMappings.txt", "data/mcbopomofo/phrase.occ"]
+precedence = "override"
+SPDX-FileCopyrightText = "2011-2026 Mengjuei Hsieh et al."
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["data/scowl/en_US-35.txt", "data/scowl/en_US-50.txt", "data/scowl/en_US-60.txt", "data/scowl/Copyright"]
+precedence = "override"
+SPDX-FileCopyrightText = "2000-2026 Kevin Atkinson"
+SPDX-License-Identifier = "LicenseRef-SCOWL"
