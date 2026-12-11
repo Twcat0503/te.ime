@@ -1,0 +1,28 @@
+[package]
+name = "te-sync"
+description = "Sync plugin of te.ime: settings, custom words and learned words across devices, end-to-end encrypted"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "te-sync"
+path = "src/main.rs"
+
+[dependencies]
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc"] }
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc"] }
+te-core.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+    "Win32_System_Console",
+] }
+
+[lints]
+workspace = true

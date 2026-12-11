@@ -60,6 +60,16 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
+  sync-worker:
+    name: plugins / te-sync Cloudflare Worker
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: node --test plugins/sync/worker/index.test.mjs
+
   bench:
     name: bench / ${{ matrix.os }}
     # Timing depends on the runner: a slow run is reported in the summary, not a reason to
