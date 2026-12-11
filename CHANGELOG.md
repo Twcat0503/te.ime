@@ -4,6 +4,37 @@
 
 ## [Unreleased]
 
+### Added
+
+- 授權合規檢查（ADR-0022）：`REUSE.toml` 標示每個檔案的授權（本專案的檔案是 Apache-2.0，小麥注音的資料檔是 MIT，SCOWL 的詞表是 SCOWL 自己的授權），`LICENSES/` 放授權全文，`reuse spdx` 可以產生整個 repo 的 SPDX 清單；`deny.toml` 規定 Rust 依賴只能是 Apache-2.0、MIT、Unicode-3.0 授權，同一個 crate 不能有兩個版本，只能來自 crates.io。CI 每次 push／PR 執行 `reuse lint` 與 `cargo deny check`（RustSec 安全公告的檢查失敗時不擋合併）。安裝檔與執行時的行為不變。
+- 使用者設定（ADR-0023）：四個平台共用的設定檔 `settings.ini`（Windows 在 `%APPDATA%\te.ime\`、macOS 在 `~/Library/Application Support/te.ime/`、Linux 在 `~/.config/te.ime/`）。可以設定單按哪一個 Shift 切換（`shift_toggle`）、Shift 按住多久以內算單按（`shift_tap_timeout_ms`）、Caps Lock 是只鎖大寫還是一律英文小寫（`caps_lock`）、中英模式所有 app 共用還是每個 app 各自（`mode_scope`）、啟動時的模式（`default_mode`）、中文標點（`chinese_punctuation`）、Ctrl＋符號全形標點（`ctrl_punctuation`）、提示框與候選窗的字級（`font_scale`，Windows 與 macOS）。改完切回 app 就生效；沒有設定檔時行為和之前相同。說明在 [docs/settings.md](docs/settings.md)。各平台實機未確認。
+- 智慧模式的 Ctrl＋`,` `.` `'` `;` `/` 與 Ctrl＋Shift＋`1` 打「，。、；？！」（需求 F-10），在設定裡開啟（預設關閉：會搶走 app 的快捷鍵，例如編輯器的 Ctrl＋/）。中文標點也可以關掉，關掉時智慧模式的符號鍵打半形。`te-core`：`Engine::set_ctrl_punctuation`、`Engine::set_chinese_punctuation`、`zhuyin::ctrl_punctuation`。
+- `te-core`：`settings` 模組（`Settings`、`SettingsFile`、`Platform`、`ModeScope`）與 `Engine::apply_settings`。C ABI：`te_settings_refresh`、`te_engine_apply_settings`、`te_engine_set_app`、`te_settings_mode_scope`、`te_settings_default_mode`、`te_settings_font_scale`、`te_settings_path`、`TE_MODE_SCOPE_GLOBAL`／`TE_MODE_SCOPE_APP`；`mode_scope = app` 時 `te_engine_mode`／`te_engine_set_mode` 讀寫該 app 的模式，預設的 `global` 行為不變。
+- Windows：設定程式 `te-settings.exe`（原生視窗），從工作列「中／英」按鈕右鍵選單的「設定…」（原本是灰色的「設定」）或開始功能表的「te.ime 設定」開啟。`install.ps1` 一併安裝並建立捷徑，`-Uninstall` 移除捷徑、保留使用者的設定檔；發佈 zip 也包含它。Store app 裡選單的「設定…」是灰色的。安裝後的實機未確認。
+- macOS、IBus、Fcitx5：取得焦點時讀設定檔（還沒有設定介面）。macOS 以 app 的 bundle ID、Fcitx5 以程式名稱區分「每個 app 各自」的模式，IBus 是每個輸入框各自。
+- 記住選過的詞（四個平台，預設開啟；ADR-0025）：組字送出時記住在候選窗選過的詞，下次同一個讀音優先用最近選的那個，候選窗也把它排在第一個；只在同一個讀音生效，學了「妳」以後「你好」照舊。記住的詞存在 te.ime 資料夾的 `learned` 資料夾（最多 10,000 個），同一台電腦上所有用 te.ime 的程式共用，切換視窗時讀入別的程式剛記住的詞。Windows 的 Store app 讀得到其他程式記住的詞，但在 Store app 裡選的只記在那個 app 裡。說明見 [docs/settings.md](docs/settings.md)。
+- 自訂詞：te.ime 資料夾的 `user-phrases.txt`，每行 `詞<Tab>讀音`，存檔後切換視窗就生效。
+- 設定 `learning`（`on`／`off`）與 Windows 設定程式的「記住在候選窗選過的詞」勾選框：關掉後不再記新的詞，已記住的照樣使用。
+- `te-core`：`UserDictionary`（`open`、`refresh`、`learn`、`load_custom`、`load_learned`、`learned_text`）、`Engine::set_user_dictionary`、`Engine::set_learning`、`Settings::learning`、`convert::convert_with_user`。C ABI 沒有新函式：`te_engine_new` 自動掛上行程共用的使用者詞庫，`te_settings_refresh` 一併重讀。
+- 清除記住的詞（ADR-0026）：Windows 設定程式的「清除記住的詞…」（先確認），或刪除 `learned` 資料夾；正在打字的程式切換視窗後就忘掉，不必先關掉，自訂詞不受影響。`te-core`：`user_dict::forget_learned`。
+- 外掛（ADR-0024、ADR-0027）：te.ime 資料夾的 `plugins/<id>/`，每個外掛一個描述檔 `plugin.ini`。**資料包**提供額外的詞（格式同 `user-phrases.txt`），只補內建詞庫沒有的讀音、排在候選窗後面；**獨立程式**外掛由使用者自己執行，te.ime 不會啟動它。設定 `disabled_plugins` 關掉外掛；Windows 設定程式列出外掛的勾選框與「開啟外掛資料夾」按鈕。範例資料包在原始碼的 `plugins/example-pack/`。`te-core`：`plugins` 模組、`Settings::disabled_plugins`、`UserDictionary::open_with_disabled`、`set_disabled_plugins`、`load_pack`。
+- 跨裝置同步外掛 `te-sync`（ADR-0028，命令列，還沒有放進安裝檔）：經由自己的雲端硬碟資料夾或自己架設的 hub（`te-sync hub serve`，或部署到自己 Cloudflare 帳號的 Worker）同步設定、自訂詞、記住的詞與清除紀錄；上傳前以同步密碼加密（Argon2id、XChaCha20-Poly1305），`https://` 經由系統的 `curl`。每台裝置的 `disabled_plugins` 不同步。用法見 [plugins/sync/README.md](plugins/sync/README.md)。
+- macOS：設定視窗（ADR-0029）。te.ime 是目前的輸入方式時，從選單列的輸入法選單 →「te.ime 設定…」打開；項目同 Windows 設定程式（中英切換、模式、標點、記住選過的詞與清除、字級、外掛的開關與「打開外掛資料夾」、用「文字編輯」打開設定檔），改了就存，各 app 切換視窗後生效（Mac 上尚未實機驗證）。
+- `te-core`：`Settings::value`、`Settings::set_value`、`Settings::set_plugin_enabled`、`settings::save`、`SettingsFile::platform`。C ABI：設定編輯器 `te_settings_editor_new`／`_free`／`_get`／`_set`／`_save`／`_plugin_count`／`_plugin`／`_set_plugin_enabled`、`TePluginInfo`、`TE_PLUGIN_DATA`／`TE_PLUGIN_PROGRAM`，以及清除記住的詞 `te_user_words_forget`。
+
+### Changed
+
+- macOS：輸入法 bundle 由 `LSBackgroundOnly` 改成 `LSUIElement`（仍沒有 Dock 圖示），才能顯示設定視窗。
+- Windows 設定程式的存檔與外掛開關改用 `te-core` 的同一份程式（行為不變）。
+
+- 自訂詞、記住的詞與資料包裡的音節，即使內建詞庫沒有，智慧注音模式也會把按鍵當成注音（ADR-0026）。
+- Windows：te.ime 第一次記住詞時與設定程式每次開啟、存檔時，整個 te.ime 資料夾都允許 Store app 讀取，Store app 也讀得到自訂詞與資料包（之前只有 `learned` 資料夾）。
+- `te_settings_refresh` 一併套用 `disabled_plugins` 並重讀使用者詞庫與資料包。
+
+### Fixed
+
+- 記住的詞的檔案內容在幾個詞的「最近使用」相同時（例如兩台裝置各自學的第一個詞）順序不固定，同步外掛因此以為有變動而每次都上傳；現在同樣的詞一定寫出同樣的內容，超過上限時丟掉哪個詞也固定（Linux 容器裡 `te-sync` 的測試約一半機率失敗）。
+
 ## [0.1.0-beta.2] - 2026-12-10
 
 第二個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.2.md)）。

@@ -19,17 +19,25 @@
 | [ADR-0006](0006-project-records.md) | 開發紀錄分類與 logtool 自動檢查 | 已接受 | 2026-12-03 |
 | [ADR-0007](0007-project-license-apache-2.md) | 專案授權採用 Apache-2.0 | 已接受 | 2026-12-03 |
 | [ADR-0008](0008-windows-tsf-frontend.md) | Windows 前端：Rust + windows-rs 的 TSF 輸入法（行程內 DLL） | 已接受 | 2026-12-05 |
-| [ADR-0009](0009-windows-closed-keyboard.md) | Windows 前端：輸入法關閉時的切換行為 | 提議中 | 2026-12-06 |
+| [ADR-0009](0009-windows-closed-keyboard.md) | Windows 前端：輸入法關閉時的切換行為 | 已接受 | 2026-12-06 |
 | [ADR-0010](0010-m2-dictionary-sources.md) | M2 詞庫來源 | 已接受 | 2026-12-06 |
-| [ADR-0011](0011-dictionary-format-and-conversion.md) | 詞庫格式與轉換：音節編碼、唯讀二進位詞庫、unigram 最佳路徑 | 提議中 | 2026-12-06 |
+| [ADR-0011](0011-dictionary-format-and-conversion.md) | 詞庫格式與轉換：音節編碼、唯讀二進位詞庫、unigram 最佳路徑 | 已接受 | 2026-12-06 |
 | [ADR-0012](0012-mcbopomofo-import.md) | 小麥注音資料的匯入規則 | 已接受 | 2026-12-06 |
-| [ADR-0013](0013-builtin-dictionary.md) | 內建詞庫：建置時轉換並嵌入二進位 | 提議中 | 2026-12-06 |
-| [ADR-0014](0014-candidates-and-correction.md) | 候選清單與逐字修正：組字游標、候選範圍、選字鍵、固定選字 | 提議中 | 2026-12-06 |
-| [ADR-0015](0015-conversion-evaluation-and-latency.md) | 轉換評測集與每鍵延遲量測 | 提議中 | 2026-12-07 |
-| [ADR-0016](0016-beta-release-packaging.md) | Beta 發佈：安裝檔格式與發佈流程 | 提議中 | 2026-12-08 |
+| [ADR-0013](0013-builtin-dictionary.md) | 內建詞庫：建置時轉換並嵌入二進位 | 已接受 | 2026-12-06 |
+| [ADR-0014](0014-candidates-and-correction.md) | 候選清單與逐字修正：組字游標、候選範圍、選字鍵、固定選字 | 已接受 | 2026-12-06 |
+| [ADR-0015](0015-conversion-evaluation-and-latency.md) | 轉換評測集與每鍵延遲量測 | 已接受 | 2026-12-07 |
+| [ADR-0016](0016-beta-release-packaging.md) | Beta 發佈：安裝檔格式與發佈流程 | 已接受 | 2026-12-08 |
 | [ADR-0017](0017-smart-english-detection.md) | 智慧注音／英文判斷：讀音前綴規則 | 已接受 | 2026-12-08 |
 | [ADR-0018](0018-space-after-chinese.md) | 智慧模式中文後的 Space：加入空白到組字區 | 已接受 | 2026-12-08 |
 | [ADR-0019](0019-split-english-before-zhuyin.md) | 英文後直接接注音時切開 | 已接受 | 2026-12-08 |
 | [ADR-0020](0020-chinese-punctuation.md) | 智慧模式的中文標點 | 已接受 | 2026-12-09 |
 | [ADR-0021](0021-zhuyin-after-english.md) | 英文後接注音：Shift 開頭的字、Backspace 與讀音提示 | 已接受 | 2026-12-10 |
+| [ADR-0022](0022-license-compliance-checks.md) | 授權合規檢查：REUSE 與 cargo-deny | 已接受 | 2026-12-10 |
+| [ADR-0023](0023-user-settings.md) | 使用者設定：共用的純文字設定檔 | 已接受 | 2026-12-10 |
+| [ADR-0024](0024-extensions-and-sync.md) | 擴充架構：本體維持基礎，以資料包與獨立程式外掛擴充 | 已接受 | 2026-12-11 |
+| [ADR-0025](0025-user-dictionary-and-learning.md) | 使用者詞庫與自動學習 | 已接受 | 2026-12-11 |
+| [ADR-0026](0026-forgetting-and-the-shared-folder.md) | 清除記住的詞、te.ime 資料夾共用給 Store app、讀音判斷看使用者詞庫 | 提議中 | 2026-12-11 |
+| [ADR-0027](0027-plugin-descriptor-and-data-packs.md) | 外掛描述檔與資料包 | 提議中 | 2026-12-11 |
+| [ADR-0028](0028-sync-plugin.md) | 跨裝置同步外掛 te-sync：快照、合併、加密與傳輸 | 提議中 | 2026-12-11 |
+| [ADR-0029](0029-macos-settings-window.md) | macOS 設定視窗與共用的設定編輯介面 | 提議中 | 2026-12-11 |
 <!-- logtool:index:end -->

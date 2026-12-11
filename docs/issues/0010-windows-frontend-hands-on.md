@@ -33,7 +33,8 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
 | 單按 Shift | 左右 Shift 單按切換智慧／英文，組字保留，游標上方短暫顯示「中」／「英」；Shift+字母不切換；按住超過 250 ms 不切換；在記事本與第二個 app 都各測左、右 Shift |
 | 工作列圖示 | 輸入指示器顯示「中」／「英」，跟著切換；深色／淺色工作列都看得清楚 |
 | 工作列左鍵 | 左鍵點圖示切換智慧／英文，圖示跟著變 |
-| 工作列右鍵 | 右鍵出現選單（智慧注音、英文、設定〔灰色〕），可選模式；點選單外面會關閉 |
+| 工作列右鍵 | 右鍵出現選單（智慧注音、英文、設定…），可選模式；點選單外面會關閉 |
+| 設定（[ADR-0023](../adr/0023-user-settings.md)） | 選單的「設定…」與開始功能表的「te.ime 設定」都開啟同一個設定視窗（已開著時帶到前景），125%／150% 縮放與高對比下看得清楚（視窗用系統色，不跟深色模式）、Tab 與助記鍵可以操作；「單按 Shift 切換中英」改成「只有右邊的 Shift」、按「確定」後切回記事本，左 Shift 不再切換；開 Ctrl＋符號全形標點後 Ctrl+`,` 打出「，」；字級 150% 時提示框、候選窗與切換通知變大；「中英模式」改成「每個程式各自記住」後，記事本切到英文、另一個 app 仍是智慧注音；在 Store app（例如「設定」的搜尋框）裡選單的「設定…」是灰色，改過的設定照樣生效；「開啟設定檔」用記事本開啟 `%APPDATA%\te.ime\settings.ini`；`install.ps1 -Uninstall` 移除開始功能表捷徑 |
 | 圖示留存 | 切到檔案總管、Edge 再切回記事本，te.ime 圖示都還在工作列，左鍵與右鍵仍可用 |
 | 輸入法關閉 | 在記事本按 Ctrl+Space 關閉後，按鍵直接進 app，圖示為「英」、提示為「英文（已關閉）」；單按 Shift 或左鍵點圖示重新開啟並回到「中」（智慧注音，[ADR-0009](../adr/0009-windows-closed-keyboard.md)） |
 | 不攔截的欄位 | 密碼框、網頁非輸入區、唯讀文件：按鍵照常交給 app，單按 Shift 仍切換 |
@@ -48,6 +49,7 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
 | 失焦、點擊、切換輸入法 | 組字看到什麼送什麼、只送一次（[ISSUE-0005](0005-focus-out-commit-policy.md)） |
 | 32 位元 app | 在 32 位元程式中能打字（x86 DLL）；單按 Shift 與工作列按鈕也正常 |
 | profile 圖示 | 設定 → 時間與語言 → 語言與地區、語言選項的鍵盤清單裡，te.ime 顯示深色圓角方塊的「te」圖示（不是預設圖示） |
+| 記住選過的詞（[ADR-0025](../adr/0025-user-dictionary-and-learning.md)） | 記事本打 `su3`、↓ 選「妳」、Enter；再打 `su3` 是「妳」，候選窗第一個是「妳」，`su3cl3` 仍是「你好」；關掉記事本重開，`su3` 仍是「妳」；先在記事本選字，再切到另一個安裝後開啟的 app 打 `su3` 也是「妳」；`%APPDATA%\te.ime\learned` 有 `journal-<數字>.txt`；`%APPDATA%\te.ime\user-phrases.txt` 寫入 `伊班<Tab>ㄧ ㄅㄢ` 存檔、切換視窗後 `u 10 ` 加 Space 是「伊班」；設定程式取消「記住在候選窗選過的詞」後選字不再被記住、已記住的照樣用；Store app（例如「設定」的搜尋框）打 `su3` 也是「妳」，在那裡選的字關掉後就忘記 |
 | 華碩對照 | 同一台電腦的華碩智慧輸入法逐項比對（[ISSUE-0003](0003-asus-ux-hands-on-check.md)） |
 
 ## 分析
@@ -56,7 +58,7 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
 
 1. Windows 前端缺 UI 元件（本 issue 處理）。
 2. 核心沒有詞庫轉換與候選，所以沒有中文字也沒有選字（M2，與平台無關）。
-3. 沒有設定的儲存與介面（M4、F-15）。
+3. 沒有設定的儲存與介面（M4、F-15）；2026-12-10 加上設定檔與設定程式（ADR-0023），實機未驗證。
 
 前端缺的 M1 元件，2026-12-05 第二輪已補上（建置與單元測試通過，**實機未驗證**）：
 
@@ -161,3 +163,7 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
 - 2026-12-09：核心加上中文標點（[ADR-0020](../adr/0020-chinese-punctuation.md)），「組字中按 `[`」改成 `=`，檢查清單加上「中文標點」。重新安裝（UAC 由維護者同意，安裝的 x64、x86 DLL 與建置的雜湊相同）後維護者在新開的記事本逐項打字，全部符合預期（**已驗證**）：「你好，世界。」、沒有組字時直接送出「？！：」、「」『』（）～、字後的 `'` 是「、」、`ok` 後是「ok，」、`i'm` 與 `don't` 照舊是英文、`@` 照舊半形、Backspace 刪標點與游標處插入、英文模式是半形 `<[`、`3:30` 打成「3：30」（維護者可以接受）。ADR-0019 的切分沒有另外記錄結果；其他 app 未驗證。
 - 2026-12-10：核心改了英文後接注音的三個行為（[ADR-0021](../adr/0021-zhuyin-after-english.md)）：智慧模式的 Shift+字母一律加入組字區（`Session1u/4` 打出「Session並」，`Hi` 加 Enter 只送出組字、不換行）、切分後的 Backspace 刪掉切下來的中文字（取代 ADR-0019 決策 4 的還原）、英文段結尾像音節時提示框顯示讀音。Windows 前端的程式沒有改：`Engine::wants_key` 跟著 `process_key`，所以會收下 Shift+字母。檢查清單加上「英文後接注音」一項，「中英混打」裡 Backspace 的預期改成刪掉中文字。Windows 實機打字**未驗證**：要重新建置、安裝後在記事本逐項打；ADR-0019 的切分本身也還沒有實機紀錄。
 - 2026-12-10：同步 `origin/main`（`27dc61a`，含 beta.2）後重新建置安裝：`cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、`build.ps1`（x64、x86）通過，`install.ps1`（UAC 由維護者同意）安裝的 x64、x86 DLL 與建置的雜湊相同（**已驗證**）。維護者在新開的記事本照「英文後接注音」逐項打字，並補上 ADR-0019 的切分（「中英混打」裡的 `iphoneq9 5l4`、`2026su06`、`iphoneq9` 加 Space 後按 Backspace、`jpg`／`win10`／`normal`），全部符合預期（**已驗證**）：「Session並」、「session並」與 Backspace 後重打、提示框「ㄅㄧ」→「ㄅㄧㄥ」→消失、`Hi` 加 Enter 不換行與加 Space、`Hi` 後單按 Shift 組字保留、`gpt4` 誤切後的改法、「iphone拍照」、「2026年」。檔案總管、搜尋框、瀏覽器等仍載入舊 DLL，其他 app 未驗證。
+- 2026-12-10：加上使用者設定（[ADR-0023](../adr/0023-user-settings.md)）：DLL 在取得焦點與啟用時重讀 `%APPDATA%\te.ime\settings.ini`，套用左右 Shift、按住門檻、Caps Lock、兩種標點、模式範圍（`app` 時用行程內的模式）、預設模式與字級；輸入指示器選單的「設定…」交給 `explorer.exe` 開啟新的設定程式 `te-settings.exe`（app container 裡停用）；`install.ps1` 安裝設定程式與開始功能表捷徑。檢查清單加上「設定」一項，「工作列右鍵」的選單改成「設定…」。`cargo clippy`、`cargo test`（DLL 30 個、設定程式 5 個）、`build.ps1`（x64、x86 與 `te-settings.exe`）、`package.ps1` 通過；設定程式把 `APPDATA` 指到暫存資料夾實際執行過（存檔、保留註解、app container 的讀取權限、重新載入、單一執行個體，**已驗證**）。`install.ps1` 要系統管理員權限，這次沒有安裝，安裝後的「設定」一項**未驗證**。
+- 2026-12-10：DLL 加上 `ITfFnConfigure`（給 Windows「設定」app 輸入法的「選項」用）。直接載入 x64、x86 DLL，不論直接要 `ITfFnConfigure` 或先建立物件再查詢，`Show` 都由 `explorer.exe` 開啟設定程式（**已驗證**，見 devlog 2026-12-10 第十一、十二段）。以系統管理員執行 `install.ps1` 重新安裝兩次（UAC 由維護者同意），安裝的 DLL 與建置結果的雜湊相同，開始功能表捷徑「te.ime 設定」指向安裝的設定程式。實機（Windows 11 組建 26300）：設定 → 時間與語言 → 語言與地區 → 繁體中文（台灣）→ 語言選項 的鍵盤清單裡，te.ime 的「⋯」只有「移除」，微軟注音有「鍵盤選項」與「移除」（**失敗**）；關掉「設定」讓它載入新版 DLL 後重看，結果相同，而且「設定」與其他行程都沒有載入 te.ime 的 DLL，所以「設定」不是靠建立 `ITfFnConfigure` 決定。華碩注音、微軟注音與 PIME、Seto 都多註冊了 `GUID_TFCAT_TIPCAP_SECUREMODE`、`UIELEMENTENABLED`、`INPUTMODECOMPARTMENT`，te.ime 沒有；這是推測的差異，沒有實測，而且這三個類別分別宣告安全桌面、UI-less、輸入模式 compartment 的支援，不能只為了按鈕而註冊。檢查清單「設定」一項不列這條路徑。同一個畫面的鍵盤清單對微軟注音與 te.ime 都顯示同一個通用鍵盤圖示，不是各自的 profile 圖示。
+- 2026-12-10：維護者實測工作列右鍵。第一次看到舊版的「設定（開發中）」：焦點在安裝前開啟的 app，那個行程載入的是舊版 DLL（explorer、Claude 桌面版等都是）。點進安裝後開啟的記事本再右鍵，選單是「智慧注音（勾選）、英文、設定…」（**已驗證**，選單內容）。選單由焦點所在 app 的 te.ime 提供，升級後要重開 app 才會換新版。在記事本點「設定…」開出設定視窗（**已驗證**）。「單按 Shift 切換中英」改成「只有右邊的 Shift」並按「確定」後，維護者第一次回報設定沒有生效；debug log 顯示記事本的 te.ime 直到下一次在那個執行緒啟用時才讀到新的設定檔，所以那次測試時 te.ime 不在記事本作用中，或是在安裝前開啟、仍是舊版 DLL 的 app 裡測（沒有查到 DLL 的錯誤）。之後在記事本單按左 Shift 不再切換、右 Shift 照常切換（**已驗證**，維護者實測；log 裡左 Shift 單按是 `kept the mode armed=true`，右 Shift 是 `mode changed by a key`）。開啟「Ctrl＋符號全形標點」後，記事本裡 Ctrl+`,` 打出「，」（**已驗證**，維護者實測；debug 等級不記一般按鍵，log 無法佐證）。字級：第一次回報正常時設定檔沒有存到 `font_scale`；重新在設定程式改成 150% 按「確定」後，設定檔是 `font_scale = 150`，記事本在存檔後一秒內記下 `settings loaded`，提示框、候選窗與切換通知變大（**已驗證**，維護者實測）。選擇模式、點選單外關閉，以及「設定」一項的其他內容還沒回報。
+- 2026-12-11：加上使用者詞庫（[ADR-0025](../adr/0025-user-dictionary-and-learning.md)）：DLL 在每個行程第一次建立 text service 時從 `%APPDATA%\te.ime` 開啟使用者詞庫（app container 裡不存檔），選過的詞寫進 `learned\journal-<行程 ID>.txt`，取得焦點時重讀別的程式記的詞；第一次建立 `learned` 資料夾時替 app container 加上可繼承的讀取權限（權限程式碼移到 `src/acl.rs`，設定程式共用）。設定程式加上「記住在候選窗選過的詞」勾選框。檢查清單加上「記住選過的詞」一項。`cargo clippy`、`cargo test`（DLL 30 個、設定程式 5 個）、`build.ps1`（x64、x86 與 `te-settings.exe`）通過，新建的設定程式開啟後截圖確認新的一列排版正常（**已驗證**）；沒有重新安裝，實機打字**未驗證**。

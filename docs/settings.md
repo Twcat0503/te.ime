@@ -1,0 +1,118 @@
+# te.ime 設定
+
+te.ime 的設定存在一個純文字檔，四個平台共用同樣的格式（[ADR-0023](adr/0023-user-settings.md)）。改完存檔後，**切換到其他視窗再切回來**就會生效，不必重新開機或重新開 app。
+
+## 怎麼開啟
+
+| 平台 | 方式 |
+| --- | --- |
+| Windows | 在工作列的「中／英」按鈕上按右鍵 →「設定…」，或從開始功能表開「te.ime 設定」。視窗裡的「開啟設定檔」可以直接用記事本編輯 |
+| macOS | te.ime 是目前的輸入方式時，按選單列的輸入法選單 →「te.ime 設定…」。改了就存，不用按確定；視窗下方的「用『文字編輯』打開設定檔」可以直接編輯（[ADR-0029](adr/0029-macos-settings-window.md)） |
+| Ubuntu（IBus、Fcitx5） | 還沒有設定視窗，用文字編輯器開下表的檔案。檔案不存在時自己建立 |
+
+Store app（例如「設定」裡的搜尋框）用的 te.ime 只能讀到允許 app container 讀取的檔案。Windows 的設定視窗每次開啟與存檔時，會替整個 te.ime 資料夾加上這個權限（te.ime 第一次記住詞時也會），之後放進資料夾的檔案都讀得到。在那之前自己用記事本**新建**的設定檔、自訂詞或外掛，開一次設定視窗，Store app 裡就讀得到（[ADR-0026](adr/0026-forgetting-and-the-shared-folder.md)）。
+
+## 檔案位置
+
+| 平台 | 路徑 |
+| --- | --- |
+| Windows | `%APPDATA%\te.ime\settings.ini` |
+| macOS | `~/Library/Application Support/te.ime/settings.ini` |
+| Linux | `$XDG_CONFIG_HOME/te.ime/settings.ini`；沒設 `XDG_CONFIG_HOME` 時是 `~/.config/te.ime/settings.ini` |
+
+解除安裝不會刪除設定檔，不需要時自己刪掉即可。
+
+## 格式
+
+- UTF-8 文字，一行一個 `名稱 = 值`，名稱不分大小寫。
+- `#` 或 `;` 開頭的行是註解；值後面的 `# …` 也是註解。
+- 沒寫的設定用預設值。不認得的名稱、不合法的值會被略過，其他行照常生效。
+- 同一個名稱寫兩次，以後面的為準。
+- 超過 64 KiB 的檔案整個不讀。
+
+Windows 與 macOS 的設定視窗存檔時只改有變的值，你自己寫的註解與其他行都會留著。
+
+## 選項
+
+| 名稱 | 值 | 預設 | 說明 |
+| --- | --- | --- | --- |
+| `shift_toggle` | `both`、`left`、`right`、`off` | `both` | 單按哪一個 Shift 切換智慧注音／英文。`off` 是不用 Shift 切換（Windows 還可以按工作列按鈕） |
+| `shift_tap_timeout_ms` | 0–5000 | 250 | Shift 按住多久（毫秒）以內放開才算「單按」。0 是不限時間 |
+| `caps_lock` | `upper`、`lower` | Windows、Linux `upper`；macOS `lower` | `upper`：只鎖定大寫，智慧模式照樣打注音（華碩智慧輸入法的做法）。`lower`：一律打英文，按住 Shift 打大寫（Mac 注音的慣例） |
+| `mode_scope` | `global`、`app` | `global` | `global`：所有程式共用一個中英模式。`app`：每個程式各自記住（見下方） |
+| `default_mode` | `smart`、`english` | `smart` | te.ime 啟動時的模式；`mode_scope = app` 時是每個程式第一次打字時的模式 |
+| `chinese_punctuation` | `on`、`off` | `on` | 智慧注音模式下，Shift＋符號鍵與 `'` `[` `]` 打全形中文標點（，。？「」等）。`off` 時打半形符號 |
+| `ctrl_punctuation` | `on`、`off` | `off` | 智慧注音模式下，Ctrl＋`,` `.` `'` `;` `/` 與 Ctrl＋Shift＋`1` 打「，。、；？！」。開啟後這幾個按鍵不會再交給 app 當快捷鍵（例如編輯器的 Ctrl＋/） |
+| `font_scale` | 50–300 | 100 | 讀音提示框、候選窗與中／英切換通知的字級（百分比）。只用在 Windows 與 macOS；IBus、Fcitx5 的候選窗字型跟著框架的面板設定 |
+| `learning` | `on`、`off` | `on` | 記住在候選窗選過的詞，下次同一個讀音優先用它（見下方「記住選過的詞」）。`off` 時不再記新的詞，已經記住的照樣使用 |
+| `disabled_plugins` | 外掛 id，以逗號分隔 | （空白） | 關掉的外掛（見下方「外掛」）。外掛裝好就啟用 |
+
+開關類的值也可以寫 `true`／`false`、`yes`／`no`、`1`／`0`。
+
+### 「每個程式各自記住」的「程式」
+
+| 平台 | 以什麼區分 |
+| --- | --- |
+| Windows | 每個執行中的程式（行程）。同一個程式的多個視窗共用一個模式 |
+| macOS | 每個 app（bundle ID） |
+| Fcitx5 | 每個程式名稱；框架拿不到名稱時，每個輸入框各自 |
+| IBus | IBus 不提供程式名稱，每個輸入框各自 |
+
+## 記住選過的詞與自訂詞
+
+te.ime 會記住你在候選窗選過的詞（[ADR-0025](adr/0025-user-dictionary-and-learning.md)）：例如 `ㄋㄧˇ` 選了「妳」並送出以後，下次單獨打 `ㄋㄧˇ` 就是「妳」，候選窗也把它排在第一個。只在同一個讀音生效，所以只學了「妳」時，打「你好」還是「你好」；要讓「妳好」優先，就選整個「妳好」。最近一次選的優先：改選回「你」以後，下次就是「你」。自動轉換、沒有從候選窗選的詞不會被記住，選了之後在送出前刪掉或按 Esc 取消的也不會。最多記 10,000 個，超過時忘掉最久沒用的。
+
+這些檔案和設定檔放在同一個資料夾（上表的 `te.ime` 資料夾）：
+
+| 檔案 | 內容 |
+| --- | --- |
+| `user-phrases.txt` | **自訂詞**，自己用文字編輯器建立。一行一個 `詞<Tab>讀音`，讀音是以空白分隔的注音，例如 `妳好<Tab>ㄋㄧˇ ㄏㄠˇ`；`#` 開頭的是註解。一個詞最多 32 個字、16 個音節，檔案超過 1 MiB 整個不讀。存檔後切換視窗就會生效 |
+| `learned` 資料夾 | **記住的詞**，由 te.ime 寫入：`words.txt` 是整理好的一份，`journal-<數字>.txt` 是每個執行中的 te.ime 各自新記的詞，累積到一定數量時合併進 `words.txt`；`journal-sync.txt` 是同步外掛從其他裝置帶來的詞。`lock` 用來避免同時寫入，`reset` 記錄最近一次清除 |
+
+- 想全部忘掉：Windows 與 macOS 在設定視窗按「清除記住的詞…」；Ubuntu 刪除 `learned` 資料夾。正在打字的程式切換視窗之後就會忘掉，不必先關掉。自訂詞不受影響。有使用同步外掛時，其他裝置下次同步也會清除（[ADR-0026](adr/0026-forgetting-and-the-shared-folder.md)）。
+- 自訂詞裡的音節即使內建詞庫沒有（例如「覅 ㄈㄧㄠˋ」），智慧注音模式也會把那串按鍵當成注音。
+- Windows 的 Store app 讀得到其他程式記住的詞、自訂詞與資料包，但在 Store app 裡選的詞只記在那個 app 裡、關掉就忘記。
+
+## 外掛
+
+te.ime 本體只做基礎功能，其他功能可以自己選擇安裝外掛（[ADR-0024](adr/0024-extensions-and-sync.md)、[ADR-0027](adr/0027-plugin-descriptor-and-data-packs.md)）。外掛放在 te.ime 資料夾的 `plugins` 裡，一個外掛一個資料夾，資料夾名稱就是外掛的 id；Windows 的設定視窗有「開啟外掛資料夾」，macOS 的有「打開外掛資料夾」。
+
+| 種類 | 內容 |
+| --- | --- |
+| 資料包 | 額外的詞，格式和 `user-phrases.txt` 相同。只補內建詞庫沒有的讀音，排在候選窗後面，不會改變內建詞庫與你記住的詞的結果。每個資料包最多 4 MiB，全部最多 100,000 個詞 |
+| 獨立程式 | 另外執行的程式，例如跨裝置同步。te.ime 本身不會啟動它，它只讀寫 te.ime 資料夾裡的檔案 |
+
+每個外掛資料夾裡有一個描述檔 `plugin.ini`，寫明 id、名稱、版本、種類與授權；格式見 [ADR-0027](adr/0027-plugin-descriptor-and-data-packs.md)，範例在原始碼的 `plugins/example-pack/`。描述檔有問題的外掛不會被使用，Windows 與 macOS 的設定視窗會顯示原因。
+
+關掉外掛：Windows 與 macOS 在設定視窗關掉它；Ubuntu 在設定檔寫 `disabled_plugins = <id>`（多個以逗號分隔）。切換視窗之後生效。
+
+## 跨裝置同步
+
+同步外掛 `te-sync` 在你的多台裝置之間同步設定、自訂詞與記住的詞（[ADR-0028](adr/0028-sync-plugin.md)）。資料經由你自己的雲端硬碟資料夾（OneDrive、iCloud Drive、Dropbox、Google Drive、Syncthing 等）或你自己架設的 hub 傳遞，上傳前以你設定的同步密碼加密；te.ime 沒有伺服器，也不需要帳號。輸入法本身不會連網。
+
+目前是命令列程式，還沒有放進安裝檔，用法見原始碼的 [`plugins/sync/README.md`](../plugins/sync/README.md)。各裝置的 `disabled_plugins` 不會被同步。
+
+## 範例
+
+```ini
+# 只用右邊的 Shift 切換，每個程式各自記住中英模式
+shift_toggle = right
+mode_scope = app
+
+# Ctrl＋逗號打全形逗號
+ctrl_punctuation = on
+
+# 候選窗大一點
+font_scale = 125
+
+# 不再記住選過的詞
+learning = off
+
+# 關掉範例資料包與同步外掛
+disabled_plugins = example-pack, sync
+```
+
+## 有問題時
+
+- 改了沒生效：確認存檔了，再切換到其他視窗後切回來。路徑要和上表一樣（Windows 可以在設定視窗按「開啟設定檔」確認）。
+- 想知道哪一行被略過：開啟 runtime log（[logging](architecture/logging.md)），會記下被略過的行號與名稱，不記其他內容。

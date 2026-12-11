@@ -14,6 +14,7 @@
 | 每天做了什麼、驗證到哪 | [開發日誌索引](devlog/README.md) |
 | 查證過的資料 | [研究報告索引](research/README.md) |
 | 某個檔案是做什麼的 | [SITEMAP](SITEMAP.md) |
+| 使用者設定的選項與設定檔位置 | [te.ime 設定](settings.md) |
 | runtime log 怎麼看 | [Runtime Log 規格](architecture/logging.md) |
 | 詞庫資料能不能用 | [資料來源登記表](data-sources.md) |
 

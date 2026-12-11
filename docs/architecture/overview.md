@@ -21,6 +21,7 @@
 │   zhuyin    注音符號、大千鍵盤、音節組字與編碼            │
 │   dict      唯讀二進位詞庫與建置（ADR-0011）              │
 │   convert   音節 → 詞的最佳切分                          │
+│   user_dict 使用者詞庫：學習詞與自訂詞（ADR-0025）        │
 │   log_target  log 分類                                  │
 │   （之後）english                                        │
 └────────────────────────────────────────────────────────┘
@@ -29,6 +30,27 @@
 ### 內建詞庫
 
 `core/te-data` 在建置時把 `data/mcbopomofo/` 轉成詞庫並以 `include_bytes!` 嵌入二進位（[ADR-0013](../adr/0013-builtin-dictionary.md)）。`te_engine_new` 建立的引擎與 Windows 前端的引擎都掛上它：同一行程第一次建立引擎時驗證一次（release 約 3.5 ms），之後所有引擎共用；驗證失敗時記錯誤 log，引擎改為顯示注音。前端不用找檔案，也不用呼叫額外的函式。建置依賴是 `te-data` → `te-dict`（匯入規則）→ `te-core`。
+
+### 使用者詞庫
+
+`te-core` 的 `UserDictionary`（[ADR-0025](../adr/0025-user-dictionary-and-learning.md)）以 `Engine::set_user_dictionary` 掛上，同一個行程的引擎共用一份（內部有讀寫鎖）。組字送出（`flush`）時，記下組字裡每一個從候選窗選的詞；轉換時，某一段讀音有使用者詞就用最近選的那個，分數是內建詞庫對這一段的最佳分數再加 0.5，所以只在自己的讀音勝出；候選清單裡同長度的使用者詞排在前面。`wants_key` 的試算不學習，`learning = off` 時也不學。
+
+存檔（ADR-0025 決策 8）：每個行程把學到的詞附加到 te.ime 資料夾的 `learned/journal-<行程 ID>.txt`，紀錄多了由其中一個行程合併成 `learned/words.txt`；附加與合併拿 `learned/lock` 的獨佔檔案鎖（被占用時最多等 100 ms，等不到就先留在記憶體），讀取不拿鎖。前端在取得焦點時呼叫 `refresh`，檔案的大小或修改時間變了才重讀。C ABI 的 `te_engine_new` 自動掛上行程共用的一份（從設定檔所在的資料夾開啟），`te_settings_refresh` 一併重讀，所以 macOS、IBus、Fcitx5 前端不用另外呼叫；Windows 前端直接用核心，在 app container 裡不存檔，並替整個 te.ime 資料夾加上 app container 的讀取權限。清除記住的詞由 `learned/reset` 標記傳到每個行程（[ADR-0026](../adr/0026-forgetting-and-the-shared-folder.md)）；資料包的詞只補內建詞庫沒有的讀音（[ADR-0027](../adr/0027-plugin-descriptor-and-data-packs.md)）；同步外掛 `te-sync` 只讀寫這些檔案（[ADR-0028](../adr/0028-sync-plugin.md)）。
+
+## 擴充（外掛）
+
+本體只維持基礎功能（[ADR-0024](../adr/0024-extensions-and-sync.md)）。外掛只有兩種：**資料包**（核心讀取、只接受核心定義的格式、不含程式）與**獨立程式**（在輸入法以外的行程執行，只透過 te.ime 資料夾裡的檔案往來，可以連網，例如跨裝置同步）。不載入第三方程式到輸入法的行程裡；改變按鍵行為的功能照舊寫在 `te-core`、以設定開關。輸入法本體的行程永遠不連網。
+
+```text
+ te.ime 資料夾（%APPDATA%\te.ime、~/Library/Application Support/te.ime、~/.config/te.ime）
+ ├─ settings.ini          本體讀；設定程式寫（ADR-0023）
+ ├─ user-phrases.txt      自訂詞：使用者寫、本體讀（ADR-0025）
+ ├─ learned/              學習詞：本體寫，各行程一份紀錄＋整理後的 words.txt（ADR-0025）
+ └─ plugins/<id>/         外掛：plugin.ini 描述檔；資料包由本體讀，獨立程式自己執行（ADR-0024、ADR-0027）
+            ▲
+            │ 只透過檔案
+  獨立程式外掛（同步、編輯器…）──網路──▶ 使用者自建的 hub ／ 使用者自己的雲端資料夾
+```
 
 ## 按鍵資料流
 
@@ -82,10 +104,10 @@ Enter → 送出看到的內容；Backspace → 刪最後一個按鍵，沒有�
 ## C ABI 規則
 
 - 只用 C 型別；列舉以 `#define` 整數常數表示，核心收到未知值一律當作 `TE_KEY_OTHER` 或回傳 false，不會 UB。
-- 每個輸入情境一個 `TeEngine`；非執行緒安全，同一執行緒呼叫。組字緩衝區各自獨立，**模式由同一程序內的所有引擎共用**（`te-capi` 的全域值；`te_engine_set_mode` 可從外部切換）。
+- 每個輸入情境一個 `TeEngine`；非執行緒安全，同一執行緒呼叫。組字緩衝區各自獨立，**模式預設由同一程序內的所有引擎共用**（`te-capi` 的全域值；`te_engine_set_mode` 可從外部切換）。設定 `mode_scope = app` 時，模式依前端以 `te_engine_set_app` 給的 app 身分分開記，沒給的引擎各自記（ADR-0023）。
 - 數字鍵盤的按鍵要帶 `TE_MOD_KEYPAD`，核心一律當字元輸出，不當注音鍵。
 - 每個按鍵事件都要填 `time_ms`；核心只比較兩個事件的時間差，不讀系統時鐘，所以測試可重現。
-- 使用者設定（左右 Shift、Shift 門檻、CapsLock 大小寫）是每個引擎各自的值，由前端在建立引擎後設定。
+- 使用者設定存在四個平台共用的 `settings.ini`，由核心解析（[ADR-0023](../adr/0023-user-settings.md)、[設定說明](../settings.md)）。前端在輸入情境取得焦點時呼叫 `te_settings_refresh`（檔案沒變只是一次 `stat`）與 `te_engine_apply_settings`；`font_scale` 等由前端處理的值以 `te_settings_*` 讀取。各 `te_engine_set_*` 照舊可以直接設定單一引擎。
 - 回傳的字串由引擎持有，有效到下一次傳入可變指標的呼叫。候選清單關閉或索引越界時回傳 NULL／0／false；文字位置（`te_engine_cursor`）以 UTF-8 位元組計。
 - 修改 `core/te-capi/src/lib.rs` 的公開介面後要重新產生 header（指令見 [AGENTS.md](../../AGENTS.md)），CI 以 `cbindgen --verify` 檢查。
 - Fcitx5 addon 以 `--exclude-libs,ALL` 隱藏 `te_*` 符號，`scripts/linux-check.sh` 會檢查。

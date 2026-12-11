@@ -41,3 +41,4 @@
 - 2026-12-03：建立。研究 07 讀過的實作中，有單按 Shift 切換的都有時間門檻，te.ime 沒有。
 - 2026-12-03：維護者決定加門檻、預設 250 ms、可設定。`TeKeyEvent` 加 `time_ms`，新增 `te_engine_set_shift_tap_timeout`（0 為不限），三個前端都會填入時間。核心單元測試、golden 測試 `{shift:N}` 與容器建置已驗證；實機（IBus、Fcitx5、macOS）未驗證，macOS 也還沒編譯過。
 - 2026-12-03：第一次 CI 通過，macOS 前端（含 `time_ms` 與小寫 CapsLock 設定）在 macos-15 編譯成功；實機仍未驗證。
+- 2026-12-10：門檻可以在設定檔改（`shift_tap_timeout_ms`，0–5000，0 為不限；[ADR-0023](../adr/0023-user-settings.md)），四個前端在取得焦點時讀取，Windows 的設定視窗有下拉選單。核心與 C ABI 的測試已驗證；各平台實機仍未驗證。
