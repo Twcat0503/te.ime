@@ -13,6 +13,8 @@ final class InputController: IMKInputController {
     private static let noticeSeconds: TimeInterval = 1.2
 
     private let engine = CoreEngine()
+    /// `font_scale` of the settings, read when the session is activated.
+    private var fontScale: CGFloat = 1
     private var hasMarkedText = false
     // Each session has its own popups: a session that ends after the next one has started must
     // not hide the new one's. They are made on first use, as most sessions never show one.
@@ -33,7 +35,38 @@ final class InputController: IMKInputController {
 
     override func activateServer(_ sender: Any!) {
         super.activateServer(sender)
-        (sender as? IMKTextInput)?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.US")
+        let client = sender as? IMKTextInput
+        client?.overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.US")
+        applySettings(client)
+    }
+
+    /// The settings file is read again only if it changed. Popups made at another text size
+    /// are made again on next use.
+    private func applySettings(_ client: IMKTextInput?) {
+        let scale = CGFloat(engine.applySettings(app: client?.bundleIdentifier()))
+        guard scale != fontScale else { return }
+        fontScale = scale
+        [compositionPanel, noticePanel].compactMap { $0 }.forEach { $0.hide() }
+        compositionPanel = nil
+        noticePanel = nil
+    }
+
+    /// Shown in the input menu of the menu bar while te.ime is the input source. IMK sends the
+    /// item's action to the controller.
+    override func menu() -> NSMenu! {
+        let menu = NSMenu(title: "te.ime")
+        menu.addItem(withTitle: "te.ime 設定…", action: #selector(showSettings(_:)), keyEquivalent: "")
+        return menu
+    }
+
+    @objc func showSettings(_ sender: Any?) {
+        Task { @MainActor in
+            SettingsWindowController.shared.show()
+        }
+    }
+
+    override func showPreferences(_ sender: Any!) {
+        showSettings(sender)
     }
 
     override func deactivateServer(_ sender: Any!) {
@@ -87,8 +120,10 @@ final class InputController: IMKInputController {
             )
         }
         if let page = engine.candidates {
-            Self.panel(&compositionPanel).showCandidates(
-                page, fontSize: Self.candidateFontSize, near: caretRect(client, composition),
+            let lineSize = Self.readingFontSize * fontScale
+            Self.panel(&compositionPanel, fontSize: lineSize).showCandidates(
+                page, fontSize: Self.candidateFontSize * fontScale,
+                near: caretRect(client, composition),
                 placement: .below
             ) { [weak self] index in
                 self?.candidateClicked(index)
@@ -99,7 +134,8 @@ final class InputController: IMKInputController {
         if reading.isEmpty {
             compositionPanel?.hide()
         } else {
-            Self.panel(&compositionPanel).showLine(
+            let lineSize = Self.readingFontSize * fontScale
+            Self.panel(&compositionPanel, fontSize: lineSize).showLine(
                 reading, near: caretRect(client, composition), placement: .below)
         }
     }
@@ -108,7 +144,8 @@ final class InputController: IMKInputController {
     /// not cover them.
     private func showMode(_ client: IMKTextInput) {
         let composing = compositionPanel?.isPresented ?? false
-        Self.panel(&noticePanel).flash(
+        let lineSize = Self.readingFontSize * fontScale
+        Self.panel(&noticePanel, fontSize: lineSize).flash(
             engine.isEnglish ? "英" : "中", near: caretRect(client, engine.composition),
             placement: composing ? .above : .below, seconds: Self.noticeSeconds)
     }
@@ -118,11 +155,11 @@ final class InputController: IMKInputController {
         render(client)
     }
 
-    private static func panel(_ slot: inout HintPanel?) -> HintPanel {
+    private static func panel(_ slot: inout HintPanel?, fontSize: CGFloat) -> HintPanel {
         if let panel = slot {
             return panel
         }
-        let panel = HintPanel(fontSize: readingFontSize)
+        let panel = HintPanel(fontSize: fontSize)
         slot = panel
         return panel
     }

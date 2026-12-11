@@ -14,12 +14,26 @@ final class CoreEngine {
 
     init() {
         handle = te_engine_new()
-        // Mac Zhuyin input methods type lowercase with Caps Lock on (docs/adr/0003).
-        _ = te_engine_set_caps_lock_case(handle, UInt32(TE_CAPS_LOCK_LOWERCASE))
         // With marked text, applications hand shortcuts to the input method and do not run them
         // after it commits, so the composition is committed as soon as ⌘ goes down (docs/adr/0003).
         _ = te_engine_set_commit_on_shortcut(handle, true)
         _ = te_engine_set_commit_on_super_press(handle, true)
+        _ = applySettings(app: nil)
+    }
+
+    /// Reads the user's settings file again if it changed and applies it. On macOS Caps Lock
+    /// defaults to lowercase English there, as on Mac Zhuyin input methods (docs/adr/0003).
+    /// `app` gives each application its own mode with `mode_scope = app`
+    /// (docs/adr/0023-user-settings.md). Returns the popup text scale, 1 for 100%.
+    func applySettings(app: String?) -> Double {
+        _ = te_settings_refresh()
+        if let app {
+            _ = te_engine_set_app(handle, app)
+        } else {
+            _ = te_engine_set_app(handle, nil)
+        }
+        _ = te_engine_apply_settings(handle)
+        return Double(te_settings_font_scale()) / 100
     }
 
     deinit {
