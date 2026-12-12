@@ -227,6 +227,7 @@
 | `docs/adr/0027-plugin-descriptor-and-data-packs.md` | ADR-0027（已接受）：外掛描述檔 `plugin.ini` 的欄位、`disabled_plugins`、資料包的詞的優先順序與上限、安裝方式、repo 裡的範例 |
 | `docs/adr/0028-sync-plugin.md` | ADR-0028（提議中）：同步外掛 `te-sync` 的指令、同步的內容、群組與快照、Argon2id＋XChaCha20-Poly1305、合併規則（最後寫入者勝出、清除、學習詞與邏輯時鐘）、hub API 與 curl、依賴 |
 | `docs/adr/0029-macos-settings-window.md` | ADR-0029（已接受）：設定檔的編輯放在核心、經 C ABI `te_settings_editor_*` 給前端；macOS 的設定視窗在輸入法行程裡（SwiftUI 分組表單），從輸入法選單開啟、改了就存，項目同 Windows |
+| `docs/adr/0030-linux-settings-window.md` | ADR-0030（已接受）：IBus 與 Fcitx5 共用一個 GTK 4 設定程式（經 `te_settings_editor_*`）、各套件以不同檔名安裝、GNOME 設定以 `ibus-setup-teime.desktop` 開啟、Fcitx5 從狀態區選單開啟 |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |

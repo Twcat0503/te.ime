@@ -131,7 +131,7 @@
   - [x] 維護者接受 ADR-0023（2026-12-11）
   - [ ] 實機：Windows 安裝後的「設定…」選單與開始功能表捷徑、改設定後切回 app 生效、`mode_scope = app`、Ctrl＋符號、字級、Store app 讀得到設定（ISSUE-0010 的「設定」；開始功能表捷徑在英文系統存不了，2026-12-12 改成先存 ASCII 檔名再改名，CI 的安裝測試通過）
   - [ ] 實機：macOS、IBus、Fcitx5 改設定檔後生效（`mode_scope = app`、字級只有 macOS；macOS 2026-12-12 從設定視窗改字級後提示框與候選窗變大）
-  - [ ] macOS、Linux 的設定介面（macOS 2026-12-11 已寫：輸入法選單的「te.ime 設定…」開啟 SwiftUI 視窗，經 C ABI `te_settings_editor_*` 讀寫，[ADR-0029](docs/adr/0029-macos-settings-window.md) 2026-12-12 已接受；C ABI 測試通過。2026-12-11 在 Mac 上 `build.sh`、`swift test` 通過，視窗開在最前面、改了就存；2026-12-12 字級生效，「記住選過的詞」的勾選框、清除記住的詞、外掛的勾選框與「打開外掛資料夾」維護者實機確認，ISSUE-0002；Linux 還沒做）
+  - [ ] macOS、Linux 的設定介面（macOS 2026-12-11 已寫：輸入法選單的「te.ime 設定…」開啟 SwiftUI 視窗，經 C ABI `te_settings_editor_*` 讀寫，[ADR-0029](docs/adr/0029-macos-settings-window.md) 2026-12-12 已接受；C ABI 測試通過。2026-12-11 在 Mac 上 `build.sh`、`swift test` 通過，視窗開在最前面、改了就存；2026-12-12 字級生效，「記住選過的詞」的勾選框、清除記住的詞、外掛的勾選框與「打開外掛資料夾」維護者實機確認，ISSUE-0002；Linux 還沒做，[ADR-0030](docs/adr/0030-linux-settings-window.md) 維護者 2026-12-12 接受：IBus 與 Fcitx5 共用一個 GTK 4 設定程式，同意新增 GTK 4 依賴，還沒實作）
   - [ ] Windows「設定」app 的輸入法「鍵盤選項」：DLL 已實作 `ITfFnConfigure`（2026-12-10，直接呼叫已驗證），但 Windows 11 的「設定」沒有替 te.ime 顯示「鍵盤選項」，也沒有載入 DLL 判斷；條件未知，其他第三方輸入法多註冊的三個能力類別是推測（ISSUE-0010 2026-12-10）
 - [ ] 簡繁輸出切換：核心在送出端轉換，預設繁體；資料（OpenCC 字典或 Unihan）先登記 data-sources（M4；研究 12）
 - [ ] emoji：以候選提供，與符號選單一起設計；資料（小麥注音 `Symbols.txt` 或 Unicode CLDR）先登記 data-sources（M4；研究 12）
