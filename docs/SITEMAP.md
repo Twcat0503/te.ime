@@ -222,9 +222,10 @@
 | `docs/adr/0023-user-settings.md` | ADR-0023（已接受）：四個平台共用的 `settings.ini`、第一批 8 個選項、取得焦點時重讀、模式範圍與標點的規格、Windows 設定程式（啟動方式、app container 的讀取權限） |
 | `docs/adr/0024-extensions-and-sync.md` | ADR-0024（已接受）：本體維持基礎，外掛只有資料包與獨立程式兩種（不做行程內外掛）、本體不連網、跨裝置同步外掛的兩類後端（自建 hub、使用者自己的雲端資料夾）與端對端加密 |
 | `docs/adr/0025-user-dictionary-and-learning.md` | ADR-0025（已接受）：使用者詞庫放在本體、預設開啟；只學候選窗選過的詞、最近選的勝出、只在自己的讀音勝出；自訂詞與學習詞的檔案格式；各行程各寫一份紀錄、檔案鎖、整理與 Store app 只留在記憶體（決策 8，維護者選 A） |
-| `docs/adr/0026-forgetting-and-the-shared-folder.md` | ADR-0026（提議中）：清除記住的詞的重設標記與其他行程的偵測、設定程式的按鈕、整個 te.ime 資料夾共用給 Store app、讀音判斷看使用者詞庫、bench 掛使用者詞庫 |
-| `docs/adr/0027-plugin-descriptor-and-data-packs.md` | ADR-0027（提議中）：外掛描述檔 `plugin.ini` 的欄位、`disabled_plugins`、資料包的詞的優先順序與上限、安裝方式、repo 裡的範例 |
+| `docs/adr/0026-forgetting-and-the-shared-folder.md` | ADR-0026（已接受）：清除記住的詞的重設標記與其他行程的偵測、設定程式的按鈕、整個 te.ime 資料夾共用給 Store app、讀音判斷看使用者詞庫、bench 掛使用者詞庫 |
+| `docs/adr/0027-plugin-descriptor-and-data-packs.md` | ADR-0027（已接受）：外掛描述檔 `plugin.ini` 的欄位、`disabled_plugins`、資料包的詞的優先順序與上限、安裝方式、repo 裡的範例 |
 | `docs/adr/0028-sync-plugin.md` | ADR-0028（提議中）：同步外掛 `te-sync` 的指令、同步的內容、群組與快照、Argon2id＋XChaCha20-Poly1305、合併規則（最後寫入者勝出、清除、學習詞與邏輯時鐘）、hub API 與 curl、依賴 |
+| `docs/adr/0029-macos-settings-window.md` | ADR-0029（已接受）：設定檔的編輯放在核心、經 C ABI `te_settings_editor_*` 給前端；macOS 的設定視窗在輸入法行程裡（SwiftUI 分組表單），從輸入法選單開啟、改了就存，項目同 Windows |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |

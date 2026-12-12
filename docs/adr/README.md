@@ -36,8 +36,8 @@
 | [ADR-0023](0023-user-settings.md) | 使用者設定：共用的純文字設定檔 | 已接受 | 2026-12-10 |
 | [ADR-0024](0024-extensions-and-sync.md) | 擴充架構：本體維持基礎，以資料包與獨立程式外掛擴充 | 已接受 | 2026-12-11 |
 | [ADR-0025](0025-user-dictionary-and-learning.md) | 使用者詞庫與自動學習 | 已接受 | 2026-12-11 |
-| [ADR-0026](0026-forgetting-and-the-shared-folder.md) | 清除記住的詞、te.ime 資料夾共用給 Store app、讀音判斷看使用者詞庫 | 提議中 | 2026-12-11 |
-| [ADR-0027](0027-plugin-descriptor-and-data-packs.md) | 外掛描述檔與資料包 | 提議中 | 2026-12-11 |
+| [ADR-0026](0026-forgetting-and-the-shared-folder.md) | 清除記住的詞、te.ime 資料夾共用給 Store app、讀音判斷看使用者詞庫 | 已接受 | 2026-12-11 |
+| [ADR-0027](0027-plugin-descriptor-and-data-packs.md) | 外掛描述檔與資料包 | 已接受 | 2026-12-11 |
 | [ADR-0028](0028-sync-plugin.md) | 跨裝置同步外掛 te-sync：快照、合併、加密與傳輸 | 提議中 | 2026-12-11 |
-| [ADR-0029](0029-macos-settings-window.md) | macOS 設定視窗與共用的設定編輯介面 | 提議中 | 2026-12-11 |
+| [ADR-0029](0029-macos-settings-window.md) | macOS 設定視窗與共用的設定編輯介面 | 已接受 | 2026-12-11 |
 <!-- logtool:index:end -->
