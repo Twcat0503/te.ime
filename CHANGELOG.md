@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.1.0-beta.4] - 2026-12-12
+
+第四個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.4.md)）。
+
 ### Added
 
 - Linux：設定視窗（ADR-0030），IBus 與 Fcitx5 共用。IBus 從 GNOME 頂列輸入來源選單的「te.ime 設定…」或 GNOME「設定 → 鍵盤 → 輸入來源」打開，Fcitx5 從 te.ime 作用中時 Fcitx5 選單的「te.ime 設定…」打開；項目同 Windows 與 macOS（中英切換、模式、標點、記住選過的詞與清除、外掛的開關與「打開外掛資料夾」、用文字編輯器打開設定檔），沒有字級。改了就存，各程式切換視窗後生效。IBus 的「每個程式各自記住」在視窗裡寫成「每個輸入框各自記住」（IBus 不提供程式名稱）。兩個 `.deb` 各裝一份（`/usr/libexec/ibus-setup-teime`、`/usr/libexec/te-ime-fcitx5-settings`），新增依賴 GTK 4（≥ 4.10）。桌面上實機未確認。
@@ -118,7 +122,8 @@
 - 專案授權：Apache-2.0（`LICENSE`、`NOTICE`）。
 - 社群文件：行為準則（Contributor Covenant 2.1 正體中文版）、安全政策（GitHub 私下回報）、issue 表單與 PR 範本；README 加上 CI 與授權徽章、英文簡介，以及與華碩無關的聲明。
 
-[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.3...HEAD
+[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.4...HEAD
+[0.1.0-beta.4]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.4
 [0.1.0-beta.3]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.3
 [0.1.0-beta.2]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.2
 [0.1.0-beta.1]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.1
