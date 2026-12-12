@@ -141,6 +141,8 @@
   - [ ] 維護者實際下載安裝：Windows `install.cmd`（UAC、SmartScreen）、Ubuntu 兩個 `.deb`、Mac `.pkg`，並在實機打字
 - [x] 測試版 v0.1.0-beta.2：智慧模式的中英判斷與切分、中文標點、macOS 的提示框與候選窗、名稱與圖示等，由 release workflow 在 CI 建置、安裝測試後公開為 pre-release（2026-12-10，[發佈說明](docs/releases/v0.1.0-beta.2.md)）
   - [ ] 維護者實際下載安裝 beta.2 的安裝檔，並在實機打字（macOS 目前只用開發版打過字）
+- [x] 測試版 v0.1.0-beta.3：記住選過的詞、自訂詞、資料包外掛、設定檔與 Windows 設定程式、macOS 設定視窗、清除記住的詞、Ctrl＋符號全形標點，由 release workflow 在 CI 建置、安裝測試後公開為 pre-release（2026-12-12，[發佈說明](docs/releases/v0.1.0-beta.3.md)；發佈前先以 `workflow_dispatch` 試跑）
+  - [ ] 維護者實際下載安裝 beta.3 的安裝檔，並在實機打字（Windows 與 macOS 目前只用開發版打過字）
 - [ ] 發佈：AUR、Windows 安裝程式（出現在「應用程式」清單）、Developer ID 簽章與公證、Windows 程式碼簽章（M5）
 - [ ] 自動更新政策 ADR：初版不連網，更新交給 winget／Homebrew／發行版套件；之後的更新提醒只能預設關閉、在獨立行程（M5；研究 12）
 - [ ] 當機處理政策 ADR：panic 不穿過 COM 與 C ABI 邊界、崩潰資訊只留本機、使用者資料原子寫入與 `.bak`、連續失敗時的安全模式（M5；研究 12）
