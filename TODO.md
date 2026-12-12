@@ -38,10 +38,12 @@
 - [ ] 記錄 Apple 內建注音的全形標點按鍵，作為 Mac 規格
 - [x] macOS 讀音提示框（自繪浮動視窗）（2026-12-10：`HintPanel`，同日改成原生樣式；版面計算的 28 個測試通過；維護者實機確認）
 - [x] macOS 輸入方式的名稱與圖示（2026-12-10：「te.ime 注音」與「te」徽章，維護者確認選單列與系統設定）
+  - [ ] 輸入法選單裡 te.ime 自己的項目上方的標題（2026-12-12 維護者回報顯示「CFBundleName」；`InfoPlist.strings` 補上 `CFBundleName`，查詢回傳「te.ime」已驗證，選單畫面等維護者確認）
+  - [ ] 「te」徽章的光學置中（2026-12-12 維護者要求確認對稱：外框置中、重心偏下約 5%；三個版本的預覽等維護者選，Windows 的 `icon.rs` 一起改）
 - [x] macOS 組字中按 ⌘A 不會全選（2026-12-10 維護者回報；改成一按下 ⌘ 就送出組字，維護者實機確認）
 - [x] macOS 提示框、候選窗、切換通知改成原生輸入法的樣式與動畫（維護者 2026-12-10 要求，只改 Mac 版；同日照 Apple 內建注音的截圖重做，維護者實機確認）
 - [ ] 失焦、切換輸入法時的送出規則實機確認（[ISSUE-0005](docs/issues/0005-focus-out-commit-policy.md)；核心與 Linux 前端已在容器驗證）
-- [ ] 加入 cargo-deny（依賴授權）與 REUSE（逐檔 SPDX）檢查（[ADR-0022](docs/adr/0022-license-compliance-checks.md) 已接受；2026-12-10 加上 `REUSE.toml`、`LICENSES/`、`deny.toml` 與 CI 的兩個 job，本機 `reuse lint` 與 `cargo deny check` 通過，CI job 還沒跑過）
+- [x] 加入 cargo-deny（依賴授權）與 REUSE（逐檔 SPDX）檢查（[ADR-0022](docs/adr/0022-license-compliance-checks.md) 已接受；2026-12-10 加上 `REUSE.toml`、`LICENSES/`、`deny.toml` 與 CI 的兩個 job，本機 `reuse lint` 與 `cargo deny check` 通過；CI 的兩個 job 從 2026-12-11 起都通過）
 - [ ] 單按 Shift 門檻與 Mac CapsLock 實機確認（[ISSUE-0009](docs/issues/0009-lone-shift-hold-threshold.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)）
 - [ ] Fcitx5 預設 Shift 熱鍵衝突（[ISSUE-0004](docs/issues/0004-fcitx5-shift-trigger-conflict.md)）
 - [ ] 模式指示：macOS 選單列或游標旁提示、IBus 屬性、Fcitx5 subMode（IBus `InputMode` 屬性、Fcitx5 subMode 與狀態區按鈕已寫，容器建置通過，實機未驗證；macOS 2026-12-10 寫了切換時的「中／英」徽章（游標下方，照系統的輸入來源指示器），實機未驗證，選單列圖示未做）
@@ -107,11 +109,11 @@
   - [x] 維護者決定決策 8：各行程各寫一份紀錄（A）、Store app 只留在記憶體（2026-12-11）
   - [x] 存檔（紀錄、檔案鎖、整理）、`learning` 設定與 Windows 設定程式的勾選框、C ABI（`te_engine_new` 自動掛上、`te_settings_refresh` 重讀）、Windows 前端（2026-12-11，單元測試與 C ABI 測試；`build.ps1` 通過）
   - [x] 維護者接受 ADR-0025（2026-12-11）
-  - [ ] 實機：Windows、macOS、IBus、Fcitx5 選字後重開 app 仍記得、兩個 app 之間互相讀到、自訂詞生效、`learning = off`（ISSUE-0010、ISSUE-0002）
+  - [ ] 實機：Windows、macOS、IBus、Fcitx5 選字後重開 app 仍記得、兩個 app 之間互相讀到、自訂詞生效、`learning = off`（ISSUE-0010、ISSUE-0002；macOS 2026-12-11 確認選字後記得與自訂詞，重開、兩個 app、`learning = off` 未測）
   - [x] 讀音前綴判斷也看使用者詞庫、`cargo bench` 掛 10,000 個學習詞與 10,000 個資料包詞（[ADR-0026](docs/adr/0026-forgetting-and-the-shared-folder.md) 提議中；2026-12-11，golden 測試、bench P99 561.8 µs）
-  - [ ] 清除記住的詞（核心的重設標記、Windows 設定程式的按鈕）與整個 te.ime 資料夾共用給 Store app（ADR-0026；2026-12-11 單元測試通過、`build.ps1` 通過；設定程式的按鈕與 Store app 讀自訂詞實機未驗證，ISSUE-0010；macOS 設定視窗的按鈕經 `te_user_words_forget`，2026-12-11 C ABI 測試通過，Swift 未驗證，ISSUE-0002）
+  - [ ] 清除記住的詞（核心的重設標記、Windows 設定程式的按鈕）與整個 te.ime 資料夾共用給 Store app（ADR-0026；2026-12-11 單元測試通過、`build.ps1` 通過；設定程式的按鈕與 Store app 讀自訂詞實機未驗證，ISSUE-0010；macOS 設定視窗的按鈕經 `te_user_words_forget`，2026-12-11 C ABI 測試通過、Swift 在 Mac 上編譯通過，按鈕實機未驗證，ISSUE-0002）
   - [x] 學習詞的文字依固定順序排列（2026-12-11：原本只依最後使用時間排序，同時間的詞順序隨機，te-sync 偶爾誤判資料變了而重新上傳，容器約一半失敗；改成完整排序、加回歸測試，容器連跑 15 次通過）
-  - [ ] 實機：macOS 選字後記得、候選窗選字（核心與 C ABI 和其他平台共用，程式碼確認已接上；2026-12-10 維護者回報候選窗可用，記憶未在 Mac 上打過，ISSUE-0002）
+  - [x] 實機：macOS 選字後記得、候選窗選字（2026-12-10 維護者回報候選窗可用；2026-12-11 維護者在「文字編輯」實測：選「妳」後再打 `su3` 是「妳」、`su3cl3` 仍是「你好」、自訂詞生效。結束 TeIME 後仍記得未驗證，ISSUE-0002）
 - [ ] 外掛架構（[ADR-0024](docs/adr/0024-extensions-and-sync.md) 已接受，維護者 2026-12-11 決定方向：本體維持基礎，外掛只有資料包與獨立程式）
   - [x] 維護者接受 ADR-0024（2026-12-11）
   - [x] 描述檔 `plugin.ini`、`disabled_plugins`、資料包的載入與優先順序、範例資料包（[ADR-0027](docs/adr/0027-plugin-descriptor-and-data-packs.md) 提議中；2026-12-11 單元、golden、C ABI 測試；實機未驗證）
@@ -120,14 +122,14 @@
   - [ ] te-sync 放進 release：Ubuntu `.deb` 依賴 `curl`、Windows 版 `plugin.ini` 的 `program` 改成 `te-sync.exe`、安裝到 te.ime 資料夾的 `plugins/sync/` 的方式
   - [ ] 同步的圖形介面（設定程式裡的同步設定、登入時背景同步）
   - [ ] 詞庫編輯器、匯入微軟注音使用者片語（獨立程式外掛）
-  - [ ] 設定程式的外掛管理：清單、開關、開啟外掛資料夾已寫（Windows 2026-12-11，單元測試；macOS 同日寫在設定視窗，Swift 未驗證；實機都未驗證）；顯示授權與說明（ADR-0024 的後果）、安裝與移除還沒做
+  - [ ] 設定程式的外掛管理：清單、開關、開啟外掛資料夾已寫（Windows 2026-12-11，單元測試；macOS 同日寫在設定視窗，Swift 在 Mac 上編譯通過；實機都未驗證）；顯示授權與說明（ADR-0024 的後果）、安裝與移除還沒做
   - [ ] 維護者接受 ADR-0026、ADR-0027、ADR-0028、ADR-0029
 - [ ] 符號選單、全形標點（Mac 依 Apple 內建注音）、設定介面（M4）
 - [x] 設定：Ctrl＋符號全形標點（預設關閉）、模式「每個 app 各自」、Shift 門檻、左右 Shift、Caps Lock、預設模式、中文標點開關、字級；四個平台共用的設定檔與 Windows 設定視窗（2026-12-10，[ADR-0023](docs/adr/0023-user-settings.md) 已接受）
   - [x] 維護者接受 ADR-0023（2026-12-11）
-  - [ ] 實機：Windows 安裝後的「設定…」選單與開始功能表捷徑、改設定後切回 app 生效、`mode_scope = app`、Ctrl＋符號、字級、Store app 讀得到設定（ISSUE-0010 的「設定」）
-  - [ ] 實機：macOS、IBus、Fcitx5 改設定檔後生效（`mode_scope = app`、字級只有 macOS）
-  - [ ] macOS、Linux 的設定介面（macOS 2026-12-11 已寫：輸入法選單的「te.ime 設定…」開啟 SwiftUI 視窗，經 C ABI `te_settings_editor_*` 讀寫，[ADR-0029](docs/adr/0029-macos-settings-window.md) 提議中；C ABI 測試通過，Swift 的編譯、`swift test` 與實機未驗證，ISSUE-0002；Linux 還沒做）
+  - [ ] 實機：Windows 安裝後的「設定…」選單與開始功能表捷徑、改設定後切回 app 生效、`mode_scope = app`、Ctrl＋符號、字級、Store app 讀得到設定（ISSUE-0010 的「設定」；開始功能表捷徑在英文系統存不了，2026-12-12 改成先存 ASCII 檔名再改名，CI 的安裝測試通過）
+  - [ ] 實機：macOS、IBus、Fcitx5 改設定檔後生效（`mode_scope = app`、字級只有 macOS；macOS 2026-12-12 從設定視窗改字級後提示框與候選窗變大）
+  - [ ] macOS、Linux 的設定介面（macOS 2026-12-11 已寫：輸入法選單的「te.ime 設定…」開啟 SwiftUI 視窗，經 C ABI `te_settings_editor_*` 讀寫，[ADR-0029](docs/adr/0029-macos-settings-window.md) 提議中；C ABI 測試通過。2026-12-11 在 Mac 上 `build.sh`、`swift test` 通過，視窗開在最前面、改了就存；2026-12-12 字級生效。「記住選過的詞」的勾選框、清除記住的詞、外掛的勾選框實機未驗證，ISSUE-0002；Linux 還沒做）
   - [ ] Windows「設定」app 的輸入法「鍵盤選項」：DLL 已實作 `ITfFnConfigure`（2026-12-10，直接呼叫已驗證），但 Windows 11 的「設定」沒有替 te.ime 顯示「鍵盤選項」，也沒有載入 DLL 判斷；條件未知，其他第三方輸入法多註冊的三個能力類別是推測（ISSUE-0010 2026-12-10）
 - [ ] 簡繁輸出切換：核心在送出端轉換，預設繁體；資料（OpenCC 字典或 Unihan）先登記 data-sources（M4；研究 12）
 - [ ] emoji：以候選提供，與符號選單一起設計；資料（小麥注音 `Symbols.txt` 或 Unicode CLDR）先登記 data-sources（M4；研究 12）
