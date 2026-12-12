@@ -7,7 +7,7 @@
 
 在 Windows、macOS 與 Linux 上提供一致的「華碩智慧輸入法」式注音＋英文體驗：預設的智慧模式不用切換就能中英混打，單按 Shift 切換純英文。
 
-> **狀態：第二個測試版 [v0.1.0-beta.2](https://github.com/Twcat0503/te.ime/releases)，還不建議日常使用。** 內建小麥注音資料建成的詞庫，打完聲調轉成中文，可以選字與逐字修正；智慧模式會自己判斷注音或英文，也能打中文標點。Windows 已在記事本實機打字；macOS 用從原始碼建置的開發版在一台 Apple Silicon Mac 上打過字，但發佈的 `.pkg` 還沒在 Mac 上裝過；Linux 的 IBus 與 Fcitx5 還沒在桌面上實機打過字。
+> **狀態：第三個測試版 [v0.1.0-beta.3](https://github.com/Twcat0503/te.ime/releases)，還不建議日常使用。** 內建小麥注音資料建成的詞庫，打完聲調轉成中文，可以選字與逐字修正；智慧模式會自己判斷注音或英文，也能打中文標點。這一版開始記住在候選窗選過的詞、可以加自訂詞與資料包，Windows 與 macOS 有設定畫面。Windows 已在記事本實機打字；macOS 用從原始碼建置的開發版在一台 Apple Silicon Mac 上打過字，但發佈的 `.pkg` 還沒在 Mac 上裝過；Linux 的 IBus 與 Fcitx5 還沒在桌面上實機打過字。
 
 ## 下載與平台
 
@@ -15,17 +15,18 @@
 
 | 平台 | 前端 | 安裝檔 | 狀態 |
 | --- | --- | --- | --- |
-| Windows 10 22H2+／11（x64） | TSF 輸入法（Rust） | zip（`install.cmd`） | 記事本實機打字通過（含中英自動判斷、中文標點）；英文後直接接注音的切分、其他應用程式與部分項目待測（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)） |
+| Windows 10 22H2+／11（x64） | TSF 輸入法（Rust） | zip（`install.cmd`） | 記事本實機打字通過（含中英自動判斷、英文後接注音、中文標點、記住選過的詞）；設定程式、其他應用程式與部分項目待測（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)） |
 | Ubuntu 24.04+（GNOME） | IBus engine | `te-ime-ibus` `.deb` | 建置、安裝與煙霧測試通過，未實機打字 |
 | KDE Plasma 等 | Fcitx5 addon | `te-ime-fcitx5` `.deb` | 建置、安裝與煙霧測試通過，未實機打字 |
-| macOS 13+（Apple Silicon） | InputMethodKit | `.pkg` | 開發版（`build.sh --install`）在一台 Mac 上實機打字：組字、候選窗、讀音提示框、組字中 ⌘A、英文後接注音、Shift+字母、Shift+`,` 與 Shift+`1` 的中文標點正常，檢查清單的其餘項目未跑；`.pkg` 只在 CI 安裝測試過（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)） |
+| macOS 13+（Apple Silicon） | InputMethodKit | `.pkg` | 開發版（`build.sh --install`）在一台 Mac 上實機打字：組字、候選窗、讀音提示框、組字中 ⌘A、英文後接注音、Shift+字母、Shift+`,` 與 Shift+`1` 的中文標點、記住選過的詞、自訂詞與設定視窗正常，檢查清單的其餘項目未跑；`.pkg` 只在 CI 安裝測試過（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)） |
 
 ## 設計
 
 - **和華碩相同的打字方式**：未完成的讀音先顯示原始按鍵（`5k`），旁邊提示讀音（ㄓㄜ），加上聲調才轉成中文；CapsLock 只讓英文變大寫，注音照樣可打。
 - **共用核心**：所有輸入行為寫在 Rust（`core/`），三個平台跑同一套 golden 測試。
 - **原生薄殼**：各平台只用官方輸入法框架，不常駐額外 daemon。
-- **不連網、不記錄輸入內容**；詞庫只用授權清楚的資料。
+- **不連網、log 不記錄輸入內容**；記住的詞只存在本機的 te.ime 資料夾；詞庫只用授權清楚的資料。
+- **本體維持基礎**：額外的詞與功能做成使用者自己選擇安裝的外掛（資料包、獨立程式），例如跨裝置同步。
 
 細節見 [架構總覽](docs/architecture/overview.md)、[需求規格](docs/planning/requirements.md)、[里程碑](docs/planning/roadmap.md)。
 
@@ -62,6 +63,7 @@ te.ime 用到、也參考了許多專案與社群的成果，謝謝這些作者�
 - Microsoft 的 TSF 範例 SampleIME（[Windows-classic-samples](https://github.com/microsoft/Windows-classic-samples)）與 PIME：Windows 輸入法的元件組成與做法。
 - ibus-chewing、fcitx5-chewing、Rime（librime、Squirrel）、Fcitx5、IBus：熱門輸入法的行為對照，例如單按 Shift 的時間門檻與失焦時送出組字（[研究 07](docs/research/07-popular-ime-behaviors.md)、[研究 08](docs/research/08-focus-out-commit.md)）。
 - 微軟注音、Apple 內建注音：微軟注音的候選窗按鍵、Apple 內建注音的 macOS 候選窗外觀與輸入方式圖示。
+- Rime 的 plum（東風破）與 Token Monitor：外掛的安裝方式、跨裝置同步的後端（自架 hub、Cloudflare Worker、雲端資料夾）與在本機合併的做法。
 
 **工具與框架**：
 
