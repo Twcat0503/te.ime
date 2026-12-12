@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.1.0-beta.3] - 2026-12-12
+
+第三個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.3.md)）。
+
 ### Added
 
 - 授權合規檢查（ADR-0022）：`REUSE.toml` 標示每個檔案的授權（本專案的檔案是 Apache-2.0，小麥注音的資料檔是 MIT，SCOWL 的詞表是 SCOWL 自己的授權），`LICENSES/` 放授權全文，`reuse spdx` 可以產生整個 repo 的 SPDX 清單；`deny.toml` 規定 Rust 依賴只能是 Apache-2.0、MIT、Unicode-3.0 授權，同一個 crate 不能有兩個版本，只能來自 crates.io。CI 每次 push／PR 執行 `reuse lint` 與 `cargo deny check`（RustSec 安全公告的檢查失敗時不擋合併）。安裝檔與執行時的行為不變。
@@ -109,6 +113,7 @@
 - 專案授權：Apache-2.0（`LICENSE`、`NOTICE`）。
 - 社群文件：行為準則（Contributor Covenant 2.1 正體中文版）、安全政策（GitHub 私下回報）、issue 表單與 PR 範本；README 加上 CI 與授權徽章、英文簡介，以及與華碩無關的聲明。
 
-[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.2...HEAD
+[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.3...HEAD
+[0.1.0-beta.3]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.3
 [0.1.0-beta.2]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.2
 [0.1.0-beta.1]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.1
