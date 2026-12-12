@@ -19,6 +19,7 @@
       <description>Zhuyin and English input method</description>
       <symbol>注</symbol>
       <icon>@TEIME_IBUS_ICON@</icon>
+      <setup>@TEIME_IBUS_SETUP@</setup>
       <rank>0</rank>
     </engine>
   </engines>

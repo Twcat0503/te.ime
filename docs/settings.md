@@ -8,7 +8,7 @@ te.ime 的設定存在一個純文字檔，四個平台共用同樣的格式（[
 | --- | --- |
 | Windows | 在工作列的「中／英」按鈕上按右鍵 →「設定…」，或從開始功能表開「te.ime 設定」。視窗裡的「開啟設定檔」可以直接用記事本編輯 |
 | macOS | te.ime 是目前的輸入方式時，按選單列的輸入法選單 →「te.ime 設定…」。改了就存，不用按確定；視窗下方的「用『文字編輯』打開設定檔」可以直接編輯（[ADR-0029](adr/0029-macos-settings-window.md)） |
-| Ubuntu（IBus、Fcitx5） | 還沒有設定視窗，用文字編輯器開下表的檔案。檔案不存在時自己建立 |
+| Ubuntu（IBus、Fcitx5） | IBus：te.ime 是目前的輸入來源時，GNOME 頂列的輸入來源選單 →「te.ime 設定…」，或從 GNOME「設定 → 鍵盤 → 輸入來源」打開 te.ime 注音的設定。Fcitx5：te.ime 作用中時，Fcitx5 選單 →「te.ime 設定…」。改了就存，不用按確定；視窗下方的「用文字編輯器打開設定檔」可以直接編輯（[ADR-0030](adr/0030-linux-settings-window.md)）。也可以不開視窗，直接用文字編輯器開下表的檔案 |
 
 Store app（例如「設定」裡的搜尋框）用的 te.ime 只能讀到允許 app container 讀取的檔案。Windows 的設定視窗每次開啟與存檔時，會替整個 te.ime 資料夾加上這個權限（te.ime 第一次記住詞時也會），之後放進資料夾的檔案都讀得到。在那之前自己用記事本**新建**的設定檔、自訂詞或外掛，開一次設定視窗，Store app 裡就讀得到（[ADR-0026](adr/0026-forgetting-and-the-shared-folder.md)）。
 
@@ -30,7 +30,7 @@ Store app（例如「設定」裡的搜尋框）用的 te.ime 只能讀到允許
 - 同一個名稱寫兩次，以後面的為準。
 - 超過 64 KiB 的檔案整個不讀。
 
-Windows 與 macOS 的設定視窗存檔時只改有變的值，你自己寫的註解與其他行都會留著。
+Windows、macOS、Linux 的設定視窗存檔時只改有變的值，你自己寫的註解與其他行都會留著。
 
 ## 選項
 
@@ -69,22 +69,22 @@ te.ime 會記住你在候選窗選過的詞（[ADR-0025](adr/0025-user-dictionar
 | `user-phrases.txt` | **自訂詞**，自己用文字編輯器建立。一行一個 `詞<Tab>讀音`，讀音是以空白分隔的注音，例如 `妳好<Tab>ㄋㄧˇ ㄏㄠˇ`；`#` 開頭的是註解。一個詞最多 32 個字、16 個音節，檔案超過 1 MiB 整個不讀。存檔後切換視窗就會生效 |
 | `learned` 資料夾 | **記住的詞**，由 te.ime 寫入：`words.txt` 是整理好的一份，`journal-<數字>.txt` 是每個執行中的 te.ime 各自新記的詞，累積到一定數量時合併進 `words.txt`；`journal-sync.txt` 是同步外掛從其他裝置帶來的詞。`lock` 用來避免同時寫入，`reset` 記錄最近一次清除 |
 
-- 想全部忘掉：Windows 與 macOS 在設定視窗按「清除記住的詞…」；Ubuntu 刪除 `learned` 資料夾。正在打字的程式切換視窗之後就會忘掉，不必先關掉。自訂詞不受影響。有使用同步外掛時，其他裝置下次同步也會清除（[ADR-0026](adr/0026-forgetting-and-the-shared-folder.md)）。
+- 想全部忘掉：在設定視窗按「清除記住的詞…」，或刪除 `learned` 資料夾。正在打字的程式切換視窗之後就會忘掉，不必先關掉。自訂詞不受影響。有使用同步外掛時，其他裝置下次同步也會清除（[ADR-0026](adr/0026-forgetting-and-the-shared-folder.md)）。
 - 自訂詞裡的音節即使內建詞庫沒有（例如「覅 ㄈㄧㄠˋ」），智慧注音模式也會把那串按鍵當成注音。
 - Windows 的 Store app 讀得到其他程式記住的詞、自訂詞與資料包，但在 Store app 裡選的詞只記在那個 app 裡、關掉就忘記。
 
 ## 外掛
 
-te.ime 本體只做基礎功能，其他功能可以自己選擇安裝外掛（[ADR-0024](adr/0024-extensions-and-sync.md)、[ADR-0027](adr/0027-plugin-descriptor-and-data-packs.md)）。外掛放在 te.ime 資料夾的 `plugins` 裡，一個外掛一個資料夾，資料夾名稱就是外掛的 id；Windows 的設定視窗有「開啟外掛資料夾」，macOS 的有「打開外掛資料夾」。
+te.ime 本體只做基礎功能，其他功能可以自己選擇安裝外掛（[ADR-0024](adr/0024-extensions-and-sync.md)、[ADR-0027](adr/0027-plugin-descriptor-and-data-packs.md)）。外掛放在 te.ime 資料夾的 `plugins` 裡，一個外掛一個資料夾，資料夾名稱就是外掛的 id；Windows 的設定視窗有「開啟外掛資料夾」，macOS 與 Linux 的有「打開外掛資料夾」。
 
 | 種類 | 內容 |
 | --- | --- |
 | 資料包 | 額外的詞，格式和 `user-phrases.txt` 相同。只補內建詞庫沒有的讀音，排在候選窗後面，不會改變內建詞庫與你記住的詞的結果。每個資料包最多 4 MiB，全部最多 100,000 個詞 |
 | 獨立程式 | 另外執行的程式，例如跨裝置同步。te.ime 本身不會啟動它，它只讀寫 te.ime 資料夾裡的檔案 |
 
-每個外掛資料夾裡有一個描述檔 `plugin.ini`，寫明 id、名稱、版本、種類與授權；格式見 [ADR-0027](adr/0027-plugin-descriptor-and-data-packs.md)，範例在原始碼的 `plugins/example-pack/`。描述檔有問題的外掛不會被使用，Windows 與 macOS 的設定視窗會顯示原因。
+每個外掛資料夾裡有一個描述檔 `plugin.ini`，寫明 id、名稱、版本、種類與授權；格式見 [ADR-0027](adr/0027-plugin-descriptor-and-data-packs.md)，範例在原始碼的 `plugins/example-pack/`。描述檔有問題的外掛不會被使用，設定視窗會顯示原因。
 
-關掉外掛：Windows 與 macOS 在設定視窗關掉它；Ubuntu 在設定檔寫 `disabled_plugins = <id>`（多個以逗號分隔）。切換視窗之後生效。
+關掉外掛：在設定視窗關掉它，或在設定檔寫 `disabled_plugins = <id>`（多個以逗號分隔）。切換視窗之後生效。
 
 ## 跨裝置同步
 

@@ -21,6 +21,12 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(GNUInstallDirs)
+enable_testing()
+
+# The settings program, installed by each package under its own name
+# (docs/adr/0030-linux-settings-window.md); the frontends start it from their menus.
+set(TEIME_IBUS_SETUP ${CMAKE_INSTALL_FULL_LIBEXECDIR}/ibus-setup-teime)
+set(TEIME_FCITX5_SETTINGS ${CMAKE_INSTALL_FULL_LIBEXECDIR}/te-ime-fcitx5-settings)
 
 find_package(Corrosion 0.6 QUIET)
 if(NOT Corrosion_FOUND)
@@ -62,6 +68,9 @@ if(TEIME_BUILD_FCITX5)
     add_subdirectory(frontends/fcitx5)
     teime_install_licenses(fcitx5)
     list(APPEND TEIME_COMPONENTS fcitx5)
+endif()
+if(TEIME_COMPONENTS)
+    add_subdirectory(frontends/linux/settings)
 endif()
 
 # One .deb per frontend (scripts/linux-package.sh). A pre-release such as 0.1.0-beta.1 becomes

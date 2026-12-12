@@ -40,3 +40,4 @@
 - 容器（Dockerfile、`scripts/linux-deps.sh`）、CI 與 release workflow 的依賴要加上 GTK 4；`linux-check.sh` 的煙霧測試加上設定程式能啟動（`--version`）與 desktop 檔的檢查。容器記憶體只有約 2 GB 時，GTK 的開發套件會讓映像變大，但不影響建置記憶體。
 - 實機要在 GNOME（IBus）與 KDE（Fcitx5）各確認一次：GNOME 設定的輸入來源能打開、選單項目、改設定後切換視窗生效、清除與外掛開關。
 - 決策 4 的 Fcitx5 設定工具入口等查證後決定；要改動已接受的決策時另開新的 ADR。
+- 實作（2026-12-12）：設定程式 2.2 MB，連結器丟掉了內建詞庫（IBus engine 是 8.7 MB）。GTK 4.14 在對話框裡換行「中文夾著長的英文字」時會記一筆 critical，所以 Linux 的清除確認說明不寫檔名。

@@ -2,6 +2,7 @@
 
 #include <fcitx-utils/key.h>
 #include <fcitx-utils/log.h>
+#include <fcitx-utils/misc.h>
 #include <fcitx/candidatelist.h>
 #include <fcitx/inputcontext.h>
 #include <fcitx/inputcontextmanager.h>
@@ -226,6 +227,11 @@ Engine::Engine(fcitx::Instance *instance)
     modeAction_.connect<fcitx::SimpleAction::Activated>(
         [this](fcitx::InputContext *ic) { toggleMode(ic); });
     instance_->userInterfaceManager().registerAction("teime-mode", &modeAction_);
+    // The settings window runs on its own (docs/adr/0030-linux-settings-window.md).
+    settingsAction_.setShortText("te.ime 設定…");
+    settingsAction_.connect<fcitx::SimpleAction::Activated>(
+        [](fcitx::InputContext * /*ic*/) { fcitx::startProcess({TEIME_FCITX5_SETTINGS}); });
+    instance_->userInterfaceManager().registerAction("teime-settings", &settingsAction_);
     const uint32_t level =
         teime_log().checkLogLevel(fcitx::LogLevel::Debug) ? TE_LOG_DEBUG : TE_LOG_INFO;
     te_log_set_callback(&logSink, nullptr, level);
@@ -239,6 +245,7 @@ void Engine::activate(const fcitx::InputMethodEntry & /*entry*/, fcitx::InputCon
     ic->propertyFor(&factory_)->applySettings();
     updateModeAction(ic);
     ic->statusArea().addAction(fcitx::StatusGroup::InputMethod, &modeAction_);
+    ic->statusArea().addAction(fcitx::StatusGroup::InputMethod, &settingsAction_);
 }
 
 void Engine::keyEvent(const fcitx::InputMethodEntry & /*entry*/, fcitx::KeyEvent &keyEvent) {

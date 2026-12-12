@@ -1,5 +1,5 @@
 # Linux 開發／驗證環境：Rust core + IBus / Fcitx5 frontends。
-# Ubuntu 24.04 = 最低支援基準（IBus 1.5.29、Fcitx5 5.1.7、CMake 3.28）。
+# Ubuntu 24.04 = 最低支援基準（IBus 1.5.29、Fcitx5 5.1.7、GTK 4.14、CMake 3.28）。
 # 這是建置用映像，不是發佈映像，因此不做 multi-stage。
 FROM ubuntu:24.04
 

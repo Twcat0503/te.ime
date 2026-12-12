@@ -24,7 +24,7 @@
 git clone https://github.com/Twcat0503/te.ime.git
 cd te.ime
 git config core.hooksPath .githooks   # commit 前自動跑 logtool check
-docker compose build linux            # 第一次或 Dockerfile 變更後
+docker compose build linux            # 第一次，或 Dockerfile、scripts/linux-deps.sh 變更後
 docker compose run --rm linux         # 完整驗證，應以 ==> OK 結束
 ```
 

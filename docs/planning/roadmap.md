@@ -48,7 +48,7 @@
 - 自動學習、自訂詞（[ADR-0025](../adr/0025-user-dictionary-and-learning.md)，本體內建、預設開啟）：2026-12-11 做完核心、存檔、`learning` 設定與四個前端（測試涵蓋）；同日加上清除記住的詞、整個 te.ime 資料夾共用給 Store app、讀音判斷看使用者詞庫（[ADR-0026](../adr/0026-forgetting-and-the-shared-folder.md)），待實機確認
 - 匯入微軟注音使用者片語、詞庫編輯器：做成獨立程式外掛（ADR-0024）
 - ` 符號選單、Ctrl+符號全形標點、快捷文字
-- 設定機制（核心設定 API + 各平台設定介面）：共用設定檔、核心與 C ABI、Windows 設定視窗已完成（2026-12-10，[ADR-0023](../adr/0023-user-settings.md)），macOS、Linux 的設定介面未做
+- 設定機制（核心設定 API + 各平台設定介面）：共用設定檔、核心與 C ABI、Windows 設定視窗已完成（2026-12-10，[ADR-0023](../adr/0023-user-settings.md)）；macOS 設定視窗（2026-12-11，[ADR-0029](../adr/0029-macos-settings-window.md)，實機確認）；Linux 的 GTK 4 設定程式（2026-12-12，[ADR-0030](../adr/0030-linux-settings-window.md)，容器建置與虛擬螢幕上操作過，桌面未確認）
 
 ## M5 發佈
 

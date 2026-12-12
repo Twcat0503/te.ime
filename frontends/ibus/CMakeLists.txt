@@ -6,7 +6,8 @@ target_link_libraries(ibus-engine-teime PRIVATE PkgConfig::IBUS teime_core)
 target_compile_definitions(ibus-engine-teime PRIVATE
     G_LOG_DOMAIN="teime"
     TEIME_VERSION="${TEIME_VERSION}"
-    TEIME_LICENSE="${TEIME_LICENSE}")
+    TEIME_LICENSE="${TEIME_LICENSE}"
+    TEIME_IBUS_SETUP="${TEIME_IBUS_SETUP}")
 target_compile_options(ibus-engine-teime PRIVATE -Wall -Wextra)
 install(TARGETS ibus-engine-teime DESTINATION ${CMAKE_INSTALL_LIBEXECDIR} COMPONENT ibus)
 

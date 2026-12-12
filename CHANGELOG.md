@@ -6,6 +6,7 @@
 
 ### Added
 
+- Linux：設定視窗（ADR-0030），IBus 與 Fcitx5 共用。IBus 從 GNOME 頂列輸入來源選單的「te.ime 設定…」或 GNOME「設定 → 鍵盤 → 輸入來源」打開，Fcitx5 從 te.ime 作用中時 Fcitx5 選單的「te.ime 設定…」打開；項目同 Windows 與 macOS（中英切換、模式、標點、記住選過的詞與清除、外掛的開關與「打開外掛資料夾」、用文字編輯器打開設定檔），沒有字級。改了就存，各程式切換視窗後生效。IBus 的「每個程式各自記住」在視窗裡寫成「每個輸入框各自記住」（IBus 不提供程式名稱）。兩個 `.deb` 各裝一份（`/usr/libexec/ibus-setup-teime`、`/usr/libexec/te-ime-fcitx5-settings`），新增依賴 GTK 4（≥ 4.10）。桌面上實機未確認。
 - IBus、Fcitx5：輸入法圖示，和 Windows、macOS 相同的深色圓角方塊上的白色「te」（beta.3 之前沒有圖示）。兩個套件各以自己的檔名安裝到圖示主題（`ibus-teime.svg`、`fcitx-teime.svg`），可以同時安裝；IBus 元件描述以完整路徑指向它，Fcitx5 以圖示名稱 `fcitx-teime`。容器裡確認安裝位置與描述檔，桌面上的顯示未確認。
 
 ## [0.1.0-beta.3] - 2026-12-12

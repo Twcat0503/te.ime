@@ -26,6 +26,9 @@ step "cmake configure + build ($BUILD_DIR)"
 cmake -S . -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build "$BUILD_DIR"
 
+step "ctest (settings window choices)"
+ctest --test-dir "$BUILD_DIR" --output-on-failure
+
 step "cmake install (staged)"
 STAGE="$BUILD_DIR/stage"
 rm -rf "$STAGE"
@@ -53,6 +56,13 @@ done
 grep -q "<icon>/usr/share/icons/hicolor/scalable/apps/ibus-teime.svg</icon>" \
     "$STAGE/usr/share/ibus/component/teime.xml"
 grep -qx "Icon=fcitx-teime" "$STAGE/usr/share/fcitx5/inputmethod/teime.conf"
+
+step "smoke: settings window is installed for both frameworks"
+for program in ibus-setup-teime te-ime-fcitx5-settings; do
+    "$STAGE/usr/libexec/$program" --version
+done
+grep -qx "Exec=/usr/libexec/ibus-setup-teime" "$STAGE/usr/share/applications/ibus-setup-teime.desktop"
+grep -q "<setup>/usr/libexec/ibus-setup-teime</setup>" "$STAGE/usr/share/ibus/component/teime.xml"
 
 step "smoke: IBus engine runs and links the core"
 "$STAGE/usr/libexec/ibus-engine-teime" --version

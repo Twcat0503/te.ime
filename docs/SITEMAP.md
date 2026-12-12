@@ -24,7 +24,7 @@
 | `Cargo.toml` | Rust workspace：成員（含同步外掛 `plugins/sync`）、共用依賴、lint、release profile |
 | `Cargo.lock` | Rust 依賴鎖定 |
 | `rust-toolchain.toml` | 固定 Rust 版本與元件 |
-| `CMakeLists.txt` | Linux 建置入口：從 `Cargo.toml` 讀版本，以 Corrosion 匯入 `te-capi`，加入 IBus／Fcitx5 前端（install 分成 `ibus`、`fcitx5` 兩個 component，授權檔裝到各自的 `share/doc/te-ime-<frontend>/`），CPack 產生兩個 `.deb`（ADR-0016） |
+| `CMakeLists.txt` | Linux 建置入口：從 `Cargo.toml` 讀版本，以 Corrosion 匯入 `te-capi`，加入 IBus／Fcitx5 前端與共用的設定程式（`enable_testing`；install 分成 `ibus`、`fcitx5` 兩個 component，授權檔裝到各自的 `share/doc/te-ime-<frontend>/`），CPack 產生兩個 `.deb`（ADR-0016） |
 | `compose.yaml` | Linux 開發容器服務與 named volumes |
 | `.editorconfig` | 編碼、換行、縮排 |
 | `.gitattributes` | 統一 LF；二進位檔標記 |
@@ -75,16 +75,24 @@
 | 路徑 | 用途 |
 | --- | --- |
 | `frontends/ibus/CMakeLists.txt` | IBus engine 建置與安裝（含圖示 `ibus-teime.svg`） |
-| `frontends/ibus/data/teime.xml.in` | IBus component 描述（安裝到 `share/ibus/component`） |
+| `frontends/ibus/data/teime.xml.in` | IBus component 描述（安裝到 `share/ibus/component`；含圖示與設定程式 `<setup>` 的路徑） |
 | `frontends/ibus/src/main.c` | 程式進入點：`--ibus`、`--version`、註冊 factory |
 | `frontends/ibus/src/engine.h` | `TeIbusEngine` GObject 宣告 |
-| `frontends/ibus/src/engine.c` | IBus 按鍵轉換、組字顯示、讀音提示（auxiliary text）、送出、取得焦點時讀設定、log 轉接 |
+| `frontends/ibus/src/engine.c` | IBus 按鍵轉換、組字顯示、讀音提示（auxiliary text）、送出、取得焦點時讀設定、屬性選單（中英模式、「te.ime 設定…」啟動設定程式）、log 轉接 |
 | `frontends/fcitx5/CMakeLists.txt` | Fcitx5 addon 建置與安裝（隱藏核心符號；含圖示 `fcitx-teime.svg`） |
 | `frontends/fcitx5/teime-addon.conf.in` | addon 設定範本 |
 | `frontends/fcitx5/teime.conf` | 輸入法項目設定 |
 | `frontends/fcitx5/src/teime.h` | addon 類別宣告 |
-| `frontends/fcitx5/src/teime.cpp` | Fcitx5 按鍵轉換、每個輸入情境的引擎、組字顯示、讀音提示（`setAuxUp`）、啟用時讀設定（以程式名稱當 app 身分）、log 轉接 |
+| `frontends/fcitx5/src/teime.cpp` | Fcitx5 按鍵轉換、每個輸入情境的引擎、組字顯示、讀音提示（`setAuxUp`）、啟用時讀設定（以程式名稱當 app 身分）、狀態區的中英模式與「te.ime 設定…」（`fcitx::startProcess` 啟動設定程式）、log 轉接 |
 | `frontends/linux/te-ime.svg` | IBus 與 Fcitx5 的輸入法圖示（深色圓角方塊上的白色「te」，幾何同 Windows 的 `build/icon.rs`）；兩個套件各以不同檔名安裝到 `share/icons/hicolor/scalable/apps` |
+| `frontends/linux/settings/CMakeLists.txt` | Linux 設定程式（GTK ≥ 4.10）、選項表的靜態函式庫與測試（`add_test`）；IBus 套件裝成 `libexec/ibus-setup-teime` 加上 `ibus-setup-teime.desktop`，Fcitx5 套件裝成 `libexec/te-ime-fcitx5-settings`（ADR-0030） |
+| `frontends/linux/settings/choices.h` | 選項表的介面：列的種類、選項、`te_settings_rows`、`te_row_entries`、`te_plugin_title` |
+| `frontends/linux/settings/choices.c` | 選項表（同 Windows、macOS，沒有字級；IBus 的「每個輸入框各自記住」）、自訂的毫秒數插在正確位置、外掛標題；不依賴 GTK 與 GLib |
+| `frontends/linux/settings/choices_test.c` | 選項表的測試：每個值核心都接受、自訂數字的位置、IBus 的說法、外掛標題（暫存的 `XDG_CONFIG_HOME`） |
+| `frontends/linux/settings/window.h` | 設定視窗的介面：`te_settings_window_present` |
+| `frontends/linux/settings/window.c` | GTK 4 設定視窗：分組的列、下拉選單與開關（改了就經 `te_settings_editor_*` 存檔）、清除記住的詞的確認、外掛開關、以預設程式打開設定檔與外掛資料夾 |
+| `frontends/linux/settings/main.c` | 進入點：`--version`（不需要畫面）、核心 log 轉到 GLib、單一執行個體的 `GtkApplication`、依程式名稱分辨 IBus 或 Fcitx5 |
+| `frontends/linux/settings/ibus-setup-teime.desktop.in` | GNOME 設定打開 IBus 輸入來源設定時找的 desktop 檔（`NoDisplay`） |
 | `frontends/macos/Package.swift` | SwiftPM 設定（不使用 `.xcodeproj`）：`CTeIME`、`HintLayout`、`SettingsModel`、`TeIME`、`HintLayoutTests`、`SettingsModelTests` |
 | `frontends/macos/build.sh` | 建置 Rust 核心與 Swift，組成 `.app`（含授權檔、在地化名稱、建置時畫的圖示）、ad-hoc 簽章、選用安裝 |
 | `frontends/macos/make-icon.swift` | 建置時畫輸入方式的 template 圖示 `MenuIcon.pdf`（22×16 pt，和系統的輸入方式徽章同大小；「te」和 Windows 圖示相同） |
@@ -183,8 +191,8 @@
 | 路徑 | 用途 |
 | --- | --- |
 | `docker/linux-dev/Dockerfile` | Ubuntu 24.04 開發容器（Rust、cbindgen、IBus／Fcitx5 開發套件，非 root） |
-| `scripts/linux-deps.sh` | Linux 建置依賴（容器與 CI 共用） |
-| `scripts/linux-check.sh` | 一鍵驗證：fmt、clippy、test、header、建置、安裝（含授權檔）、煙霧測試 |
+| `scripts/linux-deps.sh` | Linux 建置依賴（容器與 CI 共用；含 GTK 4） |
+| `scripts/linux-check.sh` | 一鍵驗證：fmt、clippy、test、header、建置、ctest、安裝（含授權檔）、煙霧測試（圖示、設定程式、前端） |
 | `scripts/linux-package.sh` | 以 CPack 建出 `te-ime-ibus`、`te-ime-fcitx5` 兩個 `.deb` 到 `dist/linux/`，列出欄位與內容（ADR-0016） |
 | `scripts/logtool.py` | 紀錄工具：新增 devlog／ADR／issue、重建索引、檢查 |
 | `.githooks/pre-commit` | 選用的 commit 前檢查（`git config core.hooksPath .githooks`） |

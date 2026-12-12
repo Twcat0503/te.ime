@@ -3,6 +3,7 @@ find_package(Fcitx5Core 5.1.7 REQUIRED)
 add_library(teime MODULE src/teime.cpp)
 target_link_libraries(teime PRIVATE Fcitx5::Core teime_core)
 target_compile_options(teime PRIVATE -Wall -Wextra)
+target_compile_definitions(teime PRIVATE TEIME_FCITX5_SETTINGS="${TEIME_FCITX5_SETTINGS}")
 set_target_properties(teime PROPERTIES CXX_VISIBILITY_PRESET hidden)
 # Keep the core's C ABI (static archive) out of the Fcitx5 process-wide symbol table.
 target_link_options(teime PRIVATE "LINKER:--exclude-libs,ALL")

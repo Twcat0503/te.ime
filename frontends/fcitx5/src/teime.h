@@ -64,6 +64,7 @@ private:
     fcitx::Instance *instance_;
     fcitx::FactoryFor<State> factory_;
     fcitx::SimpleAction modeAction_;
+    fcitx::SimpleAction settingsAction_;
 };
 
 class EngineFactory final : public fcitx::AddonFactory {

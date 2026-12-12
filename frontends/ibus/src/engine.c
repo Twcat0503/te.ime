@@ -5,12 +5,14 @@
 /* GNOME Shell shows the symbol of the property with this key in its input source indicator,
  * as it does for other engines with modes of their own. */
 #define TE_IBUS_MODE_PROPERTY "InputMode"
+#define TE_IBUS_SETUP_PROPERTY "setup"
 
 typedef struct {
     IBusEngine parent;
     TeEngine *core;
     IBusPropList *properties;
     IBusProperty *mode_property;
+    IBusProperty *setup_property;
     uint32_t shown_mode;
     gboolean preedit_shown;
     gboolean reading_shown;
@@ -199,10 +201,24 @@ static gboolean te_ibus_engine_process_key_event(IBusEngine *engine, guint keyva
     return handled;
 }
 
-/* A click on the mode in the panel or the GNOME indicator menu. */
+/* The settings window runs on its own (docs/adr/0030-linux-settings-window.md). */
+static void te_ibus_engine_open_settings(void) {
+    char *argv[] = {TEIME_IBUS_SETUP, NULL};
+    GError *error = NULL;
+    if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_DEFAULT, NULL, NULL, NULL, &error)) {
+        g_warning("settings window not started: %s", error->message);
+        g_error_free(error);
+    }
+}
+
+/* A click on the panel or the GNOME indicator menu. */
 static void te_ibus_engine_property_activate(IBusEngine *engine, const gchar *name, guint state) {
     (void)state;
     TeIbusEngine *self = (TeIbusEngine *)engine;
+    if (g_strcmp0(name, TE_IBUS_SETUP_PROPERTY) == 0) {
+        te_ibus_engine_open_settings();
+        return;
+    }
     if (g_strcmp0(name, TE_IBUS_MODE_PROPERTY) != 0)
         return;
     uint32_t mode = te_engine_mode(self->core) == TE_MODE_ENGLISH ? TE_MODE_SMART : TE_MODE_ENGLISH;
@@ -266,6 +282,7 @@ static void te_ibus_engine_destroy(IBusObject *object) {
     g_clear_pointer(&self->core, te_engine_free);
     g_clear_object(&self->properties);
     g_clear_object(&self->mode_property);
+    g_clear_object(&self->setup_property);
     IBUS_OBJECT_CLASS(te_ibus_engine_parent_class)->destroy(object);
 }
 
@@ -281,6 +298,12 @@ static void te_ibus_engine_init(TeIbusEngine *self) {
     self->properties = ibus_prop_list_new();
     g_object_ref_sink(self->properties);
     ibus_prop_list_append(self->properties, self->mode_property);
+    self->setup_property = ibus_property_new(
+        TE_IBUS_SETUP_PROPERTY, PROP_TYPE_NORMAL, ibus_text_new_from_static_string("te.ime 設定…"),
+        "", ibus_text_new_from_static_string("打開 te.ime 的設定視窗"), TRUE, TRUE,
+        PROP_STATE_UNCHECKED, NULL);
+    g_object_ref_sink(self->setup_property);
+    ibus_prop_list_append(self->properties, self->setup_property);
     self->preedit_shown = FALSE;
     self->reading_shown = FALSE;
     self->candidates_shown = FALSE;

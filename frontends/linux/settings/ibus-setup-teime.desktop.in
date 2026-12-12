@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=te.ime 設定
+Comment=te.ime 注音輸入法的設定
+Exec=@TEIME_IBUS_SETUP@
+Icon=ibus-teime
+Terminal=false
+NoDisplay=true
+Categories=Settings;
