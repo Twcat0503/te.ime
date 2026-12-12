@@ -7,7 +7,7 @@
 
 在 Windows、macOS 與 Linux 上提供一致的「華碩智慧輸入法」式注音＋英文體驗：預設的智慧模式不用切換就能中英混打，單按 Shift 切換純英文。
 
-> **狀態：第三個測試版 [v0.1.0-beta.3](https://github.com/Twcat0503/te.ime/releases)，還不建議日常使用。** 內建小麥注音資料建成的詞庫，打完聲調轉成中文，可以選字與逐字修正；智慧模式會自己判斷注音或英文，也能打中文標點。這一版開始記住在候選窗選過的詞、可以加自訂詞與資料包，Windows 與 macOS 有設定畫面。Windows 已在記事本實機打字；macOS 用從原始碼建置的開發版在一台 Apple Silicon Mac 上打過字，但發佈的 `.pkg` 還沒在 Mac 上裝過；Linux 的 IBus 與 Fcitx5 還沒在桌面上實機打過字。
+> **狀態：第四個測試版 [v0.1.0-beta.4](https://github.com/Twcat0503/te.ime/releases)，還不建議日常使用。** 內建小麥注音資料建成的詞庫，打完聲調轉成中文，可以選字與逐字修正；智慧模式會自己判斷注音或英文，也能打中文標點。會記住在候選窗選過的詞、可以加自訂詞與資料包，三個平台都有設定畫面。Windows 已在記事本實機打字；macOS 用從原始碼建置的開發版在一台 Apple Silicon Mac 上打過字，但發佈的 `.pkg` 還沒在 Mac 上裝過；Linux 的 IBus 與 Fcitx5 還沒在桌面上實機打過字。
 
 ## 下載與平台
 
@@ -16,8 +16,8 @@
 | 平台 | 前端 | 安裝檔 | 狀態 |
 | --- | --- | --- | --- |
 | Windows 10 22H2+／11（x64） | TSF 輸入法（Rust） | zip（`install.cmd`） | 記事本實機打字通過（含中英自動判斷、英文後接注音、中文標點、記住選過的詞）；設定程式、其他應用程式與部分項目待測（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)） |
-| Ubuntu 24.04+（GNOME） | IBus engine | `te-ime-ibus` `.deb` | 建置、安裝與煙霧測試通過，未實機打字 |
-| KDE Plasma 等 | Fcitx5 addon | `te-ime-fcitx5` `.deb` | 建置、安裝與煙霧測試通過，未實機打字 |
+| Ubuntu 24.04+（GNOME） | IBus engine | `te-ime-ibus` `.deb` | 建置、安裝與煙霧測試通過，設定視窗在虛擬螢幕上操作過；未實機打字 |
+| KDE Plasma 等 | Fcitx5 addon | `te-ime-fcitx5` `.deb` | 建置、安裝與煙霧測試通過，設定視窗在虛擬螢幕上操作過；未實機打字 |
 | macOS 13+（Apple Silicon） | InputMethodKit | `.pkg` | 開發版（`build.sh --install`）在一台 Mac 上實機打字：組字、候選窗、讀音提示框、組字中 ⌘A、英文後接注音、Shift+字母、Shift+`,` 與 Shift+`1` 的中文標點、記住選過的詞、自訂詞與設定視窗正常，檢查清單的其餘項目未跑；`.pkg` 只在 CI 安裝測試過（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)） |
 
 ## 設計
