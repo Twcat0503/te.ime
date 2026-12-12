@@ -188,12 +188,23 @@ if ($Uninstall) {
     }
 } else {
     Install-File (Join-Path $source 'te-settings.exe') $settingsExe
+    # WScript.Shell saves a shortcut under its name in the system code page, which cannot
+    # spell the Chinese name on, for example, an English system. So the shortcut is saved
+    # under an ASCII name in the same folder, which also gives it that folder's permissions,
+    # and then renamed.
+    $incomingLink = Join-Path (Split-Path $shortcut) 'te.ime-settings.new.lnk'
     $shell = New-Object -ComObject WScript.Shell
-    $link = $shell.CreateShortcut($shortcut)
+    $link = $shell.CreateShortcut($incomingLink)
     $link.TargetPath = $settingsExe
     $link.WorkingDirectory = $installDir
     $link.Description = 'te.ime settings'
-    $link.Save()
+    try {
+        $link.Save()
+        Move-Item $incomingLink $shortcut -Force
+    } catch {
+        Remove-Item $incomingLink -Force -ErrorAction SilentlyContinue
+        throw
+    }
     Write-Host "==> installed $settingsExe and its Start menu shortcut"
 }
 
