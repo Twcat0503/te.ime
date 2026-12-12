@@ -1,3 +1,5 @@
-/* Same entry as zh-Hant.lproj: the name is the same in every language, and an English system
-   picks this file instead of falling back to the input mode ID. */
+/* Same entries as zh-Hant.lproj: the names are the same in every language, and an English
+   system picks this file instead of falling back to the input mode ID or the key itself. */
 "io.github.twcat0503.inputmethod.TeIME.Zhuyin" = "te.ime 注音";
+"CFBundleName" = "te.ime";
+"CFBundleDisplayName" = "te.ime 注音";

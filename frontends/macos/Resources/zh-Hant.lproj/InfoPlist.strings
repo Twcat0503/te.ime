@@ -1,3 +1,8 @@
 /* System Settings and the input menu look an input mode's name up by its ID and show the ID
    itself when there is no entry. Same name as the IBus and Fcitx5 engines. */
 "io.github.twcat0503.inputmethod.TeIME.Zhuyin" = "te.ime 注音";
+
+/* The input menu heads te.ime's own items (the settings item) with the bundle name, looked up
+   here as well; without an entry it shows the key itself, "CFBundleName". */
+"CFBundleName" = "te.ime";
+"CFBundleDisplayName" = "te.ime 注音";
