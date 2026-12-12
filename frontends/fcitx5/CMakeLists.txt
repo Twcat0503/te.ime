@@ -14,3 +14,7 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/teime-addon.conf"
     DESTINATION "${FCITX_INSTALL_PKGDATADIR}/addon"
     COMPONENT fcitx5)
 install(FILES teime.conf DESTINATION "${FCITX_INSTALL_PKGDATADIR}/inputmethod" COMPONENT fcitx5)
+# Named after the package (see frontends/ibus/CMakeLists.txt); Fcitx5 finds it in the icon theme.
+install(FILES ${PROJECT_SOURCE_DIR}/frontends/linux/te-ime.svg
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+    RENAME fcitx-teime.svg COMPONENT fcitx5)

@@ -11,6 +11,12 @@ target_compile_options(ibus-engine-teime PRIVATE -Wall -Wextra)
 install(TARGETS ibus-engine-teime DESTINATION ${CMAKE_INSTALL_LIBEXECDIR} COMPONENT ibus)
 
 set(TEIME_IBUS_EXEC ${CMAKE_INSTALL_FULL_LIBEXECDIR}/ibus-engine-teime)
+# Each package installs the icon under its own name, so te-ime-ibus and te-ime-fcitx5 never own
+# the same path.
+set(TEIME_ICON_DIR ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+set(TEIME_IBUS_ICON ${CMAKE_INSTALL_FULL_DATADIR}/icons/hicolor/scalable/apps/ibus-teime.svg)
+install(FILES ${PROJECT_SOURCE_DIR}/frontends/linux/te-ime.svg DESTINATION ${TEIME_ICON_DIR}
+    RENAME ibus-teime.svg COMPONENT ibus)
 configure_file(data/teime.xml.in teime.xml @ONLY)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/teime.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/ibus/component
     COMPONENT ibus)

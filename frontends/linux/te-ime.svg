@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Same geometry as frontends/windows/build/icon.rs with its 32 px strokes, so one file reads at panel sizes; the stem, hook and tail are one path so they join without seams. -->
+  <defs>
+    <clipPath id="e-bowl">
+      <circle cx="0.6525" cy="0.6" r="0.1925"/>
+    </clipPath>
+  </defs>
+  <g transform="scale(128)">
+    <rect width="1" height="1" rx="0.22" fill="#46464e"/>
+    <rect x="0.025" y="0.025" width="0.95" height="0.95" rx="0.195" fill="#1c1c20"/>
+    <g transform="translate(0.5 0.5) scale(1.0833333) translate(-0.51125 -0.51625)" fill="#ffffff">
+      <rect x="0.1775" y="0.4075" width="0.2" height="0.082154"/>
+      <path d="M0.2775 0.24 V0.661423 A0.09 0.09 0 0 0 0.3675 0.751423 H0.4075" fill="none" stroke="#ffffff" stroke-width="0.082154"/>
+      <path d="M0.749438 0.716328 A0.151423 0.151423 0 1 1 0.803923 0.6" fill="none" stroke="#ffffff" stroke-width="0.082154"/>
+      <rect x="0.46" y="0.558923" width="0.385" height="0.082154" clip-path="url(#e-bowl)"/>
+    </g>
+  </g>
+</svg>

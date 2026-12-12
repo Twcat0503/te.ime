@@ -48,6 +48,7 @@
 - [ ] Fcitx5 預設 Shift 熱鍵衝突（[ISSUE-0004](docs/issues/0004-fcitx5-shift-trigger-conflict.md)）
 - [ ] 模式指示：macOS 選單列或游標旁提示、IBus 屬性、Fcitx5 subMode（IBus `InputMode` 屬性、Fcitx5 subMode 與狀態區按鈕已寫，容器建置通過，實機未驗證；macOS 2026-12-10 寫了切換時的「中／英」徽章（游標下方，照系統的輸入來源指示器），實機未驗證，選單列圖示未做）
 - [ ] Ubuntu GNOME Wayland + IBus 實機打字
+- [ ] IBus、Fcitx5 的輸入法圖示（2026-12-12：`frontends/linux/te-ime.svg`，容器的安裝與描述檔檢查通過；桌面上的顯示未確認）
 - [ ] KDE Plasma + Fcitx5 實機打字
 - [ ] macOS 實機打字
 - [ ] 各平台的實機檢查清單（devlog 紀錄）

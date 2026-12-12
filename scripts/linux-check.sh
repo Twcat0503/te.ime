@@ -42,6 +42,18 @@ for package in te-ime-ibus te-ime-fcitx5; do
     done
 done
 
+step "smoke: input method icons are installed where IBus and Fcitx5 look"
+ICONS="$STAGE/usr/share/icons/hicolor/scalable/apps"
+for icon in ibus-teime fcitx-teime; do
+    if [ ! -s "$ICONS/$icon.svg" ]; then
+        echo "missing $ICONS/$icon.svg" >&2
+        exit 1
+    fi
+done
+grep -q "<icon>/usr/share/icons/hicolor/scalable/apps/ibus-teime.svg</icon>" \
+    "$STAGE/usr/share/ibus/component/teime.xml"
+grep -qx "Icon=fcitx-teime" "$STAGE/usr/share/fcitx5/inputmethod/teime.conf"
+
 step "smoke: IBus engine runs and links the core"
 "$STAGE/usr/libexec/ibus-engine-teime" --version
 

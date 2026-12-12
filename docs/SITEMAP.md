@@ -74,16 +74,17 @@
 
 | 路徑 | 用途 |
 | --- | --- |
-| `frontends/ibus/CMakeLists.txt` | IBus engine 建置與安裝 |
+| `frontends/ibus/CMakeLists.txt` | IBus engine 建置與安裝（含圖示 `ibus-teime.svg`） |
 | `frontends/ibus/data/teime.xml.in` | IBus component 描述（安裝到 `share/ibus/component`） |
 | `frontends/ibus/src/main.c` | 程式進入點：`--ibus`、`--version`、註冊 factory |
 | `frontends/ibus/src/engine.h` | `TeIbusEngine` GObject 宣告 |
 | `frontends/ibus/src/engine.c` | IBus 按鍵轉換、組字顯示、讀音提示（auxiliary text）、送出、取得焦點時讀設定、log 轉接 |
-| `frontends/fcitx5/CMakeLists.txt` | Fcitx5 addon 建置與安裝（隱藏核心符號） |
+| `frontends/fcitx5/CMakeLists.txt` | Fcitx5 addon 建置與安裝（隱藏核心符號；含圖示 `fcitx-teime.svg`） |
 | `frontends/fcitx5/teime-addon.conf.in` | addon 設定範本 |
 | `frontends/fcitx5/teime.conf` | 輸入法項目設定 |
 | `frontends/fcitx5/src/teime.h` | addon 類別宣告 |
 | `frontends/fcitx5/src/teime.cpp` | Fcitx5 按鍵轉換、每個輸入情境的引擎、組字顯示、讀音提示（`setAuxUp`）、啟用時讀設定（以程式名稱當 app 身分）、log 轉接 |
+| `frontends/linux/te-ime.svg` | IBus 與 Fcitx5 的輸入法圖示（深色圓角方塊上的白色「te」，幾何同 Windows 的 `build/icon.rs`）；兩個套件各以不同檔名安裝到 `share/icons/hicolor/scalable/apps` |
 | `frontends/macos/Package.swift` | SwiftPM 設定（不使用 `.xcodeproj`）：`CTeIME`、`HintLayout`、`SettingsModel`、`TeIME`、`HintLayoutTests`、`SettingsModelTests` |
 | `frontends/macos/build.sh` | 建置 Rust 核心與 Swift，組成 `.app`（含授權檔、在地化名稱、建置時畫的圖示）、ad-hoc 簽章、選用安裝 |
 | `frontends/macos/make-icon.swift` | 建置時畫輸入方式的 template 圖示 `MenuIcon.pdf`（22×16 pt，和系統的輸入方式徽章同大小；「te」和 Windows 圖示相同） |

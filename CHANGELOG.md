@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- IBus、Fcitx5：輸入法圖示，和 Windows、macOS 相同的深色圓角方塊上的白色「te」（beta.3 之前沒有圖示）。兩個套件各以自己的檔名安裝到圖示主題（`ibus-teime.svg`、`fcitx-teime.svg`），可以同時安裝；IBus 元件描述以完整路徑指向它，Fcitx5 以圖示名稱 `fcitx-teime`。容器裡確認安裝位置與描述檔，桌面上的顯示未確認。
+
 ## [0.1.0-beta.3] - 2026-12-12
 
 第三個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.3.md)）。
