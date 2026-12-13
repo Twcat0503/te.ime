@@ -41,5 +41,5 @@
 | [ADR-0028](0028-sync-plugin.md) | 跨裝置同步外掛 te-sync：快照、合併、加密與傳輸 | 提議中 | 2026-12-11 |
 | [ADR-0029](0029-macos-settings-window.md) | macOS 設定視窗與共用的設定編輯介面 | 已接受 | 2026-12-11 |
 | [ADR-0030](0030-linux-settings-window.md) | Linux 設定程式：IBus 與 Fcitx5 共用一個 GTK 4 視窗 | 已接受 | 2026-12-12 |
-| [ADR-0031](0031-word-bigram.md) | 詞 bigram：以前後文選詞、內建詞對資料與來源 | 提議中 | 2026-12-13 |
+| [ADR-0031](0031-word-bigram.md) | 詞 bigram：以前後文選詞、內建詞對資料與來源 | 已接受 | 2026-12-13 |
 <!-- logtool:index:end -->
