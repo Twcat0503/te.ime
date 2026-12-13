@@ -85,7 +85,9 @@
 - [ ] 前後文（bigram）：評測集轉錯的 21 句多半要靠前後文（的／得／地、他／她、同音詞）；需要授權清楚的語料，先登記 data-sources，再以評測集比較
   - [x] 語料研究（2026-12-13，[研究 15](docs/research/15-bigram-corpus.md)）：沒有一份授權乾淨又夠大的台灣華語語料；建議先在本機實驗
   - [x] 本機實驗（2026-12-13，[研究 16](docs/research/16-bigram-experiment.md)）：Tatoeba、Common Voice zh-TW、中文維基新聞、行政院即時新聞約 323 萬字；評測 119 → 129／140、保留句 63.2% → 81.6%；立法院公報自動下載被擋，沒有取得
-  - [ ] 開 bigram ADR（分數結合與平滑、代名詞併計、的／得／地、英文與數字的詞類、詞對檔格式與剪枝、衍生統計的授權）；接受前在 data-sources 登記四個來源並讀完授權原文
+  - [x] 開 bigram ADR（2026-12-13，[ADR-0031](docs/adr/0031-word-bigram.md) 提議中；寫之前補做平滑、代名詞、句首、剪枝的比較，記在研究 16）
+  - [ ] 維護者接受 ADR-0031，並決定詞對檔用 CC BY 4.0 或 Apache-2.0
+  - [ ] 接受後：data-sources 登記四個來源並讀完授權原文；`scripts/bigram-corpus.py`、`te-dict count-pairs`、詞庫格式第 2 版；先加 golden 測試再改核心；評測門檻與 bench
   - [ ] 記住使用者在前後文裡的改選（研究 15 的選項 e，參考小麥注音 UOM 的設計），不需要語料
 
 ## M3 以後
