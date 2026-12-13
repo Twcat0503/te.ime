@@ -21,38 +21,46 @@
 - 模式指示：每個前端都能看到目前模式
 - 讀音提示框：Windows 與 macOS 自繪浮動視窗
 - 確認失焦／切換輸入法時不遺失、不重複（[ISSUE-0005](../issues/0005-focus-out-commit-policy.md)）
+- 清償 beta.1–beta.4 實機下載安裝檢查，並將主流應用程式（Electron／VS Code、Chrome／Edge、Office、終端機）的基礎組字與送出相容性驗證前移至 M1 收斂
 
-完成條件：四個前端（Windows、IBus、Fcitx5、macOS）各有一份實機驗證紀錄（devlog），golden 測試對應的行為在實機上一致。
+完成條件：四個前端（Windows、IBus、Fcitx5、macOS）各有一份完整實機驗證紀錄（devlog），golden 測試對應的行為在實機上一致。
 
 ## M2 詞庫與轉換引擎
 
-- 詞庫資料管線：只用 [data-sources](../data-sources.md) 審過的來源；建置期轉成唯讀二進位格式（mmap）
-- 轉換：音節 → 詞圖（DAG）→ 最佳路徑（unigram／bigram）；逐字修正
+- 詞庫資料管線：只用 [data-sources](../data-sources.md) 審過的來源；建置期轉成唯讀二進位格式（mmap）與 CNS11643 字音校對補字
+- 轉換：音節 → 詞圖（DAG）→ 最佳路徑（unigram／詞 bigram，[ADR-0031](../adr/0031-word-bigram.md) 程式與 `data/bigram/` 已完成、評測 127／140）；逐字修正
+- 基礎編輯鍵（`Delete`／`Home`／`End`）、候選雙向翻頁（`PageUp`／`PageDown`／`Shift+Space`）與左文脈候選排序（[ADR-0032](../adr/0032-editing-keys-and-candidate-navigation.md) 已接受與實作、[ISSUE-0016](../issues/0016-editing-keys-and-candidate-paging.md) 已解決；macOS 編譯與實機待測）
 - C ABI 與 `te-core` API 擴充：候選清單、游標、選字
-- 四個前端的候選窗
-- criterion benchmark，校正延遲目標
+- 四個前端的候選窗（Windows／macOS 已實作；IBus／Fcitx5 待實機確認）
+- 以標準函式庫實作 `cargo bench -p te-data` 校正延遲目標（[ADR-0015](../adr/0015-conversion-evaluation-and-latency.md)，不加 criterion）；每鍵效能優化（[ISSUE-0018](../issues/0018-per-key-double-render-and-wants-key-clone.md) `preedit_with_cursor`、內部渲染快取、`wants_key` 免深拷貝）
+- 擴充轉換與混打評測集至 500+ 句，並加入 `proptest` 不變式測試與 `cargo-fuzz`
 
-完成條件：常用句子轉換正確率有可重現的評測集與數字；P99 延遲達標。
+完成條件：常用句子轉換正確率有可重現的評測集與數字（含 bigram 入庫門檻 ≥ 127／140）；P99 延遲 < 5 ms 達標。
 
 ## M3 智慧注音／英文判斷（核心差異）
 
-- 按鍵序列同時以注音與英文解析並評分（注音音節合法性、英文詞表頻率、上下文）
-- 英文詞表（SCOWL／ESDB 等授權清楚的來源）
-- 自動完成（→／Tab 接受）
-- 避開華碩已知問題：數字誤轉、全形空白
+- 按鍵序列同時以注音與英文解析並評分（讀音前綴判斷、中文後空白、英文／數字接注音切分、英文段提示已實作，[ADR-0017](../adr/0017-smart-english-detection.md)、[ADR-0018](../adr/0018-space-after-chinese.md)、[ADR-0019](../adr/0019-split-english-before-zhuyin.md)、[ADR-0021](../adr/0021-zhuyin-after-english.md)）
+- 英文詞表（SCOWLv2 size 50 已內嵌）
+- 善用既有 SCOWLv2 詞表實作英文灰框自動完成（→／Tab 接受），並與中文下一字建議、聯想詞統一介面與設定（F-06）
+- 避開華碩已知問題：數字／時間／版號誤轉保護（`1945`、`3:30`、`v1.2`）、bigram `<NUM>`／`<ENG>` 虛擬前詞，以及智慧猜錯時的一鍵反悔轉英機制（[ISSUE-0017](../issues/0017-mixed-number-misconversion-and-escape.md)）
+- 可選「中英自動加空格（盤古之白）」設定（預設關閉，F-22）
 
-完成條件：中英混打評測集達到設定的準確率；混打 golden 測試覆蓋主要情境。
+完成條件：中英混打評測集達到設定的準確率（包含顯著提升 `number` 類別準確度）；混打 golden 測試覆蓋主要情境。
 
 ## M4 使用者詞庫與符號
 
-- 自動學習、自訂詞（[ADR-0025](../adr/0025-user-dictionary-and-learning.md)，本體內建、預設開啟）：2026-12-11 做完核心、存檔、`learning` 設定與四個前端（測試涵蓋）；同日加上清除記住的詞、整個 te.ime 資料夾共用給 Store app、讀音判斷看使用者詞庫（[ADR-0026](../adr/0026-forgetting-and-the-shared-folder.md)），待實機確認
-- 匯入微軟注音使用者片語、詞庫編輯器：做成獨立程式外掛（ADR-0024）
-- ` 符號選單、Ctrl+符號全形標點、快捷文字
-- 設定機制（核心設定 API + 各平台設定介面）：共用設定檔、核心與 C ABI、Windows 設定視窗已完成（2026-12-10，[ADR-0023](../adr/0023-user-settings.md)）；macOS 設定視窗（2026-12-11，[ADR-0029](../adr/0029-macos-settings-window.md)，實機確認）；Linux 的 GTK 4 設定程式（2026-12-12，[ADR-0030](../adr/0030-linux-settings-window.md)，容器建置與虛擬螢幕上操作過，桌面未確認）
+- 自動學習、自訂詞（[ADR-0025](../adr/0025-user-dictionary-and-learning.md)，本體內建、預設開啟）：2026-12-11 做完核心、存檔、`learning` 設定與四個前端（測試涵蓋）；同日加上清除記住的詞、整個 te.ime 資料夾共用給 Store app、讀音判斷看使用者詞庫（[ADR-0026](../adr/0026-forgetting-and-the-shared-folder.md)），待完整實機確認
+- 上下文改選記憶、邏輯時鐘衰減權重（參考 UOM／POM）與 `Shift+←/→`＋`Enter` 就地加詞、`Shift+Delete` 候選窗刪詞鍵（[ADR-0033](../adr/0033-context-override-and-decay-learning.md) 已接受並完成核心／同步實作與測試，實機待驗證）
+- 匯入微軟注音／小麥注音／新酷音使用者詞庫、詞庫編輯器：做成獨立程式外掛（ADR-0024）
+- `` ` `` 符號選單、Emoji 候選、Ctrl+符號全形標點（已完成）、快捷文字與日期／數字金額巨集
+- 其他注音鍵盤配置（倚天 41／26 鍵、許氏、漢語拼音；行為寫在 `te-core`）與全半形切換、簡繁輸出切換
+- 設定機制（核心設定 API + 各平台設定介面）：共用設定檔、核心與 C ABI、Windows 設定視窗已完成（2026-12-10，[ADR-0023](../adr/0023-user-settings.md)）；macOS 設定視窗（2026-12-11，[ADR-0029](../adr/0029-macos-settings-window.md)，實機確認）；Linux 的 GTK 4 設定程式（2026-12-12，[ADR-0030](../adr/0030-linux-settings-window.md)，容器建置、虛擬螢幕操作與 Fcitx5 設定工具入口通過，桌面未確認）
 
 ## M5 發佈
 
-- Linux：.deb（PPA）、AUR；macOS：Developer ID 簽章 + 公證的 .pkg、Homebrew cask；Windows：程式碼簽章的安裝程式（x64、x86，之後 ARM64）、winget
+- Linux：.deb（PPA）、AUR；macOS：Developer ID 簽章 + 公證的 .pkg、Universal Binary、Homebrew cask；Windows：程式碼簽章（評估 SignPath.io 等開源方案）的安裝程式（x64、x86 與 Windows on Arm ARM64）、winget
+- 當機處理與安全模式政策 ADR、自動更新政策 ADR
+- `te-core` 編譯為 WebAssembly 提供 GitHub Pages 線上試打 Demo 與重現沙盒
 - 使用者詞庫跨 app 寫入時，評估 Windows 改為行程外伺服器（ADR-0008 的考慮選項）
 - 授權與 REUSE 檢查、cargo-deny：2026-12-10 提前加入 CI（[ADR-0022](../adr/0022-license-compliance-checks.md)）；發佈時以 `reuse spdx` 產生安裝檔與發行版套件的授權清單
 
@@ -61,15 +69,16 @@
 本體只維持基礎功能；額外功能由使用者自行選擇安裝外掛。外掛只有兩種：資料包（不含程式）與獨立程式（在輸入法以外的行程執行），不做行程內的程式外掛。不綁定在某個里程碑後面，依下面的順序做：
 
 1. 使用者詞庫能存檔（M4，ADR-0025）：同步與編輯器都要先有固定的檔案格式。2026-12-11 完成（測試涵蓋）
-2. 資料包的描述檔、資料夾與載入：原本等第一個需要資料包的功能（M4），維護者 2026-12-11 要求實作 ADR-0024 時一起做（[ADR-0027](../adr/0027-plugin-descriptor-and-data-packs.md)，測試涵蓋、實機未確認）
-3. 跨裝置同步外掛：同步設定與使用者詞庫；後端是使用者自建的 hub（在一台常開的電腦上代管、獨立執行、或部署到使用者自己的 Cloudflare Worker，參考 Token Monitor）與使用者自己的雲端資料夾（OneDrive、iCloud Drive、Dropbox、Google Drive、Syncthing）；使用者詞庫上傳前在裝置上加密。2026-12-11 做了命令列的 `te-sync`（[ADR-0028](../adr/0028-sync-plugin.md)，測試涵蓋、Windows 上手動跑過資料夾與 hub）；還沒放進安裝檔、沒有圖形介面
-4. 詞庫編輯器、匯入微軟注音使用者片語、更新提醒（研究 12）等獨立程式外掛
-5. 設定程式裡的外掛管理（列出、啟用、移除，顯示授權）：Windows 的清單、開關與開啟外掛資料夾 2026-12-11 已寫；移除與顯示授權未做
+2. 資料包的描述檔、資料夾與載入：原本等第一個需要資料包的功能（M4），維護者 2026-12-11 要求實作 ADR-0024 時一起做（[ADR-0027](../adr/0027-plugin-descriptor-and-data-packs.md)，測試涵蓋、macOS 設定開關已確認）
+3. 跨裝置同步外掛：同步設定與使用者詞庫；後端是使用者自建的 hub（在一台常開的電腦上代管、獨立執行、或部署到使用者自己的 Cloudflare Worker，參考 Token Monitor）與使用者自己的雲端資料夾（OneDrive、iCloud Drive、Dropbox、Google Drive、Syncthing）；使用者詞庫上傳前在裝置上加密。2026-12-11 做了命令列的 `te-sync`（[ADR-0028](../adr/0028-sync-plugin.md) 提議中，測試涵蓋、Windows 上手動跑過資料夾與 hub）；後續改以作業系統憑證庫（Windows DPAPI／macOS Keychain／Linux Secret Service）保護導出金鑰、納入各平台安裝檔，並在三平台設定視窗加入同步分頁與背景排程
+4. 獨立程式外掛與官方資料包：詞庫編輯器、匯入微軟注音／小麥注音／新酷音使用者片語、更新提醒（研究 12）；官方科技開發者詞表資料包、簡繁對照資料包、評估破音字注音變體（IVS）資料包
+5. 設定程式裡的外掛管理（列出、啟用、移除，顯示授權）：三平台已寫清單、開關與開啟外掛資料夾；顯示授權、說明與一鍵安裝／移除待補
 
 完成條件：每種外掛至少一個在三個平台實際安裝、移除後本體行為不變；同步外掛在兩台不同平台的裝置之間，經由兩類後端各同步過一次設定與使用者詞庫。
 
 ## M6 打磨
 
 - 自動刪除贅字、修正替換選單
-- 隱私與效能審查、無障礙與多螢幕、Electron／Chromium／終端機相容性清單
-- Windows：觸控鍵盤、全螢幕遊戲的 UI-less 模式、UAC 安全桌面
+- 隱私與效能審查、無障礙（Windows UIA／macOS VoiceOver 自繪候選窗報讀）與混合多螢幕、Electron／Chromium／終端機深度相容性清單
+- Windows：觸控鍵盤、`ITfTextLayoutSink` 版面追蹤、`VK_PACKET`、全螢幕遊戲的 UI-less 模式（`ITfCandidateListUIElement`）、UAC 安全桌面，以及調查 Win11「設定 → 鍵盤選項」顯示條件
+- 遠期探索：外掛式可替換進階 N-gram 語法資料包（類似 Rime Octagram）與選配本機輕量 AI（SLM／ONNX）獨立校對行程（維持本體不連網與 P99 < 5 ms）

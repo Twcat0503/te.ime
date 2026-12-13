@@ -26,7 +26,7 @@
 
 ## M1 實機打字（Windows、Linux、macOS）
 
-- [ ] Windows TSF 前端骨架：x64＋x86 建置、鍵位對應測試、`regsvr32` 註冊（[ADR-0008](docs/adr/0008-windows-tsf-frontend.md)；實機打字未驗證）
+- [ ] Windows TSF 前端骨架：x64＋x86 建置、鍵位對應測試、`regsvr32` 註冊（[ADR-0008](docs/adr/0008-windows-tsf-frontend.md)；記事本核心打字已驗證，32 位元、非記事本 app 與完整清單見 [ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)）
 - [ ] Windows 實機打字與檢查清單（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)），含 32 位元 app（2026-12-07 記事本：組字、轉換、候選窗、單按 Shift、工作列左鍵、失焦送出通過；右鍵選單、輸入法關閉、32 位元、第二個 app、縮放與高對比未測）
 - [x] 記事本開新分頁時 te.ime 變成關閉（[ISSUE-0011](docs/issues/0011-shift-tap-lost-after-ctrl-n.md)；新執行緒啟動後鍵盤被關閉，改為第一次取得焦點時重新開啟，2026-12-07 記事本實機確認）
 - [x] 組字中 Ctrl+A 後 Backspace 刪不掉選取的文字（[ISSUE-0012](docs/issues/0012-ctrl-a-backspace-in-composition.md)；Windows 在快捷鍵前先送出組字，2026-12-08 記事本實機確認）
@@ -52,6 +52,8 @@
 - [ ] KDE Plasma + Fcitx5 實機打字（檢查清單：ISSUE-0015）
 - [ ] macOS 實機打字
 - [ ] 各平台的實機檢查清單（devlog 紀錄）
+- [ ] 主流應用程式實機相容性前移檢查（Electron／VS Code、Chrome／Edge、Office、Windows Terminal／Linux 終端機）
+- [ ] Fcitx5 預設左 Shift 衝突處理定案並實機驗證（[ISSUE-0004](docs/issues/0004-fcitx5-shift-trigger-conflict.md)）
 
 ## M2 詞庫與轉換引擎
 
@@ -68,7 +70,7 @@
   - [ ] 實機打字確認轉換：Windows 已確認（2026-12-07 記事本，[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)）；剩 IBus、Fcitx5、macOS（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)）
   - [x] Docker 恢復後跑 `docker compose run --rm linux`（含 `cbindgen --verify` 與 IBus／Fcitx5 建置；2026-12-06 通過，詞庫在 Windows 與 Linux 的 SHA-256 相同）
 - [x] C ABI 候選清單與游標位置（`te_engine_candidate*`、`te_engine_cursor`，ADR-0014 決策 5）
-- [ ] 四個前端的候選窗與組字游標（含 Mac 筆電的翻頁鍵）；完成前前端按 ↓ 會打開看不見的清單（IBus、Fcitx5 已寫，容器建置與煙霧測試通過；Windows 已在記事本實機確認（2026-12-07；翻頁、縮放、高對比未測）；IBus、Fcitx5 還沒在實機確認；macOS 2026-12-10 已寫（含游標與滑鼠點選），CI 編譯通過，實機未驗證）
+- [ ] 四個前端的候選窗與組字游標（含 Mac 筆電的翻頁鍵）；完成前前端按 ↓ 會打開看不見的清單（IBus、Fcitx5 已寫，容器建置與煙霧測試通過、實機未確認；Windows 已在記事本實機確認（2026-12-07；翻頁、縮放、高對比未測）；macOS 已於 2026-12-10／12-11 在 Mac 實機確認候選窗與滑鼠點選，翻頁、多 app 與多螢幕未測）
   - [x] Windows 候選窗的滑鼠點選（同一列按下並放開才選字；2026-12-07 記事本實機確認）
 - [ ] 華碩候選窗實測後確認或修改 ADR-0014（[ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md) 第 6 項）；Space 打開候選、Delete／Home／End／PageUp／PageDown
 - [x] 轉換評測集與每鍵延遲量測（[ADR-0015](docs/adr/0015-conversion-evaluation-and-latency.md) 已接受；改用標準函式庫、不加 criterion）：140 行評測集整句 85.0%、字錯誤率 2.6%；每鍵 P99 一般句子約 25 µs、100 音節長組字約 0.3 ms（Windows 與 Linux 容器，P99 < 5 ms 達標）
@@ -90,9 +92,12 @@
   - [x] data-sources 登記四個來源（2026-12-13 讀完授權原文、寫進「已採用」，Common Voice 只用 `sentence-collector.txt`；維護者 2026-12-13 審查通過）；README 的致謝與授權段落已加上
   - [x] 實作（2026-12-13）：golden 測試、詞庫格式第 2 版、轉換、`te-dict count-pairs` 與 `build --pairs`、`scripts/bigram-corpus.py`；本機產生的詞對：評測 127／140、100 音節 p99 1.36 ms、詞對區段 3.2 MB（ADR-0031「後果」）
   - [x] 評測門檻：維護者 2026-12-13 接受 127／140（只用 `sentence-collector.txt`；加回捐贈的 4 個檔是 129）
-  - [ ] 資料進 repo 後：`te-data` 建置時嵌入詞對、`cargo test -p te-data` 的評測門檻、`cargo bench -p te-data` 與 ADR-0015 的延遲表、Windows 實機打字
-  - [ ] 資料進 repo 時：`data/bigram/`（詞對檔與 README）、`LICENSES/CC-BY-4.0.txt`、`REUSE.toml`、`NOTICE`，以及會附授權檔的打包（`CMakeLists.txt` 的 `teime_install_licenses`、`frontends/macos/build.sh`、`frontends/windows/build.ps1`、`install.ps1`、`package/README.txt`）
-  - [ ] 記住使用者在前後文裡的改選（研究 15 的選項 e，參考小麥注音 UOM 的設計），不需要語料
+  - [ ] 資料進 repo 後：`te-data` 建置時嵌入詞對（已於 2026-12-13 完成：`cargo test -p te-data` 門檻 127／140、`cargo bench -p te-data` 100 音節 P99 688.4 µs／含 10k 學習詞＋10k 資料包 1.49 ms 記在 ADR-0015）；剩 Windows 實機打字
+  - [x] 資料進 repo 與打包授權標示（2026-12-13）：`data/bigram/`（`pairs.txt`、`LICENSE.txt`、`README.md`）、`LICENSES/CC-BY-4.0.txt`、`REUSE.toml`、`NOTICE` 與安裝打包授權複製（`CMakeLists.txt`、`scripts/linux-check.sh`、`frontends/macos/build.sh`、`frontends/windows/build.ps1`、`install.ps1`、`package.ps1`、`package/README.txt`、CI／release workflows；`reuse lint` 與 Windows／Linux 打包檢查通過）
+  - [x] 記住使用者在前後文裡的改選（2026-12-13，[ADR-0033](docs/adr/0033-context-override-and-decay-learning.md) 已接受；核心、golden、單元測試與 `te-sync` 同步測試通過，四平台實機未驗證）
+- [ ] 基礎編輯鍵（`Delete`／`Home`／`End`／`PageUp`／`PageDown`）、候選雙向翻頁（`Shift+Space`）與左文脈候選排序（2026-12-13，[ADR-0032](docs/adr/0032-editing-keys-and-candidate-navigation.md) 已接受、[ISSUE-0016](docs/issues/0016-editing-keys-and-candidate-paging.md) 已解決；核心、C ABI、`te_ime.h`、四個前端按鍵對應與測試通過，Windows／Linux 建置驗證通過；macOS 編譯與四平台實機按鍵未驗證）
+- [ ] 每鍵效能優化（`Engine::preedit_with_cursor` 已實作並降低長組字延遲；內部渲染快取與 `wants_key` 免深拷貝待辦，[ISSUE-0018](docs/issues/0018-per-key-double-render-and-wants-key-clone.md)）
+- [ ] 擴充轉換與混打評測集至 500+ 句，加入 `proptest` 不變式測試與 `cargo-fuzz`（[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
 
 ## M3 以後
 
@@ -112,8 +117,10 @@
   - [ ] 實機打字：ADR-0019 的切分，以及 ADR-0021（2026-12-10）的 Shift 開頭的字接注音、切分後 Backspace 刪掉中文字、英文段的讀音提示（IBus、Fcitx5 未驗證。macOS 已確認：2026-12-10，ISSUE-0008；Windows 記事本已確認：2026-12-10，ISSUE-0010 的「中英混打」與「英文後接注音」）
   - [x] 維護者決定：ADR-0019 決策 7 採 V7、決策 8 等華碩實測（2026-12-08）
   - [ ] 單一字母加 Space 是英文還是注音符號（ADR-0019 決策 8）：華碩實測後決定
-- [ ] 下一字建議（灰框，→／Tab 接受）、自動完成（M3）
-- [ ] 聯想詞：送出後列出以該字開頭的詞，從內建詞庫推導（不需新資料來源）、預設關閉，與下一字建議一起設計（M3；[研究 12](docs/research/12-advanced-features-reference.md)）
+- [ ] 數字／時間／版號混打保護（`1945`、`3:30`、`v1.2`）、bigram `<NUM>`／`<ENG>` 虛擬前詞，與猜錯時一鍵強制轉英反悔機制（[ISSUE-0017](docs/issues/0017-mixed-number-misconversion-and-escape.md)，待開 ADR）
+- [ ] 下一字建議（灰框，→／Tab 接受）與利用既有 SCOWLv2 詞表的英文灰框自動完成（M3）
+- [ ] 聯想詞：送出後列出以該字開頭的詞，從內建詞庫推導（不需新資料來源）、預設關閉，與下一字建議／英文補全一起設計（M3；[研究 12](docs/research/12-advanced-features-reference.md)、[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
+- [ ] 中英自動加空格（盤古之白，預設關閉；待開 ADR，[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
 - [ ] 使用者詞庫與自動學習（M4；[ADR-0025](docs/adr/0025-user-dictionary-and-learning.md) 已接受，維護者 2026-12-11 決定放在本體、預設開啟）
   - [x] 確認現況：沒有任何記憶功能（2026-12-11 以暫存程式實測，選「妳」送出後再打 `su3` 仍是「你」；核心四個平台共用，macOS 沒有在實機打過）
   - [x] 核心：`UserDictionary`、轉換與候選的優先順序、送出時學習（`wants_key` 不學）、自訂詞與學習詞的文字格式（2026-12-11，golden 與單元測試）
@@ -131,17 +138,19 @@
   - [x] 跨裝置同步外掛的 ADR 與命令列 `te-sync`：雲端資料夾、自建 hub（`te-sync hub serve`）、Cloudflare Worker，Argon2id＋XChaCha20-Poly1305，`https://` 經系統 curl（[ADR-0028](docs/adr/0028-sync-plugin.md) 提議中；2026-12-11 單元測試 26 個、Worker 測試 3 個，Windows 上以執行檔手動跑過資料夾與 hub）
   - [ ] te-sync 在實際的雲端資料夾（OneDrive、iCloud Drive、Google Drive 等）、部署後的 Cloudflare Worker、macOS 與 Linux 上執行，以及同步來的詞在執行中的 te.ime 生效
   - [ ] te-sync 放進 release：Ubuntu `.deb` 依賴 `curl`、Windows 版 `plugin.ini` 的 `program` 改成 `te-sync.exe`、安裝到 te.ime 資料夾的 `plugins/sync/` 的方式
-  - [ ] 同步的圖形介面（設定程式裡的同步設定、登入時背景同步）
-  - [ ] 詞庫編輯器、匯入微軟注音使用者片語（獨立程式外掛）
+  - [ ] te-sync 金鑰改存作業系統安全憑證庫（Windows DPAPI／macOS Keychain／Linux Secret Service）與圖形介面（設定程式裡的同步分頁、登入時背景同步）
+  - [ ] 詞庫編輯器、匯入微軟注音／小麥注音／新酷音使用者片語（獨立程式外掛）
+  - [ ] 官方科技開發者詞表資料包；評估破音字注音變體（IVS）資料包（[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
   - [ ] 設定程式的外掛管理：清單、開關、開啟外掛資料夾已寫（Windows 2026-12-11，單元測試，實機未驗證；macOS 同日寫在設定視窗，Swift 在 Mac 上編譯通過，2026-12-12 維護者實機確認開關與「打開外掛資料夾」）；顯示授權與說明（ADR-0024 的後果）、安裝與移除還沒做
   - [x] 維護者接受 ADR-0026、ADR-0027、ADR-0029（2026-12-12；三份都已實作，macOS 實機確認了清除、外掛開關與設定視窗）
   - [ ] 維護者接受 ADR-0028（te-sync 先在實際的雲端資料夾跑過一次再決定）
-- [ ] 符號選單、全形標點（Mac 依 Apple 內建注音）、設定介面（M4）
+- [ ] 上下文改選記憶、邏輯時鐘衰減權重（UOM／POM）與就地加詞（`Shift+←/→`＋`Enter`）／刪詞（`Shift+Delete`）快捷鍵（[ADR-0033](docs/adr/0033-context-override-and-decay-learning.md) 已接受；核心、golden、單元與同步測試通過，四平台實機未驗證）
+- [ ] 符號選單、全形標點（Mac 依 Apple 內建注音）、快捷文字與日期／數字金額巨集、其他注音鍵盤（倚天 41／26 鍵、許氏、漢語拼音）、設定介面（M4）
 - [x] 設定：Ctrl＋符號全形標點（預設關閉）、模式「每個 app 各自」、Shift 門檻、左右 Shift、Caps Lock、預設模式、中文標點開關、字級；四個平台共用的設定檔與 Windows 設定視窗（2026-12-10，[ADR-0023](docs/adr/0023-user-settings.md) 已接受）
   - [x] 維護者接受 ADR-0023（2026-12-11）
   - [ ] 實機：Windows 安裝後的「設定…」選單與開始功能表捷徑、改設定後切回 app 生效、`mode_scope = app`、Ctrl＋符號、字級、Store app 讀得到設定（ISSUE-0010 的「設定」；開始功能表捷徑在英文系統存不了，2026-12-12 改成先存 ASCII 檔名再改名，CI 的安裝測試通過）
   - [ ] 實機：macOS、IBus、Fcitx5 改設定檔後生效（`mode_scope = app`、字級只有 macOS；macOS 2026-12-12 從設定視窗改字級後提示框與候選窗變大）
-  - [ ] macOS、Linux 的設定介面（macOS 2026-12-11 已寫：輸入法選單的「te.ime 設定…」開啟 SwiftUI 視窗，經 C ABI `te_settings_editor_*` 讀寫，[ADR-0029](docs/adr/0029-macos-settings-window.md) 2026-12-12 已接受；C ABI 測試通過。2026-12-11 在 Mac 上 `build.sh`、`swift test` 通過，視窗開在最前面、改了就存；2026-12-12 字級生效，「記住選過的詞」的勾選框、清除記住的詞、外掛的勾選框與「打開外掛資料夾」維護者實機確認，ISSUE-0002；Linux 還沒做，[ADR-0030](docs/adr/0030-linux-settings-window.md) 維護者 2026-12-12 接受：IBus 與 Fcitx5 共用一個 GTK 4 設定程式，同意新增 GTK 4 依賴；同日寫了 `frontends/linux/settings/`、IBus 的「te.ime 設定…」屬性與 `ibus-setup-teime.desktop`、Fcitx5 狀態區的「te.ime 設定…」，容器建置、ctest、煙霧測試與 `.deb` 通過，虛擬螢幕上實際操作過視窗；2026-12-13 加上 Fcitx5 設定工具的「設定」按鈕（`ExternalOption`，ADR-0030 決策 4），容器建置、ctest 與安裝檢查通過；桌面上實機未驗證，ISSUE-0015）
+  - [ ] macOS、Linux 的設定介面（macOS 2026-12-11 已寫：輸入法選單的「te.ime 設定…」開啟 SwiftUI 視窗，經 C ABI `te_settings_editor_*` 讀寫，[ADR-0029](docs/adr/0029-macos-settings-window.md) 2026-12-12 已接受；C ABI 測試通過，2026-12-11–12 維護者實機確認視窗、字級、記住選過的詞開關、清除、外掛開關與打開外掛資料夾，ISSUE-0002。Linux GTK 4 設定程式已實作，[ADR-0030](docs/adr/0030-linux-settings-window.md) 2026-12-12 已接受：IBus 與 Fcitx5 共用、`frontends/linux/settings/`、IBus「te.ime 設定…」與 `ibus-setup-teime.desktop`、Fcitx5 狀態區選單與設定工具「設定」按鈕 `ExternalOption`；容器建置、ctest、煙霧測試、`.deb` 與虛擬螢幕操作通過，桌面實機未驗證，ISSUE-0015）
   - [ ] Windows「設定」app 的輸入法「鍵盤選項」：DLL 已實作 `ITfFnConfigure`（2026-12-10，直接呼叫已驗證），但 Windows 11 的「設定」沒有替 te.ime 顯示「鍵盤選項」，也沒有載入 DLL 判斷；條件未知，其他第三方輸入法多註冊的三個能力類別是推測（ISSUE-0010 2026-12-10）
 - [ ] 簡繁輸出切換：核心在送出端轉換，預設繁體；資料（OpenCC 字典或 Unihan）先登記 data-sources（M4；研究 12）
 - [ ] emoji：以候選提供，與符號選單一起設計；資料（小麥注音 `Symbols.txt` 或 Unicode CLDR）先登記 data-sources（M4；研究 12）
@@ -156,7 +165,9 @@
   - [ ] 維護者實際下載安裝 beta.3 的安裝檔，並在實機打字（Windows 與 macOS 目前只用開發版打過字）
 - [x] 測試版 v0.1.0-beta.4：Linux 的設定視窗（ADR-0030）與 IBus、Fcitx5 的輸入法圖示；Windows、macOS 的內容和 beta.3 相同。由 release workflow 在 CI 建置、安裝測試後公開為 pre-release（2026-12-12，[發佈說明](docs/releases/v0.1.0-beta.4.md)；發佈前先以 `workflow_dispatch` 試跑）
   - [ ] 在 Ubuntu 上安裝 beta.4 的兩個 `.deb`：設定視窗從 GNOME 頂列選單、GNOME 設定、Fcitx5 選單打開，輸入法圖示，實機打字
-- [ ] 發佈：AUR、Windows 安裝程式（出現在「應用程式」清單）、Developer ID 簽章與公證、Windows 程式碼簽章（M5）
+- [ ] 發佈：AUR、Windows 安裝程式（出現在「應用程式」清單）、Windows on Arm（ARM64）、macOS Universal Binary、Developer ID 簽章與公證、Windows 程式碼簽章（評估 SignPath.io 等開源方案）、WebAssembly 線上試打 Demo（M5）
+- [ ] 無障礙與 Windows 相容補強：自繪候選窗支援 UIA／VoiceOver 螢幕報讀、Windows `ITfTextLayoutSink`、`VK_PACKET` 與 UI-less 遊戲模式（M6）
+- [ ] 可選外掛進階 N-gram 語法資料包與選配本機輕量 AI（SLM／ONNX）獨立校對行程探索（M6；[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
 - [ ] 自動更新政策 ADR：初版不連網，更新交給 winget／Homebrew／發行版套件；之後的更新提醒只能預設關閉、在獨立行程（M5；研究 12）
 - [ ] 當機處理政策 ADR：panic 不穿過 COM 與 C ABI 邊界、崩潰資訊只留本機、使用者資料原子寫入與 `.bak`、連續失敗時的安全模式（M5；研究 12）
 - [ ] 安裝與發佈時附上 `LICENSE`、`NOTICE`、`data/mcbopomofo/LICENSE.txt`：二進位內嵌小麥注音衍生的詞庫（MIT 標示義務，ADR-0013）；`install.ps1`、CMake install、`build.sh` 已附上（CMake install 容器驗證通過、`build.ps1` 放進 `dist/windows/` 已驗證；`install.ps1` 2026-12-07 本機安裝與 CI 都已驗證；`build.sh` 在 CI 建置通過）；v0.1.0-beta.1 的 Windows zip、兩個 `.deb`（`/usr/share/doc/<套件>/`）、macOS `.pkg` 都附上，release workflow 安裝後檢查通過（Windows 與 `.deb` 檢查三個檔，macOS 只檢查 `data/mcbopomofo/LICENSE.txt`；2026-12-08）；Windows 安裝程式、簽章的 `.app` 出現時再確認

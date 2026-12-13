@@ -42,4 +42,6 @@
 | [ADR-0029](0029-macos-settings-window.md) | macOS 設定視窗與共用的設定編輯介面 | 已接受 | 2026-12-11 |
 | [ADR-0030](0030-linux-settings-window.md) | Linux 設定程式：IBus 與 Fcitx5 共用一個 GTK 4 視窗 | 已接受 | 2026-12-12 |
 | [ADR-0031](0031-word-bigram.md) | 詞 bigram：以前後文選詞、內建詞對資料與來源 | 已接受 | 2026-12-13 |
+| [ADR-0032](0032-editing-keys-and-candidate-navigation.md) | 基礎編輯鍵、候選雙向翻頁與左文脈候選排序 | 已接受 | 2026-12-13 |
+| [ADR-0033](0033-context-override-and-decay-learning.md) | 上下文改選記憶、時間衰減權重與就地加刪詞 | 已接受 | 2026-12-13 |
 <!-- logtool:index:end -->

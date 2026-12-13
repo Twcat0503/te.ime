@@ -7,11 +7,18 @@
 ### Added
 
 - Fcitx5：在 Fcitx5 設定工具（`fcitx5-configtool`、KDE 系統設定的 Fcitx 5）的輸入法清單選 te.ime 按「設定」，會打開 te.ime 的設定視窗（ADR-0030 決策 4）。設定工具 5.1.6 起直接打開；Ubuntu 24.04 的 5.1.4 先開一個只有「te.ime 設定」一列的對話框，按那一列的按鈕才打開。te.ime 不在 Fcitx5 裡另存任何設定。桌面上實機未確認。
-- 前後文選詞的程式（ADR-0031）：詞庫有詞對時，轉換連前一個詞一起比較（每段讀音取最常見的 16 個詞，組字開頭當作句首，含「她」「妳」「它」的詞照「他」「你」的詞計算），選定的詞、學到的詞與資料包的片語也當作後面的前一個詞。內建詞庫還沒有詞對資料，所以安裝後的轉換和之前相同。`te-core`：`Builder::add_pairs`、`Builder::word_counts`、`Builder::denominator`、`Builder::unknown_pair_words`、`Dictionary::has_pairs`／`word_count`／`context_count`／`pair_count`／`pair_bytes`、`dict::pair_text`。`te-dict`：`count-pairs`（文字 → 詞對檔）、`build --pairs`。`scripts/bigram-corpus.py` 整理四個語料來源的快照。
+- 內建詞 bigram 資料與轉換（ADR-0031）：`data/bigram/` 收錄由 Tatoeba（CC BY 2.0 FR）、Common Voice zh-TW（CC0）、中文維基新聞（CC BY 4.0／2.5）與行政院即時新聞（OGDL 第 1 版＋第 9 條）統計出的 713,123 個衍生詞對（以 CC BY 4.0 釋出，全文見 `LICENSES/CC-BY-4.0.txt`，各平台安裝檔隨附 `data/bigram/LICENSE.txt` 與 `NOTICE` 署名）。`te-data` 建置時直接嵌入內建詞庫，轉換連前一個詞一起比較（每段讀音取最常見的 16 個詞，組字開頭當作句首，含「她」「妳」「它」的詞照「他」「你」計算），選定的詞、學到的詞與資料包的片語也當作後面的前一個詞（多音節使用者詞與資料包片語連詞對路徑一起比較）；評測集由 119／140（2.6%）提升至 127／140（1.6%）。
+- 基礎編輯鍵、候選雙向翻頁與左文脈候選排序（ADR-0032、ISSUE-0016）：組字區支援 `Delete`（向後刪除游標處單位並釋放重疊固定選字）、`Home`／`End`（跳至組字開頭／結尾）；候選窗支援 `PageDown`／`PageUp` 與 `Shift+Space` 雙向翻頁（不觸發單按 Shift 切換中英）、`Home`／`End` 跳至首末項，以及單純 `Delete` 關閉清單。詞庫有詞對時，開啟候選窗對同長度的內建詞依左側前一個詞的詞對分數重排（使用者詞仍排最前）。`Key` 與 C ABI 新增 `Delete`（`TE_KEY_DELETE`）、`Home`（`TE_KEY_HOME`）、`End`（`TE_KEY_END`）、`PageUp`（`TE_KEY_PAGE_UP`）、`PageDown`（`TE_KEY_PAGE_DOWN`），Windows／macOS／IBus／Fcitx5 四個前端同步映射按鍵。
+- 上下文改選記憶、邏輯時鐘衰減與就地加刪詞（ADR-0033）：
+  - 選字送出時以同一邏輯時鐘同時記錄一般學習詞與 `(前詞, 讀音) → 詞` 上下文覆寫，讓不同語境下的同音改選互不覆蓋（並可自行覆寫多音字句首轉換）。
+  - 學習詞改依邏輯間隔 `age` 與次數 `count` 套用二次衰減（僅選過 1 次的誤選約 173 次選字後不再蓋過內建轉換，仍留在候選窗前段）；`user-phrases.txt` 自訂詞永不衰減。
+  - 組字區 `Shift+←`／`Shift+→` 標記片段＋`Enter` 直接將已轉換詞句加入 `user-phrases.txt` 並立即生效（`Esc` 只清除標記），`Engine::selection()` 回傳標記字元範圍；候選窗對高亮學習詞按 `Shift+Delete` 可就地遺忘並寫入 `count = 0` 墓碑，保留 `# te.ime user dictionary 1` 格式向下相容，並可透過 `te-sync` 跨裝置同步。
+- 核心效能改善（ISSUE-0018）：`Engine::preedit_with_cursor()` 單次轉換同時回傳組字字串與游標位置，`te-capi`、Windows 前端與評測工具改用此介面減少每鍵重複轉換。
 
 ### Changed
 
-- 詞庫格式第 2 版（ADR-0031）：相同文字共用一個詞編號，加上詞對區段。`te-dict build` 一律寫第 2 版；之前建的第 1 版檔案照樣可以讀，當成沒有詞對。內建詞庫小了約 105 KB，每個行程第一次載入時的驗證多約 2 ms。
+- 詞庫格式第 2 版（ADR-0031）：相同文字共用一個詞編號，加上詞對區段。`te-dict build` 一律寫第 2 版；之前建的第 1 版檔案照樣可以讀，當成沒有詞對。
+- `UserDictionary` 學習紀錄檔案在沿用 `# te.ime user dictionary 1` 標頭下擴充選用第 5 欄（前詞上下文）與 `count = 0` 單詞刪除墓碑；`te_user_words_forget` 回傳的清除數含上下文覆寫與一般學習紀錄。
 
 ### Fixed
 

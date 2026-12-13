@@ -19,21 +19,24 @@
 │   key       平台中立按鍵（US QWERTY 鍵位、左右 Shift）   │
 │   engine    狀態機：Mode（Smart／English）× 組字緩衝區    │
 │   zhuyin    注音符號、大千鍵盤、音節組字與編碼            │
-│   dict      唯讀二進位詞庫與建置（ADR-0011）              │
-│   convert   音節 → 詞的最佳切分                          │
-│   user_dict 使用者詞庫：學習詞與自訂詞（ADR-0025）        │
-│   log_target  log 分類                                  │
-│   （之後）english                                        │
-└────────────────────────────────────────────────────────┘
+│   dict      唯讀二進位詞庫第 2 版（含詞對）與建置（ADR-0011、ADR-0031）│
+│   convert   音節 → 詞的最佳切分（unigram／詞 bigram，ADR-0031）│
+│   wordlist  英文詞表（SCOWLv2，ADR-0019）                         │
+│   user_dict 使用者詞庫：學習詞、自訂詞與資料包（ADR-0025、ADR-0027）│
+│   user_files 跨行程紀錄鎖與重設標記（ADR-0025、ADR-0026）           │
+│   settings  四平台共用設定檔與編輯介面（ADR-0023、ADR-0029）      │
+│   plugins   外掛描述檔與啟停狀態（ADR-0027）                      │
+│   log_target  log 分類                                          │
+└─────────────────────────────────────────────────────────────────┘
 ```
 
 ### 內建詞庫
 
-`core/te-data` 在建置時把 `data/mcbopomofo/` 轉成詞庫並以 `include_bytes!` 嵌入二進位（[ADR-0013](../adr/0013-builtin-dictionary.md)）。`te_engine_new` 建立的引擎與 Windows 前端的引擎都掛上它：同一行程第一次建立引擎時驗證一次（release 約 3.5 ms），之後所有引擎共用；驗證失敗時記錯誤 log，引擎改為顯示注音。前端不用找檔案，也不用呼叫額外的函式。建置依賴是 `te-data` → `te-dict`（匯入規則）→ `te-core`。
+`core/te-data` 在建置時把 `data/mcbopomofo/` 與 `data/bigram/pairs.txt`（713,123 個詞對）轉成詞庫第 2 版（[ADR-0013](../adr/0013-builtin-dictionary.md)、[ADR-0031](../adr/0031-word-bigram.md)），並把 `data/scowl/en_US-50.txt` 轉成小寫詞表（[ADR-0019](../adr/0019-split-english-before-zhuyin.md)），兩者以 `include_bytes!` 嵌入二進位。`te_engine_new` 建立的引擎與 Windows 前端的引擎都掛上它們：同一行程第一次建立引擎時驗證一次（第 2 版含詞對約 7.8 ms），之後所有引擎共用；驗證失敗時記錯誤 log，引擎改為顯示注音。前端不用找檔案，也不用呼叫額外的函式。建置依賴是 `te-data` → `te-dict`（匯入規則）→ `te-core`。
 
 ### 使用者詞庫
 
-`te-core` 的 `UserDictionary`（[ADR-0025](../adr/0025-user-dictionary-and-learning.md)）以 `Engine::set_user_dictionary` 掛上，同一個行程的引擎共用一份（內部有讀寫鎖）。組字送出（`flush`）時，記下組字裡每一個從候選窗選的詞；轉換時，某一段讀音有使用者詞就用最近選的那個，分數是內建詞庫對這一段的最佳分數再加 0.5，所以只在自己的讀音勝出；候選清單裡同長度的使用者詞排在前面。`wants_key` 的試算不學習，`learning = off` 時也不學。
+`te-core` 的 `UserDictionary`（[ADR-0025](../adr/0025-user-dictionary-and-learning.md)、[ADR-0033](../adr/0033-context-override-and-decay-learning.md)）以 `Engine::set_user_dictionary` 掛上，同一個行程的引擎共用一份（內部有讀寫鎖）。組字送出（`flush`）時，以同一邏輯時鐘同時記下組字裡每一個從候選窗選的詞與其左側脈絡 `(prev, reading) -> text`；轉換時依脈絡覆寫優先、二次邏輯時鐘衰減與最近選用順序競爭，自訂詞（`user-phrases.txt`）永不衰減、多音節片語以該左文脈詞對路徑比較；組字區支援 `Shift+←/→`＋`Enter` 就地新增至 `user-phrases.txt`，候選窗支援 `Shift+Delete` 就地寫入 `count = 0` 墓碑遺忘誤學詞，並對同長度內建詞依左文脈排序（[ADR-0032](../adr/0032-editing-keys-and-candidate-navigation.md)）。`wants_key` 的試算不學習亦不刪改詞庫，`learning = off` 時不學新詞。
 
 存檔（ADR-0025 決策 8）：每個行程把學到的詞附加到 te.ime 資料夾的 `learned/journal-<行程 ID>.txt`，紀錄多了由其中一個行程合併成 `learned/words.txt`；附加與合併拿 `learned/lock` 的獨佔檔案鎖（被占用時最多等 100 ms，等不到就先留在記憶體），讀取不拿鎖。前端在取得焦點時呼叫 `refresh`，檔案的大小或修改時間變了才重讀。C ABI 的 `te_engine_new` 自動掛上行程共用的一份（從設定檔所在的資料夾開啟），`te_settings_refresh` 一併重讀，所以 macOS、IBus、Fcitx5 前端不用另外呼叫；Windows 前端直接用核心，在 app container 裡不存檔，並替整個 te.ime 資料夾加上 app container 的讀取權限。清除記住的詞由 `learned/reset` 標記傳到每個行程（[ADR-0026](../adr/0026-forgetting-and-the-shared-folder.md)）；資料包的詞只補內建詞庫沒有的讀音（[ADR-0027](../adr/0027-plugin-descriptor-and-data-packs.md)）；同步外掛 `te-sync` 只讀寫這些檔案（[ADR-0028](../adr/0028-sync-plugin.md)）。
 
@@ -59,7 +62,7 @@
    - `modifiers`：`TE_MOD_*` 位元；`released`：是否為放開事件
    - `time_ms`：單調時鐘的毫秒數（可溢位繞回）。有事件時間就用事件時間（macOS `NSEvent.timestamp`），沒有就用收到的時間（IBus `g_get_monotonic_time`、Fcitx5 `steady_clock`）
 2. `te_engine_process_key` 回傳是否攔截。Shift 與修飾鍵事件永遠不攔截，但核心用按下／放開配對判斷「單按 Shift」並切換模式：中間按過任何鍵（含修飾鍵）、兩端任一時刻按著 Ctrl／Alt／Super，或按住超過門檻（預設 250 ms），都不算單按。macOS 只能從 `flagsChanged` 得知修飾鍵變化，所以 `KeyMapper` 必須把所有修飾鍵都送進核心。
-3. 前端依序：若 `te_engine_commit_text` 非 NULL 先送出 → 依 `te_engine_preedit` 更新組字區，游標放在 `te_engine_cursor`（UTF-8 位元組；IBus 換成字元、Fcitx5 直接用；Windows 用 `Engine::cursor` 換成 UTF-16；macOS 尚未使用，游標仍畫在最後）→ 依 `te_engine_reading` 顯示或隱藏讀音提示框（IBus auxiliary text、Fcitx5 `setAuxUp`、macOS 尚未實作）→ `te_engine_candidates_open` 時依 `te_engine_candidate*` 顯示候選窗，只放目前這一頁、翻頁由核心處理（IBus lookup table、Fcitx5 `CommonCandidateList`、Windows 自繪的組字彈窗，與讀音提示框共用同一個視窗；macOS 尚未實作），滑鼠點選呼叫 `te_engine_choose_candidate` 後再照這一步處理 → 依 `te_engine_mode` 更新模式指示；放開按鍵後也要查，單按 Shift 是在放開時切換（IBus `InputMode` 屬性、Fcitx5 subMode 與狀態區按鈕、Windows 工作列按鈕；macOS 尚未實作）。
+3. 前端依序：若 `te_engine_commit_text` 非 NULL 先送出 → 依 `te_engine_preedit` 更新組字區，游標放在 `te_engine_cursor`（UTF-8 位元組；IBus 換成字元、Fcitx5 直接用；Windows 用 `Engine::preedit_with_cursor` 換成 UTF-16；macOS 用 `HintLayout` 換成 UTF-16）→ 依 `te_engine_reading` 顯示或隱藏讀音提示框（IBus auxiliary text、Fcitx5 `setAuxUp`、macOS 與 Windows 自繪不搶焦點面板）→ `te_engine_candidates_open` 時依 `te_engine_candidate*` 顯示候選窗，只放目前這一頁、翻頁由核心處理（IBus lookup table、Fcitx5 `CommonCandidateList`、Windows 與 macOS 自繪彈窗，皆與讀音提示框共用視窗並支援滑鼠點選），滑鼠點選呼叫 `te_engine_choose_candidate` 後再照這一步處理 → 依 `te_engine_mode` 更新模式指示；放開按鍵後也要查，單按 Shift 是在放開時切換（IBus `InputMode` 屬性、Fcitx5 subMode 與狀態區按鈕、Windows 工作列按鈕、macOS 游標旁短暫「中／英」徽章；macOS 選單列動態模式圖示尚未製作）。
 4. 回傳 false 時，按鍵交還給應用程式（例如閒置時的 Enter、Ctrl 快捷鍵）。
 
 失焦、切換輸入法、滑鼠點擊時，組字要送出一次（[ADR-0003](../adr/0003-smart-and-english-modes.md)）。框架會自己送出顯示中的組字時，前端呼叫 `te_engine_reset`；不會時呼叫 `te_engine_flush`，再照第 3 步處理。IBus 一律 reset（組字以 `PREEDIT_COMMIT` 顯示）；Fcitx5 只在 `deactivate` 收到切換輸入法時 flush，其他 reset；macOS 在 `commitComposition` flush。依據見[研究 08](../research/08-focus-out-commit.md)。
@@ -95,10 +98,10 @@ CapsLock 開啟：預設只改大小寫，Smart 照樣組注音、keys 以大寫
           macOS 設成小寫時字元鍵一律英文，由核心自己送出小寫（CapsLock 都不影響單按 Shift）
 數字鍵盤：不論模式，一律數字
 Ctrl／Alt／Super 組合：交給應用程式，組字保留（Windows 前端設定成先送出組字，ISSUE-0012）
-Enter → 送出看到的內容；Backspace → 刪最後一個按鍵，沒有時刪游標前的單位；Esc → 清空
-←→ → 移動游標（有未完成讀音時不動）；↓ → 打開候選清單（ADR-0014）
-候選清單：↓→／↑← 移動、Space 翻頁、1–9 選該頁、Enter 選標示的、Esc／Backspace 關閉；其他按鍵先關閉再照常處理
-          候選：游標後是音節時列從游標後開始的詞，否則列結束在游標前的詞，長的先列；選了的詞固定，其餘重新轉換
+Enter → 送出看到的內容（或於 `Shift+←/→` 標記片段時將詞句就地寫入自訂詞並維持組字）；Backspace → 刪最後一個按鍵，沒有時刪游標前的單位；Delete → 刪游標處的單位；Home／End → 跳至開頭／結尾；Esc → 取消標記或清空
+←→ → 移動游標（有未完成讀音時不動）；↓ → 打開候選清單（ADR-0014、ADR-0032）
+候選清單：↓→／↑← 移動、Space／PageDown 往後翻頁、PageUp／Shift+Space 往前翻頁、Home／End 跳至首末項、1–9 選該頁、Enter 選標示的、Shift+Delete 就地遺忘學習詞、Esc／Backspace／Delete 關閉；其他按鍵先關閉再照常處理
+          候選：游標後是音節時列從游標後開始的詞，否則列結束在游標前的詞，長的先列；同長度依上下文覆寫→學習／自訂詞→左文脈重排內建詞→資料包排列；選了的詞固定，其餘重新轉換
 ```
 
 ## C ABI 規則
@@ -117,9 +120,9 @@ Enter → 送出看到的內容；Backspace → 刪最後一個按鍵，沒有�
 | 平台 | 建置方式 | 產物 | 本機驗證 |
 | --- | --- | --- | --- |
 | 核心（任何 OS） | `cargo test --workspace` | — | Docker 容器（Windows）／Ubuntu |
-| Linux | 根目錄 `CMakeLists.txt` + Corrosion v0.6.1 | `ibus-engine-teime`、`libteime.so`、設定檔 | `docker compose run --rm linux` |
-| macOS | `frontends/macos/build.sh`（cargo → SwiftPM → .app → ad-hoc 簽章） | `dist/macos/TeIME.app` | 需 Mac 或 CI |
-| Windows | `frontends/windows/build.ps1`（cargo，MSVC，`release-windows` profile，x64 與 x86） | `dist/windows/<arch>/teime.dll` | Windows（`install.ps1` 註冊後實機打字）或 CI |
+| Linux | 根目錄 `CMakeLists.txt` + Corrosion v0.6.1 | `ibus-engine-teime`、`libteime.so`、GTK 4 設定程式、SVG 圖示、`.deb` | `docker compose run --rm linux`（桌面實機未驗證） |
+| macOS | `frontends/macos/build.sh`（cargo → SwiftPM → .app → ad-hoc 簽章）、`package.sh` | `dist/macos/TeIME.app`、`.pkg` | `swift test` 與一台 Mac 開發版部分實機；`.pkg` 僅 CI |
+| Windows | `frontends/windows/build.ps1`（cargo，MSVC，`release-windows` profile，x64 與 x86）、`package.ps1` | `dist/windows/<arch>/teime.dll`、`te-settings.exe`、發佈 zip | Windows（`install.ps1` 註冊＋記事本部分實機）或 CI |
 
 版本固定：Rust 1.100.1（`rust-toolchain.toml`）、cbindgen 0.29.4、Corrosion v0.6.1、windows-rs 0.101.0、最低 Windows 10 22H2、Ubuntu 24.04、macOS 13。
 
@@ -130,10 +133,12 @@ Enter → 送出看到的內容；Backspace → 刪最後一個按鍵，沒有�
 | 單元 | `cargo test` | 各 crate 的 `#[cfg(test)]` |
 | Golden（主力） | 按鍵序列 → 文件內容＋組字區 | `core/te-core/tests/golden.rs` |
 | C ABI | 透過 C 介面的往返（含內建詞庫的轉換）、候選清單與游標、NULL、非法值與越界索引 | `core/te-capi/src/lib.rs` 測試 |
-| 內建詞庫 | 以 repo 裡的小麥注音資料抽查讀音與句子的轉換 | `core/te-data/src/lib.rs` 測試 |
-| 前端建置與煙霧 | 編譯、安裝檔案清單、執行 `--version`、符號匯出檢查 | `scripts/linux-check.sh` |
-| Windows 鍵位對應 | virtual-key → 按鍵事件（不依賴 Windows，所有平台都會跑） | `frontends/windows/src/keymap.rs` 測試 |
+| 內建詞庫與評測 | 抽查轉換、轉換評測集（`sentences.tsv`）與混打評測集（`mixed.tsv`）準確度下限 | `core/te-data/src/lib.rs`、`core/te-data/tests/eval.rs` |
+| 延遲基準 | Release 建置 `cargo bench -p te-data --bench typing`（標準函式庫 `Instant`，P99 < 5 ms） | `core/te-data/benches/typing.rs` |
+| 前端單元／設定測試 | `swift test`（macOS `HintLayout`、`SettingsModel`）、`ctest`（Linux 設定選項表與 Fcitx5 設定描述）、Windows `choices` 與 `keymap` | `frontends/*/Tests`、`frontends/linux/settings/`、`frontends/windows/` |
+| 同步外掛 | Rust 單元測試（26 個）＋ Cloudflare Worker `node --test` | `plugins/sync/` |
+| 前端建置與煙霧 | 編譯、安裝檔案清單、執行 `--version`、設定描述與符號匯出檢查 | `scripts/linux-check.sh` |
 | Windows 註冊 | 建置、安裝、`regsvr32` 註冊與移除 | CI 的 `windows / TSF DLL` job |
-| 實機 | 各平台手動檢查清單 | M1 建立 |
+| 實機 | 各平台手動檢查清單 | M1 建立（[ISSUE-0008](../issues/0008-macos-keys-shortcuts-mode.md)、[ISSUE-0010](../issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](../issues/0015-linux-frontends-hands-on.md)） |
 
-之後加入：proptest（不變式）、cargo-fuzz（Linux）、criterion（延遲）。
+之後加入：proptest（不變式）、cargo-fuzz（Linux）、擴充評測集（500+ 句）。

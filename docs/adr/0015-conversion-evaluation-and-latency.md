@@ -81,6 +81,16 @@ macOS runner 的最大值與長組字 P99 比較高，同一個 job 的其他數
 
 [ADR-0020](0020-chinese-punctuation.md) 讓智慧模式打中文標點，評測集加上 `punctuation` 類別 14 句（中文、中英夾雜後接標點，共 86 句）後（2026-12-09）：英文、中英夾雜不變；數字 11／17（11／104），`會議在 3:30` 的 Shift+`;` 變成「：」（ADR-0020 接受的代價）；標點（`punctuation`）14／14（0／120）。轉換評測仍是 119／140、字錯誤率 2.6%。
 
+納入 [ADR-0031](0031-word-bigram.md) 詞對資料（`data/bigram/pairs.txt`，713,123 個詞對）、[ADR-0032](0032-editing-keys-and-candidate-navigation.md) 與 [ADR-0033](0033-context-override-and-decay-learning.md) 之後（2026-12-13，Windows MSVC，`cargo bench -p te-data --bench typing`、`Engine::preedit_with_cursor`、`tests/eval.rs` 門檻調升為 `127／140`、編輯數 ≤ `16`）：
+
+| 項目 | Windows（MSVC，release） |
+| --- | --- |
+| 轉換評測（`sentences.tsv`） | **127／140（90.7%）**、字錯誤率 **16／996（1.6%）** |
+| 混打評測（`mixed.tsv`） | 英文 24／28（9／433）、中英夾雜 **24／27（4／287）**、數字 11／17（10／104）、標點 14／14（0／120） |
+| 一般句子，每鍵（72,140 鍵） | P50 10.7 µs、P99 **168.5 µs**、最大 0.82 ms |
+| 100 音節長組字，每鍵（63,920 鍵） | P50 250.1 µs、P99 **688.4 µs**、最大 8.40 ms |
+| 100 音節長組字＋10,000 學習詞＋10,000 資料包片語（63,920 鍵） | P50 629.7 µs、P99 **1.49 ms**、最大 6.13 ms |
+
 ## 考慮過的選項
 
 - **criterion**：見決策 5。

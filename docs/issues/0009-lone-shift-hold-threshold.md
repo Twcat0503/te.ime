@@ -42,3 +42,4 @@
 - 2026-12-03：維護者決定加門檻、預設 250 ms、可設定。`TeKeyEvent` 加 `time_ms`，新增 `te_engine_set_shift_tap_timeout`（0 為不限），三個前端都會填入時間。核心單元測試、golden 測試 `{shift:N}` 與容器建置已驗證；實機（IBus、Fcitx5、macOS）未驗證，macOS 也還沒編譯過。
 - 2026-12-03：第一次 CI 通過，macOS 前端（含 `time_ms` 與小寫 CapsLock 設定）在 macos-15 編譯成功；實機仍未驗證。
 - 2026-12-10：門檻可以在設定檔改（`shift_tap_timeout_ms`，0–5000，0 為不限；[ADR-0023](../adr/0023-user-settings.md)），四個前端在取得焦點時讀取，Windows 的設定視窗有下拉選單。核心與 C ABI 的測試已驗證；各平台實機仍未驗證。
+- 2026-12-13：補記：macOS（[ADR-0029](../adr/0029-macos-settings-window.md)）與 Linux GTK 4（[ADR-0030](../adr/0030-linux-settings-window.md)）設定視窗皆已提供 `shift_tap_timeout_ms` 調整選項；各平台實機長按超過門檻與 Shift+點擊仍待驗證（[ISSUE-0008](0008-macos-keys-shortcuts-mode.md)、[ISSUE-0010](0010-windows-frontend-hands-on.md)、[ISSUE-0015](0015-linux-frontends-hands-on.md)）。
