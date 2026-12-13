@@ -79,10 +79,12 @@
 | `frontends/ibus/src/main.c` | 程式進入點：`--ibus`、`--version`、註冊 factory |
 | `frontends/ibus/src/engine.h` | `TeIbusEngine` GObject 宣告 |
 | `frontends/ibus/src/engine.c` | IBus 按鍵轉換、組字顯示、讀音提示（auxiliary text）、送出、取得焦點時讀設定、屬性選單（中英模式、「te.ime 設定…」啟動設定程式）、log 轉接 |
-| `frontends/fcitx5/CMakeLists.txt` | Fcitx5 addon 建置與安裝（隱藏核心符號；含圖示 `fcitx-teime.svg`） |
-| `frontends/fcitx5/teime-addon.conf.in` | addon 設定範本 |
-| `frontends/fcitx5/teime.conf` | 輸入法項目設定 |
-| `frontends/fcitx5/src/teime.h` | addon 類別宣告 |
+| `frontends/fcitx5/CMakeLists.txt` | Fcitx5 addon 建置與安裝（隱藏核心符號；含圖示 `fcitx-teime.svg`）、設定描述的測試（`add_test`） |
+| `frontends/fcitx5/teime-addon.conf.in` | addon 設定範本（`Configurable=True`） |
+| `frontends/fcitx5/teime.conf` | 輸入法項目設定（`Configurable=True`） |
+| `frontends/fcitx5/src/teime.h` | addon 類別宣告；`getConfig` 回傳 `config.h` 的設定 |
+| `frontends/fcitx5/src/config.h` | 給 Fcitx5 設定工具的設定：只有一個 `ExternalOption`，按「設定」執行 te.ime 的設定程式（ADR-0030 決策 4） |
+| `frontends/fcitx5/src/config_test.cpp` | 檢查設定工具經 D-Bus 讀到的描述：只有一個 External 選項、指向設定程式 |
 | `frontends/fcitx5/src/teime.cpp` | Fcitx5 按鍵轉換、每個輸入情境的引擎、組字顯示、讀音提示（`setAuxUp`）、啟用時讀設定（以程式名稱當 app 身分）、狀態區的中英模式與「te.ime 設定…」（`fcitx::startProcess` 啟動設定程式）、log 轉接 |
 | `frontends/linux/te-ime.svg` | IBus 與 Fcitx5 的輸入法圖示（深色圓角方塊上的白色「te」，幾何同 Windows 的 `build/icon.rs`）；兩個套件各以不同檔名安裝到 `share/icons/hicolor/scalable/apps` |
 | `frontends/linux/settings/CMakeLists.txt` | Linux 設定程式（GTK ≥ 4.10）、選項表的靜態函式庫與測試（`add_test`）；IBus 套件裝成 `libexec/ibus-setup-teime` 加上 `ibus-setup-teime.desktop`，Fcitx5 套件裝成 `libexec/te-ime-fcitx5-settings`（ADR-0030） |
@@ -191,8 +193,8 @@
 | 路徑 | 用途 |
 | --- | --- |
 | `docker/linux-dev/Dockerfile` | Ubuntu 24.04 開發容器（Rust、cbindgen、IBus／Fcitx5 開發套件，非 root） |
-| `scripts/linux-deps.sh` | Linux 建置依賴（容器與 CI 共用；含 GTK 4） |
-| `scripts/linux-check.sh` | 一鍵驗證：fmt、clippy、test、header、建置、ctest、安裝（含授權檔）、煙霧測試（圖示、設定程式、前端） |
+| `scripts/linux-deps.sh` | Linux 建置與打包依賴（容器與 CI 共用；含 GTK 4、CPack 用的 `file`） |
+| `scripts/linux-check.sh` | 一鍵驗證：fmt、clippy、test、header、建置、ctest、安裝（含授權檔）、煙霧測試（圖示、設定程式與 Fcitx5 的 `Configurable`、前端） |
 | `scripts/linux-package.sh` | 以 CPack 建出 `te-ime-ibus`、`te-ime-fcitx5` 兩個 `.deb` 到 `dist/linux/`，列出欄位與內容（ADR-0016） |
 | `scripts/logtool.py` | 紀錄工具：新增 devlog／ADR／issue、重建索引、檢查 |
 | `.githooks/pre-commit` | 選用的 commit 前檢查（`git config core.hooksPath .githooks`） |
@@ -235,7 +237,7 @@
 | `docs/adr/0027-plugin-descriptor-and-data-packs.md` | ADR-0027（已接受）：外掛描述檔 `plugin.ini` 的欄位、`disabled_plugins`、資料包的詞的優先順序與上限、安裝方式、repo 裡的範例 |
 | `docs/adr/0028-sync-plugin.md` | ADR-0028（提議中）：同步外掛 `te-sync` 的指令、同步的內容、群組與快照、Argon2id＋XChaCha20-Poly1305、合併規則（最後寫入者勝出、清除、學習詞與邏輯時鐘）、hub API 與 curl、依賴 |
 | `docs/adr/0029-macos-settings-window.md` | ADR-0029（已接受）：設定檔的編輯放在核心、經 C ABI `te_settings_editor_*` 給前端；macOS 的設定視窗在輸入法行程裡（SwiftUI 分組表單），從輸入法選單開啟、改了就存，項目同 Windows |
-| `docs/adr/0030-linux-settings-window.md` | ADR-0030（已接受）：IBus 與 Fcitx5 共用一個 GTK 4 設定程式（經 `te_settings_editor_*`）、各套件以不同檔名安裝、GNOME 設定以 `ibus-setup-teime.desktop` 開啟、Fcitx5 從狀態區選單開啟 |
+| `docs/adr/0030-linux-settings-window.md` | ADR-0030（已接受）：IBus 與 Fcitx5 共用一個 GTK 4 設定程式（經 `te_settings_editor_*`）、各套件以不同檔名安裝、GNOME 設定以 `ibus-setup-teime.desktop` 開啟、Fcitx5 從狀態區選單與設定工具（`ExternalOption`）開啟 |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |

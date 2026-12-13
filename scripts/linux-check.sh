@@ -26,7 +26,7 @@ step "cmake configure + build ($BUILD_DIR)"
 cmake -S . -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build "$BUILD_DIR"
 
-step "ctest (settings window choices)"
+step "ctest (settings window choices, Fcitx5 settings entry)"
 ctest --test-dir "$BUILD_DIR" --output-on-failure
 
 step "cmake install (staged)"
@@ -63,6 +63,9 @@ for program in ibus-setup-teime te-ime-fcitx5-settings; do
 done
 grep -qx "Exec=/usr/libexec/ibus-setup-teime" "$STAGE/usr/share/applications/ibus-setup-teime.desktop"
 grep -q "<setup>/usr/libexec/ibus-setup-teime</setup>" "$STAGE/usr/share/ibus/component/teime.xml"
+for conf in addon inputmethod; do
+    grep -qx "Configurable=True" "$STAGE/usr/share/fcitx5/$conf/teime.conf"
+done
 
 step "smoke: IBus engine runs and links the core"
 "$STAGE/usr/libexec/ibus-engine-teime" --version

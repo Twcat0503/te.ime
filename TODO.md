@@ -47,9 +47,9 @@
 - [ ] 單按 Shift 門檻與 Mac CapsLock 實機確認（[ISSUE-0009](docs/issues/0009-lone-shift-hold-threshold.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)）
 - [ ] Fcitx5 預設 Shift 熱鍵衝突（[ISSUE-0004](docs/issues/0004-fcitx5-shift-trigger-conflict.md)）
 - [ ] 模式指示：macOS 選單列或游標旁提示、IBus 屬性、Fcitx5 subMode（IBus `InputMode` 屬性、Fcitx5 subMode 與狀態區按鈕已寫，容器建置通過，實機未驗證；macOS 2026-12-10 寫了切換時的「中／英」徽章（游標下方，照系統的輸入來源指示器），實機未驗證，選單列圖示未做）
-- [ ] Ubuntu GNOME Wayland + IBus 實機打字
+- [ ] Ubuntu GNOME Wayland + IBus 實機打字（檢查清單：[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)）
 - [ ] IBus、Fcitx5 的輸入法圖示（2026-12-12：`frontends/linux/te-ime.svg`，容器的安裝與描述檔檢查通過；桌面上的顯示未確認）
-- [ ] KDE Plasma + Fcitx5 實機打字
+- [ ] KDE Plasma + Fcitx5 實機打字（檢查清單：ISSUE-0015）
 - [ ] macOS 實機打字
 - [ ] 各平台的實機檢查清單（devlog 紀錄）
 
@@ -131,7 +131,7 @@
   - [x] 維護者接受 ADR-0023（2026-12-11）
   - [ ] 實機：Windows 安裝後的「設定…」選單與開始功能表捷徑、改設定後切回 app 生效、`mode_scope = app`、Ctrl＋符號、字級、Store app 讀得到設定（ISSUE-0010 的「設定」；開始功能表捷徑在英文系統存不了，2026-12-12 改成先存 ASCII 檔名再改名，CI 的安裝測試通過）
   - [ ] 實機：macOS、IBus、Fcitx5 改設定檔後生效（`mode_scope = app`、字級只有 macOS；macOS 2026-12-12 從設定視窗改字級後提示框與候選窗變大）
-  - [ ] macOS、Linux 的設定介面（macOS 2026-12-11 已寫：輸入法選單的「te.ime 設定…」開啟 SwiftUI 視窗，經 C ABI `te_settings_editor_*` 讀寫，[ADR-0029](docs/adr/0029-macos-settings-window.md) 2026-12-12 已接受；C ABI 測試通過。2026-12-11 在 Mac 上 `build.sh`、`swift test` 通過，視窗開在最前面、改了就存；2026-12-12 字級生效，「記住選過的詞」的勾選框、清除記住的詞、外掛的勾選框與「打開外掛資料夾」維護者實機確認，ISSUE-0002；Linux 還沒做，[ADR-0030](docs/adr/0030-linux-settings-window.md) 維護者 2026-12-12 接受：IBus 與 Fcitx5 共用一個 GTK 4 設定程式，同意新增 GTK 4 依賴；同日寫了 `frontends/linux/settings/`、IBus 的「te.ime 設定…」屬性與 `ibus-setup-teime.desktop`、Fcitx5 狀態區的「te.ime 設定…」，容器建置、ctest、煙霧測試與 `.deb` 通過，虛擬螢幕上實際操作過視窗；桌面上實機未驗證）
+  - [ ] macOS、Linux 的設定介面（macOS 2026-12-11 已寫：輸入法選單的「te.ime 設定…」開啟 SwiftUI 視窗，經 C ABI `te_settings_editor_*` 讀寫，[ADR-0029](docs/adr/0029-macos-settings-window.md) 2026-12-12 已接受；C ABI 測試通過。2026-12-11 在 Mac 上 `build.sh`、`swift test` 通過，視窗開在最前面、改了就存；2026-12-12 字級生效，「記住選過的詞」的勾選框、清除記住的詞、外掛的勾選框與「打開外掛資料夾」維護者實機確認，ISSUE-0002；Linux 還沒做，[ADR-0030](docs/adr/0030-linux-settings-window.md) 維護者 2026-12-12 接受：IBus 與 Fcitx5 共用一個 GTK 4 設定程式，同意新增 GTK 4 依賴；同日寫了 `frontends/linux/settings/`、IBus 的「te.ime 設定…」屬性與 `ibus-setup-teime.desktop`、Fcitx5 狀態區的「te.ime 設定…」，容器建置、ctest、煙霧測試與 `.deb` 通過，虛擬螢幕上實際操作過視窗；2026-12-13 加上 Fcitx5 設定工具的「設定」按鈕（`ExternalOption`，ADR-0030 決策 4），容器建置、ctest 與安裝檢查通過；桌面上實機未驗證，ISSUE-0015）
   - [ ] Windows「設定」app 的輸入法「鍵盤選項」：DLL 已實作 `ITfFnConfigure`（2026-12-10，直接呼叫已驗證），但 Windows 11 的「設定」沒有替 te.ime 顯示「鍵盤選項」，也沒有載入 DLL 判斷；條件未知，其他第三方輸入法多註冊的三個能力類別是推測（ISSUE-0010 2026-12-10）
 - [ ] 簡繁輸出切換：核心在送出端轉換，預設繁體；資料（OpenCC 字典或 Unihan）先登記 data-sources（M4；研究 12）
 - [ ] emoji：以候選提供，與符號選單一起設計；資料（小麥注音 `Symbols.txt` 或 Unicode CLDR）先登記 data-sources（M4；研究 12）

@@ -8,7 +8,7 @@ te.ime 的設定存在一個純文字檔，四個平台共用同樣的格式（[
 | --- | --- |
 | Windows | 在工作列的「中／英」按鈕上按右鍵 →「設定…」，或從開始功能表開「te.ime 設定」。視窗裡的「開啟設定檔」可以直接用記事本編輯 |
 | macOS | te.ime 是目前的輸入方式時，按選單列的輸入法選單 →「te.ime 設定…」。改了就存，不用按確定；視窗下方的「用『文字編輯』打開設定檔」可以直接編輯（[ADR-0029](adr/0029-macos-settings-window.md)） |
-| Ubuntu（IBus、Fcitx5） | IBus：te.ime 是目前的輸入來源時，GNOME 頂列的輸入來源選單 →「te.ime 設定…」，或從 GNOME「設定 → 鍵盤 → 輸入來源」打開 te.ime 注音的設定。Fcitx5：te.ime 作用中時，Fcitx5 選單 →「te.ime 設定…」。改了就存，不用按確定；視窗下方的「用文字編輯器打開設定檔」可以直接編輯（[ADR-0030](adr/0030-linux-settings-window.md)）。也可以不開視窗，直接用文字編輯器開下表的檔案 |
+| Ubuntu（IBus、Fcitx5） | IBus：te.ime 是目前的輸入來源時，GNOME 頂列的輸入來源選單 →「te.ime 設定…」，或從 GNOME「設定 → 鍵盤 → 輸入來源」打開 te.ime 注音的設定。Fcitx5：te.ime 作用中時，Fcitx5 選單 →「te.ime 設定…」，或在 Fcitx5 設定工具（KDE 是系統設定的 Fcitx 5）的輸入法清單選 te.ime 按「設定」（Ubuntu 24.04 的設定工具會先開一個對話框，再按裡面的按鈕）。改了就存，不用按確定；視窗下方的「用文字編輯器打開設定檔」可以直接編輯（[ADR-0030](adr/0030-linux-settings-window.md)）。也可以不開視窗，直接用文字編輯器開下表的檔案 |
 
 Store app（例如「設定」裡的搜尋框）用的 te.ime 只能讀到允許 app container 讀取的檔案。Windows 的設定視窗每次開啟與存檔時，會替整個 te.ime 資料夾加上這個權限（te.ime 第一次記住詞時也會），之後放進資料夾的檔案都讀得到。在那之前自己用記事本**新建**的設定檔、自訂詞或外掛，開一次設定視窗，Store app 裡就讀得到（[ADR-0026](adr/0026-forgetting-and-the-shared-folder.md)）。
 

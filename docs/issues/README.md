@@ -25,4 +25,5 @@
 | [ISSUE-0012](0012-ctrl-a-backspace-in-composition.md) | 組字中按 Ctrl+A 再按 Backspace 刪不掉選取的文字 | 已解決 | windows | 中 | 2026-12-08 |
 | [ISSUE-0013](0013-space-after-chinese.md) | 中文後按 Space 被吃掉，中英夾雜少了空白 | 已解決 | core | 中 | 2026-12-08 |
 | [ISSUE-0014](0014-chinese-punctuation.md) | 智慧模式打不出中文標點 | 已解決 | core | 高 | 2026-12-09 |
+| [ISSUE-0015](0015-linux-frontends-hands-on.md) | IBus、Fcitx5 前端的實機檢查 | 未處理 | ibus, fcitx5 | 高 | 2026-12-13 |
 <!-- logtool:index:end -->

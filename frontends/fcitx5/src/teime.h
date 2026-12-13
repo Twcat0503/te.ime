@@ -9,6 +9,8 @@
 
 #include <te_ime.h>
 
+#include "config.h"
+
 namespace teime {
 
 class Engine;
@@ -53,6 +55,7 @@ public:
     std::string subMode(const fcitx::InputMethodEntry &entry, fcitx::InputContext &ic) override;
     std::string subModeLabelImpl(const fcitx::InputMethodEntry &entry,
                                  fcitx::InputContext &ic) override;
+    const fcitx::Configuration *getConfig() const override { return &config_; }
 
     // Shows the mode after it changed in `ic`, by a key or a click.
     void modeChanged(fcitx::InputContext *ic);
@@ -65,6 +68,7 @@ private:
     fcitx::FactoryFor<State> factory_;
     fcitx::SimpleAction modeAction_;
     fcitx::SimpleAction settingsAction_;
+    Config config_;
 };
 
 class EngineFactory final : public fcitx::AddonFactory {

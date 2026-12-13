@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Fcitx5：在 Fcitx5 設定工具（`fcitx5-configtool`、KDE 系統設定的 Fcitx 5）的輸入法清單選 te.ime 按「設定」，會打開 te.ime 的設定視窗（ADR-0030 決策 4）。設定工具 5.1.6 起直接打開；Ubuntu 24.04 的 5.1.4 先開一個只有「te.ime 設定」一列的對話框，按那一列的按鈕才打開。te.ime 不在 Fcitx5 裡另存任何設定。桌面上實機未確認。
+
+### Fixed
+
+- `scripts/linux-deps.sh` 加上 `file`：CPack 打包 `.deb` 時算共用函式庫依賴要用，之前只裝了這些依賴的環境（例如開發容器）執行 `scripts/linux-package.sh` 會失敗。
+
 ## [0.1.0-beta.4] - 2026-12-12
 
 第四個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.4.md)）。

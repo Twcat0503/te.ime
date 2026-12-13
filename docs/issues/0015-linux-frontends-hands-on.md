@@ -1,0 +1,52 @@
+# ISSUE-0015: IBus、Fcitx5 前端的實機檢查
+
+- 狀態：未處理
+- 範圍：ibus, fcitx5
+- 嚴重度：高
+- 建立：2026-12-13
+- 解決：—
+
+## 現象
+
+IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙霧測試（`scripts/linux-check.sh`），設定視窗只在虛擬螢幕上操作過。已經發佈四個測試版（beta.1–beta.4），還沒有在任何 Linux 桌面上打過字。M1 的完成條件（[roadmap](../planning/roadmap.md)）要 Ubuntu GNOME Wayland＋IBus 與 KDE Plasma＋Fcitx5 實機打字。Windows 的同類檢查在 [ISSUE-0010](0010-windows-frontend-hands-on.md)，macOS 在 [ISSUE-0002](0002-macos-frontend-unverified.md) 與 [ISSUE-0008](0008-macos-keys-shortcuts-mode.md)。
+
+## 重現／驗證方式
+
+1. 安裝。
+   - 發佈的套件（同時驗證安裝檔）：GitHub Release 的 `.deb`。IBus 是 `sudo apt install ./te-ime-ibus_<版本>_amd64.deb` 再 `ibus restart`；Fcitx5 是 `sudo apt install ./te-ime-fcitx5_<版本>_amd64.deb` 再 `fcitx5 -r -d`。
+   - 從原始碼：`sudo sh scripts/linux-deps.sh`、`sh scripts/linux-package.sh`，再安裝 `dist/linux/` 的 `.deb`（[CONTRIBUTING](../../CONTRIBUTING.md)）。標「beta.4 沒有」的項目要用這個方式，或等下一個測試版。
+2. 加入輸入法。
+   - GNOME＋IBus：設定 → 鍵盤 → 輸入來源，加入中文（台灣）底下的「te.ime 注音」。用 Wayland 工作階段（`echo $XDG_SESSION_TYPE` 是 `wayland`）。
+   - KDE＋Fcitx5：安裝 Fcitx5 與設定工具，以 `im-config -n fcitx5` 設為輸入法框架後登出再登入，在 Fcitx5 設定工具加入 te.ime。Wayland 上的設定見 Fcitx5 wiki 的 [Using Fcitx 5 on Wayland](https://fcitx-im.org/wiki/Using_Fcitx_5_on_Wayland)。
+3. 出問題時照 [logging](../architecture/logging.md) 收 log：IBus 用 `journalctl --user -f TEIME_CATEGORY=te::engine`，Fcitx5 用 `fcitx5 -r --verbose=teime=5`。log 不含輸入的內容。
+4. 每一項先在 GNOME 的「文字編輯器」（KDE 用 Kate）測；標 ★ 的再到 Firefox、終端機、LibreOffice Writer 各測一次。兩個框架的結果分開記。
+
+| 項目 | 預期 |
+| --- | --- |
+| 安裝與圖示 | `apt` 自動裝上依賴（`ibus` 或 `fcitx5`、`libgtk-4-1`），沒有錯誤；輸入來源清單、Fcitx5 設定工具與面板上，有圖示的地方都是深色圓角方塊上的白色「te」 |
+| 注音組字 ★ | `5k` 在組字區顯示原始按鍵（有底線），讀音提示顯示「ㄓㄜ」；`5k4` 轉成「這」、提示消失，Enter 送出 |
+| 詞庫轉換 ★ | `su3cl3` 是「你好」、`5k4ek7` 是「這個」，Enter 送出的就是看到的文字；第一次打字沒有明顯停頓 |
+| 候選窗 ★ | `su3cl3` 後按 ↓ 列出候選（1–9 編號）；↑↓←→ 移動高亮、Space 翻頁、1–9 選字、Enter 選高亮的、Esc 關閉；滑鼠點一列就選字。候選窗出現在文字旁邊，深色主題下看得清楚 |
+| 組字游標 | `su3cl3` 後按 ←，游標移到「你」與「好」之間，再打 `ji3` 插在中間 |
+| 單按 Shift ★ | IBus：左右 Shift 單按都切換智慧注音／英文，組字保留；Shift＋字母不切換；按住超過 250 ms 不切換。Fcitx5：右 Shift 同上；左 Shift 照 Fcitx5 的預設測一次，記下是切換 te.ime 的模式，還是被 Fcitx5 拿去切換輸入法（[ISSUE-0004](0004-fcitx5-shift-trigger-conflict.md)），群組只有 te.ime 一個輸入法時再測一次 |
+| 模式指示 | IBus：GNOME 頂列的輸入來源指示器顯示「中」／「英」並跟著切換，選單有「智慧模式」或「英文模式」與「te.ime 設定…」，點模式那一項會切換。Fcitx5：托盤或面板顯示「中」／「英」，切換時文字旁短暫顯示新模式，Fcitx5 選單有模式與「te.ime 設定…」兩項，點模式那一項會切換 |
+| 設定視窗（[ADR-0030](../adr/0030-linux-settings-window.md)） | 打得開：IBus 從頂列選單的「te.ime 設定…」，以及 GNOME「設定 → 鍵盤 → 輸入來源」裡 te.ime 注音那一列的選單；Fcitx5 從 Fcitx5 選單的「te.ime 設定…」，以及 Fcitx5 設定工具與 KDE 系統設定裡 te.ime 的「設定」按鈕（beta.4 沒有；Ubuntu 24.04 的設定工具是 5.1.4，會先開一個只有「te.ime 設定」一列的對話框，按那一列的按鈕才開；5.1.6 以後直接開）。視窗出現在最前面，再打開一次只是把它帶到前面。「單按 Shift 切換中英」改成「只有右邊的 Shift」後切換視窗，左 Shift 不再切換；開 Ctrl＋符號全形標點後 Ctrl+`,` 打出「，」；「打開外掛資料夾」用檔案管理員打開，「用文字編輯器打開設定檔」打開 `~/.config/te.ime/settings.ini` |
+| 記住選過的詞（[ADR-0025](../adr/0025-user-dictionary-and-learning.md)） | 打 `su3`、↓ 選「妳」、Enter；再打 `su3` 是「妳」，候選窗第一個是「妳」，`su3cl3` 仍是「你好」；切到另一個程式也是「妳」；`ibus restart` 或 `fcitx5 -r -d` 之後仍是「妳」；`~/.config/te.ime/learned` 有 `journal-<數字>.txt`。`user-phrases.txt` 寫入 `伊班<Tab>ㄧ ㄅㄢ` 存檔、切換視窗後，依序按 `u`、Space、`1`、`0`、Space 是「伊班」。設定視窗取消「記住選過的詞」後選字不再被記住；「清除記住的詞…」並切換視窗後，`su3` 回到「你」 |
+| 模式範圍 | 預設：在文字編輯器切到英文，切到另一個程式也是英文。設定成「每個程式各自記住」後：Fcitx5 是每個程式各自，IBus 是每個輸入框各自（IBus 不提供程式名稱） |
+| Caps Lock | 預設（`upper`）：開著 Caps Lock，智慧模式照樣組注音、原始按鍵以大寫顯示（`5K`），英文模式打大寫；單按 Shift 照樣切換 |
+| 數字鍵盤 | 一律輸出數字 |
+| 組字中的快捷鍵 | Ctrl+C 等交給程式。組字中按一次 Ctrl+A 再按 Backspace，記下結果：Windows 與 macOS 都改成在快捷鍵前先送出組字（[ISSUE-0012](0012-ctrl-a-backspace-in-composition.md)），Linux 前端沒有 |
+| 中英混打（[ADR-0017](../adr/0017-smart-english-detection.md)） ★ | `hello` 加 Space 送出 `hello` 與空白；`su3cl3ok` 加 Space 後組字是「你好ok 」；`iphoneq9 5l4` 是「iphone拍照」、`2026su06` 是「2026年」；Shift 開頭的 `Session1u/4` 是「Session並」，Backspace 刪掉「並」 |
+| 中文標點（[ADR-0020](../adr/0020-chinese-punctuation.md)） | `su3cl3`、Shift+`,`、`g4ru,4`、Shift+`.`，Enter 後是「你好，世界。」；`[` `]` 是「」；英文模式的 Shift+`,` 是 `<` |
+| 失焦、點擊、切換輸入法 ★ | 組字中點別的視窗、點文字的別處、切換輸入法：看到什麼送什麼、只送一次（[ISSUE-0005](0005-focus-out-commit-policy.md)） |
+| 密碼框 | 記下實際行為：瀏覽器與 GTK 的密碼框裡按鍵是否直接進程式、單按 Shift 是否仍切換 |
+
+## 分析
+
+- 容器只能驗證建置、安裝的檔案與設定視窗本身；按鍵怎麼送到引擎、面板畫在哪裡、Wayland 與各工具包的行為，都只有在桌面上才看得到。
+- 已知的風險：Fcitx5 預設把左 Shift 當成暫時切換輸入法的熱鍵（ISSUE-0004，已讀原始碼確認）；組字中的快捷鍵在 Linux 沒有先送出組字（上表）；IBus 沒有按鍵時間，單按 Shift 的時間在收到時才記（`frontends/ibus/src/engine.c`）。
+- 這份清單的結果也用來確認 TODO 的 M1 項目：Ubuntu GNOME Wayland＋IBus、KDE Plasma＋Fcitx5 實機打字，以及各測試版的「在 Ubuntu 上安裝」。
+
+## 處理紀錄
+
+- 2026-12-13：建立。以 ISSUE-0010 的檢查清單為底，換成 IBus、Fcitx5 的入口與行為；Fcitx5 設定工具的「設定」按鈕同日加上（ADR-0030 決策 4），beta.4 沒有。

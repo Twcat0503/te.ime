@@ -9,6 +9,13 @@ set_target_properties(teime PROPERTIES CXX_VISIBILITY_PRESET hidden)
 target_link_options(teime PRIVATE "LINKER:--exclude-libs,ALL")
 install(TARGETS teime DESTINATION "${FCITX_INSTALL_ADDONDIR}" COMPONENT fcitx5)
 
+add_executable(teime-fcitx5-config-test src/config_test.cpp)
+target_link_libraries(teime-fcitx5-config-test PRIVATE Fcitx5::Core)
+target_compile_options(teime-fcitx5-config-test PRIVATE -Wall -Wextra)
+target_compile_definitions(teime-fcitx5-config-test PRIVATE
+    TEIME_FCITX5_SETTINGS="${TEIME_FCITX5_SETTINGS}")
+add_test(NAME fcitx5-config COMMAND teime-fcitx5-config-test)
+
 configure_file(teime-addon.conf.in teime-addon.conf @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/teime-addon.conf"
     RENAME teime.conf
