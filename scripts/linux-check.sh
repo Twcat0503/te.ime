@@ -37,7 +37,7 @@ find "$STAGE" -type f | sed "s|$STAGE||" | sort
 
 step "smoke: license files are installed with the frontends"
 for package in te-ime-ibus te-ime-fcitx5; do
-    for file in LICENSE NOTICE data/mcbopomofo/LICENSE.txt data/scowl/Copyright; do
+    for file in LICENSE NOTICE data/mcbopomofo/LICENSE.txt data/scowl/Copyright data/bigram/LICENSE.txt; do
         if [ ! -s "$STAGE/usr/share/doc/$package/$file" ]; then
             echo "missing /usr/share/doc/$package/$file" >&2
             exit 1

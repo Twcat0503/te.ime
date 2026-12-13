@@ -21,3 +21,9 @@ path = ["data/scowl/en_US-35.txt", "data/scowl/en_US-50.txt", "data/scowl/en_US-
 precedence = "override"
 SPDX-FileCopyrightText = "2000-2026 Kevin Atkinson"
 SPDX-License-Identifier = "LicenseRef-SCOWL"
+
+[[annotations]]
+path = ["data/bigram/pairs.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 The te.ime Authors"
+SPDX-License-Identifier = "CC-BY-4.0"

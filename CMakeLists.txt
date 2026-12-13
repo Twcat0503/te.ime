@@ -56,6 +56,8 @@ function(teime_install_licenses component)
         DESTINATION ${docdir}/data/mcbopomofo COMPONENT ${component})
     install(FILES ${PROJECT_SOURCE_DIR}/data/scowl/Copyright
         DESTINATION ${docdir}/data/scowl COMPONENT ${component})
+    install(FILES ${PROJECT_SOURCE_DIR}/data/bigram/LICENSE.txt
+        DESTINATION ${docdir}/data/bigram COMPONENT ${component})
 endfunction()
 
 set(TEIME_COMPONENTS)

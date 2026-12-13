@@ -27,5 +27,6 @@ https://github.com/Twcat0503/te.ime/releases
 te-settings.exe 是設定視窗）
 回報問題：https://github.com/Twcat0503/te.ime/issues
 授權：Apache-2.0（LICENSE）。內建詞庫由小麥注音的資料轉成（MIT，見 NOTICE 與
-data/mcbopomofo/LICENSE.txt），英文詞表取自 SCOWLv2（見 NOTICE 與
+data/mcbopomofo/LICENSE.txt），前後文詞對以 CC BY 4.0 釋出（見 NOTICE 與
+data/bigram/LICENSE.txt），英文詞表取自 SCOWLv2（見 NOTICE 與
 data/scowl/Copyright）。te.ime 與華碩電腦（ASUS）無關。

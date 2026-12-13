@@ -7,8 +7,8 @@
 use te_dict::eval;
 
 /// Raise these when the conversion improves, and record the new numbers in the ADR.
-const EXACT_AT_LEAST: usize = 119;
-const CHAR_ERRORS_AT_MOST: usize = 26;
+const EXACT_AT_LEAST: usize = 127;
+const CHAR_ERRORS_AT_MOST: usize = 16;
 
 fn samples() -> Vec<eval::Sample> {
     eval::parse(include_str!("../eval/sentences.tsv")).expect("the evaluation set parses")

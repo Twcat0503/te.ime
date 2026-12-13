@@ -19,7 +19,7 @@ if (Test-Path (Join-Path $root 'dist\package')) {
     Remove-Item -Recurse -Force (Join-Path $root 'dist\package')
 }
 foreach ($file in @('x64\teime.dll', 'x86\teime.dll', 'te-settings.exe', 'LICENSE', 'NOTICE',
-        'data\mcbopomofo\LICENSE.txt', 'data\scowl\Copyright')) {
+        'data\mcbopomofo\LICENSE.txt', 'data\scowl\Copyright', 'data\bigram\LICENSE.txt')) {
     $from = Join-Path $root "dist\windows\$file"
     if (-not (Test-Path $from)) {
         throw "Missing $from; run frontends/windows/build.ps1 first."

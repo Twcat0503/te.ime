@@ -24,10 +24,11 @@ swift "$PKG/make-icon.swift" "$APP/Contents/Resources/MenuIcon.pdf"
 # The binary embeds a dictionary derived from McBopomofo data (MIT) and a word list from
 # SCOWLv2, so their notices and licenses go with it (ADR-0013, ADR-0019), at the paths NOTICE
 # refers to.
-mkdir -p "$APP/Contents/Resources/data/mcbopomofo" "$APP/Contents/Resources/data/scowl"
+mkdir -p "$APP/Contents/Resources/data/mcbopomofo" "$APP/Contents/Resources/data/scowl" "$APP/Contents/Resources/data/bigram"
 cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$APP/Contents/Resources/"
 cp "$ROOT/data/mcbopomofo/LICENSE.txt" "$APP/Contents/Resources/data/mcbopomofo/"
 cp "$ROOT/data/scowl/Copyright" "$APP/Contents/Resources/data/scowl/"
+cp "$ROOT/data/bigram/LICENSE.txt" "$APP/Contents/Resources/data/bigram/"
 plutil -lint "$APP/Contents/Info.plist" "$APP/Contents/Resources/"*.lproj/InfoPlist.strings
 codesign --force --sign - --timestamp=none "$APP"
 codesign --verify --verbose "$APP"

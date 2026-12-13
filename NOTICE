@@ -22,3 +22,15 @@ above copyright notice appears in all copies and that both the above
 copyright notice and this notice appear in supporting documentation.  Kevin
 Atkinson makes no representations about the suitability of this database for
 any purpose.  It is provided "as is" without express or implied warranty.
+
+This product includes word bigram statistics in data/bigram/pairs.txt and
+dictionaries derived from them, licensed under CC BY 4.0 (see
+data/bigram/LICENSE.txt). The pair counts were derived by segmenting and
+counting the following sources (the original texts are not included):
+- Tatoeba contributors (https://tatoeba.org), Chinese sentences (CC BY 2.0 FR),
+  segmented and counted into word pairs.
+- Mozilla Common Voice (https://commonvoice.mozilla.org), zh-TW Sentence
+  Collector sentences (CC0 1.0).
+- Chinese Wikinews contributors (https://zh.wikinews.org), article text
+  (CC BY 4.0 / CC BY 2.5), filtered and counted into word pairs.
+- 行政院 2026 行政院即時新聞（2026-12-13 取得）：此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。https://data.gov.tw/license

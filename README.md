@@ -55,7 +55,7 @@ te.ime 用到、也參考了許多專案與社群的成果，謝謝這些作者�
 - [小麥注音（McBopomofo）](https://github.com/openvanilla/McBopomofo)：內建詞庫由它的 `BPMFBase.txt`、`BPMFMappings.txt`、`phrase.occ` 轉成（MIT，Mengjuei Hsieh 等貢獻者）。
 - [SCOWLv2](https://github.com/en-wl/wordlist)（Kevin Atkinson）：內建英文詞表由它產生的美式詞表轉成。SCOWL 自己的資料來源見 `data/scowl/Copyright`。
 
-**前後文的語料**：之後的前後文選詞（詞 bigram，[ADR-0031](docs/adr/0031-word-bigram.md)）會用下列文字斷詞後統計詞對。還在實作，目前的安裝檔沒有這些資料。原文不放進 repo，詞對檔以 CC BY 4.0 釋出；登記與審查見[資料來源登記表](docs/data-sources.md)，本機實驗的結果見[研究 16](docs/research/16-bigram-experiment.md)。
+**前後文的語料**：內建詞庫的前後文選詞（詞 bigram，[ADR-0031](docs/adr/0031-word-bigram.md)）由下列來源斷詞後統計詞對，原文不放進 repo，詞對檔以 CC BY 4.0 釋出並隨安裝檔附上授權檔；登記與審查見[資料來源登記表](docs/data-sources.md)，本機實驗的結果見[研究 16](docs/research/16-bigram-experiment.md)。
 
 - [Tatoeba](https://tatoeba.org) 的貢獻者：中文句子（[CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/)），斷詞後統計詞對。
 - [Mozilla Common Voice](https://commonvoice.mozilla.org)：zh-TW 的 Sentence Collector 句子（CC0）。
@@ -81,7 +81,7 @@ te.ime 用到、也參考了許多專案與社群的成果，謝謝這些作者�
 
 ## 授權
 
-[Apache License 2.0](LICENSE)。內建詞庫由小麥注音的資料轉成（MIT），內建英文詞表由 SCOWLv2 產生；兩者的授權檔（`data/mcbopomofo/LICENSE.txt`、`data/scowl/Copyright`）隨每個安裝檔附上，標示見 [NOTICE](NOTICE)。之後加入的前後文詞對檔以 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 釋出，各語料來源的標示在資料加入時寫進 NOTICE（[ADR-0031](docs/adr/0031-word-bigram.md)）。資料的授權另行標示（[資料來源登記表](docs/data-sources.md)）。
+[Apache License 2.0](LICENSE)。內建詞庫由小麥注音的資料轉成（MIT），前後文詞對檔以 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 釋出，內建英文詞表由 SCOWLv2 產生；三者的授權檔（`data/mcbopomofo/LICENSE.txt`、`data/bigram/LICENSE.txt`、`data/scowl/Copyright`）隨每個安裝檔附上，標示見 [NOTICE](NOTICE)（[ADR-0031](docs/adr/0031-word-bigram.md)）。資料的授權另行標示（[資料來源登記表](docs/data-sources.md)）。
 
 ## 聲明
 

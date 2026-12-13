@@ -27,6 +27,13 @@ fn main() {
     builder
         .add_source(&import.to_source())
         .unwrap_or_else(|e| panic!("{e}"));
+    let pairs_path = manifest_dir.join("../../data/bigram/pairs.txt");
+    println!("cargo::rerun-if-changed={}", pairs_path.display());
+    let pairs = std::fs::read_to_string(&pairs_path)
+        .unwrap_or_else(|e| panic!("{}: {e}", pairs_path.display()));
+    builder
+        .add_pairs(&pairs)
+        .unwrap_or_else(|e| panic!("{}: {e}", pairs_path.display()));
     let bytes = builder.build().unwrap_or_else(|e| panic!("{e}"));
     // A builder bug must fail the build, not ship a dictionary every engine would reject.
     Dictionary::from_bytes(bytes.clone())

@@ -43,7 +43,7 @@ Write-Host '==> dist/windows/te-settings.exe'
 # The DLLs embed a dictionary derived from McBopomofo data (MIT) and a word list from SCOWLv2,
 # so their notices and licenses go with them (ADR-0013, ADR-0019), at the paths NOTICE refers
 # to. install.ps1 reads the same list.
-foreach ($file in @('LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt', 'data/scowl/Copyright')) {
+foreach ($file in @('LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt', 'data/scowl/Copyright', 'data/bigram/LICENSE.txt')) {
     $dest = "dist/windows/$file"
     New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
     Copy-Item $file $dest -Force
