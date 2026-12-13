@@ -87,7 +87,11 @@
   - [x] 本機實驗（2026-12-13，[研究 16](docs/research/16-bigram-experiment.md)）：Tatoeba、Common Voice zh-TW、中文維基新聞、行政院即時新聞約 323 萬字；評測 119 → 129／140、保留句 63.2% → 81.6%；立法院公報自動下載被擋，沒有取得
   - [x] 開 bigram ADR（2026-12-13，[ADR-0031](docs/adr/0031-word-bigram.md) 提議中；寫之前補做平滑、代名詞、句首、剪枝的比較，記在研究 16）
   - [x] 維護者接受 ADR-0031（2026-12-13），詞對檔採 CC BY 4.0
-  - [ ] 接受後：data-sources 登記四個來源並讀完授權原文；`scripts/bigram-corpus.py`、`te-dict count-pairs`、詞庫格式第 2 版；先加 golden 測試再改核心；評測門檻與 bench
+  - [x] data-sources 登記四個來源（2026-12-13 讀完授權原文、寫進「已採用」，Common Voice 只用 `sentence-collector.txt`；維護者 2026-12-13 審查通過）；README 的致謝與授權段落已加上
+  - [x] 實作（2026-12-13）：golden 測試、詞庫格式第 2 版、轉換、`te-dict count-pairs` 與 `build --pairs`、`scripts/bigram-corpus.py`；本機產生的詞對：評測 127／140、100 音節 p99 1.36 ms、詞對區段 3.2 MB（ADR-0031「後果」）
+  - [x] 評測門檻：維護者 2026-12-13 接受 127／140（只用 `sentence-collector.txt`；加回捐贈的 4 個檔是 129）
+  - [ ] 資料進 repo 後：`te-data` 建置時嵌入詞對、`cargo test -p te-data` 的評測門檻、`cargo bench -p te-data` 與 ADR-0015 的延遲表、Windows 實機打字
+  - [ ] 資料進 repo 時：`data/bigram/`（詞對檔與 README）、`LICENSES/CC-BY-4.0.txt`、`REUSE.toml`、`NOTICE`，以及會附授權檔的打包（`CMakeLists.txt` 的 `teime_install_licenses`、`frontends/macos/build.sh`、`frontends/windows/build.ps1`、`install.ps1`、`package/README.txt`）
   - [ ] 記住使用者在前後文裡的改選（研究 15 的選項 e，參考小麥注音 UOM 的設計），不需要語料
 
 ## M3 以後
