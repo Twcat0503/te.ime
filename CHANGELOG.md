@@ -7,6 +7,11 @@
 ### Added
 
 - Fcitx5：在 Fcitx5 設定工具（`fcitx5-configtool`、KDE 系統設定的 Fcitx 5）的輸入法清單選 te.ime 按「設定」，會打開 te.ime 的設定視窗（ADR-0030 決策 4）。設定工具 5.1.6 起直接打開；Ubuntu 24.04 的 5.1.4 先開一個只有「te.ime 設定」一列的對話框，按那一列的按鈕才打開。te.ime 不在 Fcitx5 裡另存任何設定。桌面上實機未確認。
+- 前後文選詞的程式（ADR-0031）：詞庫有詞對時，轉換連前一個詞一起比較（每段讀音取最常見的 16 個詞，組字開頭當作句首，含「她」「妳」「它」的詞照「他」「你」的詞計算），選定的詞、學到的詞與資料包的片語也當作後面的前一個詞。內建詞庫還沒有詞對資料，所以安裝後的轉換和之前相同。`te-core`：`Builder::add_pairs`、`Builder::word_counts`、`Builder::denominator`、`Builder::unknown_pair_words`、`Dictionary::has_pairs`／`word_count`／`context_count`／`pair_count`／`pair_bytes`、`dict::pair_text`。`te-dict`：`count-pairs`（文字 → 詞對檔）、`build --pairs`。`scripts/bigram-corpus.py` 整理四個語料來源的快照。
+
+### Changed
+
+- 詞庫格式第 2 版（ADR-0031）：相同文字共用一個詞編號，加上詞對區段。`te-dict build` 一律寫第 2 版；之前建的第 1 版檔案照樣可以讀，當成沒有詞對。內建詞庫小了約 105 KB，每個行程第一次載入時的驗證多約 2 ms。
 
 ### Fixed
 

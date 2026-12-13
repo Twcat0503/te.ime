@@ -1,9 +1,11 @@
 //! Syllables to text: the best-scoring segmentation of a reading into dictionary words
-//! (docs/adr/0011-dictionary-format-and-conversion.md).
+//! (docs/adr/0011-dictionary-format-and-conversion.md), weighing the word before each word when
+//! the dictionary has word pairs (docs/adr/0031-word-bigram.md).
 
 use std::cmp::Ordering;
+use std::ops::Range;
 
-use crate::dict::Dictionary;
+use crate::dict::{Before, Context, Dictionary, WordId};
 use crate::user_dict::UserWords;
 use crate::zhuyin::Syllable;
 
@@ -74,24 +76,48 @@ pub fn convert_with_user<'a>(
     reading: &[u16],
     fixed: &[Fixed<'a>],
 ) -> Vec<Phrase> {
-    // owner[i]: the fixed phrase that syllable i belongs to.
-    let mut owner: Vec<Option<Fixed<'a>>> = vec![None; reading.len()];
+    let owner = owners(reading.len(), fixed);
+    let user = user.filter(|u| !u.is_empty());
+    let longest = longest(dict, user);
+    if dict.has_pairs() {
+        convert_in_context(dict, user, reading, &owner, longest)
+    } else {
+        convert_by_counts(dict, user, reading, &owner, longest)
+    }
+}
+
+/// `owner[i]`: the fixed phrase that syllable i belongs to.
+fn owners<'a>(syllables: usize, fixed: &[Fixed<'a>]) -> Vec<Option<Fixed<'a>>> {
+    let mut owner: Vec<Option<Fixed<'a>>> = vec![None; syllables];
     for phrase in fixed {
         let end = phrase.start.saturating_add(phrase.len);
         if phrase.len == 0
-            || end > reading.len()
+            || end > syllables
             || owner[phrase.start..end].iter().any(Option::is_some)
         {
             continue;
         }
         owner[phrase.start..end].fill(Some(*phrase));
     }
+    owner
+}
 
-    let user = user.filter(|u| !u.is_empty());
-    let longest = dict
-        .max_syllables()
+/// Syllables of the longest word either dictionary has.
+fn longest(dict: &Dictionary, user: Option<&UserWords>) -> usize {
+    dict.max_syllables()
         .max(user.map_or(0, UserWords::max_syllables))
-        .max(1);
+        .max(1)
+}
+
+/// [`convert_with_user`] for a dictionary without word pairs: every stretch's most frequent
+/// word, the path with the highest total.
+fn convert_by_counts<'a>(
+    dict: &'a Dictionary,
+    user: Option<&'a UserWords>,
+    reading: &[u16],
+    owner: &[Option<Fixed<'a>>],
+    longest: usize,
+) -> Vec<Phrase> {
     // best[i]: the best way to cover reading[..i].
     let mut best: Vec<Option<Best<'a>>> = vec![None; reading.len() + 1];
     best[0] = Some(Best {
@@ -192,6 +218,197 @@ fn dictionary_best(dict: &Dictionary, reading: &[u16]) -> f64 {
         }
     }
     best[reading.len()]
+}
+
+/// Most frequent words of each reading that the conversion with word pairs weighs
+/// (docs/adr/0031-word-bigram.md decision 1).
+const WORDS_PER_READING: usize = 16;
+
+/// A word the conversion with word pairs may use, and the best way to end with it.
+struct Node<'a> {
+    start: usize,
+    end: usize,
+    /// `None` for a syllable the dictionary has no word for.
+    text: Option<&'a str>,
+    /// Score after a word without counts.
+    base: f64,
+    /// For a dictionary word, the word its pairs are counted as; other words score `base`
+    /// after any word.
+    word: Option<WordId>,
+    /// What the next word sees before it; `None` scores it `base`.
+    next: Option<Context>,
+    score: f64,
+    pieces: usize,
+    back: Option<usize>,
+}
+
+impl<'a> Node<'a> {
+    fn new(
+        span: Range<usize>,
+        text: Option<&'a str>,
+        base: f64,
+        word: Option<WordId>,
+        next: Option<Context>,
+    ) -> Self {
+        Self {
+            start: span.start,
+            end: span.end,
+            text,
+            base,
+            word,
+            next,
+            score: f64::NEG_INFINITY,
+            pieces: usize::MAX,
+            back: None,
+        }
+    }
+}
+
+/// Higher score wins; on a tie, fewer pieces.
+fn beats(score: f64, pieces: usize, than: (f64, usize)) -> bool {
+    match score.total_cmp(&than.0) {
+        Ordering::Greater => true,
+        Ordering::Equal => pieces < than.1,
+        Ordering::Less => false,
+    }
+}
+
+/// [`convert_with_user`] for a dictionary with word pairs: the best path through every
+/// reading's most frequent words, each scored after the word before it. Words the user chose,
+/// user words and data pack phrases score as without pairs and are the word before the next
+/// one: as their dictionary word, or as the start when the dictionary lacks them
+/// (docs/adr/0031-word-bigram.md decision 4).
+fn convert_in_context<'a>(
+    dict: &'a Dictionary,
+    user: Option<&'a UserWords>,
+    reading: &[u16],
+    owner: &[Option<Fixed<'a>>],
+    longest: usize,
+) -> Vec<Phrase> {
+    let start_context = dict.context(Before::Start);
+    let context_of = |text: &str| match dict.word_of(text) {
+        Some(word) => dict.context(Before::Word(word)),
+        None => start_context,
+    };
+    let mut nodes: Vec<Node<'a>> = Vec::new();
+    // ending[i]: the nodes that end at syllable i; nodes are added in order of their end.
+    let mut ending: Vec<Range<usize>> = vec![0..0; reading.len() + 1];
+    for end in 1..=reading.len() {
+        let first = nodes.len();
+        if let Some(phrase) = owner[end - 1] {
+            if phrase.start + phrase.len == end {
+                let span = phrase.start..end;
+                nodes.push(Node::new(
+                    span,
+                    Some(phrase.text),
+                    0.0,
+                    None,
+                    context_of(phrase.text),
+                ));
+            }
+        } else {
+            for start in end.saturating_sub(longest)..end {
+                if owner[start..end].iter().any(Option::is_some) {
+                    continue;
+                }
+                let span = &reading[start..end];
+                if let Some(word) = user.and_then(|u| u.lookup(span).first()) {
+                    let base = dictionary_best(dict, span) + USER_WORD_BONUS;
+                    let next = context_of(&word.text);
+                    nodes.push(Node::new(start..end, Some(&word.text), base, None, next));
+                    continue;
+                }
+                let before = nodes.len();
+                for entry in dict.lookup(span).take(WORDS_PER_READING) {
+                    let word = entry.word.map(|word| dict.paired(word));
+                    let next = entry.word.and_then(|word| dict.context(Before::Word(word)));
+                    let base = dict.score(entry.count);
+                    nodes.push(Node::new(start..end, Some(entry.text), base, word, next));
+                }
+                if nodes.len() > before {
+                    continue;
+                }
+                match user.and_then(|u| u.pack_lookup(span).first()) {
+                    Some(text) => {
+                        let base = dictionary_best(dict, span) + PACK_WORD_BONUS;
+                        nodes.push(Node::new(
+                            start..end,
+                            Some(text),
+                            base,
+                            None,
+                            context_of(text),
+                        ));
+                    }
+                    None if end - start == 1 => {
+                        nodes.push(Node::new(
+                            start..end,
+                            None,
+                            dict.unknown_score(),
+                            None,
+                            None,
+                        ));
+                    }
+                    None => {}
+                }
+            }
+        }
+        ending[end] = first..nodes.len();
+        // Every node that ends where these start is already scored.
+        for i in first..nodes.len() {
+            let (start, base, word) = (nodes[i].start, nodes[i].base, nodes[i].word);
+            let after = |context: Option<&Context>| match (context, word) {
+                (Some(context), Some(word)) => dict.pair_score(context, word, base),
+                _ => base,
+            };
+            let mut best: (f64, usize, Option<usize>) = (f64::NEG_INFINITY, usize::MAX, None);
+            if start == 0 {
+                best = (after(start_context.as_ref()), 1, None);
+            } else {
+                for j in ending[start].clone() {
+                    let before = &nodes[j];
+                    if !before.score.is_finite() {
+                        continue;
+                    }
+                    let score = before.score + after(before.next.as_ref());
+                    if best.2.is_none() || beats(score, before.pieces + 1, (best.0, best.1)) {
+                        best = (score, before.pieces + 1, Some(j));
+                    }
+                }
+            }
+            let node = &mut nodes[i];
+            (node.score, node.pieces, node.back) = best;
+        }
+    }
+
+    let mut last: Option<usize> = None;
+    for i in ending[reading.len()].clone() {
+        let node = &nodes[i];
+        if node.score.is_finite()
+            && last
+                .is_none_or(|l| beats(node.score, node.pieces, (nodes[l].score, nodes[l].pieces)))
+        {
+            last = Some(i);
+        }
+    }
+    let mut phrases = Vec::new();
+    while let Some(i) = last {
+        let node = &nodes[i];
+        let text = match node.text {
+            Some(text) => text.to_owned(),
+            None => Syllable::from_code(reading[node.start])
+                .map(|s| s.to_string())
+                .unwrap_or_default(),
+        };
+        phrases.push(Phrase {
+            start: node.start,
+            len: node.end - node.start,
+            text,
+            known: node.text.is_some(),
+        });
+        last = node.back;
+    }
+    phrases.reverse();
+    phrases
 }
 
 #[cfg(test)]
@@ -329,5 +546,142 @@ mod tests {
         assert!(convert(&dict, &[]).is_empty());
         let empty = dictionary("");
         assert_eq!(text(&empty, "ㄕㄨ ㄖㄨˋ"), ["ㄕㄨ", "ㄖㄨˋ"]);
+    }
+
+    fn with_pairs(source: &str, pairs: &str) -> Dictionary {
+        let mut builder = Builder::new();
+        builder.add_source(source).unwrap();
+        builder.add_pairs(pairs).unwrap();
+        Dictionary::from_bytes(builder.build().unwrap()).unwrap()
+    }
+
+    /// Every sequence of up to `max` of these syllables.
+    fn every_reading(syllables: &[&str], max: usize) -> Vec<Vec<u16>> {
+        let codes: Vec<u16> = syllables.iter().map(|s| codes(s)[0]).collect();
+        let mut all: Vec<Vec<u16>> = vec![Vec::new()];
+        let mut last: Vec<Vec<u16>> = vec![Vec::new()];
+        for _ in 0..max {
+            last = last
+                .iter()
+                .flat_map(|reading| {
+                    codes.iter().map(move |&code| {
+                        let mut longer = reading.clone();
+                        longer.push(code);
+                        longer
+                    })
+                })
+                .collect();
+            all.extend(last.iter().cloned());
+        }
+        all
+    }
+
+    /// Where no word has counts as the word before, the conversion with pairs is the one
+    /// without, ties and all: with user words, data pack phrases and fixed phrases too.
+    #[test]
+    fn context_agrees_with_counts_where_no_pair_applies() {
+        let dict = with_pairs(
+            &format!("{SOURCE}甲\tㄐㄧㄚˇ\t1\n"),
+            "甲\t*\t2\t1\n甲\t甲\t1\n",
+        );
+        assert!(dict.has_pairs());
+        let user = crate::UserDictionary::new();
+        user.learn(&codes("ㄖㄨˋ ㄈㄚˇ"), "入髮");
+        user.learn(&codes("ㄕㄨ"), "輸");
+        user.load_pack("髮梳\tㄈㄚˇ ㄕㄨ\n").unwrap();
+        let words = user.words();
+        let fixed = |start, text| Fixed {
+            start,
+            len: 1,
+            text,
+        };
+        let readings = every_reading(&["ㄕㄨ", "ㄖㄨˋ", "ㄈㄚˇ", "ㄓㄨㄥ"], 5);
+        for reading in &readings {
+            for user in [None, Some(&*words)] {
+                for fixed in [vec![], vec![fixed(0, "疏")], vec![fixed(1, "入")]] {
+                    let owner = owners(reading.len(), &fixed);
+                    let longest = longest(&dict, user);
+                    assert_eq!(
+                        convert_in_context(&dict, user, reading, &owner, longest),
+                        convert_by_counts(&dict, user, reading, &owner, longest),
+                        "{reading:?} {fixed:?} {}",
+                        user.is_some()
+                    );
+                }
+            }
+        }
+    }
+
+    const CONTEXT_SOURCE: &str = "\
+代\tㄉㄞˋ\t60
+帶\tㄉㄞˋ\t30
+散\tㄙㄢˇ\t40
+傘\tㄙㄢˇ\t10
+雨\tㄩˇ\t20
+雨傘\tㄩˇ ㄙㄢˇ\t3
+";
+
+    fn text_in_context(dict: &Dictionary, reading: &str, fixed: &[Fixed<'_>]) -> Vec<String> {
+        convert_with(dict, &codes(reading), fixed)
+            .into_iter()
+            .map(|p| p.text)
+            .collect()
+    }
+
+    #[test]
+    fn the_word_before_chooses() {
+        let pairs = "<s>\t*\t4\t2\n<s>\t帶\t3\n帶\t*\t6\t2\n帶\t傘\t5\n雨\t*\t1\t1\n";
+        let dict = with_pairs(CONTEXT_SOURCE, pairs);
+        let plain = dictionary(CONTEXT_SOURCE);
+        assert_eq!(text(&plain, "ㄉㄞˋ ㄙㄢˇ"), ["代", "散"]);
+        assert_eq!(text(&dict, "ㄉㄞˋ ㄙㄢˇ"), ["帶", "傘"]);
+        // The start of the composition is a word before too
+        assert_eq!(text(&plain, "ㄉㄞˋ"), ["代"]);
+        assert_eq!(text(&dict, "ㄉㄞˋ"), ["帶"]);
+        // A word with counts but no pair with the next one makes it less likely, so the longer
+        // word wins here
+        assert_eq!(text(&plain, "ㄩˇ ㄙㄢˇ"), ["雨", "散"]);
+        assert_eq!(text(&dict, "ㄩˇ ㄙㄢˇ"), ["雨傘"]);
+        let phrases = convert(&dict, &codes("ㄉㄞˋ ㄓㄨㄥ ㄙㄢˇ"));
+        let shown: Vec<(&str, usize, bool)> = phrases
+            .iter()
+            .map(|p| (p.text.as_str(), p.start, p.known))
+            .collect();
+        assert_eq!(
+            shown,
+            [("帶", 0, true), ("ㄓㄨㄥ", 1, false), ("散", 2, true)]
+        );
+    }
+
+    #[test]
+    fn fixed_words_are_the_word_before() {
+        let pairs = "<s>\t*\t4\t1\n<s>\t代\t3\n帶\t*\t6\t2\n帶\t傘\t5\n";
+        let dict = with_pairs(CONTEXT_SOURCE, pairs);
+        let fixed = |start, text| Fixed {
+            start,
+            len: 1,
+            text,
+        };
+        assert_eq!(text(&dict, "ㄉㄞˋ ㄙㄢˇ"), ["代", "散"]);
+        assert_eq!(
+            text_in_context(&dict, "ㄉㄞˋ ㄙㄢˇ", &[fixed(0, "帶")]),
+            ["帶", "傘"]
+        );
+        // A fixed word the dictionary lacks is followed as the start is, one without counts as
+        // a word without counts
+        let start = with_pairs(CONTEXT_SOURCE, "<s>\t*\t4\t1\n<s>\t帶\t3\n");
+        assert_eq!(
+            text_in_context(&start, "ㄉㄞˋ ㄉㄞˋ", &[fixed(0, "岱")]),
+            ["岱", "帶"]
+        );
+        assert_eq!(
+            text_in_context(&start, "ㄉㄞˋ ㄉㄞˋ", &[fixed(0, "代")]),
+            ["代", "代"]
+        );
+        let no_start = with_pairs(CONTEXT_SOURCE, "帶\t*\t6\t2\n帶\t傘\t5\n");
+        assert_eq!(
+            text_in_context(&no_start, "ㄉㄞˋ ㄙㄢˇ", &[fixed(0, "帶")]),
+            ["帶", "傘"]
+        );
     }
 }

@@ -18,7 +18,7 @@ Rust 共用核心 + C ABI + 各平台原生薄殼前端；Windows 前端是 Rust
 | 路徑 | 內容 |
 | --- | --- |
 | `core/te-core/` | 純 Rust 輸入核心：按鍵、模式、注音組字、詞庫格式與轉換（[ADR-0011](docs/adr/0011-dictionary-format-and-conversion.md)） |
-| `core/te-dict/` | 詞庫工具 `te-dict`：來源文字建成唯讀詞庫、查詢、匯入小麥注音資料、轉換評測 |
+| `core/te-dict/` | 詞庫工具 `te-dict`：來源文字與詞對建成唯讀詞庫、查詢、匯入小麥注音資料、計數詞對、轉換評測 |
 | `core/te-data/` | 內建詞庫：建置時把 `data/mcbopomofo/` 轉成詞庫並嵌入，各前端預設掛上（[ADR-0013](docs/adr/0013-builtin-dictionary.md)）；評測集與 `cargo bench`（[ADR-0015](docs/adr/0015-conversion-evaluation-and-latency.md)） |
 | `data/` | 第三方詞庫資料，原樣保存並附授權（[data-sources](docs/data-sources.md)） |
 | `core/te-capi/` | C ABI（staticlib `libte_ime.a`）；`include/te_ime.h` 由 cbindgen 產生 |
@@ -29,7 +29,7 @@ Rust 共用核心 + C ABI + 各平台原生薄殼前端；Windows 前端是 Rust
 | `frontends/windows/` | Windows TSF 輸入法（Rust + windows-rs 的行程內 DLL；`build.ps1`、`install.ps1`）與設定程式 `te-settings.exe`（`settings/`，[ADR-0023](docs/adr/0023-user-settings.md)） |
 | `CMakeLists.txt` | Linux 前端建置入口（Corrosion 匯入 Rust） |
 | `docker/`、`compose.yaml` | Linux 開發容器（Ubuntu 24.04） |
-| `scripts/` | `linux-check.sh`（一鍵驗證）、`linux-deps.sh`（apt 依賴）、`linux-package.sh`（`.deb`）、`logtool.py`（Log 工具） |
+| `scripts/` | `linux-check.sh`（一鍵驗證）、`linux-deps.sh`（apt 依賴）、`linux-package.sh`（`.deb`）、`logtool.py`（Log 工具）、`bigram-corpus.py`（詞對語料的前處理） |
 | `.github/workflows/` | `ci.yml`（每次 push／PR）、`release.yml`（`v*` tag 發佈安裝檔，[ADR-0016](docs/adr/0016-beta-release-packaging.md)） |
 | `docs/` | 規劃、架構、ADR、issue、devlog、研究、各版本的發佈說明（`docs/releases/`）；索引見 [docs/README.md](docs/README.md) |
 

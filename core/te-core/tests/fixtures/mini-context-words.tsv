@@ -1,0 +1,13 @@
+# Hand-written words for the context tests, added to mini-dict.tsv: made-up counts, not taken
+# from any dictionary or corpus (docs/data-sources.md).
+# word	reading	count
+過	ㄍㄨㄛˋ	50
+的	ㄉㄜ˙	200
+得	ㄉㄜ˙	20
+很	ㄏㄣˇ	60
+代	ㄉㄞˋ	60
+帶	ㄉㄞˋ	30
+散	ㄙㄢˇ	40
+傘	ㄙㄢˇ	10
+再	ㄗㄞˋ	90
+在	ㄗㄞˋ	50

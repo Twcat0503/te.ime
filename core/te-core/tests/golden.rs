@@ -544,6 +544,53 @@ const PACK_CANDIDATE_CASES: &[CandidateCase] = &[
     CandidateCase { keys: "su3ap7{left}{left}{down}", document: "", preedit: "妳們", cursor: 0, candidates: "[妳們] 你" },
 ];
 
+/// Context (docs/adr/0031-word-bigram.md) with `tests/fixtures/mini-dict.tsv`, the words of
+/// `tests/fixtures/mini-context-words.tsv` and the word pairs of `tests/fixtures/mini-pairs.txt`.
+#[rustfmt::skip]
+const CONTEXT_CASES: &[Case] = &[
+    // The word before decides between homophones that the counts alone get wrong
+    Case { keys: "eji42k7", document: "", preedit: "過得" },
+    Case { keys: "eji42k7cp3cl3{enter}", document: "過得很好", preedit: "" },
+    // Words are chosen together: neither is the most frequent word of its reading
+    Case { keys: "294n03", document: "", preedit: "帶傘" },
+    // The start of the composition is a word before of its own
+    Case { keys: "y94", document: "", preedit: "在" },
+    Case { keys: "w8 y94", document: "", preedit: "他在" },
+    // After a space or English the conversion starts again from the start
+    Case { keys: "eji4 2k7", document: "", preedit: "過 的" },
+    Case { keys: "eji4{shift}ok{shift}2k7", document: "", preedit: "過ok的" },
+    // A chosen word is the word before the next one, and 她 counts as 他
+    Case { keys: "w8 {down}2y94", document: "", preedit: "她在" },
+];
+
+/// The same keys without the word pairs: each reading's most frequent word, as before.
+#[rustfmt::skip]
+const CONTEXT_CASES_WITHOUT_PAIRS: &[Case] = &[
+    Case { keys: "eji42k7", document: "", preedit: "過的" },
+    Case { keys: "eji42k7cp3cl3{enter}", document: "過的很好", preedit: "" },
+    Case { keys: "294n03", document: "", preedit: "代散" },
+    Case { keys: "y94", document: "", preedit: "再" },
+    Case { keys: "w8 y94", document: "", preedit: "他再" },
+    Case { keys: "eji4 2k7", document: "", preedit: "過 的" },
+    Case { keys: "eji4{shift}ok{shift}2k7", document: "", preedit: "過ok的" },
+    Case { keys: "w8 {down}2y94", document: "", preedit: "她再" },
+];
+
+/// Context with an empty user dictionary of the case's own.
+#[rustfmt::skip]
+const CONTEXT_LEARNING_CASES: &[Case] = &[
+    // A learned word is the word before the next one too
+    Case { keys: "w8 {down}2{enter}w8 y94", document: "她", preedit: "她在" },
+    // A learned word keeps its reading, so the word before it is chosen without a pair
+    Case { keys: "294n03{down}1{enter}294n03", document: "代散", preedit: "代散" },
+];
+
+/// Candidates keep the dictionary's order; the conversion in context is highlighted.
+#[rustfmt::skip]
+const CONTEXT_CANDIDATE_CASES: &[CandidateCase] = &[
+    CandidateCase { keys: "294n03{down}", document: "", preedit: "帶傘", cursor: 2, candidates: "散 [傘]" },
+];
+
 /// Keys → Zhuyin reading of the unfinished keys (the hint shown beside the preedit).
 #[rustfmt::skip]
 const READINGS: &[(&str, &str)] = &[
@@ -1046,6 +1093,74 @@ fn pack_engine() -> Engine {
     let mut engine = dictionary_engine();
     engine.set_user_dictionary(Some(Arc::new(user)));
     engine
+}
+
+fn context_dictionary(pairs: bool) -> Arc<Dictionary> {
+    static WITH_PAIRS: OnceLock<Arc<Dictionary>> = OnceLock::new();
+    static WITHOUT_PAIRS: OnceLock<Arc<Dictionary>> = OnceLock::new();
+    let build = || {
+        let mut builder = Builder::new();
+        builder
+            .add_source(include_str!("fixtures/mini-dict.tsv"))
+            .expect("fixture parses");
+        builder
+            .add_source(include_str!("fixtures/mini-context-words.tsv"))
+            .expect("fixture parses");
+        if pairs {
+            builder
+                .add_pairs(include_str!("fixtures/mini-pairs.txt"))
+                .expect("pairs parse");
+        }
+        let dictionary = Dictionary::from_bytes(builder.build().expect("fixture builds"))
+            .expect("fixture loads");
+        assert_eq!(dictionary.has_pairs(), pairs);
+        Arc::new(dictionary)
+    };
+    let cell = if pairs { &WITH_PAIRS } else { &WITHOUT_PAIRS };
+    Arc::clone(cell.get_or_init(build))
+}
+
+fn context_engine() -> Engine {
+    let mut engine = Engine::new();
+    engine.set_dictionary(Some(context_dictionary(true)));
+    engine
+}
+
+fn context_engine_without_pairs() -> Engine {
+    let mut engine = Engine::new();
+    engine.set_dictionary(Some(context_dictionary(false)));
+    engine
+}
+
+fn context_learning_engine() -> Engine {
+    let mut engine = context_engine();
+    engine.set_user_dictionary(Some(Arc::new(UserDictionary::new())));
+    engine
+}
+
+#[test]
+fn golden_context() {
+    check(CONTEXT_CASES, context_engine);
+    check(CONTEXT_CASES_WITHOUT_PAIRS, context_engine_without_pairs);
+    check(CONTEXT_LEARNING_CASES, context_learning_engine);
+    // Readings the pairs do not cover convert as without them
+    check(DICTIONARY_CASES, context_engine);
+    check(PUNCTUATION_CASES, context_engine);
+    check(LEARNING_CASES, context_learning_engine);
+    for case in CANDIDATE_CASES.iter().chain(CONTEXT_CANDIDATE_CASES) {
+        let (document, engine) = run_on(context_engine(), case.keys);
+        assert_eq!(
+            (
+                document.as_str(),
+                engine.preedit().as_str(),
+                engine.cursor(),
+                shown_candidates(&engine).as_str()
+            ),
+            (case.document, case.preedit, case.cursor, case.candidates),
+            "keys: {}",
+            case.keys
+        );
+    }
 }
 
 #[test]

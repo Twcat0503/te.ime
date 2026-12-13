@@ -1,0 +1,13 @@
+# Hand-written word pairs for the context tests: made-up counts, not taken from any corpus
+# (docs/data-sources.md). `left<TAB>*<TAB>total<TAB>right words` is how often a word was
+# followed by any word, and by how many different ones; `left<TAB>right<TAB>count` is one pair.
+# <s> is the start of the composition.
+<s>	*	10	3
+<s>	在	4
+過	*	10	2
+過	得	8
+過	的	2
+帶	*	6	2
+帶	傘	5
+他	*	20	4
+他	在	3

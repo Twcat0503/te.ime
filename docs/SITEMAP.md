@@ -42,20 +42,23 @@
 | `core/te-core/src/key.rs` | 平台中立按鍵：`Key`（含 `Shift`、`Modifier`）、`Modifiers`、`KeyEvent` |
 | `core/te-core/src/engine.rs` | 輸入狀態機：模式、單按 Shift 判斷、CapsLock、組字單位與游標（原始按鍵＋讀音在游標處）、掛上詞庫時的轉換顯示、候選清單與固定選字（ADR-0014）、智慧模式的注音／英文判斷與英文後接注音的切分及讀音提示（ADR-0017、ADR-0019、ADR-0021）、中文標點（ADR-0020）、送出；中文標點與 Ctrl＋符號全形標點的開關（ADR-0023）；掛上使用者詞庫時的轉換與候選順序（使用者詞、內建詞、資料包的詞）、送出時學習選過的詞（ADR-0025、ADR-0027）；判斷讀音時音節也查使用者詞庫（ADR-0026） |
 | `core/te-core/src/zhuyin.rs` | 注音符號、聲調、標準（大千）鍵盤與其中文標點對照（ADR-0020）、Ctrl＋符號的全形標點（ADR-0023）、音節組字、音節編碼（`u16`）與字串解析 |
-| `core/te-core/src/dict.rs` | 唯讀二進位詞庫：載入時驗證、依讀音查詞、分數；`Builder` 把來源文字建成詞庫（ADR-0011） |
+| `core/te-core/src/dict.rs` | 唯讀二進位詞庫：載入時驗證、依讀音查詞、分數；`Builder` 把來源文字與詞對建成詞庫（ADR-0011）。格式第 2 版（相同文字共用詞編號、詞對區段、代名詞併計；格式說明在檔頭）與詞對分數，第 1 版的檔案當成沒有詞對（ADR-0031） |
 | `core/te-core/src/wordlist.rs` | 英文詞表 `WordList`：小寫、排序、每行一字的文字，原地二分搜尋、查詢不分大小寫；`from_text` 整理任意文字，`from_static` 驗證建置時產生的詞表（ADR-0019） |
-| `core/te-core/src/convert.rs` | 音節 → 詞的最佳切分（unigram 動態規劃，查不到的音節保留注音；`convert_with` 保留使用者選定的詞；`convert_with_user` 讓使用者詞庫的詞在自己的讀音勝出，ADR-0025；資料包的詞只用在內建詞庫沒有的讀音，ADR-0027） |
+| `core/te-core/src/convert.rs` | 音節 → 詞的最佳切分（unigram 動態規劃，查不到的音節保留注音；`convert_with` 保留使用者選定的詞；`convert_with_user` 讓使用者詞庫的詞在自己的讀音勝出，ADR-0025；資料包的詞只用在內建詞庫沒有的讀音，ADR-0027）；詞庫有詞對時改用每段讀音前 16 個詞的詞圖，連前一個詞一起比較（ADR-0031） |
 | `core/te-core/src/user_dict.rs` | 使用者詞庫 `UserDictionary`（ADR-0025）：學習詞（最近選的在前、上限 10,000 筆）與自訂詞、行程內所有引擎共用（內部有鎖）、自訂詞檔與學習詞檔的文字格式（壞行只記行號）、`open`／`refresh`（重讀後併入記憶體裡的學習詞；偵測到清除時丟掉記憶體裡的）、紀錄的整理（合併成 `words.txt`）；資料包的載入與開關（ADR-0027）；給設定程式與同步外掛的 `forget_learned`、`read_learned_state`、`import_learned`（ADR-0026、ADR-0028） |
 | `core/te-core/src/user_files.rs` | 使用者詞庫在 te.ime 資料夾裡的檔案（ADR-0025 決策 8）：各行程的紀錄 `learned/journal-<行程 ID>.txt` 的附加、`learned/lock` 的檔案鎖（附加與整理獨佔，讀取不拿鎖）、以大小與修改時間判斷要不要重讀（含外掛資料夾裡的檔案）、`words.txt` 的整份取代、重設標記 `learned/reset` 的讀寫與「已清除」的判斷（ADR-0026） |
 | `core/te-core/src/settings.rs` | 使用者設定（ADR-0023）：`Settings`（10 個選項，含 ADR-0027 的 `disabled_plugins`；各平台預設值）、`settings.ini` 的解析（問題只記行號與 key）與保留註解的寫回、修改時間或大小變了才重讀的 `SettingsFile`、各平台的預設路徑、以名稱讀寫單一設定與外掛開關、保留使用者的行地存檔（`save`，Windows 設定程式與 C ABI 共用；ADR-0029）、`Engine::apply_settings` |
 | `core/te-core/src/plugins.rs` | 外掛（ADR-0027）：列出 te.ime 資料夾 `plugins/` 裡的外掛、解析描述檔 `plugin.ini`（id、種類、檔名與最低版本的檢查）、不能用的原因；測試也讀 repo 裡 `plugins/` 的範例 |
 | `core/te-core/src/log_target.rs` | runtime log 分類名稱 |
-| `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試（含掛上測試詞庫的轉換、游標、候選與翻頁案例，以及掛上測試詞表的切分、切分後的 Backspace 與讀音提示案例、中文標點案例）；標點設定（關閉中文標點、Ctrl＋符號）的案例；使用者詞庫的學習、候選順序與自訂詞案例（ADR-0025）；自訂詞讓音節變成已知（ADR-0026）；資料包的轉換與候選順序（ADR-0027） |
+| `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試（含掛上測試詞庫的轉換、游標、候選與翻頁案例，以及掛上測試詞表的切分、切分後的 Backspace 與讀音提示案例、中文標點案例）；標點設定（關閉中文標點、Ctrl＋符號）的案例；使用者詞庫的學習、候選順序與自訂詞案例（ADR-0025）；自訂詞讓音節變成已知（ADR-0026）；資料包的轉換與候選順序（ADR-0027）；前後文（詞對）的轉換、沒有詞對時的對照、選定與學到的詞當作前一個詞（ADR-0031） |
 | `core/te-core/tests/fixtures/mini-dict.tsv` | golden 測試用的手寫小型詞庫（自編次數，不取自任何詞典或語料；含同音字與超過一頁的候選） |
+| `core/te-core/tests/fixtures/mini-context-words.tsv` | golden 測試前後文案例的手寫補充詞（過、的／得、代／帶、散／傘、再／在等，自編次數，不取自任何詞典或語料） |
+| `core/te-core/tests/fixtures/mini-pairs.txt` | golden 測試用的手寫詞對（自編次數，不取自任何語料；ADR-0031） |
 | `core/te-core/tests/fixtures/mini-words.txt` | golden 測試用的手寫英文詞表（9 個字，不取自任何詞表；ADR-0019 的切分案例） |
 | `core/te-dict/Cargo.toml` | 詞庫工具 crate（lib＋bin，只依賴 `te-core`） |
-| `core/te-dict/src/lib.rs` | library：公開匯入程式（供 `te-dict` 指令與 `te-data` 的 build script 共用）與評測模組 |
-| `core/te-dict/src/main.rs` | `te-dict` 指令：`build`（來源文字 → 詞庫）、`lookup`、`convert`、`eval`（評測集的準確度與每鍵延遲）、`import-mcbopomofo` |
+| `core/te-dict/src/lib.rs` | library：公開匯入程式（供 `te-dict` 指令與 `te-data` 的 build script 共用）、詞對計數與評測模組 |
+| `core/te-dict/src/main.rs` | `te-dict` 指令：`build`（來源文字與詞對 → 詞庫）、`lookup`、`convert`、`eval`（評測集的準確度與每鍵延遲）、`import-mcbopomofo`、`count-pairs`（文字 → 詞對檔） |
+| `core/te-dict/src/pairs.rs` | 詞對計數：以來源文字的詞與次數做最大機率斷詞、每行開頭當句首、代名詞併計、加權差剪枝，輸出 `Builder::add_pairs` 讀的詞對檔（ADR-0031） |
 | `core/te-dict/src/mcbopomofo.rs` | 小麥注音資料檔 → 來源文字的匯入規則（`import`、讀目錄的 `import_dir`）與測試（ADR-0012） |
 | `core/te-dict/src/eval.rs` | 轉換評測：解析評測集、檢查讀音是否列在詞庫、以大千鍵位逐鍵輸入 `Engine`、整句與字錯誤率、每鍵延遲的百分位數（ADR-0015；可掛使用者詞庫，ADR-0026）；中英混打評測集的解析（全形標點反查按鍵）與分類計分，可掛英文詞表（ADR-0017、ADR-0019、ADR-0020） |
 | `core/te-data/Cargo.toml` | 內建詞庫 crate（建置依賴 `te-dict`、`te-core`；開發依賴 `te-dict`；`typing` bench；ADR-0013） |
@@ -196,6 +199,7 @@
 | `scripts/linux-deps.sh` | Linux 建置與打包依賴（容器與 CI 共用；含 GTK 4、CPack 用的 `file`） |
 | `scripts/linux-check.sh` | 一鍵驗證：fmt、clippy、test、header、建置、ctest、安裝（含授權檔）、煙霧測試（圖示、設定程式與 Fcitx5 的 `Configurable`、前端） |
 | `scripts/linux-package.sh` | 以 CPack 建出 `te-ime-ibus`、`te-ime-fcitx5` 兩個 `.deb` 到 `dist/linux/`，列出欄位與內容（ADR-0016） |
+| `scripts/bigram-corpus.py` | 詞對語料的前處理（只用標準函式庫、不連網）：從維護者下載的四個來源快照取出漢字段落、排除簡體為主的文章與含評測句的段落，寫到 repo 外給 `te-dict count-pairs`（ADR-0031） |
 | `scripts/logtool.py` | 紀錄工具：新增 devlog／ADR／issue、重建索引、檢查 |
 | `.githooks/pre-commit` | 選用的 commit 前檢查（`git config core.hooksPath .githooks`） |
 | `.github/workflows/ci.yml` | CI：文件檢查、授權檢查（`reuse lint`、`cargo deny`，advisories 不擋合併）、三平台核心測試、同步外掛的 Worker 測試、三平台 bench（不擋合併，結果在 job summary）、Linux 前端、macOS 前端、Windows 前端（建置與註冊） |
