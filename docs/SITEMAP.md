@@ -246,3 +246,4 @@
 | `docs/research/12-advanced-features-reference.md` | 研究 12：簡繁輸出、emoji、聯想詞、使用者詞庫、候選窗字型與 DPI、自動更新、當機處理在現有輸入法的做法 |
 | `docs/research/13-english-wordlist-and-detection.md` | 研究 13：英文詞表 SCOWLv2 的授權與可用形式，英文字與數字在智慧模式的按鍵碰撞分析 |
 | `docs/research/14-english-zhuyin-split.md` | 研究 14：英文後直接接注音的切分規則，各種規則的誤切與切對比例、單一字母碰撞與裸聲母 |
+| `docs/research/15-bigram-corpus.md` | 研究 15：前後文（詞 bigram）用的台灣華語語料：政府公開文字與開放授權語料的授權與取得、評測錯誤分組、其他開源輸入法的語言模型、n-gram 統計的法律依據 |
