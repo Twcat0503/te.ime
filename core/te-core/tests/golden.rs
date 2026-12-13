@@ -142,6 +142,7 @@ const CASES: &[Case] = &[
     Case { keys: "su3{left}cl3{enter}", document: "ㄏㄠˇㄋㄧˇ", preedit: "" },
     Case { keys: "su3{down}", document: "", preedit: "ㄋㄧˇ" },
     Case { keys: "{left}{down}", document: "", preedit: "" },
+    Case { keys: "{del}{home}{end}{pgup}{pgdn}", document: "", preedit: "" },
 ];
 
 /// macOS convention (vChewing, McBopomofo): Caps Lock types plain English in lowercase unless
@@ -462,6 +463,28 @@ const CANDIDATE_CASES: &[CandidateCase] = &[
     CandidateCase { keys: "u4{down}{down}{down}{down}{down}{down}{down}{down}{down}", document: "", preedit: "意", cursor: 1, candidates: "意 億 義 易 藝 議 異 益 [亦]" },
     CandidateCase { keys: "u4{down}{down}{down}{down}{down}{down}{down}{down}{down}{down}", document: "", preedit: "意", cursor: 1, candidates: "[役] 譯" },
     CandidateCase { keys: "u4{down} {up}", document: "", preedit: "意", cursor: 1, candidates: "意 億 義 易 藝 議 異 益 [亦]" },
+    // Composition Delete, Home, and End (docs/adr/0032-editing-keys-and-candidate-navigation.md)
+    CandidateCase { keys: "gj bj4z83{left}{left}{del}", document: "", preedit: "書法", cursor: 1, candidates: "" },
+    CandidateCase { keys: "gj bj4z83{del}", document: "", preedit: "輸入法", cursor: 3, candidates: "" },
+    CandidateCase { keys: "w8 {down}3{left}{del}w8 ", document: "", preedit: "他", cursor: 1, candidates: "" },
+    CandidateCase { keys: "w8 ap{del}", document: "", preedit: "他ap", cursor: 3, candidates: "" },
+    CandidateCase { keys: "su3ok{home}", document: "", preedit: "你ok", cursor: 0, candidates: "" },
+    CandidateCase { keys: "gj bj4z83{home}", document: "", preedit: "輸入法", cursor: 0, candidates: "" },
+    CandidateCase { keys: "gj bj4z83{home}{end}", document: "", preedit: "輸入法", cursor: 3, candidates: "" },
+    CandidateCase { keys: "gj bj4z83{home}{del}", document: "", preedit: "入法", cursor: 0, candidates: "" },
+    CandidateCase { keys: "w8 ap{home}", document: "", preedit: "他ap", cursor: 3, candidates: "" },
+    CandidateCase { keys: "w8 ap{end}", document: "", preedit: "他ap", cursor: 3, candidates: "" },
+    // Candidate bidirectional paging, Home/End, and plain Delete closing
+    CandidateCase { keys: "u4{down}{pgdn}", document: "", preedit: "意", cursor: 1, candidates: "[役] 譯" },
+    CandidateCase { keys: "u4{down}{pgdn}{pgdn}", document: "", preedit: "意", cursor: 1, candidates: "[意] 億 義 易 藝 議 異 益 亦" },
+    CandidateCase { keys: "u4{down}{pgup}", document: "", preedit: "意", cursor: 1, candidates: "[役] 譯" },
+    CandidateCase { keys: "u4{down}{pgdn}{pgup}", document: "", preedit: "意", cursor: 1, candidates: "[意] 億 義 易 藝 議 異 益 亦" },
+    CandidateCase { keys: "u4{down}{S-space}", document: "", preedit: "意", cursor: 1, candidates: "[役] 譯" },
+    CandidateCase { keys: "u4{down}{pgdn}{S-space}", document: "", preedit: "意", cursor: 1, candidates: "[意] 億 義 易 藝 議 異 益 亦" },
+    CandidateCase { keys: "u4{down}{S-space}{esc}su3", document: "", preedit: "意你", cursor: 2, candidates: "" },
+    CandidateCase { keys: "u4{down}{end}", document: "", preedit: "意", cursor: 1, candidates: "役 [譯]" },
+    CandidateCase { keys: "u4{down}{end}{home}", document: "", preedit: "意", cursor: 1, candidates: "[意] 億 義 易 藝 議 異 益 亦" },
+    CandidateCase { keys: "u4{down}{del}", document: "", preedit: "意", cursor: 1, candidates: "" },
 ];
 
 /// Learning (docs/adr/0025-user-dictionary-and-learning.md) with `tests/fixtures/mini-dict.tsv`
@@ -582,13 +605,15 @@ const CONTEXT_LEARNING_CASES: &[Case] = &[
     // A learned word is the word before the next one too
     Case { keys: "w8 {down}2{enter}w8 y94", document: "她", preedit: "她在" },
     // A learned word keeps its reading, so the word before it is chosen without a pair
-    Case { keys: "294n03{down}1{enter}294n03", document: "代散", preedit: "代散" },
+    Case { keys: "294n03{down}2{enter}294n03", document: "代散", preedit: "代散" },
 ];
 
-/// Candidates keep the dictionary's order; the conversion in context is highlighted.
+/// Dictionary candidates follow the left-context score (docs/adr/0032-editing-keys-and-candidate-navigation.md).
 #[rustfmt::skip]
 const CONTEXT_CANDIDATE_CASES: &[CandidateCase] = &[
-    CandidateCase { keys: "294n03{down}", document: "", preedit: "帶傘", cursor: 2, candidates: "散 [傘]" },
+    CandidateCase { keys: "294n03{down}", document: "", preedit: "帶傘", cursor: 2, candidates: "[傘] 散" },
+    CandidateCase { keys: "eji42k7{down}", document: "", preedit: "過得", cursor: 2, candidates: "[得] 的" },
+    CandidateCase { keys: "y94{down}", document: "", preedit: "在", cursor: 1, candidates: "[在] 再" },
 ];
 
 /// Keys → Zhuyin reading of the unfinished keys (the hint shown beside the preedit).
@@ -708,6 +733,11 @@ fn parse(keys: &str) -> Vec<Step> {
         match token {
             "enter" => timeline.push(KeyEvent::press(Key::Enter).with_modifiers(lock)),
             "bs" => timeline.push(KeyEvent::press(Key::Backspace).with_modifiers(lock)),
+            "del" => timeline.push(KeyEvent::press(Key::Delete).with_modifiers(lock)),
+            "home" => timeline.push(KeyEvent::press(Key::Home).with_modifiers(lock)),
+            "end" => timeline.push(KeyEvent::press(Key::End).with_modifiers(lock)),
+            "pgup" => timeline.push(KeyEvent::press(Key::PageUp).with_modifiers(lock)),
+            "pgdn" => timeline.push(KeyEvent::press(Key::PageDown).with_modifiers(lock)),
             "esc" => timeline.push(KeyEvent::press(Key::Escape).with_modifiers(lock)),
             "tab" => timeline.push(KeyEvent::press(Key::Tab).with_modifiers(lock)),
             "left" => timeline.push(KeyEvent::press(Key::Left).with_modifiers(lock)),
@@ -745,6 +775,18 @@ fn parse(keys: &str) -> Vec<Step> {
             "shift-down" => timeline.push(shift(ShiftSide::Left, false, lock)),
             "shift-up" => timeline.push(shift(ShiftSide::Left, true, lock)),
             "blur" => timeline.steps.push(Step::Blur),
+            "S-space" | "S-left" | "S-right" | "S-del" => {
+                let key = match token {
+                    "S-space" => Key::Space,
+                    "S-left" => Key::Left,
+                    "S-right" => Key::Right,
+                    "S-del" => Key::Delete,
+                    _ => unreachable!(),
+                };
+                timeline.push(shift(ShiftSide::Left, false, lock));
+                timeline.push(KeyEvent::press(key).with_modifiers(Modifiers::SHIFT | lock));
+                timeline.push(shift(ShiftSide::Left, true, lock));
+            }
             t if t.starts_with("S-") => {
                 let ch = key_after("S-");
                 timeline.push(shift(ShiftSide::Left, false, lock));
@@ -1161,6 +1203,19 @@ fn golden_context() {
             case.keys
         );
     }
+    // Left-context candidate sorting never demotes a learned word below dictionary entries
+    let (document, engine) = run_on(
+        context_learning_engine(),
+        "294n03{down}2{enter}294n03{down}",
+    );
+    assert_eq!(
+        (
+            document.as_str(),
+            engine.preedit().as_str(),
+            shown_candidates(&engine).as_str()
+        ),
+        ("代散", "代散", "[散] 傘")
+    );
 }
 
 #[test]
@@ -1240,4 +1295,141 @@ fn focus_out_commits_what_is_shown() {
         })
         .collect();
     check_focus_out(&candidate_cases, dictionary_engine);
+}
+
+#[test]
+fn golden_adr_0033_context_override_decay_and_inplace_editing() {
+    use te_core::Mode;
+    use te_core::user_dict::{CUSTOM_FILE, forget_learned};
+
+    // Context override: unigram learning still updates fallback, while (prev, reading) isolates
+    // contexts; works both with plain dictionaries and bigram dictionaries.
+    let (doc, engine) = run_on(
+        learning_engine(),
+        "w8 {down}2{enter}su3w8 {down}2{enter}w8 ",
+    );
+    assert_eq!((doc.as_str(), engine.preedit().as_str()), ("她你他", "她"));
+    let (_, engine) = run_on(engine, "{esc}su3w8 ");
+    assert_eq!(engine.preedit(), "你他");
+    let (_, engine) = run_on(engine, "{esc}5k4w8 ");
+    assert_eq!(engine.preedit(), "這他");
+
+    // With bigram pairs: context override beats both dictionary bigram (過得) and newer unigram
+    let (doc, engine) = run_on(
+        context_learning_engine(),
+        "eji42k7{down}2{enter}su32k7{down}2{enter}eji42k7",
+    );
+    assert_eq!(
+        (doc.as_str(), engine.preedit().as_str()),
+        ("過的你得", "過的")
+    );
+    let (_, engine) = run_on(engine, "{esc}su32k7");
+    assert_eq!(engine.preedit(), "你得");
+
+    // Candidate list puts context override before unigram, dictionary, and pack words
+    let user = Arc::new(UserDictionary::new());
+    user.load_pack("它\tㄊㄚ\n").unwrap();
+    let mut engine = dictionary_engine();
+    engine.set_user_dictionary(Some(Arc::clone(&user)));
+    let (doc, engine) = run_on(engine, "w8 {down}2{enter}su3w8 {down}3{enter}su3w8 {down}");
+    assert_eq!(doc, "她你它");
+    assert_eq!(shown_candidates(&engine), "[它] 她 他");
+
+    // Logical-clock quadratic decay: single choice fades after ~173 uses, while still remaining
+    // at the front of the candidate list; count >= 2 resists 200 uses.
+    let user = Arc::new(UserDictionary::new());
+    let mut engine = dictionary_engine();
+    engine.set_user_dictionary(Some(Arc::clone(&user)));
+    let (_, engine) = run_on(engine, "w8 {down}2{enter}");
+    let zhe_code = vec![
+        "ㄓㄜˋ"
+            .parse::<te_core::zhuyin::Syllable>()
+            .unwrap()
+            .code()
+            .unwrap(),
+    ];
+    for _ in 0..200 {
+        user.learn(&zhe_code, "這");
+    }
+    let (_, engine) = run_on(engine, "w8 ");
+    assert_eq!(engine.preedit(), "他");
+    let (_, engine) = run_on(engine, "{down}");
+    assert_eq!(shown_candidates(&engine), "她 [他] 它");
+
+    // Twice chosen persists across 200 unrelated choices
+    let user2 = Arc::new(UserDictionary::new());
+    let mut engine2 = dictionary_engine();
+    engine2.set_user_dictionary(Some(Arc::clone(&user2)));
+    let (_, engine2) = run_on(engine2, "w8 {down}2{enter}w8 {down}{enter}{enter}");
+    for _ in 0..200 {
+        user2.learn(&zhe_code, "這");
+    }
+    let (_, engine2) = run_on(engine2, "w8 ");
+    assert_eq!(engine2.preedit(), "她");
+
+    // In-place add phrase (Shift+Left/Right + Enter / Esc) and wants_key purity
+    let dir = std::env::temp_dir().join(format!("te-golden-adr0033-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let shared_user = Arc::new(UserDictionary::open(&dir, true));
+    let mut engine = dictionary_engine();
+    engine.set_user_dictionary(Some(Arc::clone(&shared_user)));
+    let (_, engine) = run_on(engine, "gj bj4z83{S-left}{S-left}");
+    assert_eq!(engine.mode(), Mode::Smart);
+    assert_eq!(engine.selection(), Some((1, 3)));
+    assert!(engine.wants_key(KeyEvent::press(Key::Enter)));
+    assert_eq!(engine.selection(), Some((1, 3)));
+    assert!(!dir.join(CUSTOM_FILE).exists());
+    let (doc, engine) = run_on(engine, "{enter}");
+    assert_eq!(doc, "");
+    assert_eq!(engine.preedit(), "輸入法");
+    assert_eq!(engine.selection(), None);
+    let custom_contents = std::fs::read_to_string(dir.join(CUSTOM_FILE)).unwrap();
+    assert_eq!(custom_contents, "入法\tㄖㄨˋ ㄈㄚˇ\n");
+
+    // Escape clears only the selection mark; second Escape clears composition
+    let (_, engine) = run_on(engine, "{esc}su3cl3{S-left}{S-left}{esc}");
+    assert_eq!(engine.preedit(), "你好");
+    assert_eq!(engine.selection(), None);
+    let (_, engine) = run_on(engine, "{esc}");
+    assert_eq!(engine.preedit(), "");
+
+    // Add converted phrase "你她" in place and verify it survives forgetting learned words
+    let (doc, engine) = run_on(engine, "su3w8 {down}2{S-left}{S-left}{enter}{enter}");
+    assert_eq!(doc, "你她");
+    forget_learned(&dir, None).unwrap();
+    assert!(shared_user.refresh());
+    let (_, engine) = run_on(engine, "su3w8 ");
+    assert_eq!(engine.preedit(), "你她");
+
+    // In-place delete learned word (Shift+Delete) + multi-process tombstone sync
+    let other_user = Arc::new(UserDictionary::open(&dir, true));
+    let mut engine_a = dictionary_engine();
+    engine_a.set_user_dictionary(Some(Arc::clone(&shared_user)));
+    let mut engine_b = dictionary_engine();
+    engine_b.set_user_dictionary(Some(Arc::clone(&other_user)));
+    let (_, engine_a) = run_on(engine_a, "w8 {down}2{enter}");
+    assert!(other_user.refresh());
+    let (_, engine_b) = run_on(engine_b, "w8 ");
+    assert_eq!(engine_b.preedit(), "她");
+
+    let (_, engine_a) = run_on(engine_a, "w8 {down}");
+    assert!(engine_a.wants_key(KeyEvent::press(Key::Delete).with_modifiers(Modifiers::SHIFT)));
+    assert_eq!(engine_a.preedit(), "她");
+    let (_, engine_a) = run_on(engine_a, "{S-del}");
+    assert_eq!(engine_a.mode(), Mode::Smart);
+    assert_eq!(engine_a.preedit(), "他");
+    assert_eq!(shown_candidates(&engine_a), "[他] 她 它");
+    assert!(other_user.refresh());
+    let (_, _engine_b) = run_on(engine_b, "{esc}w8 ");
+    assert_eq!(_engine_b.preedit(), "他");
+    let (_, engine_a) = run_on(engine_a, "{esc}{esc}w8 ");
+    assert_eq!(engine_a.preedit(), "他");
+
+    // Shift+Delete on custom words leaves them untouched
+    let (_, custom_eng) = run_on(custom_words_engine(), "su3cl3{down}{S-del}");
+    assert_eq!(custom_eng.preedit(), "妳好");
+    assert_eq!(shown_candidates(&custom_eng), "[妳好] 你好 好");
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

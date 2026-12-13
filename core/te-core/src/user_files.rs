@@ -338,6 +338,41 @@ impl Files {
         replace(&self.base(), text)
     }
 
+    /// Appends one custom-phrase line (`text<Tab>reading\n`) to `user-phrases.txt` under the lock.
+    pub fn append_custom(&mut self, line: &str) -> io::Result<()> {
+        if !self.save {
+            return Ok(());
+        }
+        let lock = match self.lock_exclusive() {
+            Ok(lock) => lock,
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                log::warn!(
+                    target: log_target::DICT,
+                    "custom words kept in memory: folder not writable"
+                );
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
+        let path = self.dir.join(CUSTOM_FILE);
+        let mut file = OpenOptions::new()
+            .read(true)
+            .append(true)
+            .create(true)
+            .open(&path)?;
+        let len = file.metadata()?.len();
+        let mut text = String::new();
+        if len > 0 && !ends_with_newline(&mut file, len)? {
+            text.push('\n');
+        }
+        text.push_str(line);
+        file.write_all(text.as_bytes())?;
+        drop(file);
+        self.mark_seen(&path);
+        drop(lock);
+        Ok(())
+    }
+
     /// Appends `text` (learned-word lines) to this writer's journal at once, under the lock.
     pub fn append_now(&mut self, lines: Vec<String>) -> io::Result<()> {
         let _lock = self.lock_exclusive()?;

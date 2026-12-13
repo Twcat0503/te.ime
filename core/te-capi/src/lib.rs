@@ -50,6 +50,11 @@ pub const TE_KEY_SHIFT_RIGHT: u32 = 11;
 /// Any other modifier key on its own (Ctrl, Alt/Option, Super/Command, Caps Lock, Fn).
 /// Never consumed; send it so a Shift held across a shortcut is not taken as a lone tap.
 pub const TE_KEY_MODIFIER: u32 = 12;
+pub const TE_KEY_DELETE: u32 = 13;
+pub const TE_KEY_HOME: u32 = 14;
+pub const TE_KEY_END: u32 = 15;
+pub const TE_KEY_PAGE_UP: u32 = 16;
+pub const TE_KEY_PAGE_DOWN: u32 = 17;
 pub const TE_KEY_OTHER: u32 = 255;
 
 pub const TE_MODE_SMART: u32 = 0;
@@ -121,6 +126,11 @@ impl TeKeyEvent {
             TE_KEY_SHIFT_LEFT => Key::Shift(ShiftSide::Left),
             TE_KEY_SHIFT_RIGHT => Key::Shift(ShiftSide::Right),
             TE_KEY_MODIFIER => Key::Modifier,
+            TE_KEY_DELETE => Key::Delete,
+            TE_KEY_HOME => Key::Home,
+            TE_KEY_END => Key::End,
+            TE_KEY_PAGE_UP => Key::PageUp,
+            TE_KEY_PAGE_DOWN => Key::PageDown,
             _ => Key::Other,
         };
         KeyEvent {
@@ -294,8 +304,8 @@ impl TeEngine {
     }
 
     fn sync(&mut self) {
-        let preedit = self.engine.preedit();
-        let cursor = byte_offset(&preedit, self.engine.cursor());
+        let (preedit, caret) = self.engine.preedit_with_cursor();
+        let cursor = byte_offset(&preedit, caret);
         self.preedit = to_c_string(&preedit);
         // A preedit dropped for containing NUL is "", and the caret must stay inside it.
         self.cursor = cursor.min(self.preedit.as_bytes().len());
@@ -1299,6 +1309,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let settings_path = dir.join(settings::FILE_NAME);
+        struct ResetGlobals;
+        impl Drop for ResetGlobals {
+            fn drop(&mut self) {
+                *USER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                *SETTINGS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            }
+        }
+        let _cleanup = ResetGlobals;
         *SETTINGS.lock().unwrap() = Some(SettingsFile::new(
             Some(settings_path.clone()),
             Platform::Linux,
@@ -1519,6 +1537,14 @@ mod tests {
             Platform::Linux,
         ));
         *USER.lock().unwrap() = Some(Arc::new(UserDictionary::open(&dir, true)));
+        struct ResetGlobals;
+        impl Drop for ResetGlobals {
+            fn drop(&mut self) {
+                *USER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                *SETTINGS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            }
+        }
+        let _cleanup = ResetGlobals;
         // SAFETY: the engine is live until te_engine_free.
         unsafe {
             let engine = te_engine_new();
@@ -1531,7 +1557,8 @@ mod tests {
             assert_ne!(read(te_engine_preedit(engine)), Some(first.clone()));
             te_engine_reset(engine);
 
-            assert_eq!(te_user_words_forget(), 1);
+            // Forgetting clears both the unigram and `(<s>, reading)` context entries.
+            assert_eq!(te_user_words_forget(), 2);
             type_keys(engine, "su3");
             assert_eq!(read(te_engine_preedit(engine)), Some(first));
             te_engine_free(engine);
@@ -1746,6 +1773,17 @@ mod tests {
             }
             assert_eq!(te_engine_candidate_page(engine), 0);
             assert_eq!(te_engine_candidate_page_count(engine), pages);
+            assert!(te_engine_process_key(engine, special(TE_KEY_PAGE_DOWN)));
+            assert_eq!(te_engine_candidate_page(engine), 1);
+            assert!(te_engine_process_key(engine, special(TE_KEY_PAGE_UP)));
+            assert_eq!(te_engine_candidate_page(engine), 0);
+            assert!(te_engine_process_key(engine, special(TE_KEY_END)));
+            assert_eq!(te_engine_candidate_page(engine), pages - 1);
+            assert!(te_engine_process_key(engine, special(TE_KEY_HOME)));
+            assert_eq!(te_engine_candidate_page(engine), 0);
+            assert_eq!(te_engine_candidate_highlighted(engine), 0);
+            assert!(te_engine_process_key(engine, special(TE_KEY_DELETE)));
+            assert!(!te_engine_candidates_open(engine));
             te_engine_free(engine);
         }
     }
@@ -1770,8 +1808,15 @@ mod tests {
             assert!(te_engine_process_key(engine, right));
             assert_eq!(te_engine_cursor(engine), 3);
 
+            assert!(te_engine_process_key(engine, special(TE_KEY_HOME)));
+            assert_eq!(te_engine_cursor(engine), 0);
+            assert!(te_engine_process_key(engine, special(TE_KEY_DELETE)));
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("好"));
+            assert!(te_engine_process_key(engine, special(TE_KEY_END)));
+            assert_eq!(te_engine_cursor(engine), 3);
+
             type_keys(engine, "s");
-            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("你s好"));
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("好s"));
             assert_eq!(te_engine_cursor(engine), 4);
             assert!(te_engine_process_key(engine, left));
             assert_eq!(te_engine_cursor(engine), 4);

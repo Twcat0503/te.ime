@@ -58,11 +58,26 @@ static TeKeyEvent to_te_key(guint keyval, guint modifiers) {
     case IBUS_KEY_BackSpace:
         event.kind = TE_KEY_BACKSPACE;
         break;
+    case IBUS_KEY_Delete:
+        event.kind = TE_KEY_DELETE;
+        break;
     case IBUS_KEY_Escape:
         event.kind = TE_KEY_ESCAPE;
         break;
     case IBUS_KEY_Tab:
         event.kind = TE_KEY_TAB;
+        break;
+    case IBUS_KEY_Home:
+        event.kind = TE_KEY_HOME;
+        break;
+    case IBUS_KEY_End:
+        event.kind = TE_KEY_END;
+        break;
+    case IBUS_KEY_Page_Up:
+        event.kind = TE_KEY_PAGE_UP;
+        break;
+    case IBUS_KEY_Page_Down:
+        event.kind = TE_KEY_PAGE_DOWN;
         break;
     case IBUS_KEY_Left:
         event.kind = TE_KEY_LEFT;

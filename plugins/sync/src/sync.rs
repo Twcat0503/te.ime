@@ -606,4 +606,51 @@ mod tests {
         assert_eq!(Group::parse(b"format = 2\n"), None);
         assert_ne!(fnv1a(b"a"), fnv1a(b"b"));
     }
+
+    #[test]
+    fn context_overrides_and_single_word_deletions_sync_between_devices() {
+        let root = root("context-tombstone");
+        let backend = Backend::Folder(root.join("drive"));
+        let a = Device::new(&root, "a");
+        let b = Device::new(&root, "b");
+        a.setup(&backend).unwrap();
+        b.setup(&backend).unwrap();
+
+        let ta = vec![
+            "ㄊㄚ"
+                .parse::<te_core::zhuyin::Syllable>()
+                .unwrap()
+                .code()
+                .unwrap(),
+        ];
+        {
+            let user_a = UserDictionary::open(&a.paths.ime, true);
+            user_a.learn_in_context(Some("<s>"), &ta, "她");
+            user_a.learn_in_context(Some("你"), &ta, "他");
+        }
+        a.sync();
+        b.sync();
+        {
+            let user_b = UserDictionary::open(&b.paths.ime, true);
+            let words = user_b.words();
+            assert_eq!(words.lookup_in_context("<s>", &ta)[0].text, "她");
+            assert_eq!(words.lookup_in_context("你", &ta)[0].text, "他");
+        }
+
+        // Single-word deletion tombstone on A removes both context override and unigram on B
+        {
+            let user_a = UserDictionary::open(&a.paths.ime, true);
+            assert!(user_a.forget_word(Some("<s>"), &ta, "她"));
+        }
+        a.sync();
+        b.sync();
+        {
+            let user_b = UserDictionary::open(&b.paths.ime, true);
+            let words = user_b.words();
+            assert!(words.lookup_in_context("<s>", &ta).is_empty());
+            assert!(words.lookup(&ta).iter().all(|w| w.text != "她"));
+            assert_eq!(words.lookup_in_context("你", &ta)[0].text, "他");
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
 }

@@ -16,10 +16,15 @@ pub mod vk {
     pub const CAPITAL: u32 = 0x14;
     pub const ESCAPE: u32 = 0x1B;
     pub const SPACE: u32 = 0x20;
+    pub const PRIOR: u32 = 0x21;
+    pub const NEXT: u32 = 0x22;
+    pub const END: u32 = 0x23;
+    pub const HOME: u32 = 0x24;
     pub const LEFT: u32 = 0x25;
     pub const UP: u32 = 0x26;
     pub const RIGHT: u32 = 0x27;
     pub const DOWN: u32 = 0x28;
+    pub const DELETE: u32 = 0x2E;
     pub const LWIN: u32 = 0x5B;
     pub const RWIN: u32 = 0x5C;
     pub const NUMPAD0: u32 = 0x60;
@@ -73,10 +78,15 @@ pub fn key_event(vk: u32, scan: u32, state: KeyState, released: bool, time_ms: u
         vk::BACK => Key::Backspace,
         vk::ESCAPE => Key::Escape,
         vk::TAB => Key::Tab,
+        vk::PRIOR => Key::PageUp,
+        vk::NEXT => Key::PageDown,
+        vk::END => Key::End,
+        vk::HOME => Key::Home,
         vk::LEFT => Key::Left,
         vk::RIGHT => Key::Right,
         vk::UP => Key::Up,
         vk::DOWN => Key::Down,
+        vk::DELETE => Key::Delete,
         vk::LSHIFT => Key::Shift(ShiftSide::Left),
         vk::RSHIFT => Key::Shift(ShiftSide::Right),
         vk::SHIFT if scan == SCAN_RIGHT_SHIFT => Key::Shift(ShiftSide::Right),
@@ -226,5 +236,14 @@ mod tests {
         let modifiers = key_event(0x43, 0, state, false, 0).modifiers;
         assert!(modifiers.contains(Modifiers::CONTROL | Modifiers::SUPER | Modifiers::CAPS_LOCK));
         assert!(!modifiers.contains(Modifiers::SHIFT));
+    }
+
+    #[test]
+    fn editing_and_navigation_keys_map_directly() {
+        assert_eq!(key(vk::DELETE, KeyState::default()), Key::Delete);
+        assert_eq!(key(vk::HOME, KeyState::default()), Key::Home);
+        assert_eq!(key(vk::END, KeyState::default()), Key::End);
+        assert_eq!(key(vk::PRIOR, KeyState::default()), Key::PageUp);
+        assert_eq!(key(vk::NEXT, KeyState::default()), Key::PageDown);
     }
 }

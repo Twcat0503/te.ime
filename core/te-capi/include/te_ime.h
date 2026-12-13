@@ -38,6 +38,16 @@
 // Never consumed; send it so a Shift held across a shortcut is not taken as a lone tap.
 #define TE_KEY_MODIFIER 12
 
+#define TE_KEY_DELETE 13
+
+#define TE_KEY_HOME 14
+
+#define TE_KEY_END 15
+
+#define TE_KEY_PAGE_UP 16
+
+#define TE_KEY_PAGE_DOWN 17
+
 #define TE_KEY_OTHER 255
 
 #define TE_MODE_SMART 0

@@ -117,6 +117,12 @@ pub(crate) struct Context {
     end: usize,
 }
 
+impl Context {
+    pub(crate) fn key(&self) -> (usize, usize) {
+        (self.first, self.end)
+    }
+}
+
 /// One word of a reading; a reading's entries come most frequent first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry<'a> {

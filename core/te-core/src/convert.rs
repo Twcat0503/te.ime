@@ -5,8 +5,8 @@
 use std::cmp::Ordering;
 use std::ops::Range;
 
-use crate::dict::{Before, Context, Dictionary, WordId};
-use crate::user_dict::UserWords;
+use crate::dict::{Before, Context, Dictionary, START_TEXT, WordId};
+use crate::user_dict::{START_CONTEXT, UserWords};
 use crate::zhuyin::Syllable;
 
 /// `len` syllables starting at syllable `start`, shown as `text`. `known` is false for a
@@ -79,7 +79,7 @@ pub fn convert_with_user<'a>(
     let owner = owners(reading.len(), fixed);
     let user = user.filter(|u| !u.is_empty());
     let longest = longest(dict, user);
-    if dict.has_pairs() {
+    if dict.has_pairs() || user.is_some_and(UserWords::has_context_overrides) {
         convert_in_context(dict, user, reading, &owner, longest)
     } else {
         convert_by_counts(dict, user, reading, &owner, longest)
@@ -150,11 +150,11 @@ fn convert_by_counts<'a>(
                 continue;
             };
             let span = &reading[start..end];
-            let user_word = user.and_then(|u| u.lookup(span).first());
+            let user_word = user.and_then(|u| u.active_word(span));
             let pack_word = || user.and_then(|u| u.pack_lookup(span).first());
             let (score, text) = match (user_word, dict.lookup(span).next()) {
-                (Some(word), _) => (
-                    dictionary_best(dict, span) + USER_WORD_BONUS,
+                (Some((word, factor)), _) => (
+                    dictionary_best(dict, span) + USER_WORD_BONUS * factor,
                     Some(word.text.as_str()),
                 ),
                 (None, Some(entry)) => (dict.score(entry.count), Some(entry.text)),
@@ -220,6 +220,129 @@ fn dictionary_best(dict: &Dictionary, reading: &[u16]) -> f64 {
     best[reading.len()]
 }
 
+const LOCAL_BEAM: usize = 4;
+const MAX_LOCAL_SPAN: usize = crate::user_dict::MAX_SYLLABLES;
+
+fn push_beam(
+    beam: &mut [(Option<Context>, f64); LOCAL_BEAM],
+    len: &mut usize,
+    next: Option<Context>,
+    score: f64,
+) {
+    let key = next.as_ref().map(Context::key);
+    for (existing, best) in &mut beam[..*len] {
+        if existing.as_ref().map(Context::key) == key {
+            *best = (*best).max(score);
+            return;
+        }
+    }
+    if *len < LOCAL_BEAM {
+        beam[*len] = (next, score);
+        *len += 1;
+        return;
+    }
+    if let Some((min_i, &(_, min_score))) = beam
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| a.1.total_cmp(&b.1))
+        && score > min_score
+    {
+        beam[min_i] = (next, score);
+    }
+}
+
+/// Score of the best segmentation of `span` in `dict` starting after `before_ctx`, weighing
+/// word pairs with stack-only storage so multi-syllable user/pack phrases and context
+/// overrides beat splits on the same syllables without hurting typing latency.
+fn dictionary_best_in_context(
+    dict: &Dictionary,
+    before_ctx: Option<&Context>,
+    span: &[u16],
+) -> f64 {
+    if !dict.has_pairs() || span.len() > MAX_LOCAL_SPAN {
+        return dictionary_best(dict, span);
+    }
+    if span.is_empty() {
+        return 0.0;
+    }
+    if span.len() == 1 {
+        let mut best = f64::NEG_INFINITY;
+        for entry in dict.lookup(span).take(WORDS_PER_READING) {
+            let base = dict.score(entry.count);
+            let score = match (before_ctx, entry.word) {
+                (Some(ctx), Some(word)) => dict.pair_score(ctx, dict.paired(word), base),
+                _ => base,
+            };
+            best = best.max(score);
+        }
+        return if best.is_finite() {
+            best
+        } else {
+            dict.unknown_score()
+        };
+    }
+    let longest = dict.max_syllables().max(1);
+    let mut beams: [[(Option<Context>, f64); LOCAL_BEAM]; MAX_LOCAL_SPAN + 1] =
+        [[(None, f64::NEG_INFINITY); LOCAL_BEAM]; MAX_LOCAL_SPAN + 1];
+    let mut lens = [0usize; MAX_LOCAL_SPAN + 1];
+    beams[0][0] = (before_ctx.copied(), 0.0);
+    lens[0] = 1;
+    for end in 1..=span.len() {
+        let mut out_beam = [(None, f64::NEG_INFINITY); LOCAL_BEAM];
+        let mut out_len = 0usize;
+        for start in end.saturating_sub(longest)..end {
+            let prev_len = lens[start];
+            if prev_len == 0 {
+                continue;
+            }
+            let sub = &span[start..end];
+            let take_n = if start == 0 && end == span.len() {
+                WORDS_PER_READING
+            } else {
+                LOCAL_BEAM
+            };
+            let mut any_entry = false;
+            for entry in dict.lookup(sub).take(take_n) {
+                any_entry = true;
+                let base = dict.score(entry.count);
+                let paired = entry.word.map(|w| dict.paired(w));
+                let next_ctx = entry.word.and_then(|w| dict.context(Before::Word(w)));
+                let mut best_edge = f64::NEG_INFINITY;
+                for (prev_ctx, prev_score) in &beams[start][..prev_len] {
+                    let edge = match (prev_ctx.as_ref(), paired) {
+                        (Some(ctx), Some(word)) => dict.pair_score(ctx, word, base),
+                        _ => base,
+                    };
+                    best_edge = best_edge.max(*prev_score + edge);
+                }
+                if best_edge.is_finite() {
+                    push_beam(&mut out_beam, &mut out_len, next_ctx, best_edge);
+                }
+            }
+            if !any_entry && end - start == 1 {
+                let mut best_prev = f64::NEG_INFINITY;
+                for (_, prev_score) in &beams[start][..prev_len] {
+                    best_prev = best_prev.max(*prev_score);
+                }
+                if best_prev.is_finite() {
+                    push_beam(
+                        &mut out_beam,
+                        &mut out_len,
+                        None,
+                        best_prev + dict.unknown_score(),
+                    );
+                }
+            }
+        }
+        beams[end] = out_beam;
+        lens[end] = out_len;
+    }
+    beams[span.len()][..lens[span.len()]]
+        .iter()
+        .map(|(_, score)| *score)
+        .fold(f64::NEG_INFINITY, f64::max)
+}
+
 /// Most frequent words of each reading that the conversion with word pairs weighs
 /// (docs/adr/0031-word-bigram.md decision 1).
 const WORDS_PER_READING: usize = 16;
@@ -232,6 +355,9 @@ struct Node<'a> {
     text: Option<&'a str>,
     /// Score after a word without counts.
     base: f64,
+    /// When set, this context-override node is only valid after `START_TEXT` (`"<s>"` at start
+    /// `0`) or after a predecessor node whose `text` matches it.
+    only_after: Option<&'a str>,
     /// For a dictionary word, the word its pairs are counted as; other words score `base`
     /// after any word.
     word: Option<WordId>,
@@ -255,12 +381,18 @@ impl<'a> Node<'a> {
             end: span.end,
             text,
             base,
+            only_after: None,
             word,
             next,
             score: f64::NEG_INFINITY,
             pieces: usize::MAX,
             back: None,
         }
+    }
+
+    fn with_only_after(mut self, prev: &'a str) -> Self {
+        self.only_after = Some(prev);
+        self
     }
 }
 
@@ -275,9 +407,10 @@ fn beats(score: f64, pieces: usize, than: (f64, usize)) -> bool {
 
 /// [`convert_with_user`] for a dictionary with word pairs: the best path through every
 /// reading's most frequent words, each scored after the word before it. Words the user chose,
-/// user words and data pack phrases score as without pairs and are the word before the next
-/// one: as their dictionary word, or as the start when the dictionary lacks them
-/// (docs/adr/0031-word-bigram.md decision 4).
+/// user words and data pack phrases score as without pairs (using contextual path comparison
+/// for multi-syllable phrases and context overrides) and are the word before the next one: as
+/// their dictionary word, or as the start when the dictionary lacks them
+/// (docs/adr/0031-word-bigram.md decision 4, docs/adr/0033-context-override-and-decay-learning.md).
 fn convert_in_context<'a>(
     dict: &'a Dictionary,
     user: Option<&'a UserWords>,
@@ -293,8 +426,12 @@ fn convert_in_context<'a>(
     let mut nodes: Vec<Node<'a>> = Vec::new();
     // ending[i]: the nodes that end at syllable i; nodes are added in order of their end.
     let mut ending: Vec<Range<usize>> = vec![0..0; reading.len() + 1];
+    let mut best_ctx_at: Vec<Option<Context>> = vec![None; reading.len() + 1];
+    best_ctx_at[0] = start_context;
     for end in 1..=reading.len() {
         let first = nodes.len();
+        let min_start = end.saturating_sub(longest);
+        let mut overridden: Option<Vec<Vec<&'a str>>> = None;
         if let Some(phrase) = owner[end - 1] {
             if phrase.start + phrase.len == end {
                 let span = phrase.start..end;
@@ -307,15 +444,52 @@ fn convert_in_context<'a>(
                 ));
             }
         } else {
-            for start in end.saturating_sub(longest)..end {
+            for start in min_start..end {
                 if owner[start..end].iter().any(Option::is_some) {
                     continue;
                 }
                 let span = &reading[start..end];
-                if let Some(word) = user.and_then(|u| u.lookup(span).first()) {
-                    let base = dictionary_best(dict, span) + USER_WORD_BONUS;
-                    let next = context_of(&word.text);
-                    nodes.push(Node::new(start..end, Some(&word.text), base, None, next));
+                if let Some(user) = user
+                    && let Some(contexts) = user.context_map(span)
+                {
+                    for (prev, list) in contexts {
+                        if let Some((word, factor)) = list
+                            .iter()
+                            .find_map(|w| user.decay_factor(w).map(|f| (w, f)))
+                        {
+                            let list_by_start =
+                                overridden.get_or_insert_with(|| vec![Vec::new(); end - min_start]);
+                            list_by_start[start - min_start].push(prev.as_ref());
+                            let req_ctx =
+                                if prev.as_ref() == START_TEXT || prev.as_ref() == START_CONTEXT {
+                                    start_context
+                                } else {
+                                    context_of(prev.as_ref())
+                                };
+                            let base = dictionary_best_in_context(dict, req_ctx.as_ref(), span)
+                                + USER_WORD_BONUS * factor;
+                            let next = context_of(&word.text);
+                            nodes.push(
+                                Node::new(start..end, Some(&word.text), base, None, next)
+                                    .with_only_after(prev.as_ref()),
+                            );
+                        }
+                    }
+                }
+                if let Some((word, factor)) = user.and_then(|u| u.active_word(span)) {
+                    let bonus = USER_WORD_BONUS * factor;
+                    let base = if span.len() >= 2 {
+                        dictionary_best_in_context(dict, best_ctx_at[start].as_ref(), span) + bonus
+                    } else {
+                        dictionary_best(dict, span) + bonus
+                    };
+                    nodes.push(Node::new(
+                        start..end,
+                        Some(&word.text),
+                        base,
+                        None,
+                        context_of(&word.text),
+                    ));
                     continue;
                 }
                 let before = nodes.len();
@@ -330,7 +504,12 @@ fn convert_in_context<'a>(
                 }
                 match user.and_then(|u| u.pack_lookup(span).first()) {
                     Some(text) => {
-                        let base = dictionary_best(dict, span) + PACK_WORD_BONUS;
+                        let base = if span.len() >= 2 {
+                            dictionary_best_in_context(dict, best_ctx_at[start].as_ref(), span)
+                                + PACK_WORD_BONUS
+                        } else {
+                            dictionary_best(dict, span) + PACK_WORD_BONUS
+                        };
                         nodes.push(Node::new(
                             start..end,
                             Some(text),
@@ -354,19 +533,47 @@ fn convert_in_context<'a>(
         }
         ending[end] = first..nodes.len();
         // Every node that ends where these start is already scored.
+        let mut best_end: Option<(f64, usize, Option<Context>)> = None;
         for i in first..nodes.len() {
-            let (start, base, word) = (nodes[i].start, nodes[i].base, nodes[i].word);
+            let (start, base, only_after, word) = (
+                nodes[i].start,
+                nodes[i].base,
+                nodes[i].only_after,
+                nodes[i].word,
+            );
+            let blocked: &[&str] = if only_after.is_none() {
+                overridden
+                    .as_ref()
+                    .map_or(&[], |list| list[start - min_start].as_slice())
+            } else {
+                &[]
+            };
             let after = |context: Option<&Context>| match (context, word) {
                 (Some(context), Some(word)) => dict.pair_score(context, word, base),
                 _ => base,
             };
             let mut best: (f64, usize, Option<usize>) = (f64::NEG_INFINITY, usize::MAX, None);
             if start == 0 {
-                best = (after(start_context.as_ref()), 1, None);
+                let allowed = match only_after {
+                    Some(req) => req == START_TEXT || req == START_CONTEXT,
+                    None => !blocked.contains(&START_TEXT),
+                };
+                if allowed {
+                    best = (after(start_context.as_ref()), 1, None);
+                }
             } else {
                 for j in ending[start].clone() {
                     let before = &nodes[j];
                     if !before.score.is_finite() {
+                        continue;
+                    }
+                    if let Some(req) = only_after {
+                        if before.text != Some(req) {
+                            continue;
+                        }
+                    } else if !blocked.is_empty()
+                        && before.text.is_some_and(|text| blocked.contains(&text))
+                    {
                         continue;
                     }
                     let score = before.score + after(before.next.as_ref());
@@ -377,7 +584,15 @@ fn convert_in_context<'a>(
             }
             let node = &mut nodes[i];
             (node.score, node.pieces, node.back) = best;
+            if node.score.is_finite()
+                && best_end.is_none_or(|(b_score, b_pieces, _)| {
+                    beats(node.score, node.pieces, (b_score, b_pieces))
+                })
+            {
+                best_end = Some((node.score, node.pieces, node.next));
+            }
         }
+        best_ctx_at[end] = best_end.and_then(|(_, _, ctx)| ctx);
     }
 
     let mut last: Option<usize> = None;
@@ -683,5 +898,29 @@ mod tests {
             text_in_context(&no_start, "ㄉㄞˋ ㄙㄢˇ", &[fixed(0, "帶")]),
             ["帶", "傘"]
         );
+    }
+
+    #[test]
+    fn multi_syllable_user_and_pack_phrases_beat_bigram_splits() {
+        let pairs = "<s>\t*\t10\t2\n<s>\t帶\t9\n帶\t*\t10\t2\n帶\t傘\t9\n";
+        let dict = with_pairs(CONTEXT_SOURCE, pairs);
+        let reading = codes("ㄉㄞˋ ㄙㄢˇ");
+        assert_eq!(text(&dict, "ㄉㄞˋ ㄙㄢˇ"), ["帶", "傘"]);
+
+        let user = crate::UserDictionary::new();
+        user.load_pack("待傘\tㄉㄞˋ ㄙㄢˇ\n").unwrap();
+        let pack_result: Vec<String> = convert_with_user(&dict, Some(&user.words()), &reading, &[])
+            .into_iter()
+            .map(|p| p.text)
+            .collect();
+        assert_eq!(pack_result, ["待傘"]);
+
+        user.load_custom("代傘\tㄉㄞˋ ㄙㄢˇ\n").unwrap();
+        let custom_result: Vec<String> =
+            convert_with_user(&dict, Some(&user.words()), &reading, &[])
+                .into_iter()
+                .map(|p| p.text)
+                .collect();
+        assert_eq!(custom_result, ["代傘"]);
     }
 }

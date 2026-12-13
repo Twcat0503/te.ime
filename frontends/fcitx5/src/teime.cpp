@@ -77,11 +77,26 @@ TeKeyEvent toTeKey(const fcitx::KeyEvent &event) {
     case FcitxKey_BackSpace:
         te.kind = TE_KEY_BACKSPACE;
         break;
+    case FcitxKey_Delete:
+        te.kind = TE_KEY_DELETE;
+        break;
     case FcitxKey_Escape:
         te.kind = TE_KEY_ESCAPE;
         break;
     case FcitxKey_Tab:
         te.kind = TE_KEY_TAB;
+        break;
+    case FcitxKey_Home:
+        te.kind = TE_KEY_HOME;
+        break;
+    case FcitxKey_End:
+        te.kind = TE_KEY_END;
+        break;
+    case FcitxKey_Page_Up:
+        te.kind = TE_KEY_PAGE_UP;
+        break;
+    case FcitxKey_Page_Down:
+        te.kind = TE_KEY_PAGE_DOWN;
         break;
     case FcitxKey_Left:
         te.kind = TE_KEY_LEFT;

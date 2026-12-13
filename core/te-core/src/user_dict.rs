@@ -45,6 +45,29 @@ pub const MAX_TEXT_CHARS: usize = 32;
 /// First line of the learned words file; the number is the format version.
 pub const LEARNED_HEADER: &str = "# te.ime user dictionary 1";
 
+/// Left context recorded when a learned word is at the start of a Chinese run.
+pub const START_CONTEXT: &str = crate::dict::START_TEXT;
+
+/// Minimum quadratic decay factor for a non-custom learned word to keep winning over the
+/// built-in dictionary in conversion (docs/adr/0033-context-override-and-decay-learning.md).
+pub const DECAY_THRESHOLD: f64 = 0.25;
+
+/// Logical-clock quadratic decay factor `1 / (1 + (age / horizon)^2)`, where
+/// `horizon = min(100 * count^2, 50_000)`.
+pub fn decay_factor(count: u32, age: u64) -> f64 {
+    if count == 0 {
+        return 0.0;
+    }
+    let c = f64::from(count);
+    let horizon = (100.0 * c * c).min(50_000.0);
+    let ratio = age as f64 / horizon;
+    1.0 / (1.0 + ratio * ratio)
+}
+
+type TombstoneKey = (Option<Box<str>>, Box<[u16]>, Box<str>);
+type ContextWords = HashMap<Box<str>, Vec<UserWord>>;
+type SerializedRecord<'a> = (u64, Option<&'a str>, &'a [u16], &'a str, u32);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserWord {
     pub text: String,
@@ -113,12 +136,17 @@ impl PackWords {
 pub struct UserWords {
     /// Per reading: chosen words, most recent first, then custom words never chosen, in file order.
     by_reading: HashMap<Box<[u16]>, Vec<UserWord>>,
+    /// Per reading and left context word: chosen words overriding unigram/bigram conversion.
+    by_context: HashMap<Box<[u16]>, ContextWords>,
+    /// Deleted words recorded as `count = 0` tombstones: `(prev, reading, text) -> deleted_at`.
+    tombstones: HashMap<TombstoneKey, u64>,
     /// Syllables of the user's words: a reading the built-in dictionary lacks is still Zhuyin
     /// when a user word has it.
     syllables: HashSet<u16>,
     packs: Arc<PackWords>,
     clock: u64,
     learned: usize,
+    context_learned: usize,
     max_syllables: usize,
     revision: u64,
 }
@@ -127,6 +155,50 @@ impl UserWords {
     /// Words of exactly this reading, the most recently chosen first.
     pub fn lookup(&self, reading: &[u16]) -> &[UserWord] {
         self.by_reading.get(reading).map_or(&[], Vec::as_slice)
+    }
+
+    /// Context-specific overrides for `(prev, reading)`, most recently chosen first.
+    pub fn lookup_in_context(&self, prev: &str, reading: &[u16]) -> &[UserWord] {
+        self.by_context
+            .get(reading)
+            .and_then(|contexts| contexts.get(prev))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn context_map(&self, reading: &[u16]) -> Option<&HashMap<Box<str>, Vec<UserWord>>> {
+        self.by_context.get(reading)
+    }
+
+    /// Whether any context-specific learned words exist.
+    pub fn has_context_overrides(&self) -> bool {
+        self.context_learned > 0
+    }
+
+    /// Decay factor for `word` at the current logical clock, or `None` once decayed below
+    /// [`DECAY_THRESHOLD`]. Custom words never decay.
+    pub fn decay_factor(&self, word: &UserWord) -> Option<f64> {
+        if word.custom {
+            return Some(1.0);
+        }
+        if word.last_used == 0 || word.count == 0 {
+            return None;
+        }
+        let factor = decay_factor(word.count, self.clock.saturating_sub(word.last_used));
+        (factor >= DECAY_THRESHOLD).then_some(factor)
+    }
+
+    /// Most recent active unigram or custom word for `reading`, with its decay factor.
+    pub fn active_word(&self, reading: &[u16]) -> Option<(&UserWord, f64)> {
+        self.lookup(reading)
+            .iter()
+            .find_map(|word| self.decay_factor(word).map(|factor| (word, factor)))
+    }
+
+    /// Most recent active context-override word for `(prev, reading)`, with its decay factor.
+    pub fn active_context_word(&self, prev: &str, reading: &[u16]) -> Option<(&UserWord, f64)> {
+        self.lookup_in_context(prev, reading)
+            .iter()
+            .find_map(|word| self.decay_factor(word).map(|factor| (word, factor)))
     }
 
     /// Data pack phrases of exactly this reading, in pack order.
@@ -148,118 +220,234 @@ impl UserWords {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.by_reading.is_empty() && self.packs.count == 0
+        self.by_reading.is_empty() && self.by_context.is_empty() && self.packs.count == 0
     }
 
     pub fn pack_word_count(&self) -> usize {
         self.packs.count
     }
 
-    /// Number of words the user has chosen at least once.
+    /// Number of words the user has chosen at least once (unigram plus context overrides).
     pub fn learned_count(&self) -> usize {
-        self.learned
+        self.learned + self.context_learned
     }
 
-    /// Records a choice; returns the word as it now stands.
+    /// Records a unigram choice; returns the word as it now stands.
+    #[cfg(test)]
     fn learn(&mut self, reading: &[u16], text: &str) -> UserWord {
+        self.learn_in_context(None, reading, text).0
+    }
+
+    /// Records a choice, updating unigram `reading -> text` and, when `prev` is given, the
+    /// context override `(prev, reading) -> text` at the same logical clock tick.
+    fn learn_in_context(
+        &mut self,
+        prev: Option<&str>,
+        reading: &[u16],
+        text: &str,
+    ) -> (UserWord, Option<UserWord>) {
         self.clock += 1;
         let clock = self.clock;
         let words = self.by_reading.entry(reading.into()).or_default();
-        let mut word = match words.iter().position(|w| w.text == text) {
-            Some(i) => words.remove(i),
-            None => UserWord {
-                text: text.to_owned(),
-                count: 0,
-                last_used: 0,
-                custom: false,
-            },
-        };
-        if word.last_used == 0 {
+        let (unigram, added) = bump_word(words, text, clock);
+        if added {
             self.learned += 1;
         }
-        word.count = word.count.saturating_add(1);
-        word.last_used = clock;
-        let learned = word.clone();
-        words.insert(0, word);
+        let contextual = prev.map(|prev| {
+            let by_prev = self.by_context.entry(reading.into()).or_default();
+            let list = by_prev.entry(prev.into()).or_default();
+            let (entry, added) = bump_word(list, text, clock);
+            if added {
+                self.context_learned += 1;
+            }
+            entry
+        });
         self.syllables.extend(reading.iter().copied());
         self.max_syllables = self.max_syllables.max(reading.len());
-        while self.learned > MAX_LEARNED {
+        while self.learned_count() > MAX_LEARNED {
             self.forget_oldest();
         }
         self.revision += 1;
-        learned
+        (unigram, contextual)
+    }
+
+    /// Deletes a learned word (and its context override when `prev` matches), returning the
+    /// tombstone lines to journal. Leaves custom words untouched.
+    fn forget_word(&mut self, prev: Option<&str>, reading: &[u16], text: &str) -> Vec<String> {
+        let is_custom = self
+            .by_reading
+            .get(reading)
+            .and_then(|words| words.iter().find(|w| w.text == text))
+            .is_some_and(|w| w.custom);
+        if is_custom {
+            return Vec::new();
+        }
+        let has_context = prev.is_some_and(|p| {
+            self.by_context
+                .get(reading)
+                .and_then(|m| m.get(p))
+                .is_some_and(|list| list.iter().any(|w| w.text == text && w.last_used > 0))
+        });
+        let has_unigram = self
+            .by_reading
+            .get(reading)
+            .is_some_and(|list| list.iter().any(|w| w.text == text && w.last_used > 0));
+        if !has_context && !has_unigram {
+            return Vec::new();
+        }
+        self.clock += 1;
+        let deleted_at = self.clock;
+        let mut lines = Vec::new();
+        if has_context && let Some(p) = prev {
+            self.apply_tombstone(Some(p), reading, text, deleted_at);
+            lines.push(tombstone_line(Some(p), reading, text, deleted_at));
+        }
+        if has_unigram {
+            self.apply_tombstone(None, reading, text, deleted_at);
+            lines.push(tombstone_line(None, reading, text, deleted_at));
+        }
+        self.trim_tombstones();
+        self.revision += 1;
+        lines
     }
 
     /// Forgets the least recently chosen words past [`MAX_LEARNED`], all in one pass.
     fn trim(&mut self) {
-        let excess = self.learned.saturating_sub(MAX_LEARNED);
+        let excess = self.learned_count().saturating_sub(MAX_LEARNED);
+        if excess > 0 {
+            let mut entries: Vec<(u64, TombstoneKey)> = self
+                .by_reading
+                .iter()
+                .flat_map(|(reading, words)| {
+                    words.iter().filter(|w| w.last_used > 0).map(move |w| {
+                        (
+                            w.last_used,
+                            (None, reading.clone(), Box::<str>::from(w.text.as_str())),
+                        )
+                    })
+                })
+                .chain(self.by_context.iter().flat_map(|(reading, contexts)| {
+                    contexts.iter().flat_map(move |(prev, words)| {
+                        words.iter().filter(|w| w.last_used > 0).map(move |w| {
+                            (
+                                w.last_used,
+                                (
+                                    Some(prev.clone()),
+                                    reading.clone(),
+                                    Box::<str>::from(w.text.as_str()),
+                                ),
+                            )
+                        })
+                    })
+                }))
+                .collect();
+            // Words from other devices can share a use: prev, reading and text break ties.
+            entries.sort_unstable();
+            let oldest: HashSet<TombstoneKey> =
+                entries.into_iter().take(excess).map(|(_, k)| k).collect();
+            let mut dropped_unigram = 0;
+            for (reading, words) in &mut self.by_reading {
+                for word in words.iter_mut() {
+                    if word.last_used > 0
+                        && oldest.contains(&(
+                            None,
+                            reading.clone(),
+                            Box::<str>::from(word.text.as_str()),
+                        ))
+                    {
+                        word.count = 0;
+                        word.last_used = 0;
+                        dropped_unigram += 1;
+                    }
+                }
+                // Never chosen now: custom words stay, after the chosen ones; the rest go.
+                words.retain(|w| w.last_used > 0 || w.custom);
+                words.sort_by_key(|w| std::cmp::Reverse(w.last_used));
+            }
+            self.by_reading.retain(|_, words| !words.is_empty());
+            self.learned -= dropped_unigram;
+
+            let mut dropped_context = 0;
+            for (reading, contexts) in &mut self.by_context {
+                for (prev, words) in contexts.iter_mut() {
+                    let before = words.len();
+                    words.retain(|w| {
+                        w.last_used > 0
+                            && !oldest.contains(&(
+                                Some(prev.clone()),
+                                reading.clone(),
+                                Box::<str>::from(w.text.as_str()),
+                            ))
+                    });
+                    dropped_context += before - words.len();
+                }
+                contexts.retain(|_, words| !words.is_empty());
+            }
+            self.by_context.retain(|_, contexts| !contexts.is_empty());
+            self.context_learned -= dropped_context;
+        }
+        self.trim_tombstones();
+    }
+
+    fn trim_tombstones(&mut self) {
+        let excess = self.tombstones.len().saturating_sub(MAX_LEARNED);
         if excess == 0 {
             return;
         }
-        let mut learned: Vec<(u64, Box<[u16]>, String)> = self
-            .by_reading
+        let mut sorted: Vec<(u64, TombstoneKey)> = self
+            .tombstones
             .iter()
-            .flat_map(|(reading, words)| {
-                words
-                    .iter()
-                    .filter(|w| w.last_used > 0)
-                    .map(move |w| (w.last_used, reading.clone(), w.text.clone()))
-            })
+            .map(|(k, &ts)| (ts, k.clone()))
             .collect();
-        // Words from other devices can share a use: the reading and text break ties, so the
-        // same words are dropped whatever order the map holds them in.
-        learned.sort_unstable();
-        let oldest: HashSet<(Box<[u16]>, String)> = learned
-            .into_iter()
-            .take(excess)
-            .map(|(_, reading, text)| (reading, text))
-            .collect();
-        for (reading, words) in &mut self.by_reading {
-            for word in words.iter_mut() {
-                if word.last_used > 0 && oldest.contains(&(reading.clone(), word.text.clone())) {
-                    word.count = 0;
-                    word.last_used = 0;
-                }
-            }
-            // Never chosen now: custom words stay, after the chosen ones; the rest go.
-            words.retain(|w| w.last_used > 0 || w.custom);
-            words.sort_by_key(|w| std::cmp::Reverse(w.last_used));
+        sorted.sort_unstable();
+        for (_, key) in sorted.into_iter().take(excess) {
+            self.tombstones.remove(&key);
         }
-        self.by_reading.retain(|_, words| !words.is_empty());
-        self.learned -= excess;
     }
 
-    /// Adds a learned word from a file or another copy, moving the clock past it.
-    fn merge_learned(&mut self, reading: &[u16], word: UserWord) {
-        self.clock = self.clock.max(word.last_used);
-        self.add_learned(reading, word);
-    }
-
-    fn learned_entries(&self) -> impl Iterator<Item = (&[u16], &UserWord)> {
+    fn learned_entries(&self) -> impl Iterator<Item = (Option<&str>, &[u16], &UserWord)> {
         self.by_reading
             .iter()
-            .flat_map(|(reading, list)| list.iter().map(move |w| (&reading[..], w)))
-            .filter(|(_, w)| w.last_used > 0)
+            .flat_map(|(reading, list)| list.iter().map(move |w| (None, &reading[..], w)))
+            .chain(self.by_context.iter().flat_map(|(reading, contexts)| {
+                contexts.iter().flat_map(move |(prev, list)| {
+                    list.iter()
+                        .map(move |w| (Some(prev.as_ref()), &reading[..], w))
+                })
+            }))
+            .filter(|(_, _, w)| w.last_used > 0)
     }
 
-    /// The learned words as a learned words file, oldest first. Words sharing a use (learned on
-    /// different devices) follow their reading and text, so the same words always give the
-    /// same text: the sync plugin uploads only when it changes.
+    /// The learned words (unigram, context overrides, and tombstones) as a learned words file,
+    /// oldest first. Words sharing a use follow `(prev, reading, text)`, so the same state
+    /// always gives the same text: the sync plugin uploads only when it changes.
     fn learned_text(&self) -> String {
-        let mut learned: Vec<(&[u16], &UserWord)> = self.learned_entries().collect();
-        learned.sort_by(|(a_reading, a), (b_reading, b)| {
-            (a.last_used, a_reading, &a.text).cmp(&(b.last_used, b_reading, &b.text))
-        });
+        let mut records: Vec<SerializedRecord<'_>> = self
+            .learned_entries()
+            .map(|(prev, reading, word)| {
+                (
+                    word.last_used,
+                    prev,
+                    reading,
+                    word.text.as_str(),
+                    word.count,
+                )
+            })
+            .chain(self.tombstones.iter().map(|((prev, reading, text), &ts)| {
+                (ts, prev.as_deref(), &reading[..], text.as_ref(), 0)
+            }))
+            .collect();
+        records.sort_by(|a, b| (a.0, a.1, a.2, a.3).cmp(&(b.0, b.1, b.2, b.3)));
         let mut out = format!("{LEARNED_HEADER}\n");
-        for (reading, word) in learned {
-            out.push_str(&learned_line(reading, word));
+        for (time, prev, reading, text, count) in records {
+            out.push_str(&record_line(prev, reading, text, count, time));
         }
         out
     }
 
     /// Drops the least recently chosen word; a custom word stays as one never chosen.
     fn forget_oldest(&mut self) {
-        let oldest = self
+        let oldest_unigram = self
             .by_reading
             .iter()
             .flat_map(|(reading, words)| {
@@ -267,76 +455,267 @@ impl UserWords {
                     .iter()
                     .enumerate()
                     .filter(|(_, w)| w.last_used > 0)
-                    .map(move |(i, w)| (w.last_used, reading.clone(), i))
+                    .map(move |(i, w)| (w.last_used, None, reading.clone(), w.text.clone(), i))
             })
             .min();
-        let Some((_, reading, i)) = oldest else {
-            return;
-        };
-        let Some(words) = self.by_reading.get_mut(&reading) else {
-            return;
-        };
-        let mut word = words.remove(i);
-        self.learned -= 1;
-        if word.custom {
-            word.count = 0;
-            word.last_used = 0;
-            let first_unchosen = words.iter().position(|w| w.last_used == 0);
-            words.insert(first_unchosen.unwrap_or(words.len()), word);
-        } else if words.is_empty() {
-            self.by_reading.remove(&reading);
-        }
-    }
-
-    fn add_custom(&mut self, reading: &[u16], text: &str) {
-        let words = self.by_reading.entry(reading.into()).or_default();
-        match words.iter_mut().find(|w| w.text == text) {
-            Some(word) => word.custom = true,
-            None => words.push(UserWord {
-                text: text.to_owned(),
-                count: 0,
-                last_used: 0,
-                custom: true,
-            }),
-        }
-        self.syllables.extend(reading.iter().copied());
-        self.max_syllables = self.max_syllables.max(reading.len());
-    }
-
-    fn add_learned(&mut self, reading: &[u16], word: UserWord) {
-        let words = self.by_reading.entry(reading.into()).or_default();
-        match words.iter_mut().find(|w| w.text == word.text) {
-            Some(existing) => {
-                if existing.last_used == 0 {
-                    self.learned += 1;
+        let oldest_context = self
+            .by_context
+            .iter()
+            .flat_map(|(reading, contexts)| {
+                contexts.iter().flat_map(move |(prev, words)| {
+                    words
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, w)| w.last_used > 0)
+                        .map(move |(i, w)| {
+                            (
+                                w.last_used,
+                                Some(prev.clone()),
+                                reading.clone(),
+                                w.text.clone(),
+                                i,
+                            )
+                        })
+                })
+            })
+            .min();
+        let winner = match (oldest_unigram, oldest_context) {
+            (Some(a), Some(b)) => {
+                if (a.0, &a.1, &a.2, &a.3) <= (b.0, &b.1, &b.2, &b.3) {
+                    Some(a)
+                } else {
+                    Some(b)
                 }
-                existing.count = existing.count.max(word.count);
-                existing.last_used = existing.last_used.max(word.last_used);
+            }
+            (a, b) => a.or(b),
+        };
+        let Some((_, prev, reading, _, i)) = winner else {
+            return;
+        };
+        match prev {
+            None => {
+                let Some(words) = self.by_reading.get_mut(&reading) else {
+                    return;
+                };
+                let mut word = words.remove(i);
+                self.learned -= 1;
+                if word.custom {
+                    word.count = 0;
+                    word.last_used = 0;
+                    let first_unchosen = words.iter().position(|w| w.last_used == 0);
+                    words.insert(first_unchosen.unwrap_or(words.len()), word);
+                } else if words.is_empty() {
+                    self.by_reading.remove(&reading);
+                }
+            }
+            Some(prev) => {
+                let Some(contexts) = self.by_context.get_mut(&reading) else {
+                    return;
+                };
+                let Some(words) = contexts.get_mut(&prev) else {
+                    return;
+                };
+                words.remove(i);
+                self.context_learned -= 1;
+                if words.is_empty() {
+                    contexts.remove(&prev);
+                    if contexts.is_empty() {
+                        self.by_context.remove(&reading);
+                    }
+                }
+            }
+        }
+    }
+
+    fn add_custom(&mut self, reading: &[u16], text: &str) -> bool {
+        let words = self.by_reading.entry(reading.into()).or_default();
+        let added = match words.iter_mut().find(|w| w.text == text) {
+            Some(word) => {
+                let newly_custom = !word.custom;
+                word.custom = true;
+                newly_custom
             }
             None => {
-                self.learned += 1;
-                words.push(word);
+                words.push(UserWord {
+                    text: text.to_owned(),
+                    count: 0,
+                    last_used: 0,
+                    custom: true,
+                });
+                true
+            }
+        };
+        self.syllables.extend(reading.iter().copied());
+        self.max_syllables = self.max_syllables.max(reading.len());
+        added
+    }
+
+    fn tombstone_at(&self, prev: Option<&str>, reading: &[u16], text: &str) -> u64 {
+        self.tombstones
+            .get(&(prev.map(Box::<str>::from), reading.into(), text.into()))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    fn apply_tombstone(
+        &mut self,
+        prev: Option<&str>,
+        reading: &[u16],
+        text: &str,
+        deleted_at: u64,
+    ) {
+        self.clock = self.clock.max(deleted_at);
+        let key: TombstoneKey = (prev.map(Box::<str>::from), reading.into(), text.into());
+        let entry = self.tombstones.entry(key).or_insert(0);
+        *entry = (*entry).max(deleted_at);
+        match prev {
+            None => {
+                if let Some(words) = self.by_reading.get_mut(reading) {
+                    if let Some(pos) = words.iter().position(|w| {
+                        w.text == text && w.last_used > 0 && w.last_used <= deleted_at
+                    }) {
+                        self.learned -= 1;
+                        if words[pos].custom {
+                            words[pos].count = 0;
+                            words[pos].last_used = 0;
+                        } else {
+                            words.remove(pos);
+                        }
+                    }
+                    words.sort_by_key(|w| std::cmp::Reverse(w.last_used));
+                    if words.is_empty() {
+                        self.by_reading.remove(reading);
+                    }
+                }
+            }
+            Some(prev) => {
+                if let Some(contexts) = self.by_context.get_mut(reading) {
+                    if let Some(words) = contexts.get_mut(prev) {
+                        let before = words.len();
+                        words.retain(|w| !(w.text == text && w.last_used <= deleted_at));
+                        self.context_learned -= before - words.len();
+                        if words.is_empty() {
+                            contexts.remove(prev);
+                        }
+                    }
+                    if contexts.is_empty() {
+                        self.by_context.remove(reading);
+                    }
+                }
             }
         }
-        words.sort_by_key(|w| std::cmp::Reverse(w.last_used));
+    }
+
+    fn apply_live(&mut self, prev: Option<&str>, reading: &[u16], word: UserWord) {
+        if word.last_used <= self.tombstone_at(prev, reading, &word.text) {
+            return;
+        }
+        self.clock = self.clock.max(word.last_used);
+        match prev {
+            None => {
+                let words = self.by_reading.entry(reading.into()).or_default();
+                if merge_word_into_list(words, word) {
+                    self.learned += 1;
+                }
+            }
+            Some(prev) => {
+                let contexts = self.by_context.entry(reading.into()).or_default();
+                let words = contexts.entry(prev.into()).or_default();
+                if merge_word_into_list(words, word) {
+                    self.context_learned += 1;
+                }
+            }
+        }
         self.syllables.extend(reading.iter().copied());
         self.max_syllables = self.max_syllables.max(reading.len());
     }
 
-    /// Only the learned words used after `through`, as a fresh set.
+    fn apply_records(&mut self, records: &[LearnedRecord]) {
+        for record in records {
+            if let LearnedRecord::Tombstone {
+                prev,
+                reading,
+                text,
+                deleted_at,
+            } = record
+            {
+                self.apply_tombstone(prev.as_deref(), reading, text, *deleted_at);
+            }
+        }
+        for record in records {
+            if let LearnedRecord::Live {
+                prev,
+                reading,
+                word,
+            } = record
+            {
+                self.apply_live(prev.as_deref(), reading, word.clone());
+            }
+        }
+    }
+
+    /// Only the learned entries and tombstones at times strictly after `through`, as a fresh set.
     fn learned_after(&self, through: u64) -> UserWords {
         let mut kept = UserWords::default();
-        for (reading, word) in self.learned_entries() {
+        for ((prev, reading, text), &ts) in &self.tombstones {
+            if ts > through {
+                kept.apply_tombstone(prev.as_deref(), reading, text, ts);
+            }
+        }
+        for (prev, reading, word) in self.learned_entries() {
             if word.last_used > through {
                 let word = UserWord {
                     custom: false,
                     ..word.clone()
                 };
-                kept.merge_learned(reading, word);
+                kept.apply_live(prev, reading, word);
             }
         }
         kept
     }
+
+    fn lookup_entry(&self, prev: Option<&str>, reading: &[u16], text: &str) -> Option<&UserWord> {
+        let list = match prev {
+            None => self.lookup(reading),
+            Some(prev) => self.lookup_in_context(prev, reading),
+        };
+        list.iter().find(|w| w.text == text && w.last_used > 0)
+    }
+}
+
+fn bump_word(words: &mut Vec<UserWord>, text: &str, clock: u64) -> (UserWord, bool) {
+    let mut word = match words.iter().position(|w| w.text == text) {
+        Some(i) => words.remove(i),
+        None => UserWord {
+            text: text.to_owned(),
+            count: 0,
+            last_used: 0,
+            custom: false,
+        },
+    };
+    let added = word.last_used == 0;
+    word.count = word.count.saturating_add(1);
+    word.last_used = clock;
+    let saved = word.clone();
+    words.insert(0, word);
+    (saved, added)
+}
+
+fn merge_word_into_list(words: &mut Vec<UserWord>, word: UserWord) -> bool {
+    let added = match words.iter_mut().find(|w| w.text == word.text) {
+        Some(existing) => {
+            let was_unchosen = existing.last_used == 0;
+            existing.count = existing.count.max(word.count);
+            existing.last_used = existing.last_used.max(word.last_used);
+            was_unchosen
+        }
+        None => {
+            words.push(word);
+            true
+        }
+    };
+    words.sort_by_key(|w| std::cmp::Reverse(w.last_used));
+    added
 }
 
 /// Words the user chose and wrote down, consulted before the built-in dictionary. Engines of
@@ -360,8 +739,55 @@ struct Store {
 
 /// Custom words read from a file, and the 1-based lines skipped.
 type CustomWords = (Vec<(Vec<u16>, String)>, Loaded);
-/// Learned words read from a file, and the 1-based lines skipped.
-type LearnedWords = (Vec<(Vec<u16>, UserWord)>, Loaded);
+
+#[derive(Debug, Clone)]
+enum LearnedRecord {
+    Live {
+        prev: Option<String>,
+        reading: Vec<u16>,
+        word: UserWord,
+    },
+    Tombstone {
+        prev: Option<String>,
+        reading: Vec<u16>,
+        text: String,
+        deleted_at: u64,
+    },
+}
+
+impl LearnedRecord {
+    fn time(&self) -> u64 {
+        match self {
+            LearnedRecord::Live { word, .. } => word.last_used,
+            LearnedRecord::Tombstone { deleted_at, .. } => *deleted_at,
+        }
+    }
+
+    fn to_line(&self) -> String {
+        match self {
+            LearnedRecord::Live {
+                prev,
+                reading,
+                word,
+            } => record_line(
+                prev.as_deref(),
+                reading,
+                &word.text,
+                word.count,
+                word.last_used,
+            ),
+            LearnedRecord::Tombstone {
+                prev,
+                reading,
+                text,
+                deleted_at,
+            } => record_line(prev.as_deref(), reading, text, 0, *deleted_at),
+        }
+    }
+}
+
+/// Learned records (entries and tombstones) read from a file, and the 1-based lines skipped.
+type LearnedRecords = (Vec<LearnedRecord>, Loaded);
 
 impl UserDictionary {
     /// A dictionary in memory only, for tests and for frontends with no te.ime folder.
@@ -436,25 +862,54 @@ impl UserDictionary {
             }
             log_loaded("custom", &loaded);
         }
+        let mut file_records = Vec::new();
         for (_, text) in &contents.learned {
-            if let Ok((learned, loaded)) = parse_learned_text(text) {
-                for (reading, word) in learned {
-                    next.merge_learned(&reading, word);
-                }
+            if let Ok((records, loaded)) = parse_learned_text(text) {
+                file_records.push(records);
                 log_loaded("learned", &loaded);
             }
         }
         {
             let current = self.words();
+            for records in &file_records {
+                for record in records {
+                    if let LearnedRecord::Tombstone {
+                        prev,
+                        reading,
+                        text,
+                        deleted_at,
+                    } = record
+                    {
+                        next.apply_tombstone(prev.as_deref(), reading, text, *deleted_at);
+                    }
+                }
+            }
+            if !forgotten {
+                for ((prev, reading, text), &deleted_at) in &current.tombstones {
+                    next.apply_tombstone(prev.as_deref(), reading, text, deleted_at);
+                }
+            }
+            for records in &file_records {
+                for record in records {
+                    if let LearnedRecord::Live {
+                        prev,
+                        reading,
+                        word,
+                    } = record
+                    {
+                        next.apply_live(prev.as_deref(), reading, word.clone());
+                    }
+                }
+            }
             if !forgotten {
                 // Words this process learned but could not save, or saved after the files
                 // were read.
-                for (reading, word) in current.learned_entries() {
+                for (prev, reading, word) in current.learned_entries() {
                     let word = UserWord {
                         custom: false,
                         ..word.clone()
                     };
-                    next.merge_learned(reading, word);
+                    next.apply_live(prev, reading, word);
                 }
             }
             // Words learned from now on come after every word forgotten.
@@ -495,13 +950,86 @@ impl UserDictionary {
     /// the dictionary was opened from a folder. Empty or overlong readings and text are
     /// ignored.
     pub fn learn(&self, reading: &[u16], text: &str) {
-        if reading.is_empty() || reading.len() > MAX_SYLLABLES || !valid_text(text) {
+        self.learn_in_context(None, reading, text);
+    }
+
+    /// Records that the user chose `text` for `reading`, and when `prev` is given, also records
+    /// a context override `(prev, reading) -> text` at the same logical clock tick.
+    pub fn learn_in_context(&self, prev: Option<&str>, reading: &[u16], text: &str) {
+        if reading.is_empty()
+            || reading.len() > MAX_SYLLABLES
+            || !valid_text(text)
+            || prev.is_some_and(|p| !valid_text(p))
+        {
             return;
         }
-        let word = self.words_mut().learn(reading, text);
+        let (unigram, contextual) = self.words_mut().learn_in_context(prev, reading, text);
         if let Some(store) = self.store().as_mut() {
-            store.files.record(learned_line(reading, &word));
+            store.files.record(record_line(
+                None,
+                reading,
+                &unigram.text,
+                unigram.count,
+                unigram.last_used,
+            ));
+            if let (Some(prev), Some(word)) = (prev, contextual) {
+                store.files.record(record_line(
+                    Some(prev),
+                    reading,
+                    &word.text,
+                    word.count,
+                    word.last_used,
+                ));
+            }
         }
+    }
+
+    /// Adds `text` for `reading` as a custom phrase (`user-phrases.txt`), activating it at once
+    /// in memory and appending it to the folder if opened with `save`.
+    pub fn add_custom(&self, reading: &[u16], text: &str) -> bool {
+        if reading.is_empty() || reading.len() > MAX_SYLLABLES || !valid_text(text) {
+            return false;
+        }
+        let added = {
+            let mut words = self.words_mut();
+            let added = words.add_custom(reading, text);
+            if added {
+                words.revision += 1;
+            }
+            added
+        };
+        if added
+            && let Some(store) = self.store().as_mut()
+            && let Err(error) = store
+                .files
+                .append_custom(&format!("{text}\t{}\n", reading_text(reading)))
+        {
+            log::warn!(
+                target: log_target::DICT,
+                "custom phrase not saved: {}",
+                error.kind()
+            );
+        }
+        added
+    }
+
+    /// Deletes a learned word (and its context override when `prev` matches), recording a
+    /// `count = 0` tombstone so other processes and synced devices forget it too. Custom words
+    /// are left untouched; returns whether anything learned was forgotten.
+    pub fn forget_word(&self, prev: Option<&str>, reading: &[u16], text: &str) -> bool {
+        if reading.is_empty() || reading.len() > MAX_SYLLABLES || !valid_text(text) {
+            return false;
+        }
+        let lines = self.words_mut().forget_word(prev, reading, text);
+        if lines.is_empty() {
+            return false;
+        }
+        if let Some(store) = self.store().as_mut() {
+            for line in lines {
+                store.files.record(line);
+            }
+        }
+        true
     }
 
     /// Whether a user word or a pack word has the syllable `code`.
@@ -549,11 +1077,9 @@ impl UserDictionary {
     /// Adds the learned words of a file written by [`UserDictionary::learned_text`]. Words
     /// already known keep the larger count and the later use.
     pub fn load_learned(&self, text: &str) -> Result<Loaded, LoadError> {
-        let (learned, loaded) = parse_learned_text(text)?;
+        let (records, loaded) = parse_learned_text(text)?;
         let mut words = self.words_mut();
-        for (reading, word) in learned {
-            words.merge_learned(&reading, word);
-        }
+        words.apply_records(&records);
         words.trim();
         words.revision += 1;
         drop(words);
@@ -616,22 +1142,24 @@ pub fn forget_learned(dir: &Path, through: Option<u64>) -> io::Result<Forgotten>
     let base = files.base();
     let mut words = UserWords::default();
     let mut merged = Vec::new();
+    let mut parsed = Vec::new();
     for (path, text) in files.read_learned() {
         match parse_learned_text(&text) {
-            Ok((learned, _)) => {
-                for (reading, word) in learned {
-                    words.merge_learned(&reading, word);
-                }
+            Ok((records, _)) => {
+                parsed.push(records);
                 merged.push(path);
             }
             Err(_) if path == base => return Err(io::ErrorKind::InvalidData.into()),
             Err(_) => {}
         }
     }
+    for records in &parsed {
+        words.apply_records(records);
+    }
     let previous = files.reset().map_or(0, |r| r.through);
     let through = through.unwrap_or(words.clock).max(previous);
     let kept = words.learned_after(through);
-    if kept.learned > 0 {
+    if kept.learned_count() > 0 || !kept.tombstones.is_empty() {
         files.replace_base(&kept.learned_text())?;
         merged.retain(|path| *path != base);
     }
@@ -640,15 +1168,16 @@ pub fn forget_learned(dir: &Path, through: Option<u64>) -> io::Result<Forgotten>
         id: new_reset_id(),
         through,
     })?;
+    let removed = words.learned_count().saturating_sub(kept.learned_count());
     log::info!(
         target: log_target::DICT,
         "learned words forgotten count={} kept={}",
-        words.learned - kept.learned,
-        kept.learned
+        removed,
+        kept.learned_count()
     );
     Ok(Forgotten {
         through,
-        words: words.learned - kept.learned,
+        words: removed,
     })
 }
 
@@ -666,17 +1195,17 @@ pub struct LearnedState {
 pub fn read_learned_state(dir: &Path) -> LearnedState {
     let files = Files::new(dir, false);
     let mut words = UserWords::default();
+    let mut all_records = Vec::new();
     for (_, text) in files.read_learned() {
-        if let Ok((learned, _)) = parse_learned_text(&text) {
-            for (reading, word) in learned {
-                words.merge_learned(&reading, word);
-            }
+        if let Ok((records, _)) = parse_learned_text(&text) {
+            all_records.extend(records);
         }
     }
+    words.apply_records(&all_records);
     words.trim();
     LearnedState {
         text: words.learned_text(),
-        words: words.learned,
+        words: words.learned_count(),
         forgotten_through: files.reset().map_or(0, |r| r.through),
     }
 }
@@ -689,22 +1218,31 @@ pub fn import_learned(dir: &Path, text: &str) -> io::Result<usize> {
         parse_learned_text(text).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
     let state = read_learned_state(dir);
     let mut local = UserWords::default();
-    if let Ok((learned, _)) = parse_learned_text(&state.text) {
-        for (reading, word) in learned {
-            local.merge_learned(&reading, word);
-        }
+    if let Ok((records, _)) = parse_learned_text(&state.text) {
+        local.apply_records(&records);
     }
     let lines: Vec<String> = remote
         .iter()
-        .filter(|(_, word)| word.last_used > state.forgotten_through)
-        .filter(|(reading, word)| {
-            local
-                .lookup(reading)
-                .iter()
-                .find(|w| w.text == word.text && w.last_used > 0)
-                .is_none_or(|w| word.count > w.count || word.last_used > w.last_used)
+        .filter(|record| record.time() > state.forgotten_through)
+        .filter(|record| match record {
+            LearnedRecord::Live {
+                prev,
+                reading,
+                word,
+            } => {
+                word.last_used > local.tombstone_at(prev.as_deref(), reading, &word.text)
+                    && local
+                        .lookup_entry(prev.as_deref(), reading, &word.text)
+                        .is_none_or(|w| word.count > w.count || word.last_used > w.last_used)
+            }
+            LearnedRecord::Tombstone {
+                prev,
+                reading,
+                text,
+                deleted_at,
+            } => *deleted_at > local.tombstone_at(prev.as_deref(), reading, text),
         })
-        .map(|(reading, word)| learned_line(reading, word))
+        .map(LearnedRecord::to_line)
         .collect();
     if lines.is_empty() {
         return Ok(0);
@@ -724,12 +1262,11 @@ fn compact(files: &mut Files) {
     let base = files.base();
     let mut words = UserWords::default();
     let mut merged: Vec<PathBuf> = Vec::new();
+    let mut all_records = Vec::new();
     for (path, text) in files.read_learned() {
         match parse_learned_text(&text) {
-            Ok((learned, _)) => {
-                for (reading, word) in learned {
-                    words.merge_learned(&reading, word);
-                }
+            Ok((records, _)) => {
+                all_records.extend(records);
                 if path != base {
                     merged.push(path);
                 }
@@ -738,6 +1275,7 @@ fn compact(files: &mut Files) {
             Err(_) => {}
         }
     }
+    words.apply_records(&all_records);
     words.trim();
     match files.replace_base(&words.learned_text()) {
         Ok(()) => {
@@ -746,7 +1284,7 @@ fn compact(files: &mut Files) {
                 target: log_target::DICT,
                 "learned words merged journals={} count={}",
                 merged.len(),
-                words.learned
+                words.learned_count()
             );
         }
         Err(error) => {
@@ -785,7 +1323,7 @@ fn parse_phrases(text: &str, max_bytes: usize) -> Result<CustomWords, LoadError>
     }
     Ok((custom, loaded))
 }
-fn parse_learned_text(text: &str) -> Result<LearnedWords, LoadError> {
+fn parse_learned_text(text: &str) -> Result<LearnedRecords, LoadError> {
     if text.len() > MAX_LEARNED_FILE_BYTES {
         log::warn!(target: log_target::DICT, "learned words file too large bytes={}", text.len());
         return Err(LoadError::TooLarge);
@@ -810,14 +1348,18 @@ fn parse_learned_text(text: &str) -> Result<LearnedWords, LoadError> {
     Ok((learned, loaded))
 }
 
-fn learned_line(reading: &[u16], word: &UserWord) -> String {
-    format!(
-        "{}\t{}\t{}\t{}\n",
-        word.text,
-        reading_text(reading),
-        word.count,
-        word.last_used
-    )
+fn tombstone_line(prev: Option<&str>, reading: &[u16], text: &str, deleted_at: u64) -> String {
+    record_line(prev, reading, text, 0, deleted_at)
+}
+
+fn record_line(prev: Option<&str>, reading: &[u16], text: &str, count: u32, time: u64) -> String {
+    match prev {
+        Some(prev) => format!(
+            "{text}\t{}\t{count}\t{time}\t{prev}\n",
+            reading_text(reading)
+        ),
+        None => format!("{text}\t{}\t{count}\t{time}\n", reading_text(reading)),
+    }
 }
 
 fn valid_text(text: &str) -> bool {
@@ -844,27 +1386,41 @@ fn parse_reading(reading: &str) -> Option<Vec<u16>> {
     codes.filter(|c| !c.is_empty() && c.len() <= MAX_SYLLABLES)
 }
 
-/// `text<Tab>reading<Tab>count<Tab>last_used`, with a count and a last use above zero.
-fn parse_learned(line: &str) -> Option<(Vec<u16>, UserWord)> {
+/// `text<Tab>reading<Tab>count<Tab>time[<Tab>prev]`, with `time > 0` (`count == 0` is a tombstone).
+fn parse_learned(line: &str) -> Option<LearnedRecord> {
     let fields: Vec<&str> = line.split('\t').collect();
-    let [text, reading, count, last_used] = fields.as_slice() else {
-        return None;
+    let (text, reading, count, time, prev) = match fields.as_slice() {
+        [text, reading, count, time] => (*text, *reading, *count, *time, None),
+        [text, reading, count, time, prev] if valid_text(prev) => {
+            (*text, *reading, *count, *time, Some((*prev).to_owned()))
+        }
+        _ => return None,
     };
     if !valid_text(text) {
         return None;
     }
     let codes = parse_reading(reading)?;
-    let count = count.parse::<u32>().ok().filter(|&c| c > 0)?;
-    let last_used = last_used.parse::<u64>().ok().filter(|&t| t > 0)?;
-    Some((
-        codes,
-        UserWord {
+    let count = count.parse::<u32>().ok()?;
+    let time = time.parse::<u64>().ok().filter(|&t| t > 0)?;
+    if count == 0 {
+        Some(LearnedRecord::Tombstone {
+            prev,
+            reading: codes,
             text: (*text).to_owned(),
-            count,
-            last_used,
-            custom: false,
-        },
-    ))
+            deleted_at: time,
+        })
+    } else {
+        Some(LearnedRecord::Live {
+            prev,
+            reading: codes,
+            word: UserWord {
+                text: (*text).to_owned(),
+                count,
+                last_used: time,
+                custom: false,
+            },
+        })
+    }
 }
 
 fn reading_text(reading: &[u16]) -> String {
@@ -1042,14 +1598,14 @@ mod tests {
         );
         let loaded = user
             .load_learned(
-                "\u{feff}# te.ime user dictionary 1\r\n她\tㄊㄚ\t1\t5\r\n它\tㄊㄚ\t0\t6\n他\tㄊㄚ\t1\t0\n他\tㄊㄚ\t1\n她\tㄊㄚ\t3\t2\n",
+                "\u{feff}# te.ime user dictionary 1\r\n她\tㄊㄚ\t1\t5\r\n它\tㄊㄚ\tx\t6\n他\tㄊㄚ\t1\t0\n他\tㄊㄚ\t1\n她\tㄊㄚ\t3\t2\n他\tㄊㄚ\t2\t4\t你\n她\tㄊㄚ\t1\t2\t你\ta\n",
             )
             .unwrap();
         assert_eq!(
             loaded,
             Loaded {
-                words: 2,
-                skipped: vec![3, 4, 5]
+                words: 3,
+                skipped: vec![3, 4, 5, 8]
             }
         );
         let words = user.words();
@@ -1058,7 +1614,12 @@ mod tests {
             (word.text.as_str(), word.count, word.last_used),
             ("她", 3, 5)
         );
-        assert_eq!(words.learned_count(), 1);
+        let ctx_word = &words.lookup_in_context("你", &codes("ㄊㄚ"))[0];
+        assert_eq!(
+            (ctx_word.text.as_str(), ctx_word.count, ctx_word.last_used),
+            ("他", 2, 4)
+        );
+        assert_eq!(words.learned_count(), 2);
     }
 
     #[test]
@@ -1406,5 +1967,102 @@ mod tests {
         assert!(import_learned(&here, "not a learned file").is_err());
         std::fs::remove_dir_all(&here).unwrap();
         std::fs::remove_dir_all(&there).unwrap();
+    }
+
+    #[test]
+    fn context_override_and_decay_behavior() {
+        let mut words = UserWords::default();
+        let ta = codes("ㄊㄚ");
+        let ni = codes("ㄋㄧˇ");
+        words.learn_in_context(Some("<s>"), &ta, "她");
+        // Clock = 1, count = 1, age = 0 => active factor = 1.0
+        assert_eq!(words.learned_count(), 2);
+        assert!(words.has_context_overrides());
+        assert_eq!(words.active_context_word("<s>", &ta).unwrap().0.text, "她");
+        assert_eq!(words.active_word(&ta).unwrap().0.text, "她");
+
+        // Advance clock by 200 (age = 200 > 173 threshold for count = 1)
+        for i in 0..200 {
+            words.learn_in_context(None, &ni, &format!("w{i}"));
+        }
+        assert!(words.active_context_word("<s>", &ta).is_none());
+        assert!(words.active_word(&ta).is_none());
+        // Still kept in candidate lookup
+        assert_eq!(words.lookup_in_context("<s>", &ta)[0].text, "她");
+
+        // Choosing twice boosts horizon to 400; persists across 200 uses
+        words.learn_in_context(Some("你"), &ta, "她");
+        words.learn_in_context(Some("你"), &ta, "她");
+        for i in 200..400 {
+            words.learn_in_context(None, &ni, &format!("w{i}"));
+        }
+        assert!(words.active_context_word("你", &ta).is_some());
+
+        // Custom words never decay even after 1000 uses
+        words.add_custom(&ta, "牠");
+        for i in 400..1400 {
+            words.learn_in_context(None, &ni, &format!("w{i}"));
+        }
+        let custom = words.lookup(&ta).iter().find(|w| w.text == "牠").unwrap();
+        assert_eq!(words.decay_factor(custom), Some(1.0));
+
+        // Forgetting a custom word changes nothing
+        assert!(words.forget_word(None, &ta, "牠").is_empty());
+        // Forgetting a learned word removes both context and unigram
+        assert!(!words.forget_word(Some("<s>"), &ta, "她").is_empty());
+        assert!(words.lookup_in_context("<s>", &ta).is_empty());
+        assert!(words.lookup(&ta).iter().all(|w| w.text != "她"));
+    }
+
+    #[test]
+    fn learned_text_is_order_independent_with_context_and_tombstones() {
+        let lines = [
+            "她\tㄊㄚ\t1\t1\n",
+            "她\tㄊㄚ\t1\t1\t<s>\n",
+            "它\tㄊㄚ\t2\t2\t你\n",
+            "它\tㄊㄚ\t0\t5\t你\n",
+            "她\tㄊㄚ\t0\t3\n",
+            "她\tㄊㄚ\t2\t6\n",
+        ];
+        let text_of = |lines: &[&str]| {
+            let user = UserDictionary::new();
+            user.load_learned(&format!("{LEARNED_HEADER}\n{}", lines.concat()))
+                .unwrap();
+            user.learned_text()
+        };
+        let expected = text_of(&lines);
+        for round in 0..12 {
+            let mut order = lines.to_vec();
+            order.rotate_left(round % lines.len());
+            if round % 2 == 1 {
+                order.reverse();
+            }
+            assert_eq!(text_of(&order), expected, "round {round}");
+        }
+        let check = UserDictionary::new();
+        check.load_learned(&expected).unwrap();
+        let words = check.words();
+        // 它 (last_used 2 <= deleted_at 5) was removed; 她 was re-learned at 6 > deleted_at 3
+        assert!(words.lookup_in_context("你", &codes("ㄊㄚ")).is_empty());
+        assert_eq!(words.lookup(&codes("ㄊㄚ"))[0].last_used, 6);
+        assert_eq!(words.lookup_in_context("<s>", &codes("ㄊㄚ"))[0].text, "她");
+    }
+
+    #[test]
+    fn forgetting_single_word_reaches_other_processes() {
+        let dir = temp_dir("forget-word");
+        let a = UserDictionary::open(&dir, true);
+        let b = UserDictionary::open(&dir, true);
+        let ta = codes("ㄊㄚ");
+        a.learn_in_context(Some("<s>"), &ta, "她");
+        assert!(b.refresh());
+        assert_eq!(b.words().lookup_in_context("<s>", &ta)[0].text, "她");
+        assert!(a.forget_word(Some("<s>"), &ta, "她"));
+        assert!(b.refresh());
+        assert!(b.words().lookup_in_context("<s>", &ta).is_empty());
+        assert!(b.words().lookup(&ta).is_empty());
+        let again = UserDictionary::open(&dir, true);
+        assert!(again.words().lookup_in_context("<s>", &ta).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

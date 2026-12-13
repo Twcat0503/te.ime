@@ -657,14 +657,14 @@ impl TextService_Impl {
     fn render(&self, context: &ITfContext) -> Result<()> {
         let (update, reading, candidates, client_id, font_scale) = {
             let state = self.state.borrow();
-            let preedit = state.engine.preedit();
+            let (preedit, caret) = state.engine.preedit_with_cursor();
             let update = Update {
                 commit: state
                     .engine
                     .commit_text()
                     .filter(|text| !text.is_empty())
                     .map(str::to_owned),
-                caret: utf16_caret(&preedit, state.engine.cursor()),
+                caret: utf16_caret(&preedit, caret),
                 preedit,
                 atom: state.attribute,
             };

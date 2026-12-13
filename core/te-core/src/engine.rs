@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use crate::convert::{Fixed, convert_with_user};
-use crate::dict::Dictionary;
+use crate::dict::{Before, Dictionary, START_TEXT};
 use crate::key::{Key, KeyEvent, Modifiers, ShiftSide};
 use crate::log_target;
-use crate::user_dict::UserDictionary;
+use crate::user_dict::{UserDictionary, UserWords};
 use crate::wordlist::WordList;
 use crate::zhuyin::{self, Syllable, Symbol, Tone};
 
@@ -106,8 +106,14 @@ struct Choice {
 }
 
 #[derive(Debug, Clone)]
+struct Candidate {
+    choice: Choice,
+    prev: Option<String>,
+}
+
+#[derive(Debug, Clone)]
 struct CandidateList {
-    items: Vec<Choice>,
+    items: Vec<Candidate>,
     highlighted: usize,
 }
 
@@ -133,6 +139,7 @@ struct Piece {
     start: usize,
     len: usize,
     text: String,
+    known: bool,
 }
 
 /// Input state machine shared by all frontends: the mode and the composition buffer are
@@ -166,6 +173,8 @@ pub struct Engine {
     units: Vec<Unit>,
     /// Between units, `0..=units.len()`; unfinished keys sit here.
     cursor: usize,
+    /// Anchor unit when marking a phrase in-place with Shift+Left/Right.
+    mark: Option<usize>,
     /// Sorted by `start`, never overlapping, each inside one run of syllables.
     choices: Vec<Choice>,
     candidates: Option<CandidateList>,
@@ -287,6 +296,51 @@ impl Engine {
         self.render().1
     }
 
+    /// Both [`Engine::preedit`] and [`Engine::cursor`] in one conversion pass.
+    pub fn preedit_with_cursor(&self) -> (String, usize) {
+        self.render()
+    }
+
+    /// Selected range in [`Engine::preedit`], in characters, while marking a phrase in-place
+    /// with Shift+Left/Right (docs/adr/0033-context-override-and-decay-learning.md).
+    pub fn selection(&self) -> Option<(usize, usize)> {
+        if !self.keys.is_empty() {
+            return None;
+        }
+        let mark = self.mark?;
+        let (start_unit, end_unit) = if mark < self.cursor {
+            (mark, self.cursor)
+        } else if self.cursor < mark {
+            (self.cursor, mark)
+        } else {
+            return None;
+        };
+        let pieces = self.pieces();
+        let preedit_offset = |target_unit: usize| -> usize {
+            let mut chars = 0;
+            for piece in &pieces {
+                let piece_end = piece.start + piece.len;
+                let piece_chars = piece.text.chars().count();
+                if target_unit <= piece.start {
+                    return chars;
+                }
+                if target_unit < piece_end {
+                    let split = if piece_chars == piece.len {
+                        target_unit - piece.start
+                    } else {
+                        piece_chars
+                    };
+                    return chars + split;
+                }
+                chars += piece_chars;
+            }
+            chars
+        };
+        let start = preedit_offset(start_unit);
+        let end = preedit_offset(end_unit);
+        (start < end).then_some((start, end))
+    }
+
     /// The open candidate page, or `None` when no candidate list is open.
     pub fn candidates(&self) -> Option<CandidatePage<'_>> {
         let list = self.candidates.as_ref()?;
@@ -295,7 +349,7 @@ impl Engine {
         Some(CandidatePage {
             texts: list.items[start..end]
                 .iter()
-                .map(|c| c.text.as_str())
+                .map(|c| c.choice.text.as_str())
                 .collect(),
             highlighted: list.highlighted - start,
             page: start / CANDIDATES_PER_PAGE,
@@ -355,6 +409,7 @@ impl Engine {
                         start: i,
                         len: 1,
                         text: c.to_string(),
+                        known: false,
                     });
                     i += 1;
                 }
@@ -396,6 +451,7 @@ impl Engine {
                         start: start + phrase.start,
                         len: phrase.len,
                         text: phrase.text,
+                        known: phrase.known,
                     });
                 }
             }
@@ -405,6 +461,7 @@ impl Engine {
                         start: start + offset,
                         len: 1,
                         text: syllable.to_string(),
+                        known: false,
                     });
                 }
             }
@@ -575,7 +632,12 @@ impl Engine {
             return handled;
         }
         // English is settled, so unlike an unfinished reading it does not hold the cursor back.
-        if self.english && matches!(event.key, Key::Left | Key::Right | Key::Down) {
+        if self.english
+            && matches!(
+                event.key,
+                Key::Left | Key::Right | Key::Down | Key::Delete | Key::Home | Key::End
+            )
+        {
             self.close_reading();
         }
         let composing = self.is_composing();
@@ -593,12 +655,13 @@ impl Engine {
                 c.to_ascii_lowercase()
             }
         };
-        match event.key {
+        let handled = match event.key {
             Key::Char(c) if literal => self.input_english(c, event.modifiers),
             Key::Char(c) if event.modifiers.contains(Modifiers::SHIFT) => {
                 self.input_shifted(c, event.modifiers)
             }
             Key::Char(c) if self.english => {
+                self.mark = None;
                 if let Some(Symbol::Tone(tone)) = layout(c)
                     && self.split_english(tone)
                 {
@@ -607,48 +670,97 @@ impl Engine {
                 self.keys.push(shown(c));
                 true
             }
-            Key::Char(c) => match (layout(c), zhuyin::standard_punctuation(c)) {
-                (Some(symbol), _) => self.input_symbol(shown(c), symbol),
-                // After unfinished keys it belongs to a word (`i'm`), not to Chinese text.
-                (None, Some(_)) if !self.keys.is_empty() => {
-                    self.keys.push(c);
-                    self.become_english();
-                    true
+            Key::Char(c) => {
+                self.mark = None;
+                match (layout(c), zhuyin::standard_punctuation(c)) {
+                    (Some(symbol), _) => self.input_symbol(shown(c), symbol),
+                    // After unfinished keys it belongs to a word (`i'm`), not to Chinese text.
+                    (None, Some(_)) if !self.keys.is_empty() => {
+                        self.keys.push(c);
+                        self.become_english();
+                        true
+                    }
+                    (None, Some(punctuation)) if self.behavior.chinese_punctuation => {
+                        self.input_punctuation(punctuation)
+                    }
+                    (None, _) => self.commit_and_pass_through(),
                 }
-                (None, Some(punctuation)) if self.behavior.chinese_punctuation => {
-                    self.input_punctuation(punctuation)
-                }
-                (None, _) => self.commit_and_pass_through(),
-            },
+            }
             Key::Space if literal => self.input_latin(' '),
             Key::Space if composing => self.input_space(),
             Key::Enter if composing => {
-                self.flush();
+                if self.mark.is_some() {
+                    self.add_marked_phrase();
+                    self.mark = None;
+                } else {
+                    self.flush();
+                }
                 true
             }
             Key::Backspace if composing => {
+                self.mark = None;
                 self.backspace();
                 true
             }
+            Key::Delete if editable => {
+                self.mark = None;
+                self.delete_at_cursor();
+                true
+            }
             Key::Escape if composing => {
-                self.clear_composition();
+                if self.mark.take().is_none() {
+                    self.clear_composition();
+                }
+                true
+            }
+            Key::Home if editable => {
+                self.mark = None;
+                self.cursor = 0;
+                true
+            }
+            Key::End if editable => {
+                self.mark = None;
+                self.cursor = self.units.len();
                 true
             }
             Key::Left if editable => {
-                self.cursor = self.cursor.saturating_sub(1);
+                if event.modifiers.contains(Modifiers::SHIFT) {
+                    let anchor = *self.mark.get_or_insert(self.cursor);
+                    self.cursor = self.cursor.saturating_sub(1);
+                    if self.cursor == anchor {
+                        self.mark = None;
+                    }
+                } else {
+                    self.mark = None;
+                    self.cursor = self.cursor.saturating_sub(1);
+                }
                 true
             }
             Key::Right if editable => {
-                self.cursor = (self.cursor + 1).min(self.units.len());
+                if event.modifiers.contains(Modifiers::SHIFT) {
+                    let anchor = *self.mark.get_or_insert(self.cursor);
+                    self.cursor = (self.cursor + 1).min(self.units.len());
+                    if self.cursor == anchor {
+                        self.mark = None;
+                    }
+                } else {
+                    self.mark = None;
+                    self.cursor = (self.cursor + 1).min(self.units.len());
+                }
                 true
             }
             Key::Down if editable => {
+                self.mark = None;
                 self.open_candidates();
                 true
             }
-            Key::Modifier => false,
+            Key::Modifier => return false,
             _ => composing,
+        };
+        if handled && !matches!(event.key, Key::Left | Key::Right | Key::Enter | Key::Escape) {
+            self.mark = None;
         }
+        handled
     }
 
     /// Keys while the candidate list is open; `None` when there is no list or the key closed
@@ -662,7 +774,25 @@ impl Engine {
         match event.key {
             Key::Down | Key::Right => list.highlighted = (list.highlighted + 1).min(last),
             Key::Up | Key::Left => list.highlighted = list.highlighted.saturating_sub(1),
-            Key::Space => {
+            Key::Home => list.highlighted = 0,
+            Key::End => list.highlighted = last,
+            Key::PageUp => {
+                let start = list.page_start();
+                list.highlighted = if start >= CANDIDATES_PER_PAGE {
+                    start - CANDIDATES_PER_PAGE
+                } else {
+                    last / CANDIDATES_PER_PAGE * CANDIDATES_PER_PAGE
+                };
+            }
+            Key::Space if event.modifiers.contains(Modifiers::SHIFT) => {
+                let start = list.page_start();
+                list.highlighted = if start >= CANDIDATES_PER_PAGE {
+                    start - CANDIDATES_PER_PAGE
+                } else {
+                    last / CANDIDATES_PER_PAGE * CANDIDATES_PER_PAGE
+                };
+            }
+            Key::Space | Key::PageDown => {
                 let next = list.page_start() + CANDIDATES_PER_PAGE;
                 list.highlighted = if next > last { 0 } else { next };
             }
@@ -671,6 +801,10 @@ impl Engine {
                 self.choose(chosen);
             }
             Key::Escape | Key::Backspace => self.candidates = None,
+            Key::Delete if event.modifiers.contains(Modifiers::SHIFT) => {
+                self.forget_highlighted_candidate();
+            }
+            Key::Delete => self.candidates = None,
             Key::Char(c @ '1'..='9') if !typed => {
                 self.choose_on_page(c as usize - '1' as usize);
             }
@@ -712,9 +846,10 @@ impl Engine {
         } else {
             self.cursor - run_start
         };
-        let mut items: Vec<Choice> = Vec::new();
+        // Compute current pieces before locking UserDictionary to avoid re-entrant RwLock borrow.
+        let pieces = self.pieces();
+        let mut items: Vec<Candidate> = Vec::new();
         {
-            // The guard ends before `pieces` converts, which takes the lock again.
             let user = self.user_dictionary.as_deref().map(UserDictionary::words);
             let longest = dictionary
                 .max_syllables()
@@ -726,24 +861,45 @@ impl Engine {
                     self.cursor - len
                 };
                 let reading = &codes[start - run_start..start - run_start + len];
+                let prev_word = self.left_context_word(
+                    start,
+                    run_start,
+                    &codes,
+                    &pieces,
+                    dictionary,
+                    user.as_deref(),
+                );
                 let first = items.len();
+                let context_texts = prev_word
+                    .as_deref()
+                    .into_iter()
+                    .flat_map(|prev| {
+                        user.iter()
+                            .flat_map(move |u| u.lookup_in_context(prev, reading))
+                    })
+                    .map(|w| w.text.as_str());
                 let user_texts = user
                     .iter()
                     .flat_map(|u| u.lookup(reading))
                     .map(|w| w.text.as_str());
+                let dict_texts = ranked_dictionary_texts(dictionary, reading, prev_word.as_deref());
                 let pack_texts = user
                     .iter()
                     .flat_map(|u| u.pack_lookup(reading))
                     .map(String::as_str);
-                let texts = user_texts
-                    .chain(dictionary.lookup(reading).map(|entry| entry.text))
+                let texts = context_texts
+                    .chain(user_texts)
+                    .chain(dict_texts)
                     .chain(pack_texts);
                 for text in texts {
-                    if items[first..].iter().all(|item| item.text != text) {
-                        items.push(Choice {
-                            start,
-                            len,
-                            text: text.to_owned(),
+                    if items[first..].iter().all(|item| item.choice.text != text) {
+                        items.push(Candidate {
+                            choice: Choice {
+                                start,
+                                len,
+                                text: text.to_owned(),
+                            },
+                            prev: prev_word.clone(),
                         });
                     }
                 }
@@ -752,17 +908,122 @@ impl Engine {
         if items.is_empty() {
             return;
         }
-        let pieces = self.pieces();
         let highlighted = items
             .iter()
             .position(|item| {
-                pieces
-                    .iter()
-                    .any(|p| p.start == item.start && p.len == item.len && p.text == item.text)
+                pieces.iter().any(|p| {
+                    p.start == item.choice.start
+                        && p.len == item.choice.len
+                        && p.text == item.choice.text
+                })
             })
             .unwrap_or(0);
         log::debug!(target: log_target::ENGINE, "candidates count={}", items.len());
         self.candidates = Some(CandidateList { items, highlighted });
+    }
+
+    fn forget_highlighted_candidate(&mut self) {
+        let Some(list) = self.candidates.take() else {
+            return;
+        };
+        let Some(candidate) = list.items.get(list.highlighted) else {
+            return;
+        };
+        if self.probe {
+            self.candidates = Some(list);
+            return;
+        }
+        let choice = &candidate.choice;
+        let Some(codes) = self.syllable_codes(choice.start, choice.start + choice.len) else {
+            self.candidates = Some(list);
+            return;
+        };
+        let forgotten = self
+            .user_dictionary
+            .as_deref()
+            .is_some_and(|user| user.forget_word(candidate.prev.as_deref(), &codes, &choice.text));
+        if forgotten {
+            self.choices.retain(|c| {
+                !(c.start == choice.start && c.len == choice.len && c.text == choice.text)
+            });
+            self.open_candidates();
+        } else {
+            self.candidates = Some(list);
+        }
+    }
+
+    fn add_marked_phrase(&mut self) {
+        if self.probe {
+            return;
+        }
+        let Some(mark) = self.mark else {
+            return;
+        };
+        let (start, end) = if mark < self.cursor {
+            (mark, self.cursor)
+        } else {
+            (self.cursor, mark)
+        };
+        if start >= end || end > self.units.len() {
+            return;
+        }
+        let Some(codes) = self.syllable_codes(start, end) else {
+            return;
+        };
+        let pieces = self.pieces();
+        let Some(text) = phrase_text_for_span(&pieces, start, end) else {
+            return;
+        };
+        if let Some(user) = self.user_dictionary.as_deref() {
+            user.add_custom(&codes, &text);
+        }
+    }
+
+    fn syllable_codes(&self, start: usize, end: usize) -> Option<Vec<u16>> {
+        let len = end.checked_sub(start)?;
+        let codes: Option<Vec<u16>> = self
+            .units
+            .get(start..end)?
+            .iter()
+            .map(|unit| match unit {
+                Unit::Syllable(syllable) => syllable.code(),
+                Unit::Char(_) => None,
+            })
+            .collect();
+        codes.filter(|c| c.len() == len && !c.is_empty())
+    }
+
+    fn left_context_word(
+        &self,
+        start: usize,
+        run_start: usize,
+        codes: &[u16],
+        pieces: &[Piece],
+        dictionary: &Dictionary,
+        user: Option<&UserWords>,
+    ) -> Option<String> {
+        if start == run_start {
+            return Some(START_TEXT.to_owned());
+        }
+        if let Some(piece) = pieces.iter().find(|p| p.start + p.len == start) {
+            return piece.known.then(|| piece.text.clone());
+        }
+        let prefix_len = start - run_start;
+        let prefix_fixed: Vec<Fixed<'_>> = self
+            .choices
+            .iter()
+            .filter(|c| c.start >= run_start && c.start + c.len <= start)
+            .map(|c| Fixed {
+                start: c.start - run_start,
+                len: c.len,
+                text: &c.text,
+            })
+            .collect();
+        convert_with_user(dictionary, user, &codes[..prefix_len], &prefix_fixed)
+            .into_iter()
+            .last()
+            .filter(|p| p.known)
+            .map(|p| p.text)
     }
 
     /// Chooses candidate `index` of the open page; false if the page has no such candidate.
@@ -781,13 +1042,14 @@ impl Engine {
     /// Fixes candidate `index` of the open list in place of the choices it overlaps and closes
     /// the list.
     fn choose(&mut self, index: usize) {
-        let Some(choice) = self
+        let Some(candidate) = self
             .candidates
             .take()
             .and_then(|list| list.items.into_iter().nth(index))
         else {
             return;
         };
+        let choice = candidate.choice;
         let end = choice.start + choice.len;
         self.choices
             .retain(|c| c.start + c.len <= choice.start || end <= c.start);
@@ -1097,11 +1359,8 @@ impl Engine {
         self.cursor += 1;
     }
 
-    /// Deletes the unit before the cursor, and the choice it belonged to.
-    fn delete_before_cursor(&mut self) {
-        let Some(at) = self.cursor.checked_sub(1) else {
-            return;
-        };
+    /// Deletes the unit at `at`, releasing any fixed choice covering it and shifting later ones.
+    fn delete_unit(&mut self, at: usize) {
         self.choices
             .retain(|c| !(c.start <= at && at < c.start + c.len));
         for choice in &mut self.choices {
@@ -1110,7 +1369,23 @@ impl Engine {
             }
         }
         self.units.remove(at);
+    }
+
+    /// Deletes the unit before the cursor, and the choice it belonged to.
+    fn delete_before_cursor(&mut self) {
+        let Some(at) = self.cursor.checked_sub(1) else {
+            return;
+        };
+        self.delete_unit(at);
         self.cursor = at;
+    }
+
+    /// Deletes the unit at the cursor, and the choice it belonged to.
+    fn delete_at_cursor(&mut self) {
+        if self.cursor >= self.units.len() {
+            return;
+        }
+        self.delete_unit(self.cursor);
     }
 
     /// Unfinished keys interrupted by English, or English that is settled, stay as the keys
@@ -1145,20 +1420,22 @@ impl Engine {
         if self.probe || !self.behavior.learning || self.choices.is_empty() {
             return;
         }
+        let pieces = self.pieces();
         for choice in &self.choices {
-            let codes: Option<Vec<u16>> = self
-                .units
-                .get(choice.start..choice.start + choice.len)
-                .into_iter()
-                .flatten()
-                .map(|unit| match unit {
-                    Unit::Syllable(syllable) => syllable.code(),
-                    Unit::Char(_) => None,
-                })
-                .collect();
-            if let Some(codes) = codes.filter(|c| c.len() == choice.len) {
-                user.learn(&codes, &choice.text);
-            }
+            let Some(codes) = self.syllable_codes(choice.start, choice.start + choice.len) else {
+                continue;
+            };
+            let (run_start, _) = self.run_bounds(choice.start);
+            let prev = if choice.start == run_start {
+                Some(START_TEXT.to_owned())
+            } else {
+                pieces
+                    .iter()
+                    .find(|p| p.start + p.len == choice.start)
+                    .filter(|p| p.known)
+                    .map(|p| p.text.clone())
+            };
+            user.learn_in_context(prev.as_deref(), &codes, &choice.text);
         }
         log::debug!(target: log_target::ENGINE, "learned count={}", self.choices.len());
     }
@@ -1175,9 +1452,77 @@ impl Engine {
         self.shifted.clear();
         self.units.clear();
         self.cursor = 0;
+        self.mark = None;
         self.choices.clear();
         self.candidates = None;
     }
+}
+
+fn phrase_text_for_span(pieces: &[Piece], start: usize, end: usize) -> Option<String> {
+    let mut text = String::new();
+    let mut covered = start;
+    for piece in pieces {
+        let piece_end = piece.start + piece.len;
+        if piece_end <= covered {
+            continue;
+        }
+        if piece.start > covered {
+            return None;
+        }
+        let overlap_end = piece_end.min(end);
+        if covered == piece.start && overlap_end == piece_end {
+            text.push_str(&piece.text);
+        } else {
+            let chars: Vec<char> = piece.text.chars().collect();
+            if chars.len() != piece.len {
+                return None;
+            }
+            text.extend(&chars[covered - piece.start..overlap_end - piece.start]);
+        }
+        covered = overlap_end;
+        if covered == end {
+            return (!text.is_empty()).then_some(text);
+        }
+    }
+    None
+}
+
+/// Built-in dictionary entries for `reading`, ranked by bigram score after `prev_word` when the
+/// dictionary has pairs and `prev_word` is known (docs/adr/0032-editing-keys-and-candidate-navigation.md).
+fn ranked_dictionary_texts<'a>(
+    dictionary: &'a Dictionary,
+    reading: &[u16],
+    prev_word: Option<&str>,
+) -> Vec<&'a str> {
+    let context = if dictionary.has_pairs() {
+        prev_word.and_then(|word| {
+            if word == START_TEXT {
+                dictionary.context(Before::Start)
+            } else {
+                match dictionary.word_of(word) {
+                    Some(id) => dictionary.context(Before::Word(id)),
+                    None => dictionary.context(Before::Start),
+                }
+            }
+        })
+    } else {
+        None
+    };
+    let Some(context) = context else {
+        return dictionary.lookup(reading).map(|entry| entry.text).collect();
+    };
+    let mut ranked: Vec<(&'a str, f64)> = dictionary
+        .lookup(reading)
+        .map(|entry| {
+            let base = dictionary.score(entry.count);
+            let score = entry.word.map_or(base, |word| {
+                dictionary.pair_score(&context, dictionary.paired(word), base)
+            });
+            (entry.text, score)
+        })
+        .collect();
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+    ranked.into_iter().map(|(text, _)| text).collect()
 }
 
 /// Caps Lock changes the character a frontend reports (Linux keysyms become uppercase), not
@@ -1522,5 +1867,40 @@ mod tests {
         assert_eq!(engine.commit_text(), None);
         press(&mut engine, "ok");
         assert_eq!(engine.preedit(), "suok");
+    }
+
+    #[test]
+    fn preedit_with_cursor_matches_separate_calls() {
+        let mut engine = homophones();
+        assert_eq!(engine.preedit_with_cursor(), (String::new(), 0));
+
+        type_ta(&mut engine);
+        type_ta(&mut engine);
+        assert_eq!(
+            engine.preedit_with_cursor(),
+            (engine.preedit(), engine.cursor())
+        );
+
+        engine.process_key(KeyEvent::press(Key::Left));
+        press(&mut engine, "su");
+        assert_eq!(
+            engine.preedit_with_cursor(),
+            (engine.preedit(), engine.cursor())
+        );
+    }
+
+    #[test]
+    fn editing_and_paging_keys_pass_through_when_idle() {
+        let mut engine = homophones();
+        for key in [Key::Delete, Key::Home, Key::End, Key::PageUp, Key::PageDown] {
+            assert!(!engine.process_key(KeyEvent::press(key)), "{key:?}");
+            assert!(!engine.is_composing());
+            assert_eq!(engine.commit_text(), None);
+        }
+        type_ta(&mut engine);
+        for key in [Key::PageUp, Key::PageDown] {
+            assert!(engine.process_key(KeyEvent::press(key)), "{key:?}");
+            assert_eq!(engine.candidates(), None);
+        }
     }
 }

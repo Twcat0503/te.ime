@@ -300,8 +300,7 @@ impl Typist {
         black_box(self.engine.wants_key(event));
         black_box(self.engine.process_key(event));
         black_box(self.engine.commit_text().map(str::len));
-        black_box(self.engine.preedit());
-        black_box(self.engine.cursor());
+        black_box(self.engine.preedit_with_cursor());
         black_box(self.engine.reading());
         black_box(self.engine.candidates().map(|page| page.texts.len()));
         self.latencies.0.push(start.elapsed());
