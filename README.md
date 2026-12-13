@@ -55,11 +55,18 @@ te.ime 用到、也參考了許多專案與社群的成果，謝謝這些作者�
 - [小麥注音（McBopomofo）](https://github.com/openvanilla/McBopomofo)：內建詞庫由它的 `BPMFBase.txt`、`BPMFMappings.txt`、`phrase.occ` 轉成（MIT，Mengjuei Hsieh 等貢獻者）。
 - [SCOWLv2](https://github.com/en-wl/wordlist)（Kevin Atkinson）：內建英文詞表由它產生的美式詞表轉成。SCOWL 自己的資料來源見 `data/scowl/Copyright`。
 
-**設計參考**：以下專案 te.ime 只參考設計與行為，沒有複製程式碼（專案規則：開源專案只參考設計，見 [AGENTS.md](AGENTS.md)）。除了上面兩項資料，也沒有使用它們的詞庫或詞頻；[資料來源登記表](docs/data-sources.md)把 vChewing 的詞頻資料與 libchewing-data 列為禁用。
+**前後文的語料**：之後的前後文選詞（詞 bigram，[ADR-0031](docs/adr/0031-word-bigram.md)）會用下列文字斷詞後統計詞對。還在實作，目前的安裝檔沒有這些資料。原文不放進 repo，詞對檔以 CC BY 4.0 釋出；登記與審查見[資料來源登記表](docs/data-sources.md)，本機實驗的結果見[研究 16](docs/research/16-bigram-experiment.md)。
+
+- [Tatoeba](https://tatoeba.org) 的貢獻者：中文句子（[CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/)），斷詞後統計詞對。
+- [Mozilla Common Voice](https://commonvoice.mozilla.org)：zh-TW 的 Sentence Collector 句子（CC0）。
+- [維基新聞](https://zh.wikinews.org)：中文維基新聞的文章（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)；2025-01-30 以前的文字為 CC BY 2.5），斷詞後統計詞對。
+- 行政院 2026 行政院即時新聞：此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。政府資料開放授權條款：<https://data.gov.tw/license>
+
+**設計參考**：以下專案 te.ime 只參考設計與行為，沒有複製程式碼（專案規則：開源專案只參考設計，見 [AGENTS.md](AGENTS.md)）。除了上面列出的資料，也沒有使用它們的詞庫或詞頻；[資料來源登記表](docs/data-sources.md)把 vChewing 的詞頻資料與 libchewing-data 列為禁用。
 
 - 小麥注音：詞圖加語言模型的轉換思路、詞頻的長度加權、標準鍵盤的中文標點、macOS 的 CapsLock 慣例、macOS 提示框與游標位置的做法。
 - [vChewing（威注音）](https://github.com/vChewing/vChewing-macOS)：macOS 輸入法的做法，例如 CapsLock 慣例與輸入方式的圖示。
-- [新酷音（libchewing）](https://codeberg.org/chewing/libchewing)與它的 Windows 版 windows-chewing-tsf：標準鍵盤的中文標點、候選清單針對哪些字、Windows 輸入法的按鍵過濾與單按 Shift。
+- [新酷音（libchewing）](https://codeberg.org/chewing/libchewing)與它的 Windows 版 windows-chewing-tsf：標準鍵盤的中文標點、候選清單針對哪些字、Windows 輸入法的按鍵過濾與單按 Shift；前後文（bigram）模型的內插、剪枝與成效（[研究 15](docs/research/15-bigram-corpus.md)）。
 - Microsoft 的 TSF 範例 SampleIME（[Windows-classic-samples](https://github.com/microsoft/Windows-classic-samples)）與 PIME：Windows 輸入法的元件組成與做法。
 - ibus-chewing、fcitx5-chewing、Rime（librime、Squirrel）、Fcitx5、IBus：熱門輸入法的行為對照，例如單按 Shift 的時間門檻與失焦時送出組字（[研究 07](docs/research/07-popular-ime-behaviors.md)、[研究 08](docs/research/08-focus-out-commit.md)）。
 - 微軟注音、Apple 內建注音：微軟注音的候選窗按鍵、Apple 內建注音的 macOS 候選窗外觀與輸入方式圖示。
@@ -74,7 +81,7 @@ te.ime 用到、也參考了許多專案與社群的成果，謝謝這些作者�
 
 ## 授權
 
-[Apache License 2.0](LICENSE)。內建詞庫由小麥注音的資料轉成（MIT），內建英文詞表由 SCOWLv2 產生；兩者的授權檔（`data/mcbopomofo/LICENSE.txt`、`data/scowl/Copyright`）隨每個安裝檔附上，標示見 [NOTICE](NOTICE)。資料的授權另行標示（[資料來源登記表](docs/data-sources.md)）。
+[Apache License 2.0](LICENSE)。內建詞庫由小麥注音的資料轉成（MIT），內建英文詞表由 SCOWLv2 產生；兩者的授權檔（`data/mcbopomofo/LICENSE.txt`、`data/scowl/Copyright`）隨每個安裝檔附上，標示見 [NOTICE](NOTICE)。之後加入的前後文詞對檔以 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 釋出，各語料來源的標示在資料加入時寫進 NOTICE（[ADR-0031](docs/adr/0031-word-bigram.md)）。資料的授權另行標示（[資料來源登記表](docs/data-sources.md)）。
 
 ## 聲明
 
