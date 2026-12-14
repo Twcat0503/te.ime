@@ -9,8 +9,10 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::engine::{CapsLockCase, DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode, ShiftToggle};
+use crate::key::Hotkey;
 use crate::log_target;
 use crate::plugins::valid_id;
+use crate::punctuation::MarkSet;
 
 /// Folder under the platform's per-user settings folder.
 pub const DIR_NAME: &str = "te.ime";
@@ -63,7 +65,12 @@ pub struct Settings {
     /// Applied by frontends: the mode when te.ime starts, or when an application is first
     /// focused with [`ModeScope::App`].
     pub default_mode: Mode,
+    /// Smart mode starts with full-width punctuation (docs/adr/0034-punctuation-width.md).
     pub chinese_punctuation: bool,
+    /// Marks typed half-width even while punctuation is full-width.
+    pub half_width_punctuation: MarkSet,
+    /// The key that switches the width of punctuation; none by default.
+    pub punctuation_toggle_key: Option<Hotkey>,
     pub ctrl_punctuation: bool,
     /// Applied by frontends that draw their own popups: their font size in percent.
     pub font_scale: u32,
@@ -86,6 +93,8 @@ impl Settings {
             mode_scope: ModeScope::Global,
             default_mode: Mode::Smart,
             chinese_punctuation: true,
+            half_width_punctuation: MarkSet::EMPTY,
+            punctuation_toggle_key: None,
             ctrl_punctuation: false,
             font_scale: 100,
             learning: true,
@@ -255,6 +264,8 @@ impl Engine {
         self.set_shift_tap_timeout(settings.shift_tap_timeout_ms);
         self.set_caps_lock_case(settings.caps_lock_case);
         self.set_chinese_punctuation(settings.chinese_punctuation);
+        self.set_half_width_punctuation(settings.half_width_punctuation);
+        self.set_punctuation_toggle_key(settings.punctuation_toggle_key);
         self.set_ctrl_punctuation(settings.ctrl_punctuation);
         self.set_learning(settings.learning);
     }
@@ -449,19 +460,23 @@ enum Field {
     ModeScope,
     DefaultMode,
     ChinesePunctuation,
+    HalfWidthPunctuation,
+    PunctuationToggleKey,
     CtrlPunctuation,
     FontScale,
     Learning,
     DisabledPlugins,
 }
 
-const FIELDS: [Field; 10] = [
+const FIELDS: [Field; 12] = [
     Field::ShiftToggle,
     Field::ShiftTapTimeout,
     Field::CapsLock,
     Field::ModeScope,
     Field::DefaultMode,
     Field::ChinesePunctuation,
+    Field::HalfWidthPunctuation,
+    Field::PunctuationToggleKey,
     Field::CtrlPunctuation,
     Field::FontScale,
     Field::Learning,
@@ -484,6 +499,8 @@ impl Field {
             Field::ModeScope => "mode_scope",
             Field::DefaultMode => "default_mode",
             Field::ChinesePunctuation => "chinese_punctuation",
+            Field::HalfWidthPunctuation => "half_width_punctuation",
+            Field::PunctuationToggleKey => "punctuation_toggle_key",
             Field::CtrlPunctuation => "ctrl_punctuation",
             Field::FontScale => "font_scale",
             Field::Learning => "learning",
@@ -503,7 +520,13 @@ impl Field {
             Field::ModeScope => "# 中英模式：global（所有 app 共用）、app（每個 app 各自）",
             Field::DefaultMode => "# 開始時的模式：smart（智慧注音）、english（英文）",
             Field::ChinesePunctuation => {
-                "# 智慧模式用 Shift＋符號與 ' [ ] 打中文標點：on、off（半形）"
+                "# 智慧模式用 Shift＋符號與 ' [ ] 打全形標點（，。「」）：on、off（半形 , . [ ]）"
+            }
+            Field::HalfWidthPunctuation => {
+                "# 全形標點時仍打半形的符號，例如 （ ） ～；寫全形、半形或按鍵的字元都可以，空白是全部全形"
+            }
+            Field::PunctuationToggleKey => {
+                "# 智慧模式切換全形／半形標點的快捷鍵，例如 ctrl+.、ctrl+shift+.、shift+space；空白是不使用"
             }
             Field::CtrlPunctuation => {
                 "# Ctrl＋, . ' ; / 與 Ctrl＋Shift＋1 打「，。、；？！」：on、off（交給 app 當快捷鍵）"
@@ -555,6 +578,11 @@ impl Field {
             }
             .to_owned(),
             Field::ChinesePunctuation => on_off(settings.chinese_punctuation).to_owned(),
+            Field::HalfWidthPunctuation => settings.half_width_punctuation.to_text(),
+            Field::PunctuationToggleKey => settings
+                .punctuation_toggle_key
+                .map(Hotkey::to_text)
+                .unwrap_or_default(),
             Field::CtrlPunctuation => on_off(settings.ctrl_punctuation).to_owned(),
             Field::FontScale => settings.font_scale.to_string(),
             Field::Learning => on_off(settings.learning).to_owned(),
@@ -613,6 +641,16 @@ impl Field {
                 },
             ),
             Field::ChinesePunctuation => assign(&mut settings.chinese_punctuation, on_off),
+            Field::HalfWidthPunctuation => {
+                assign(&mut settings.half_width_punctuation, MarkSet::parse(value))
+            }
+            Field::PunctuationToggleKey => assign(
+                &mut settings.punctuation_toggle_key,
+                match value {
+                    "" | "none" | "off" => Some(None),
+                    _ => Hotkey::parse(value).map(Some),
+                },
+            ),
             Field::CtrlPunctuation => assign(&mut settings.ctrl_punctuation, on_off),
             Field::FontScale => assign(&mut settings.font_scale, number(FONT_SCALE_RANGE)),
             Field::Learning => assign(&mut settings.learning, on_off),
@@ -668,6 +706,7 @@ mod tests {
     fn reads_every_key() {
         let text = "shift_toggle = right\nshift_tap_timeout_ms = 400\ncaps_lock = lower\n\
                     mode_scope = app\ndefault_mode = english\nchinese_punctuation = off\n\
+                    half_width_punctuation = ( ) ～\npunctuation_toggle_key = Ctrl+Shift+.\n\
                     ctrl_punctuation = on\nfont_scale = 150\nlearning = off\n\
                     disabled_plugins = sync, places,places\n";
         let parsed = parse(text);
@@ -681,6 +720,8 @@ mod tests {
                 mode_scope: ModeScope::App,
                 default_mode: Mode::English,
                 chinese_punctuation: false,
+                half_width_punctuation: MarkSet::parse("（）～").unwrap(),
+                punctuation_toggle_key: Hotkey::parse("ctrl+shift+."),
                 ctrl_punctuation: true,
                 font_scale: 150,
                 learning: false,
@@ -695,6 +736,49 @@ mod tests {
                 "disabled_plugins",
                 ProblemKind::InvalidValue
             )]
+        );
+    }
+
+    #[test]
+    fn punctuation_keys_and_marks_read_back_as_written() {
+        let parsed = parse("half_width_punctuation = ，、\npunctuation_toggle_key = shift+space\n");
+        assert_eq!(parsed.problems, []);
+        let settings = parsed.settings;
+        assert!(settings.half_width_punctuation.contains('<'));
+        assert!(settings.half_width_punctuation.contains('\''));
+        assert_eq!(
+            settings.value("half_width_punctuation").as_deref(),
+            Some("， 、")
+        );
+        assert_eq!(
+            settings.value("punctuation_toggle_key").as_deref(),
+            Some("shift+space")
+        );
+        let text = settings.write_into("", Platform::Windows);
+        assert!(text.contains("\nhalf_width_punctuation = ， 、\n"));
+        assert!(text.contains("\npunctuation_toggle_key = shift+space\n"));
+        assert_eq!(parse(&text).settings, settings);
+        // No key by default, and the file lists the option commented out
+        let defaults = Settings::defaults(Platform::Windows);
+        assert_eq!(defaults.punctuation_toggle_key, None);
+        assert!(defaults.half_width_punctuation.is_empty());
+        let text = defaults.write_into("", Platform::Windows);
+        assert!(text.contains("\n# punctuation_toggle_key = \n"));
+        for none in ["", "none", "OFF"] {
+            let line =
+                format!("punctuation_toggle_key = shift+space\npunctuation_toggle_key = {none}\n");
+            assert_eq!(
+                parse(&line).settings.punctuation_toggle_key,
+                None,
+                "{none:?}"
+            );
+        }
+        assert_eq!(
+            parse("punctuation_toggle_key = .\nhalf_width_punctuation = @\n").problems,
+            [
+                Problem::new(1, "punctuation_toggle_key", ProblemKind::InvalidValue),
+                Problem::new(2, "half_width_punctuation", ProblemKind::InvalidValue),
+            ]
         );
     }
 
@@ -944,10 +1028,12 @@ mod tests {
         let mut settings = Settings::defaults(Platform::Windows);
         settings.shift_toggle = ShiftToggle::Off;
         settings.learning = false;
+        settings.chinese_punctuation = false;
         let mut engine = Engine::new();
         assert!(engine.learning());
         engine.apply_settings(&settings);
         assert_eq!(engine.shift_toggle(), ShiftToggle::Off);
         assert!(!engine.learning());
+        assert!(!engine.full_width_punctuation());
     }
 }

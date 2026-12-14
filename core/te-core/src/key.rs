@@ -75,6 +75,140 @@ impl BitOr for Modifiers {
     }
 }
 
+/// The modifiers a [`Hotkey`] is made of.
+const HOTKEY_MODIFIERS: u32 =
+    Modifiers::SHIFT.0 | Modifiers::CONTROL.0 | Modifiers::ALT.0 | Modifiers::SUPER.0;
+
+/// The unshifted key of a US layout that types `c`, and whether that takes Shift. Frontends
+/// report the shifted character (`>`), except macOS with Control held (`.`).
+const fn us_key(c: char) -> (char, bool) {
+    let base = match c {
+        '!' => '1',
+        '@' => '2',
+        '#' => '3',
+        '$' => '4',
+        '%' => '5',
+        '^' => '6',
+        '&' => '7',
+        '*' => '8',
+        '(' => '9',
+        ')' => '0',
+        '_' => '-',
+        '+' => '=',
+        '{' => '[',
+        '}' => ']',
+        '|' => '\\',
+        ':' => ';',
+        '"' => '\'',
+        '<' => ',',
+        '>' => '.',
+        '?' => '/',
+        '~' => '`',
+        _ => return (c, false),
+    };
+    (base, true)
+}
+
+/// The key of a [`Hotkey`]: Space, or a character key by its unshifted US character.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HotkeyKey {
+    Space,
+    Char(char),
+}
+
+/// A key combination the user binds to an action, such as Ctrl+. for switching the width of
+/// punctuation (docs/adr/0034-punctuation-width.md). It always has a modifier, so typing alone
+/// never triggers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hotkey {
+    key: HotkeyKey,
+    modifiers: Modifiers,
+}
+
+impl Hotkey {
+    /// Modifiers joined to a key by `+`, any case: `ctrl` (`control`), `alt` (`option`),
+    /// `shift`, `super` (`win`, `cmd`, `command`), then `space` or one printable ASCII
+    /// character. A shifted symbol takes Shift (`ctrl+>` is `ctrl+shift+.`); a letter is one
+    /// key in either case. `None` for anything else, or without a modifier.
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim().to_ascii_lowercase();
+        let mut rest = text.as_str();
+        let mut modifiers = Modifiers::NONE;
+        while let Some((name, after)) = rest.split_once('+')
+            && !after.is_empty()
+        {
+            let modifier = match name.trim() {
+                "ctrl" | "control" => Modifiers::CONTROL,
+                "alt" | "option" => Modifiers::ALT,
+                "shift" => Modifiers::SHIFT,
+                "super" | "win" | "cmd" | "command" => Modifiers::SUPER,
+                _ => break,
+            };
+            modifiers = modifiers | modifier;
+            rest = after;
+        }
+        let rest = rest.trim();
+        let key = if rest == "space" {
+            HotkeyKey::Space
+        } else {
+            let mut chars = rest.chars();
+            let (Some(c), None) = (chars.next(), chars.next()) else {
+                return None;
+            };
+            if !c.is_ascii_graphic() {
+                return None;
+            }
+            let (base, shifted) = us_key(c);
+            if shifted {
+                modifiers = modifiers | Modifiers::SHIFT;
+            }
+            HotkeyKey::Char(base)
+        };
+        (modifiers.0 != 0).then_some(Self { key, modifiers })
+    }
+
+    /// As the settings file writes it, e.g. `ctrl+shift+.`.
+    pub fn to_text(self) -> String {
+        let mut parts: Vec<String> = [
+            (Modifiers::CONTROL, "ctrl"),
+            (Modifiers::ALT, "alt"),
+            (Modifiers::SHIFT, "shift"),
+            (Modifiers::SUPER, "super"),
+        ]
+        .iter()
+        .filter(|(modifier, _)| self.modifiers.contains(*modifier))
+        .map(|(_, name)| (*name).to_owned())
+        .collect();
+        parts.push(match self.key {
+            HotkeyKey::Space => "space".to_owned(),
+            HotkeyKey::Char(c) => c.to_string(),
+        });
+        parts.join("+")
+    }
+
+    /// Whether `event` presses this combination, whichever character the frontend reported
+    /// for it. Caps Lock does not matter; keypad keys never match.
+    pub fn matches(self, event: KeyEvent) -> bool {
+        if event.released || event.modifiers.contains(Modifiers::KEYPAD) {
+            return false;
+        }
+        let mut modifiers = Modifiers(event.modifiers.0 & HOTKEY_MODIFIERS);
+        let key = match event.key {
+            Key::Space => HotkeyKey::Space,
+            Key::Char(c) if c.is_ascii_alphabetic() => HotkeyKey::Char(c.to_ascii_lowercase()),
+            Key::Char(c) => {
+                let (base, shifted) = us_key(c);
+                if shifted {
+                    modifiers = modifiers | Modifiers::SHIFT;
+                }
+                HotkeyKey::Char(base)
+            }
+            _ => return false,
+        };
+        key == self.key && modifiers == self.modifiers
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyEvent {
     pub key: Key,
@@ -130,6 +264,55 @@ mod tests {
         assert_eq!(event.time_ms, 0);
         assert_eq!(event.at(42).time_ms, 42);
         assert_eq!(KeyEvent::release(Key::Enter).time_ms, 0);
+    }
+
+    #[test]
+    fn hotkeys_read_and_write_one_form() {
+        let cases = [
+            ("ctrl+.", "ctrl+."),
+            (" Control + Shift + . ", "ctrl+shift+."),
+            ("ctrl+>", "ctrl+shift+."),
+            ("SHIFT+SPACE", "shift+space"),
+            ("cmd+alt+p", "alt+super+p"),
+            ("ctrl+A", "ctrl+a"),
+            ("ctrl++", "ctrl+shift+="),
+            ("ctrl+=", "ctrl+="),
+            ("win+;", "super+;"),
+        ];
+        for (text, written) in cases {
+            let hotkey = Hotkey::parse(text).unwrap_or_else(|| panic!("{text}"));
+            assert_eq!(hotkey.to_text(), written);
+            assert_eq!(Hotkey::parse(written), Some(hotkey));
+        }
+        // No modifier, no key, two keys, an unknown name, or a key outside printable ASCII
+        for text in [
+            "", ".", "space", "ctrl", "ctrl+", "ctrl+ab", "hyper+.", "ctrl+，", "ctrl+\t",
+        ] {
+            assert_eq!(Hotkey::parse(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn hotkeys_match_what_each_platform_reports() {
+        let press = |c: char, modifiers| KeyEvent::press(Key::Char(c)).with_modifiers(modifiers);
+        let ctrl_shift = Modifiers::CONTROL | Modifiers::SHIFT;
+        let period = Hotkey::parse("ctrl+shift+.").unwrap();
+        // Windows and Linux report Shift's character, macOS with Control does not
+        assert!(period.matches(press('>', ctrl_shift)));
+        assert!(period.matches(press('.', ctrl_shift)));
+        assert!(period.matches(press('>', ctrl_shift | Modifiers::CAPS_LOCK)));
+        assert!(!period.matches(press('.', Modifiers::CONTROL)));
+        assert!(!period.matches(press('>', ctrl_shift | Modifiers::ALT)));
+        assert!(!period.matches(press('.', ctrl_shift | Modifiers::KEYPAD)));
+        assert!(!period.matches(KeyEvent::release(Key::Char('>')).with_modifiers(ctrl_shift)));
+        let letter = Hotkey::parse("ctrl+p").unwrap();
+        assert!(letter.matches(press('p', Modifiers::CONTROL)));
+        assert!(letter.matches(press('P', Modifiers::CONTROL | Modifiers::CAPS_LOCK)));
+        assert!(!letter.matches(press('P', ctrl_shift)));
+        let space = Hotkey::parse("shift+space").unwrap();
+        assert!(space.matches(KeyEvent::press(Key::Space).with_modifiers(Modifiers::SHIFT)));
+        assert!(!space.matches(KeyEvent::press(Key::Space)));
+        assert!(!space.matches(KeyEvent::press(Key::Enter).with_modifiers(Modifiers::SHIFT)));
     }
 
     #[test]

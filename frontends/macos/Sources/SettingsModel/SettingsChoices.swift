@@ -18,13 +18,14 @@ public enum SettingKey {
     public static let modeScope = "mode_scope"
     public static let defaultMode = "default_mode"
     public static let chinesePunctuation = "chinese_punctuation"
+    public static let punctuationToggleKey = "punctuation_toggle_key"
     public static let ctrlPunctuation = "ctrl_punctuation"
     public static let learning = "learning"
     public static let fontScale = "font_scale"
 
     public static let all = [
         shiftToggle, shiftTapTimeout, capsLock, modeScope, defaultMode, chinesePunctuation,
-        ctrlPunctuation, learning, fontScale,
+        punctuationToggleKey, ctrlPunctuation, learning, fontScale,
     ]
 }
 
@@ -48,6 +49,29 @@ public enum SettingsChoices {
         Choice("smart", "智慧注音"),
         Choice("english", "英文"),
     ]
+
+    /// None first: there is no key by default (docs/adr/0034-punctuation-width.md). Control,
+    /// as ⌘ combinations are the applications' shortcuts.
+    static let punctuationToggleKeyPresets = ["", "ctrl+.", "ctrl+shift+.", "ctrl+shift+,", "shift+space"]
+
+    /// `current` is the setting's value in the file, listed last when it is not a preset.
+    public static func punctuationToggleKeys(current: String) -> [Choice] {
+        var keys = punctuationToggleKeyPresets
+        if !keys.contains(current) {
+            keys.append(current)
+        }
+        return keys.map { Choice($0, $0.isEmpty ? "不使用（預設）" : shortcutLabel($0)) }
+    }
+
+    /// `ctrl+shift+.` as `Control＋Shift＋.`, with the names of the Mac's keys.
+    public static func shortcutLabel(_ value: String) -> String {
+        let names = [
+            "ctrl": "Control", "alt": "Option", "shift": "Shift", "super": "Command", "space": "Space",
+        ]
+        return value.split(separator: "+", omittingEmptySubsequences: false)
+            .map { names[String($0)] ?? $0.uppercased() }
+            .joined(separator: "＋")
+    }
 
     static let shiftTapTimeoutPresets = [150, 250, 400, 600, 0]
     static let defaultShiftTapTimeout = 250

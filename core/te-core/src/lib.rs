@@ -11,6 +11,7 @@ mod engine;
 mod key;
 pub mod log_target;
 pub mod plugins;
+pub mod punctuation;
 pub mod settings;
 pub mod user_dict;
 mod user_files;
@@ -25,7 +26,8 @@ pub use engine::{
     CANDIDATES_PER_PAGE, CandidatePage, CapsLockCase, DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode,
     ShiftToggle,
 };
-pub use key::{Key, KeyEvent, Modifiers, ShiftSide};
+pub use key::{Hotkey, Key, KeyEvent, Modifiers, ShiftSide};
+pub use punctuation::MarkSet;
 pub use settings::{ModeScope, Platform, Settings, SettingsFile};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

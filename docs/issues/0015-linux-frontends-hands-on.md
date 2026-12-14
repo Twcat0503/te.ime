@@ -38,6 +38,7 @@ IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙�
 | 組字中的快捷鍵 | Ctrl+C 等交給程式。組字中按一次 Ctrl+A 再按 Backspace，記下結果：Windows 與 macOS 都改成在快捷鍵前先送出組字（[ISSUE-0012](0012-ctrl-a-backspace-in-composition.md)），Linux 前端沒有 |
 | 中英混打（[ADR-0017](../adr/0017-smart-english-detection.md)） ★ | `hello` 加 Space 送出 `hello` 與空白；`su3cl3ok` 加 Space 後組字是「你好ok 」；`iphoneq9 5l4` 是「iphone拍照」、`2026su06` 是「2026年」；Shift 開頭的 `Session1u/4` 是「Session並」，Backspace 刪掉「並」 |
 | 中文標點（[ADR-0020](../adr/0020-chinese-punctuation.md)） | `su3cl3`、Shift+`,`、`g4ru,4`、Shift+`.`，Enter 後是「你好，世界。」；`[` `]` 是「」；英文模式的 Shift+`,` 是 `<` |
+| 全形／半形標點（[ADR-0034](../adr/0034-punctuation-width.md)） | 設定視窗的「標點」區有 14 個符號的核取方塊與快捷鍵下拉選單（預設「不使用」）；取消勾選（ ）後 Shift+`9` `0` 打 `()`。快捷鍵選 Ctrl＋. 後，智慧模式按 Ctrl+`.`：讀音提示的位置顯示「半形標點」到下一個按鍵為止，Shift+`,` `.` `'` 打 `, . ;`；再按一次是「全形標點」。英文模式下 Ctrl+`.` 交給程式；另一個程式也是同一個寬度。IBus 輸入來源選單、Fcitx5 選單的「全形標點」勾選跟著變，點它也能切換 |
 | 失焦、點擊、切換輸入法 ★ | 組字中點別的視窗、點文字的別處、切換輸入法：看到什麼送什麼、只送一次（[ISSUE-0005](0005-focus-out-commit-policy.md)） |
 | 密碼框 | 記下實際行為：瀏覽器與 GTK 的密碼框裡按鍵是否直接進程式、單按 Shift 是否仍切換 |
 
@@ -50,3 +51,4 @@ IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙�
 ## 處理紀錄
 
 - 2026-12-13：建立。以 ISSUE-0010 的檢查清單為底，換成 IBus、Fcitx5 的入口與行為；Fcitx5 設定工具的「設定」按鈕同日加上（ADR-0030 決策 4），beta.4 沒有。
+- 2026-12-14：檢查清單加上「全形／半形標點」（[ADR-0034](../adr/0034-punctuation-width.md)）。容器裡建置、ctest（`settings-choices` 含快捷鍵清單與符號）、安裝與煙霧測試通過，設定視窗在 Xvfb 下截圖確認「標點」區的版面（**已驗證**）；桌面上的按鍵與選單**未驗證**。

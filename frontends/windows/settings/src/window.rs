@@ -7,6 +7,7 @@ use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 
 use te_core::plugins::{self, PLUGINS_DIR};
+use te_core::punctuation::MARKS;
 use te_core::user_dict::{self, LEARNED_DIR};
 use te_core::{Platform, Settings, SettingsFile};
 use windows::Win32::Foundation::{
@@ -62,10 +63,13 @@ const ID_OPEN_FILE: u16 = 101;
 const ID_NOTE: u16 = 102;
 const ID_OPEN_PLUGINS: u16 = 103;
 const ID_PLUGINS_NOTE: u16 = 104;
+const ID_MARKS_NOTE: u16 = 105;
 /// Row `i` of `ROWS` has the control ID `ID_ROW + i`.
 const ID_ROW: u16 = 200;
 /// The check box of plugin `i` has the control ID `ID_PLUGIN + i`.
 const ID_PLUGIN: u16 = 400;
+/// The check box of punctuation mark `i` has the control ID `ID_MARK + i`.
+const ID_MARK: u16 = 600;
 /// The window does not scroll: further plugins are turned on and off in the settings file.
 const MAX_PLUGINS_SHOWN: usize = 12;
 
@@ -86,6 +90,9 @@ const ROW_HEIGHT: i32 = 32;
 const LIST_HEIGHT: i32 = 240;
 const NOTE_GAP: i32 = 10;
 const NOTE_HEIGHT: i32 = 36;
+/// The marks' check boxes fill rows of this many, each a mark wide.
+const MARK_COLUMNS: usize = 7;
+const MARK_HEIGHT: i32 = 26;
 const FOOTER_HEIGHT: i32 = 52;
 const BUTTON_HEIGHT: i32 = 28;
 const BUTTON_WIDTH: i32 = 84;
@@ -157,6 +164,8 @@ struct App {
     window: HWND,
     file: SettingsFile,
     fields: Vec<Field>,
+    /// Each punctuation mark's key and check box.
+    marks: Vec<(char, HWND)>,
     plugins_heading: HWND,
     plugins: Vec<(PluginCheck, HWND)>,
     /// Shown when no plugin is installed, or more than the window lists.
@@ -243,6 +252,7 @@ fn share_folder(dir: &Path) {
 impl App {
     fn create(window: HWND) -> Self {
         let mut fields = Vec::new();
+        let mut marks = Vec::new();
         for (index, row) in ROWS.iter().enumerate() {
             let id = ID_ROW + index as u16;
             let field = match *row {
@@ -294,6 +304,25 @@ impl App {
                     ),
                     values: Vec::new(),
                 },
+                Row::Marks(text) => {
+                    let note = child(window, w!("STATIC"), text, SS_NOPREFIX.0, ID_MARKS_NOTE);
+                    for (i, mark) in MARKS.iter().enumerate() {
+                        let control = child(
+                            window,
+                            w!("BUTTON"),
+                            &choices::mark_label(i),
+                            WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32,
+                            ID_MARK + i as u16,
+                        );
+                        marks.push((mark.key, control));
+                    }
+                    Field {
+                        row: *row,
+                        label: None,
+                        control: note,
+                        values: Vec::new(),
+                    }
+                }
             };
             fields.push(field);
         }
@@ -353,6 +382,7 @@ impl App {
             window,
             file,
             fields,
+            marks,
             plugins_heading,
             plugins,
             plugins_note,
@@ -391,8 +421,16 @@ impl App {
                     };
                     send(field.control, BM_SETCHECK, state.0 as usize, 0);
                 }
-                Row::Button(..) => {}
+                Row::Button(..) | Row::Marks(_) => {}
             }
+        }
+        for (key, control) in &self.marks {
+            let state = if choices::mark_full_width(settings, *key) {
+                BST_CHECKED
+            } else {
+                BST_UNCHECKED
+            };
+            send(*control, BM_SETCHECK, state.0 as usize, 0);
         }
         for (check, control) in &self.plugins {
             let state = if check.get(settings) {
@@ -424,8 +462,12 @@ impl App {
                     let state = send(field.control, BM_GETCHECK, 0, 0);
                     check.set(&mut settings, state == BST_CHECKED.0 as isize);
                 }
-                Row::Button(..) => {}
+                Row::Button(..) | Row::Marks(_) => {}
             }
+        }
+        for (key, control) in &self.marks {
+            let state = send(*control, BM_GETCHECK, 0, 0);
+            choices::set_mark_full_width(&mut settings, *key, state == BST_CHECKED.0 as isize);
         }
         for (check, control) in &self.plugins {
             let state = send(*control, BM_GETCHECK, 0, 0);
@@ -520,6 +562,25 @@ impl App {
                         px(BUTTON_HEIGHT),
                     );
                     y += px(ROW_HEIGHT);
+                }
+                Row::Marks(_) => {
+                    set_font(field.control, fonts.text);
+                    place(field.control, left, y, px(CONTENT_WIDTH), px(NOTE_HEIGHT));
+                    y += px(NOTE_HEIGHT);
+                    let width = px(CONTENT_WIDTH) / MARK_COLUMNS as i32;
+                    for (i, (_, control)) in self.marks.iter().enumerate() {
+                        let column = (i % MARK_COLUMNS) as i32;
+                        let row = (i / MARK_COLUMNS) as i32;
+                        set_font(*control, fonts.text);
+                        place(
+                            *control,
+                            left + column * width,
+                            y + row * px(MARK_HEIGHT),
+                            width,
+                            px(MARK_HEIGHT),
+                        );
+                    }
+                    y += self.marks.len().div_ceil(MARK_COLUMNS) as i32 * px(MARK_HEIGHT);
                 }
             }
         }
@@ -640,10 +701,13 @@ impl App {
                 let plugin = id
                     .checked_sub(ID_PLUGIN)
                     .is_some_and(|i| usize::from(i) < self.plugins.len());
+                let mark = id
+                    .checked_sub(ID_MARK)
+                    .is_some_and(|i| usize::from(i) < self.marks.len());
                 let changed = match row {
                     Some(Row::List(..)) => code == CBN_SELCHANGE,
                     Some(Row::Check(..)) => code == BN_CLICKED,
-                    _ => plugin && code == BN_CLICKED,
+                    _ => (plugin || mark) && code == BN_CLICKED,
                 };
                 if changed {
                     self.set_dirty(true);
@@ -844,7 +908,8 @@ unsafe extern "system" fn window_proc(
             let dc = HDC(wparam.0 as *mut c_void);
             // SAFETY: the control is a child of this window.
             let id = unsafe { GetDlgCtrlID(HWND(lparam.0 as *mut c_void)) };
-            let text = if id == i32::from(ID_NOTE) || id == i32::from(ID_PLUGINS_NOTE) {
+            let notes = [ID_NOTE, ID_PLUGINS_NOTE, ID_MARKS_NOTE].map(i32::from);
+            let text = if notes.contains(&id) {
                 COLOR_GRAYTEXT
             } else {
                 COLOR_WINDOWTEXT

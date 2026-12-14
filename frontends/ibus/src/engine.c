@@ -5,6 +5,7 @@
 /* GNOME Shell shows the symbol of the property with this key in its input source indicator,
  * as it does for other engines with modes of their own. */
 #define TE_IBUS_MODE_PROPERTY "InputMode"
+#define TE_IBUS_PUNCTUATION_PROPERTY "punctuation"
 #define TE_IBUS_SETUP_PROPERTY "setup"
 
 typedef struct {
@@ -12,8 +13,10 @@ typedef struct {
     TeEngine *core;
     IBusPropList *properties;
     IBusProperty *mode_property;
+    IBusProperty *punctuation_property;
     IBusProperty *setup_property;
     uint32_t shown_mode;
+    uint32_t shown_punctuation;
     gboolean preedit_shown;
     gboolean reading_shown;
     gboolean candidates_shown;
@@ -203,16 +206,49 @@ static void te_ibus_engine_update_mode(TeIbusEngine *self) {
     ibus_engine_update_property(IBUS_ENGINE(self), self->mode_property);
 }
 
+static void te_ibus_engine_set_punctuation_state(TeIbusEngine *self, uint32_t width) {
+    ibus_property_set_state(self->punctuation_property, width == TE_PUNCTUATION_FULL_WIDTH
+                                                            ? PROP_STATE_CHECKED
+                                                            : PROP_STATE_UNCHECKED);
+    self->shown_punctuation = width;
+}
+
+/* The width is shared by every engine in the process, like the mode. */
+static void te_ibus_engine_update_punctuation(TeIbusEngine *self) {
+    uint32_t width = te_engine_punctuation(self->core);
+    if (width == self->shown_punctuation)
+        return;
+    te_ibus_engine_set_punctuation_state(self, width);
+    ibus_engine_update_property(IBUS_ENGINE(self), self->punctuation_property);
+}
+
+/* IBus has no notice of its own: the new width shows where the reading goes, until the next key
+ * (docs/adr/0034-punctuation-width.md). */
+static void te_ibus_engine_show_punctuation(TeIbusEngine *self) {
+    if (*te_engine_reading(self->core) != '\0')
+        return;
+    const char *text = te_engine_punctuation(self->core) == TE_PUNCTUATION_FULL_WIDTH
+                           ? "全形標點"
+                           : "半形標點";
+    ibus_engine_update_auxiliary_text(IBUS_ENGINE(self), ibus_text_new_from_static_string(text),
+                                      TRUE);
+    self->reading_shown = TRUE;
+}
+
 static gboolean te_ibus_engine_process_key_event(IBusEngine *engine, guint keyval, guint keycode,
                                                  guint modifiers) {
     (void)keycode;
     TeIbusEngine *self = (TeIbusEngine *)engine;
     TeKeyEvent event = to_te_key(keyval, modifiers);
+    uint32_t width = te_engine_punctuation(self->core);
     gboolean handled = te_engine_process_key(self->core, event);
     if (!event.released)
         te_ibus_engine_sync(self);
     /* A lone Shift tap changes the mode on its release. */
     te_ibus_engine_update_mode(self);
+    te_ibus_engine_update_punctuation(self);
+    if (te_engine_punctuation(self->core) != width)
+        te_ibus_engine_show_punctuation(self);
     return handled;
 }
 
@@ -232,6 +268,14 @@ static void te_ibus_engine_property_activate(IBusEngine *engine, const gchar *na
     TeIbusEngine *self = (TeIbusEngine *)engine;
     if (g_strcmp0(name, TE_IBUS_SETUP_PROPERTY) == 0) {
         te_ibus_engine_open_settings();
+        return;
+    }
+    if (g_strcmp0(name, TE_IBUS_PUNCTUATION_PROPERTY) == 0) {
+        uint32_t width = te_engine_punctuation(self->core) == TE_PUNCTUATION_FULL_WIDTH
+                             ? TE_PUNCTUATION_HALF_WIDTH
+                             : TE_PUNCTUATION_FULL_WIDTH;
+        te_engine_set_punctuation(self->core, width);
+        te_ibus_engine_update_punctuation(self);
         return;
     }
     if (g_strcmp0(name, TE_IBUS_MODE_PROPERTY) != 0)
@@ -254,6 +298,7 @@ static void te_ibus_engine_focus_in(IBusEngine *engine) {
     TeIbusEngine *self = (TeIbusEngine *)engine;
     te_ibus_engine_apply_settings(self);
     te_ibus_engine_set_mode_texts(self, te_engine_mode(self->core));
+    te_ibus_engine_set_punctuation_state(self, te_engine_punctuation(self->core));
     ibus_engine_register_properties(engine, self->properties);
     IBUS_ENGINE_CLASS(te_ibus_engine_parent_class)->focus_in(engine);
 }
@@ -297,6 +342,7 @@ static void te_ibus_engine_destroy(IBusObject *object) {
     g_clear_pointer(&self->core, te_engine_free);
     g_clear_object(&self->properties);
     g_clear_object(&self->mode_property);
+    g_clear_object(&self->punctuation_property);
     g_clear_object(&self->setup_property);
     IBUS_OBJECT_CLASS(te_ibus_engine_parent_class)->destroy(object);
 }
@@ -313,6 +359,13 @@ static void te_ibus_engine_init(TeIbusEngine *self) {
     self->properties = ibus_prop_list_new();
     g_object_ref_sink(self->properties);
     ibus_prop_list_append(self->properties, self->mode_property);
+    self->punctuation_property = ibus_property_new(
+        TE_IBUS_PUNCTUATION_PROPERTY, PROP_TYPE_TOGGLE, ibus_text_new_from_static_string("全形標點"),
+        "", ibus_text_new_from_static_string("智慧模式打全形標點；關掉時打半形"), TRUE, TRUE,
+        PROP_STATE_CHECKED, NULL);
+    g_object_ref_sink(self->punctuation_property);
+    te_ibus_engine_set_punctuation_state(self, te_engine_punctuation(self->core));
+    ibus_prop_list_append(self->properties, self->punctuation_property);
     self->setup_property = ibus_property_new(
         TE_IBUS_SETUP_PROPERTY, PROP_TYPE_NORMAL, ibus_text_new_from_static_string("te.ime 設定…"),
         "", ibus_text_new_from_static_string("打開 te.ime 的設定視窗"), TRUE, TRUE,

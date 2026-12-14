@@ -1,7 +1,10 @@
 //! What the window shows, row by row, and what each entry of a drop-down list stands for.
 
 use te_core::plugins::{Kind, Listed};
-use te_core::{CapsLockCase, DEFAULT_SHIFT_TAP_TIMEOUT_MS, Mode, ModeScope, Settings, ShiftToggle};
+use te_core::punctuation::MARKS;
+use te_core::{
+    CapsLockCase, DEFAULT_SHIFT_TAP_TIMEOUT_MS, Hotkey, Mode, ModeScope, Settings, ShiftToggle,
+};
 
 pub const TITLE: &str = "te.ime 設定";
 pub const NOTE: &str = "按「確定」或「套用」之後，切換到其他視窗再切回來就會生效。";
@@ -30,6 +33,8 @@ pub enum Row {
     List(&'static str, List),
     Check(&'static str, Check),
     Button(&'static str, Action),
+    /// A note, then a check box per punctuation mark: checked is full-width.
+    Marks(&'static str),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,7 +44,7 @@ pub enum Action {
 }
 
 /// Labels keep their `&` mnemonic: Alt+the letter moves to the control after the label.
-pub const ROWS: [Row; 15] = [
+pub const ROWS: [Row; 17] = [
     Row::Heading("中英切換"),
     Row::List("單按 Shift 切換中英(&S)：", List::ShiftToggle),
     Row::List("單按要在多久內放開(&T)：", List::ShiftTapTimeout),
@@ -51,6 +56,14 @@ pub const ROWS: [Row; 15] = [
     Row::Check(
         "智慧注音模式用 Shift＋符號鍵與 ' [ ] 打全形中文標點(&P)",
         Check::ChinesePunctuation,
+    ),
+    Row::Marks(
+        "打全形標點時，勾選的符號打全形，沒勾的打半形。半形是按鍵本身的字元，\
+         只有 Shift＋, . ' 是 , . ;",
+    ),
+    Row::List(
+        "切換全形／半形標點的快捷鍵(&H)：",
+        List::PunctuationToggleKey,
     ),
     Row::Check(
         "用 Ctrl＋, . ' ; / 與 Ctrl＋Shift＋1 打「，。、；？！」(&K)",
@@ -70,6 +83,7 @@ pub enum List {
     CapsLock,
     ModeScope,
     DefaultMode,
+    PunctuationToggleKey,
     FontScale,
 }
 
@@ -88,6 +102,7 @@ pub enum Value {
     CapsLock(CapsLockCase),
     ModeScope(ModeScope),
     DefaultMode(Mode),
+    PunctuationToggleKey(Option<Hotkey>),
     FontScale(u32),
 }
 
@@ -118,6 +133,43 @@ const MODE_SCOPES: [(ModeScope, &str); 2] = [
 const DEFAULT_MODES: [(Mode, &str); 2] = [(Mode::Smart, "智慧注音"), (Mode::English, "英文")];
 const FONT_SCALES: [u32; 7] = [75, 90, 100, 125, 150, 175, 200];
 const DEFAULT_FONT_SCALE: u32 = 100;
+/// After "none"; keys that are no common Windows shortcut in text fields.
+const PUNCTUATION_TOGGLE_KEYS: [&str; 4] =
+    ["ctrl+.", "ctrl+shift+.", "ctrl+shift+,", "shift+space"];
+
+/// `ctrl+shift+.` as `Ctrl＋Shift＋.`.
+pub fn hotkey_label(hotkey: Hotkey) -> String {
+    let parts: Vec<String> = hotkey
+        .to_text()
+        .split('+')
+        .map(|part| match part {
+            "ctrl" => "Ctrl".to_owned(),
+            "alt" => "Alt".to_owned(),
+            "shift" => "Shift".to_owned(),
+            "super" => "Win".to_owned(),
+            "space" => "Space".to_owned(),
+            key => key.to_ascii_uppercase(),
+        })
+        .collect();
+    parts.join("＋")
+}
+
+/// The label of a punctuation mark's check box.
+pub fn mark_label(index: usize) -> String {
+    MARKS
+        .get(index)
+        .map(|mark| mark.full_width.to_string())
+        .unwrap_or_default()
+}
+
+/// Whether mark `key` is full-width while punctuation is.
+pub fn mark_full_width(settings: &Settings, key: char) -> bool {
+    !settings.half_width_punctuation.contains(key)
+}
+
+pub fn set_mark_full_width(settings: &mut Settings, key: char, full_width: bool) {
+    settings.half_width_punctuation = settings.half_width_punctuation.with(key, !full_width);
+}
 
 impl List {
     pub fn entries(self, settings: &Settings) -> Entries {
@@ -136,6 +188,7 @@ impl List {
             List::CapsLock => fixed(&CAPS_LOCK, settings.caps_lock_case, Value::CapsLock),
             List::ModeScope => fixed(&MODE_SCOPES, settings.mode_scope, Value::ModeScope),
             List::DefaultMode => fixed(&DEFAULT_MODES, settings.default_mode, Value::DefaultMode),
+            List::PunctuationToggleKey => toggle_keys(settings.punctuation_toggle_key),
             List::FontScale => numbers(
                 &FONT_SCALES,
                 settings.font_scale,
@@ -157,6 +210,7 @@ impl Value {
             Value::CapsLock(value) => settings.caps_lock_case = value,
             Value::ModeScope(value) => settings.mode_scope = value,
             Value::DefaultMode(value) => settings.default_mode = value,
+            Value::PunctuationToggleKey(value) => settings.punctuation_toggle_key = value,
             Value::FontScale(value) => settings.font_scale = value,
         }
     }
@@ -233,6 +287,35 @@ fn fixed<T: Copy + PartialEq>(
         selected: options
             .iter()
             .position(|(option, _)| *option == current)
+            .unwrap_or_default(),
+    }
+}
+
+/// None first; a key typed into the file that the list does not offer is added last, so the
+/// window shows it and saving keeps it.
+fn toggle_keys(current: Option<Hotkey>) -> Entries {
+    let mut keys: Vec<Option<Hotkey>> = vec![None];
+    keys.extend(
+        PUNCTUATION_TOGGLE_KEYS
+            .iter()
+            .map(|text| Hotkey::parse(text)),
+    );
+    if !keys.contains(&current) {
+        keys.push(current);
+    }
+    Entries {
+        labels: keys
+            .iter()
+            .map(|key| key.map_or_else(|| "不使用（預設）".to_owned(), hotkey_label))
+            .collect(),
+        values: keys
+            .iter()
+            .copied()
+            .map(Value::PunctuationToggleKey)
+            .collect(),
+        selected: keys
+            .iter()
+            .position(|key| *key == current)
             .unwrap_or_default(),
     }
 }
@@ -346,7 +429,7 @@ mod tests {
             .iter()
             .filter_map(|row| match row {
                 Row::List(label, _) | Row::Check(label, _) | Row::Button(label, _) => Some(*label),
-                Row::Heading(_) => None,
+                Row::Heading(_) | Row::Marks(_) => None,
             })
             .chain([OPEN_FILE, APPLY, OPEN_PLUGINS]);
         let mut seen = Vec::new();
@@ -358,6 +441,50 @@ mod tests {
             assert!(!seen.contains(&key), "{key} used twice");
             seen.push(key);
         }
+    }
+
+    #[test]
+    fn toggle_keys_start_with_none_and_keep_a_typed_key() {
+        let mut settings = Settings::defaults(Platform::Windows);
+        let entries = List::PunctuationToggleKey.entries(&settings);
+        assert_eq!(
+            entries.labels,
+            [
+                "不使用（預設）",
+                "Ctrl＋.",
+                "Ctrl＋Shift＋.",
+                "Ctrl＋Shift＋,",
+                "Shift＋Space"
+            ]
+        );
+        assert_eq!(entries.selected, 0);
+        settings.punctuation_toggle_key = Hotkey::parse("cmd+alt+p");
+        let entries = List::PunctuationToggleKey.entries(&settings);
+        assert_eq!(
+            entries.labels.last().map(String::as_str),
+            Some("Alt＋Win＋P")
+        );
+        assert_eq!(entries.selected, entries.labels.len() - 1);
+        for key in PUNCTUATION_TOGGLE_KEYS {
+            assert!(Hotkey::parse(key).is_some(), "{key}");
+        }
+    }
+
+    #[test]
+    fn marks_are_full_width_unless_kept_half_width() {
+        let mut settings = Settings::defaults(Platform::Windows);
+        assert!(
+            MARKS
+                .iter()
+                .all(|mark| mark_full_width(&settings, mark.key))
+        );
+        set_mark_full_width(&mut settings, '(', false);
+        assert!(!mark_full_width(&settings, '('));
+        assert_eq!(settings.half_width_punctuation.to_text(), "（");
+        set_mark_full_width(&mut settings, '(', true);
+        assert!(settings.half_width_punctuation.is_empty());
+        assert_eq!(mark_label(0), "，");
+        assert_eq!(mark_label(MARKS.len()), "");
     }
 
     #[test]

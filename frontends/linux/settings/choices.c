@@ -30,6 +30,14 @@ static const TeChoice DEFAULT_MODES[] = {
     {"smart", "智慧注音"},
     {"english", "英文"},
 };
+/* None first: there is no key by default (docs/adr/0034-punctuation-width.md). */
+static const TeChoice SHORTCUTS[] = {
+    {"", "不使用（預設）"},
+    {"ctrl+.", "Ctrl＋."},
+    {"ctrl+shift+.", "Ctrl＋Shift＋."},
+    {"ctrl+shift+,", "Ctrl＋Shift＋,"},
+    {"shift+space", "Shift＋Space"},
+};
 
 /* 0 is no limit and stays last. */
 static const long SHIFT_TAP_TIMEOUTS[] = {150, 250, 400, 600, 0};
@@ -47,6 +55,12 @@ static const long DEFAULT_SHIFT_TAP_TIMEOUT = 250;
         {TE_ROW_HEADING, "標點", NULL, NULL, 0},                                                  \
         {TE_ROW_SWITCH, "智慧注音模式用 Shift＋符號鍵與 ' [ ] 打全形中文標點",                   \
          "chinese_punctuation", NULL, 0},                                                         \
+        {TE_ROW_MARKS,                                                                            \
+         "打全形標點時，勾選的符號打全形，沒勾的打半形。半形是按鍵本身的字元，"                   \
+         "只有 Shift＋, . ' 是 , . ;",                                                            \
+         NULL, NULL, 0},                                                                          \
+        {TE_ROW_SHORTCUT, "切換全形／半形標點的快捷鍵", "punctuation_toggle_key", SHORTCUTS,     \
+         COUNT(SHORTCUTS)},                                                                       \
         {TE_ROW_SWITCH, "用 Ctrl＋, . ' ; / 與 Ctrl＋Shift＋1 打「，。、；？！」",                \
          "ctrl_punctuation", NULL, 0},                                                            \
         {TE_ROW_HEADING, "詞庫", NULL, NULL, 0},                                                  \
@@ -117,16 +131,55 @@ static void number_entries(const char *current, TeEntries *out) {
     out->count = count;
 }
 
+void te_shortcut_label(const char *value, char *out, size_t size) {
+    static const struct {
+        const char *name;
+        const char *label;
+    } names[] = {
+        {"ctrl", "Ctrl"}, {"alt", "Alt"}, {"shift", "Shift"}, {"super", "Super"}, {"space", "Space"},
+    };
+    size_t used = 0;
+    out[0] = '\0';
+    const char *part = value;
+    while (part != NULL && *part != '\0' && used < size) {
+        const char *end = strchr(part, '+');
+        size_t length = end != NULL ? (size_t)(end - part) : strlen(part);
+        const char *label = NULL;
+        for (size_t i = 0; i < COUNT(names); i++) {
+            if (strlen(names[i].name) == length && strncmp(part, names[i].name, length) == 0)
+                label = names[i].label;
+        }
+        char key[2] = {length == 1 && *part >= 'a' && *part <= 'z' ? (char)(*part - 'a' + 'A')
+                                                                     : *part,
+                       '\0'};
+        int written = snprintf(out + used, size - used, "%s%s", used > 0 ? "＋" : "",
+                               label != NULL ? label : key);
+        if (written < 0)
+            break;
+        used += (size_t)written;
+        part = end != NULL ? end + 1 : NULL;
+    }
+}
+
 void te_row_entries(const TeRow *row, const char *current, TeEntries *out) {
     out->count = 0;
     if (row->kind == TE_ROW_NUMBERS) {
         number_entries(current, out);
-    } else if (row->kind == TE_ROW_LIST) {
+    } else if (row->kind == TE_ROW_LIST || row->kind == TE_ROW_SHORTCUT) {
+        bool listed = false;
         for (size_t i = 0; i < row->choice_count && i < TE_ENTRIES_MAX; i++) {
             snprintf(out->entries[i].value, sizeof(out->entries[i].value), "%s",
                      row->choices[i].value);
             snprintf(out->entries[i].label, sizeof(out->entries[i].label), "%s",
                      row->choices[i].label);
+            listed = listed || (current != NULL && strcmp(row->choices[i].value, current) == 0);
+            out->count++;
+        }
+        if (row->kind == TE_ROW_SHORTCUT && !listed && current != NULL &&
+            out->count < TE_ENTRIES_MAX && strlen(current) < sizeof(out->entries[0].value)) {
+            TeEntry *typed = &out->entries[out->count];
+            snprintf(typed->value, sizeof(typed->value), "%s", current);
+            te_shortcut_label(current, typed->label, sizeof(typed->label));
             out->count++;
         }
     }

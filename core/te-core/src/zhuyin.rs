@@ -148,6 +148,19 @@ pub const fn standard_punctuation(key: char) -> Option<char> {
     Some(punctuation)
 }
 
+/// The half-width form of the punctuation `key` types (docs/adr/0034-punctuation-width.md):
+/// the key's own character, except that Shift+, Shift+. and Shift+' type the comma, period and
+/// semicolon, whose own keys are Zhuyin keys.
+pub const fn half_width_punctuation(key: char) -> Option<char> {
+    match key {
+        '<' => Some(','),
+        '>' => Some('.'),
+        '"' => Some(';'),
+        _ if standard_punctuation(key).is_some() => Some(key),
+        _ => None,
+    }
+}
+
 /// Chinese punctuation typed with Control held (requirement F-10), as McBopomofo's
 /// `_ctrl_punctuation_` (docs/adr/0023-user-settings.md). `shift` tells whether Shift is held:
 /// Windows and Linux report Control+Shift+1 as `!`, macOS as `1`.

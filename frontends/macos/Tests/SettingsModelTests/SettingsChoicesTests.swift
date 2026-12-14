@@ -33,6 +33,17 @@ final class SettingsChoicesTests: XCTestCase {
         XCTAssertEqual(SettingsChoices.fontScales(current: "big").count, 7)
     }
 
+    func testToggleKeysStartWithNoneAndKeepATypedKey() {
+        let presets = SettingsChoices.punctuationToggleKeys(current: "")
+        XCTAssertEqual(presets.map(\.value), ["", "ctrl+.", "ctrl+shift+.", "ctrl+shift+,", "shift+space"])
+        XCTAssertEqual(presets.first?.label, "不使用（預設）")
+        XCTAssertEqual(presets[2].label, "Control＋Shift＋.")
+        XCTAssertEqual(presets.last?.label, "Shift＋Space")
+        let typed = SettingsChoices.punctuationToggleKeys(current: "alt+super+p")
+        XCTAssertEqual(typed.last, Choice("alt+super+p", "Option＋Command＋P"))
+        XCTAssertEqual(SettingsChoices.punctuationToggleKeys(current: "ctrl+.").count, 5)
+    }
+
     func testEveryKeyIsListedOnce() {
         XCTAssertEqual(Set(SettingKey.all).count, SettingKey.all.count)
         XCTAssertTrue(SettingKey.all.contains(SettingKey.learning))

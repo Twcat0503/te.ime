@@ -75,6 +75,15 @@ static void on_switch_changed(GObject *object, GParamSpec *pspec, gpointer user_
               gtk_switch_get_active(GTK_SWITCH(object)) ? "on" : "off");
 }
 
+static void on_mark_toggled(GtkCheckButton *button, gpointer user_data) {
+    (void)user_data;
+    GtkWidget *widget = GTK_WIDGET(button);
+    uint32_t key = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(button), "te-mark"));
+    if (te_settings_editor_set_punctuation_half_width(page_of(widget)->editor, key,
+                                                      !gtk_check_button_get_active(button)))
+        save(widget);
+}
+
 static void on_plugin_changed(GObject *object, GParamSpec *pspec, gpointer user_data) {
     (void)pspec;
     (void)user_data;
@@ -273,6 +282,35 @@ static GtkWidget *switch_new(Page *page, const TeRow *row) {
     return toggle;
 }
 
+/* The marks in rows of seven, the full-width mark on each; the keys show as a tooltip. */
+static GtkWidget *marks_new(Page *page, const char *note) {
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_margin_start(box, 12);
+    gtk_widget_set_margin_end(box, 12);
+    gtk_widget_set_margin_top(box, 8);
+    gtk_widget_set_margin_bottom(box, 8);
+    gtk_box_append(GTK_BOX(box), dim_label(note));
+    GtkWidget *grid = gtk_grid_new();
+    gtk_grid_set_column_homogeneous(GTK_GRID(grid), TRUE);
+    gtk_grid_set_row_spacing(GTK_GRID(grid), 4);
+    size_t count = te_punctuation_mark_count();
+    for (size_t i = 0; i < count; i++) {
+        TePunctuationMark mark;
+        if (!te_punctuation_mark(i, &mark))
+            continue;
+        GtkWidget *check = gtk_check_button_new_with_label(mark.full_width);
+        gtk_check_button_set_active(
+            GTK_CHECK_BUTTON(check),
+            !te_settings_editor_punctuation_half_width(page->editor, mark.key));
+        gtk_widget_set_tooltip_text(check, mark.typed);
+        g_object_set_data(G_OBJECT(check), "te-mark", GUINT_TO_POINTER(mark.key));
+        g_signal_connect(check, "toggled", G_CALLBACK(on_mark_toggled), NULL);
+        gtk_grid_attach(GTK_GRID(grid), check, (int)(i % 7), (int)(i / 7), 1, 1);
+    }
+    gtk_box_append(GTK_BOX(box), grid);
+    return box;
+}
+
 static void add_plugins(Page *page, GtkWidget *content) {
     GtkWidget *section = section_new(content, "外掛");
     size_t count = te_settings_editor_plugin_count(page->editor);
@@ -315,7 +353,11 @@ static GtkWidget *page_content(Page *page) {
             break;
         case TE_ROW_LIST:
         case TE_ROW_NUMBERS:
+        case TE_ROW_SHORTCUT:
             section_add(section, row_new(row->label, NULL, list_new(page, row)));
+            break;
+        case TE_ROW_MARKS:
+            section_add(section, marks_new(page, row->label));
             break;
         case TE_ROW_SWITCH:
             section_add(section, row_new(row->label, NULL, switch_new(page, row)));

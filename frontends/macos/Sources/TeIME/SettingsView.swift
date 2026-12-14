@@ -26,6 +26,26 @@ struct SettingsView: View {
             }
             Section {
                 toggle("智慧注音模式用 Shift＋符號鍵與 ' [ ] 打全形中文標點", SettingKey.chinesePunctuation)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(verbatim: "打全形標點時，勾選的符號打全形，沒勾的打半形。半形是按鍵本身的字元，只有 Shift＋, . ' 是 , . ;")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 7),
+                        alignment: .leading, spacing: 6
+                    ) {
+                        ForEach(store.marks) { mark in
+                            Toggle(isOn: store.mark(mark.key)) {
+                                Text(verbatim: mark.fullWidth)
+                            }
+                            .toggleStyle(.checkbox)
+                            .help(mark.typed)
+                        }
+                    }
+                }
+                picker(
+                    "切換全形／半形標點的快捷鍵", SettingKey.punctuationToggleKey,
+                    SettingsChoices.punctuationToggleKeys(current: value(SettingKey.punctuationToggleKey)))
                 toggle("用 Control＋, . ' ; / 與 Control＋Shift＋1 打「，。、；？！」", SettingKey.ctrlPunctuation)
             } header: {
                 Text(verbatim: "標點")

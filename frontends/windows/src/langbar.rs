@@ -43,6 +43,7 @@ use crate::logger::APP;
 const ID_SMART: u32 = 1;
 const ID_ENGLISH: u32 = 2;
 const ID_SETTINGS: u32 = 3;
+const ID_FULL_WIDTH: u32 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Indicator {
@@ -82,6 +83,8 @@ impl Indicator {
 pub enum Command {
     Toggle,
     Set(Mode),
+    /// Switches the width of punctuation (docs/adr/0034-punctuation-width.md).
+    TogglePunctuation,
     OpenSettings,
 }
 
@@ -97,7 +100,7 @@ enum Entry {
 }
 
 /// The one menu both paths show. A closed keyboard types English, so it checks 英文.
-fn entries(indicator: Indicator, settings: bool) -> [Entry; 4] {
+fn entries(indicator: Indicator, full_width: bool, settings: bool) -> [Entry; 6] {
     [
         Entry::Item {
             id: ID_SMART,
@@ -109,6 +112,13 @@ fn entries(indicator: Indicator, settings: bool) -> [Entry; 4] {
             id: ID_ENGLISH,
             label: "英文",
             checked: matches!(indicator, Indicator::English | Indicator::Closed),
+            enabled: true,
+        },
+        Entry::Separator,
+        Entry::Item {
+            id: ID_FULL_WIDTH,
+            label: "全形標點",
+            checked: full_width,
             enabled: true,
         },
         Entry::Separator,
@@ -125,6 +135,7 @@ fn command_for(id: u32) -> Option<Command> {
     match id {
         ID_SMART => Some(Command::Set(Mode::Smart)),
         ID_ENGLISH => Some(Command::Set(Mode::English)),
+        ID_FULL_WIDTH => Some(Command::TogglePunctuation),
         ID_SETTINGS => Some(Command::OpenSettings),
         _ => None,
     }
@@ -132,6 +143,8 @@ fn command_for(id: u32) -> Option<Command> {
 
 struct Inner {
     indicator: Cell<Indicator>,
+    /// Whether Smart mode types full-width punctuation; only the menu shows it.
+    full_width: Cell<bool>,
     /// TSF and the taskbar may each advise a sink, and again after the taskbar restarts.
     sinks: RefCell<Vec<(u32, ITfLangBarItemSink)>>,
     next_cookie: Cell<u32>,
@@ -151,6 +164,7 @@ impl ModeButton {
         Self {
             inner: Apartment(Inner {
                 indicator: Cell::new(indicator),
+                full_width: Cell::new(true),
                 sinks: RefCell::new(Vec::new()),
                 next_cookie: Cell::new(1),
                 on_command: Box::new(on_command),
@@ -169,6 +183,11 @@ impl ModeButton {
             self.inner.sinks.borrow().len()
         );
         self.notify(TF_LBI_ICON | TF_LBI_TOOLTIP | TF_LBI_TEXT);
+    }
+
+    /// The menu reads it when it opens, so the taskbar has nothing to fetch again.
+    pub fn set_full_width_punctuation(&self, on: bool) {
+        self.inner.full_width.set(on);
     }
 
     /// Asks the taskbar to fetch the icon, text and status again even if nothing changed,
@@ -208,7 +227,12 @@ impl ModeButton {
             log::warn!(target: APP, "no window to own the menu");
             return;
         };
-        let menu = match build_menu(self.inner.indicator.get(), self.inner.settings) {
+        let built = build_menu(
+            self.inner.indicator.get(),
+            self.inner.full_width.get(),
+            self.inner.settings,
+        );
+        let menu = match built {
             Ok(menu) => menu,
             Err(error) => {
                 log::warn!(target: APP, "building the menu failed: {error}");
@@ -255,10 +279,10 @@ impl Drop for PopupMenu {
     }
 }
 
-fn build_menu(indicator: Indicator, settings: bool) -> Result<PopupMenu> {
+fn build_menu(indicator: Indicator, full_width: bool, settings: bool) -> Result<PopupMenu> {
     // SAFETY: the menu is owned by the returned guard from here on.
     let menu = PopupMenu(unsafe { CreatePopupMenu() }?);
-    for entry in entries(indicator, settings) {
+    for entry in entries(indicator, full_width, settings) {
         let (flags, id, label) = match entry {
             Entry::Separator => (MF_SEPARATOR, 0, HSTRING::new()),
             Entry::Item {
@@ -453,7 +477,12 @@ impl ITfLangBarItemButton_Impl for ModeButton_Impl {
         guard(|| {
             let menu = menu.ok()?;
             log::debug!(target: APP, "button menu requested by the host");
-            for entry in entries(self.inner.indicator.get(), self.inner.settings) {
+            let inner = &self.inner;
+            for entry in entries(
+                inner.indicator.get(),
+                inner.full_width.get(),
+                inner.settings,
+            ) {
                 let (id, flags, label) = match entry {
                     Entry::Separator => (0, TF_LBMENUF_SEPARATOR, ""),
                     Entry::Item {
@@ -653,12 +682,13 @@ mod tests {
 
     #[test]
     fn host_menu_lists_the_shared_items() {
-        for (indicator, smart, english) in [
-            (Indicator::Smart, TF_LBMENUF_CHECKED, 0),
-            (Indicator::English, 0, TF_LBMENUF_CHECKED),
-            (Indicator::Closed, 0, TF_LBMENUF_CHECKED),
+        for (indicator, smart, english, full_width) in [
+            (Indicator::Smart, TF_LBMENUF_CHECKED, 0, true),
+            (Indicator::English, 0, TF_LBMENUF_CHECKED, false),
+            (Indicator::Closed, 0, TF_LBMENUF_CHECKED, true),
         ] {
             let button = button(indicator);
+            button.set_full_width_punctuation(full_width);
             let item: ITfLangBarItemButton = button.to_interface();
             let menu = ComObject::new(RecordingMenu(Mutex::default()));
             let interface: ITfMenu = menu.to_interface();
@@ -677,6 +707,12 @@ mod tests {
                     (ID_SMART, smart, "智慧注音".to_string()),
                     (ID_ENGLISH, english, "英文".to_string()),
                     (0, TF_LBMENUF_SEPARATOR, String::new()),
+                    (
+                        ID_FULL_WIDTH,
+                        if full_width { TF_LBMENUF_CHECKED } else { 0 },
+                        "全形標點".to_string()
+                    ),
+                    (0, TF_LBMENUF_SEPARATOR, String::new()),
                     (ID_SETTINGS, settings, "設定…".to_string()),
                 ],
                 "{indicator:?}"
@@ -692,14 +728,19 @@ mod tests {
             record.lock().unwrap().push(format!("{command:?}"));
         }));
         let item: ITfLangBarItemButton = button.to_interface();
-        for id in [ID_ENGLISH, ID_SETTINGS, ID_SMART, 99] {
+        for id in [ID_ENGLISH, ID_SETTINGS, ID_SMART, ID_FULL_WIDTH, 99] {
             // SAFETY: live object.
             unsafe { item.OnMenuSelect(id) }.unwrap();
         }
         let expected: &[&str] = if button.inner.settings {
-            &["Set(English)", "OpenSettings", "Set(Smart)"]
+            &[
+                "Set(English)",
+                "OpenSettings",
+                "Set(Smart)",
+                "TogglePunctuation",
+            ]
         } else {
-            &["Set(English)", "Set(Smart)"]
+            &["Set(English)", "Set(Smart)", "TogglePunctuation"]
         };
         assert_eq!(*seen.lock().unwrap(), expected);
     }

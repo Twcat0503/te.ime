@@ -41,13 +41,48 @@ Windows、macOS、Linux 的設定視窗存檔時只改有變的值，你自己�
 | `caps_lock` | `upper`、`lower` | Windows、Linux `upper`；macOS `lower` | `upper`：只鎖定大寫，智慧模式照樣打注音（華碩智慧輸入法的做法）。`lower`：一律打英文，按住 Shift 打大寫（Mac 注音的慣例） |
 | `mode_scope` | `global`、`app` | `global` | `global`：所有程式共用一個中英模式。`app`：每個程式各自記住（見下方） |
 | `default_mode` | `smart`、`english` | `smart` | te.ime 啟動時的模式；`mode_scope = app` 時是每個程式第一次打字時的模式 |
-| `chinese_punctuation` | `on`、`off` | `on` | 智慧注音模式下，Shift＋符號鍵與 `'` `[` `]` 打全形中文標點（，。？「」等）。`off` 時打半形符號 |
+| `chinese_punctuation` | `on`、`off` | `on` | 智慧注音模式下，Shift＋符號鍵與 `'` `[` `]` 打全形中文標點（，。？「」等）。`off` 時打半形（見下方「全形與半形標點」） |
+| `half_width_punctuation` | 標點，以空白分隔 | （空白） | 全形標點開著時，仍然打半形的符號，例如 `（ ） ～`。寫全形、半形或按鍵的字元都可以（`（`、`(` 都是 Shift＋9）。空白是全部全形 |
+| `punctuation_toggle_key` | 快捷鍵，例如 `ctrl+.`；空白是不使用 | （空白） | 智慧注音模式下切換全形／半形標點的快捷鍵。預設沒有，要自己設定 |
 | `ctrl_punctuation` | `on`、`off` | `off` | 智慧注音模式下，Ctrl＋`,` `.` `'` `;` `/` 與 Ctrl＋Shift＋`1` 打「，。、；？！」。開啟後這幾個按鍵不會再交給 app 當快捷鍵（例如編輯器的 Ctrl＋/） |
 | `font_scale` | 50–300 | 100 | 讀音提示框、候選窗與中／英切換通知的字級（百分比）。只用在 Windows 與 macOS；IBus、Fcitx5 的候選窗字型跟著框架的面板設定 |
 | `learning` | `on`、`off` | `on` | 記住在候選窗選過的詞，下次同一個讀音優先用它（見下方「記住選過的詞」）。`off` 時不再記新的詞，已經記住的照樣使用 |
 | `disabled_plugins` | 外掛 id，以逗號分隔 | （空白） | 關掉的外掛（見下方「外掛」）。外掛裝好就啟用 |
 
 開關類的值也可以寫 `true`／`false`、`yes`／`no`、`1`／`0`。
+
+### 全形與半形標點
+
+智慧注音模式下，下面 14 個符號鍵打全形或半形標點（[ADR-0034](adr/0034-punctuation-width.md)）。半形是按鍵本身的字元，只有 Shift＋, Shift＋. Shift＋' 打 `,` `.` `;`（它們自己的鍵是注音鍵）：
+
+| 按鍵 | 全形 | 半形 |
+| --- | --- | --- |
+| Shift＋, | ， | , |
+| Shift＋. | 。 | . |
+| ' | 、 | ' |
+| Shift＋' | ； | ; |
+| Shift＋; | ： | : |
+| Shift＋/ | ？ | ? |
+| Shift＋1 | ！ | ! |
+| [ ] | 「 」 | [ ] |
+| Shift＋[ Shift＋] | 『 』 | { } |
+| Shift＋9 Shift＋0 | （ ） | ( ) |
+| Shift＋` | ～ | ~ |
+
+- `chinese_punctuation` 是整體的開關：`on` 時每個符號打全形，`half_width_punctuation` 列出的符號除外；`off` 時全部打半形。
+- 設定視窗的「標點」區有 14 個核取方塊，勾選的符號打全形，沒勾的打半形。
+- 英文模式照舊打按鍵本身的字元；接在英文字後面的 `'`（`don't`）也一樣。
+- 半形是按鍵本身的字元時，沒有組字就交給程式，編輯器自動補括號等功能照常運作。
+
+#### 切換的快捷鍵
+
+`punctuation_toggle_key` 設定一個快捷鍵，在智慧注音模式下切換整體的全形／半形，切換後游標旁會顯示「全形標點」或「半形標點」（IBus、Fcitx5 顯示在讀音提示的位置，到下一個按鍵為止）。預設沒有快捷鍵；設定視窗的下拉選單可以選 Ctrl＋.、Ctrl＋Shift＋.、Ctrl＋Shift＋,、Shift＋Space，也可以在設定檔寫其他組合：
+
+- 修飾鍵 `ctrl`、`alt`（macOS 的 Option）、`shift`、`super`（Windows 鍵、macOS 的 Command），以 `+` 接一個按鍵：`space` 或一個英數符號，例如 `ctrl+alt+p`。至少要有一個修飾鍵。
+- 要按 Shift 才打得出的符號會自動加上 Shift：`ctrl+>` 就是 `ctrl+shift+.`。`#` 是設定檔的註解，要寫成 `shift+3`。
+- 只在智慧注音模式有作用；英文模式下照樣交給程式。和 `ctrl_punctuation` 用同一個鍵時，快捷鍵優先。
+- 快捷鍵切換的狀態所有程式共用，不寫進設定檔：重新開機後回到 `chinese_punctuation` 的設定。設定檔裡的 `chinese_punctuation` 改了之後，所有程式改用新的設定。
+- 不設快捷鍵也能用選單切換：Windows 工作列「中／英」按鈕的右鍵選單、macOS 的輸入法選單、IBus 的輸入來源選單、Fcitx5 選單裡的「全形標點」。
 
 ### 「每個程式各自記住」的「程式」
 
@@ -108,6 +143,10 @@ mode_scope = app
 
 # Ctrl＋逗號打全形逗號
 ctrl_punctuation = on
+
+# 括號與波浪號打半形，Ctrl＋Shift＋. 切換全形／半形標點
+half_width_punctuation = （ ） ～
+punctuation_toggle_key = ctrl+shift+.
 
 # 候選窗大一點
 font_scale = 125

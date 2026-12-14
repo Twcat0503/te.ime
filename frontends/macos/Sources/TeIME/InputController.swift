@@ -55,8 +55,16 @@ final class InputController: IMKInputController {
     /// item's action to the controller.
     override func menu() -> NSMenu! {
         let menu = NSMenu(title: "te.ime")
+        let punctuation = menu.addItem(
+            withTitle: "全形標點", action: #selector(togglePunctuation(_:)), keyEquivalent: "")
+        punctuation.state = engine.fullWidthPunctuation ? .on : .off
+        menu.addItem(.separator())
         menu.addItem(withTitle: "te.ime 設定…", action: #selector(showSettings(_:)), keyEquivalent: "")
         return menu
+    }
+
+    @objc func togglePunctuation(_ sender: Any?) {
+        engine.fullWidthPunctuation.toggle()
     }
 
     @objc func showSettings(_ sender: Any?) {
@@ -87,13 +95,16 @@ final class InputController: IMKInputController {
             return false
         }
         let wasEnglish = engine.isEnglish
+        let wasFullWidth = engine.fullWidthPunctuation
         let handled = engine.process(key)
         if !key.released {
             render(client)
         }
         // A lone Shift tap switches on its release.
         if engine.isEnglish != wasEnglish {
-            showMode(client)
+            showNotice(engine.isEnglish ? "英" : "中", client)
+        } else if engine.fullWidthPunctuation != wasFullWidth {
+            showNotice(engine.fullWidthPunctuation ? "全形標點" : "半形標點", client)
         }
         return handled
     }
@@ -142,11 +153,11 @@ final class InputController: IMKInputController {
 
     /// Below the caret, or above it while the reading or the candidates are below, so it does
     /// not cover them.
-    private func showMode(_ client: IMKTextInput) {
+    private func showNotice(_ text: String, _ client: IMKTextInput) {
         let composing = compositionPanel?.isPresented ?? false
         let lineSize = Self.readingFontSize * fontScale
         Self.panel(&noticePanel, fontSize: lineSize).flash(
-            engine.isEnglish ? "英" : "中", near: caretRect(client, engine.composition),
+            text, near: caretRect(client, engine.composition),
             placement: composing ? .above : .below, seconds: Self.noticeSeconds)
     }
 

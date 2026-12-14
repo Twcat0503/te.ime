@@ -71,6 +71,11 @@
 
 #define TE_MODE_SCOPE_APP 1
 
+// The width of the punctuation Smart mode types now (docs/adr/0034-punctuation-width.md).
+#define TE_PUNCTUATION_FULL_WIDTH 0
+
+#define TE_PUNCTUATION_HALF_WIDTH 1
+
 #define TE_MOD_SHIFT 1
 
 #define TE_MOD_CONTROL 2
@@ -141,6 +146,18 @@ typedef struct TePluginInfo {
   bool enabled;
 } TePluginInfo;
 
+// One punctuation mark Smart mode types (docs/adr/0034-punctuation-width.md), as
+// `te_punctuation_mark` reports it. The strings are UTF-8 and static.
+typedef struct TePunctuationMark {
+  // The character a US layout reports for the key, as `TeKeyEvent::codepoint` holds it
+  // (`<` for Shift+,); it names the mark to `te_settings_editor_*_punctuation_half_width`.
+  uint32_t key;
+  const char *full_width;
+  const char *half_width;
+  // The keys pressed, as settings windows show them, e.g. "Shift＋,".
+  const char *typed;
+} TePunctuationMark;
+
 // Receives core log records. `level` is a `TE_LOG_*` value, `target` a category such as
 // "te::engine". Messages never contain typed text. Strings are valid only during the call.
 typedef void (*TeLogCallback)(uint32_t level,
@@ -203,6 +220,22 @@ uint32_t te_engine_mode(const struct TeEngine *engine);
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 bool te_engine_set_mode(struct TeEngine *engine, uint32_t mode);
 
+// The width of the punctuation Smart mode types now (`TE_PUNCTUATION_*`), shared by every
+// engine in the process: the `chinese_punctuation` setting, until the user's toggle key or
+// `te_engine_set_punctuation` switches it. Query after every key event to show a change.
+// Returns `TE_PUNCTUATION_FULL_WIDTH` for NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+uint32_t te_engine_punctuation(const struct TeEngine *engine);
+
+// Sets the shared width of punctuation (`TE_PUNCTUATION_*`), e.g. from a menu; the
+// composition is kept. Returns false and changes nothing for NULL or an unknown value.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+bool te_engine_set_punctuation(struct TeEngine *engine, uint32_t width);
+
 // Names the application the engine types into (UTF-8, e.g. a bundle identifier or program
 // name), so that with `mode_scope = app` the engines of one application share a mode. NULL
 // or "" clears it: the engine then keeps its own mode. Returns false for a NULL engine.
@@ -217,8 +250,9 @@ bool te_engine_set_app(struct TeEngine *engine, const char *app);
 // other processes may have added to (docs/adr/0025-user-dictionary-and-learning.md), and of
 // the data packs (docs/adr/0027-plugin-descriptor-and-data-packs.md); a few stats when nothing
 // changed. Call it when an input context gets focus, then `te_engine_apply_settings`. The
-// first call also starts the shared mode at the `default_mode` setting. Returns true when the
-// settings changed.
+// first call also starts the shared mode at the `default_mode` setting, and the shared width
+// of punctuation follows the `chinese_punctuation` setting whenever that changes. Returns true
+// when the settings changed.
 bool te_settings_refresh(void);
 
 // Applies the settings read by `te_settings_refresh` that the engine handles (Shift, Caps
@@ -432,6 +466,34 @@ bool te_settings_editor_plugin(const struct TeSettingsEditor *editor,
 bool te_settings_editor_set_plugin_enabled(struct TeSettingsEditor *editor,
                                            const char *id,
                                            bool enabled);
+
+// Number of punctuation marks, for settings windows that list them.
+size_t te_punctuation_mark_count(void);
+
+// Fills `mark` with mark `index` (from 0, in the order settings windows list them). Returns
+// false, leaving `mark` as it was, when `index` is not below `te_punctuation_mark_count` or
+// for NULL.
+//
+// # Safety
+// `mark` must be NULL or writable.
+bool te_punctuation_mark(size_t index, struct TePunctuationMark *mark);
+
+// Whether the edited settings keep the mark of `key` (a `TePunctuationMark::key`) half-width
+// while punctuation is full-width (`half_width_punctuation`). False for any other value and
+// for NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+bool te_settings_editor_punctuation_half_width(const struct TeSettingsEditor *editor, uint32_t key);
+
+// Keeps the mark of `key` (a `TePunctuationMark::key`) half-width, or not, in the edited
+// settings. Returns false, changing nothing, for a value that is not a mark's key or for NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+bool te_settings_editor_set_punctuation_half_width(struct TeSettingsEditor *editor,
+                                                   uint32_t key,
+                                                   bool half_width);
 
 // Forgets every learned word in the te.ime folder; custom words and settings stay
 // (docs/adr/0026-forgetting-and-the-shared-folder.md). Other processes drop the words at

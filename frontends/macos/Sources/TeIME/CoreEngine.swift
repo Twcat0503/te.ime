@@ -71,6 +71,16 @@ final class CoreEngine {
         te_engine_mode(handle) == UInt32(TE_MODE_ENGLISH)
     }
 
+    /// Shared by every engine of the process; the user's toggle key switches it
+    /// (docs/adr/0034-punctuation-width.md).
+    var fullWidthPunctuation: Bool {
+        get { te_engine_punctuation(handle) == UInt32(TE_PUNCTUATION_FULL_WIDTH) }
+        set {
+            let width = newValue ? TE_PUNCTUATION_FULL_WIDTH : TE_PUNCTUATION_HALF_WIDTH
+            _ = te_engine_set_punctuation(handle, UInt32(width))
+        }
+    }
+
     var candidates: CandidatePage? {
         guard te_engine_candidates_open(handle) else { return nil }
         let texts = (0..<te_engine_candidate_count(handle)).compactMap { index in

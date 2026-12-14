@@ -2,8 +2,9 @@ use std::sync::Arc;
 
 use crate::convert::{Fixed, convert_with_user};
 use crate::dict::{Before, Dictionary, START_TEXT};
-use crate::key::{Key, KeyEvent, Modifiers, ShiftSide};
+use crate::key::{Hotkey, Key, KeyEvent, Modifiers, ShiftSide};
 use crate::log_target;
+use crate::punctuation::MarkSet;
 use crate::user_dict::{UserDictionary, UserWords};
 use crate::wordlist::WordList;
 use crate::zhuyin::{self, Syllable, Symbol, Tone};
@@ -63,7 +64,11 @@ struct Behavior {
     caps_lock_case: CapsLockCase,
     commit_on_shortcut: bool,
     commit_on_super_press: bool,
+    /// The `chinese_punctuation` setting; [`Engine::half_width`] follows it when it changes.
     chinese_punctuation: bool,
+    /// Marks that stay half-width while punctuation is full-width.
+    half_width_marks: MarkSet,
+    punctuation_toggle: Option<Hotkey>,
     ctrl_punctuation: bool,
     learning: bool,
 }
@@ -77,6 +82,8 @@ impl Default for Behavior {
             commit_on_shortcut: false,
             commit_on_super_press: false,
             chinese_punctuation: true,
+            half_width_marks: MarkSet::EMPTY,
+            punctuation_toggle: None,
             ctrl_punctuation: false,
             learning: true,
         }
@@ -163,6 +170,9 @@ struct Piece {
 pub struct Engine {
     mode: Mode,
     behavior: Behavior,
+    /// Smart mode types every mark half-width, by the setting or the toggle key
+    /// (docs/adr/0034-punctuation-width.md).
+    half_width: bool,
     dictionary: Option<Arc<Dictionary>>,
     user_dictionary: Option<Arc<UserDictionary>>,
     word_list: Option<Arc<WordList>>,
@@ -236,11 +246,37 @@ impl Engine {
         self.behavior.commit_on_super_press = commit;
     }
 
-    /// Smart mode types Chinese punctuation with Shift+symbols and `'` `[` `]` (the default);
-    /// off, they are half-width as in English mode
-    /// (docs/adr/0020-chinese-punctuation.md, docs/adr/0023-user-settings.md).
+    /// Smart mode types full-width punctuation with Shift+symbols and `'` `[` `]` (the default);
+    /// off, half-width (docs/adr/0020-chinese-punctuation.md,
+    /// docs/adr/0034-punctuation-width.md). The current width follows only a change of the
+    /// setting, so one switched with the toggle key outlasts settings applied again unchanged.
     pub fn set_chinese_punctuation(&mut self, on: bool) {
-        self.behavior.chinese_punctuation = on;
+        if self.behavior.chinese_punctuation != on {
+            self.behavior.chinese_punctuation = on;
+            self.half_width = !on;
+        }
+    }
+
+    /// Whether Smart mode types full-width punctuation now.
+    pub fn full_width_punctuation(&self) -> bool {
+        !self.half_width
+    }
+
+    /// Sets the current width of punctuation, e.g. to follow a width shared by every engine;
+    /// the composition is kept.
+    pub fn set_full_width_punctuation(&mut self, on: bool) {
+        self.half_width = !on;
+    }
+
+    /// Marks typed half-width even while punctuation is full-width.
+    pub fn set_half_width_punctuation(&mut self, marks: MarkSet) {
+        self.behavior.half_width_marks = marks;
+    }
+
+    /// The key that switches the width of punctuation in Smart mode; `None` (the default) for
+    /// none.
+    pub fn set_punctuation_toggle_key(&mut self, key: Option<Hotkey>) {
+        self.behavior.punctuation_toggle = key;
     }
 
     /// Smart mode types Chinese punctuation with Control and the keys of
@@ -612,6 +648,17 @@ impl Engine {
     }
 
     fn dispatch(&mut self, event: KeyEvent) -> bool {
+        // Before shortcuts and the candidate list: the user chose this key for it.
+        if self.mode == Mode::Smart
+            && self
+                .behavior
+                .punctuation_toggle
+                .is_some_and(|key| key.matches(event))
+        {
+            self.half_width = !self.half_width;
+            log::debug!(target: log_target::ENGINE, "half-width punctuation={}", self.half_width);
+            return true;
+        }
         let shortcut = event.modifiers.has_shortcut_modifier();
         if shortcut {
             if let Some(punctuation) = self.ctrl_punctuation(event) {
@@ -672,7 +719,7 @@ impl Engine {
             }
             Key::Char(c) => {
                 self.mark = None;
-                match (layout(c), zhuyin::standard_punctuation(c)) {
+                match (layout(c), self.punctuation(c)) {
                     (Some(symbol), _) => self.input_symbol(shown(c), symbol),
                     // After unfinished keys it belongs to a word (`i'm`), not to Chinese text.
                     (None, Some(_)) if !self.keys.is_empty() => {
@@ -680,9 +727,8 @@ impl Engine {
                         self.become_english();
                         true
                     }
-                    (None, Some(punctuation)) if self.behavior.chinese_punctuation => {
-                        self.input_punctuation(punctuation)
-                    }
+                    (None, Some(mark)) if mark != c => self.input_punctuation(mark),
+                    // The key's own character is the application's, as in English mode.
                     (None, _) => self.commit_and_pass_through(),
                 }
             }
@@ -1114,10 +1160,12 @@ impl Engine {
     /// English: there Shift+, would be `<`, which Chinese text after `OK` never wants
     /// (docs/adr/0020-chinese-punctuation.md).
     fn input_shifted(&mut self, c: char, modifiers: Modifiers) -> bool {
-        if let Some(punctuation) = zhuyin::standard_punctuation(c)
-            && self.behavior.chinese_punctuation
+        // A half-width mark that is the key's own character goes as English does, so an
+        // application still receives the key itself where nothing is composed.
+        if let Some(mark) = self.punctuation(c)
+            && mark != c
         {
-            return self.input_punctuation(punctuation);
+            return self.input_punctuation(mark);
         }
         if !c.is_ascii_alphabetic() {
             return self.input_english(c, modifiers);
@@ -1132,6 +1180,17 @@ impl Engine {
         self.keys.push(letter);
         self.become_english();
         true
+    }
+
+    /// The mark the punctuation key `c` types in Smart mode: full-width, or half-width while
+    /// punctuation is or the user keeps this mark so (docs/adr/0034-punctuation-width.md).
+    fn punctuation(&self, c: char) -> Option<char> {
+        let full_width = zhuyin::standard_punctuation(c)?;
+        if self.half_width || self.behavior.half_width_marks.contains(c) {
+            zhuyin::half_width_punctuation(c)
+        } else {
+            Some(full_width)
+        }
     }
 
     /// Control+key that types punctuation instead of being a shortcut: Smart mode with the
@@ -1887,6 +1946,34 @@ mod tests {
             engine.preedit_with_cursor(),
             (engine.preedit(), engine.cursor())
         );
+    }
+
+    #[test]
+    fn the_width_follows_the_setting_only_when_it_changes() {
+        let toggle = KeyEvent::press(Key::Char('.')).with_modifiers(Modifiers::CONTROL);
+        let mut engine = Engine::new();
+        engine.set_punctuation_toggle_key(Hotkey::parse("ctrl+."));
+        assert!(engine.full_width_punctuation());
+        assert!(engine.wants_key(toggle));
+        assert!(engine.full_width_punctuation());
+        assert!(engine.process_key(toggle));
+        assert!(!engine.full_width_punctuation());
+        // Settings applied again unchanged keep the width the key chose
+        engine.set_chinese_punctuation(true);
+        assert!(!engine.full_width_punctuation());
+        engine.set_chinese_punctuation(false);
+        assert!(!engine.full_width_punctuation());
+        engine.process_key(toggle);
+        engine.set_chinese_punctuation(false);
+        assert!(engine.full_width_punctuation());
+        engine.set_chinese_punctuation(true);
+        assert!(engine.full_width_punctuation());
+        engine.set_full_width_punctuation(false);
+        assert!(!engine.full_width_punctuation());
+        // English mode leaves the key to the application
+        engine.set_mode(Mode::English);
+        assert!(!engine.process_key(toggle));
+        assert!(!engine.full_width_punctuation());
     }
 
     #[test]

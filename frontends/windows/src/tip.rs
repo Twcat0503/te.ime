@@ -24,6 +24,9 @@
 //! threads take it on their next focus. Focus changes also read the settings file again if
 //! it changed (docs/adr/0023-user-settings.md).
 //!
+//! The width of punctuation lives in another global compartment whatever the mode scope, so
+//! the user's toggle key switches every application (docs/adr/0034-punctuation-width.md).
+//!
 //! Applications such as Notepad end an open composition themselves when a shortcut arrives and
 //! drop the key, so the engine commits the composition before a shortcut goes through and
 //! Ctrl+A selects everything at once (ISSUE-0012). A selection made without a key (a mouse
@@ -61,7 +64,7 @@ use crate::com::{Apartment, guard};
 use crate::compartment;
 use crate::display;
 use crate::edit;
-use crate::guids::GUID_MODE_COMPARTMENT;
+use crate::guids::{GUID_MODE_COMPARTMENT, GUID_PUNCTUATION_COMPARTMENT};
 use crate::hint::{Anchor, CandidateView, Chooser, Hint, Placement};
 use crate::keymap::{self, KeyState};
 use crate::langbar::{Command, Indicator, ModeButton};
@@ -77,6 +80,23 @@ const NOTICE_MS: u32 = 1200;
 /// With `mode_scope = app`: the mode of this process, -1 until a text service starts it.
 static PROCESS_MODE: AtomicI32 = AtomicI32::new(-1);
 
+/// Bits of the punctuation compartment: the width now, and the `chinese_punctuation` setting
+/// it was stored under. A service that starts later keeps a width the toggle key chose; one
+/// that reads a changed setting stores the setting's width for every application.
+const HALF_WIDTH_NOW: i32 = 1;
+const HALF_WIDTH_SETTING: i32 = 2;
+
+fn punctuation_value(half_width: bool, setting_half_width: bool) -> i32 {
+    let mut value = 0;
+    if half_width {
+        value |= HALF_WIDTH_NOW;
+    }
+    if setting_half_width {
+        value |= HALF_WIDTH_SETTING;
+    }
+    value
+}
+
 struct State {
     engine: Engine,
     thread_mgr: Option<ITfThreadMgr>,
@@ -84,6 +104,8 @@ struct State {
     thread_mgr_cookie: u32,
     mode_compartment: Option<ITfCompartment>,
     mode_cookie: u32,
+    punctuation_compartment: Option<ITfCompartment>,
+    punctuation_cookie: u32,
     open_compartment: Option<ITfCompartment>,
     open_cookie: u32,
     attribute: Option<u32>,
@@ -100,6 +122,8 @@ struct State {
     mode_scope: ModeScope,
     default_mode: Mode,
     font_scale: u32,
+    /// `chinese_punctuation` is off in the settings last applied.
+    half_width_setting: bool,
 }
 
 impl Default for State {
@@ -116,6 +140,8 @@ impl Default for State {
             thread_mgr_cookie: TF_INVALID_COOKIE,
             mode_compartment: None,
             mode_cookie: TF_INVALID_COOKIE,
+            punctuation_compartment: None,
+            punctuation_cookie: TF_INVALID_COOKIE,
             open_compartment: None,
             open_cookie: TF_INVALID_COOKIE,
             attribute: None,
@@ -128,6 +154,7 @@ impl Default for State {
             mode_scope: ModeScope::Global,
             default_mode: Mode::Smart,
             font_scale: 100,
+            half_width_setting: false,
         }
     }
 }
@@ -276,6 +303,45 @@ fn mode_notice(mode: Mode) -> &'static str {
     }
 }
 
+fn punctuation_notice(full_width: bool) -> &'static str {
+    if full_width {
+        "全形標點"
+    } else {
+        "半形標點"
+    }
+}
+
+/// Saves the engine's width of punctuation in the shared compartment, which notifies every
+/// text service; the button's menu shows it.
+fn publish_punctuation(state: &RefCell<State>) {
+    let (shared, client_id, value, full_width, button) = {
+        let state = state.borrow();
+        let full_width = state.engine.full_width_punctuation();
+        (
+            state.punctuation_compartment.clone(),
+            state.client_id,
+            punctuation_value(!full_width, state.half_width_setting),
+            full_width,
+            state.button.clone(),
+        )
+    };
+    if let Some(button) = button {
+        button.set_full_width_punctuation(full_width);
+    }
+    if let Some(shared) = shared
+        && let Err(error) = compartment::write(&shared, client_id, value)
+    {
+        log::warn!(target: APP, "punctuation compartment write failed: {error}");
+    }
+}
+
+/// What a key event changed besides the composition.
+#[derive(Debug, Clone, Copy, Default)]
+struct Changes {
+    mode: bool,
+    punctuation: bool,
+}
+
 /// What one key leaves to show in the document.
 #[derive(Debug, Clone)]
 struct Update {
@@ -374,6 +440,16 @@ fn run_command(state: &Weak<RefCell<State>>, command: Command) {
         launch::open_settings();
         return;
     }
+    if let Command::TogglePunctuation = command {
+        {
+            let mut state = state.borrow_mut();
+            let full_width = !state.engine.full_width_punctuation();
+            log::debug!(target: APP, "command full-width punctuation -> {full_width}");
+            state.engine.set_full_width_punctuation(full_width);
+        }
+        publish_punctuation(&state);
+        return;
+    }
     let (shared, open, client_id, mode, scope) = {
         let state = state.borrow();
         (
@@ -389,7 +465,7 @@ fn run_command(state: &Weak<RefCell<State>>, command: Command) {
         Command::Toggle if closed => Mode::Smart,
         Command::Toggle => other_mode(mode),
         Command::Set(mode) => mode,
-        Command::OpenSettings => return,
+        Command::OpenSettings | Command::TogglePunctuation => return,
     };
     log::debug!(target: APP, "command {command:?} closed={closed} mode={mode:?} -> {target:?}");
     // The engine first, so the notifications the writes below trigger already show `target`.
@@ -414,13 +490,18 @@ fn run_command(state: &Weak<RefCell<State>>, command: Command) {
 }
 
 impl TextService_Impl {
-    /// Runs `body` on the engine and reports whether it changed the mode.
-    fn with_engine<T>(&self, body: impl FnOnce(&mut Engine) -> T) -> (T, bool) {
+    /// Runs `body` on the engine and reports whether it changed the mode or the width of
+    /// punctuation.
+    fn with_engine<T>(&self, body: impl FnOnce(&mut Engine) -> T) -> (T, Changes) {
         let mut state = self.state.borrow_mut();
-        let before = state.engine.mode();
+        let mode = state.engine.mode();
+        let full_width = state.engine.full_width_punctuation();
         let result = body(&mut state.engine);
-        let changed = state.engine.mode() != before;
-        (result, changed)
+        let changes = Changes {
+            mode: state.engine.mode() != mode,
+            punctuation: state.engine.full_width_punctuation() != full_width,
+        };
+        (result, changes)
     }
 
     fn is_open(&self) -> bool {
@@ -523,6 +604,7 @@ impl TextService_Impl {
             state.mode_scope = settings.mode_scope;
             state.default_mode = settings.default_mode;
             state.font_scale = settings.font_scale;
+            state.half_width_setting = !settings.chinese_punctuation;
         }
         self.ui
             .composition
@@ -530,6 +612,56 @@ impl TextService_Impl {
         self.ui
             .notice
             .set_points(scaled(NOTICE_POINTS, settings.font_scale));
+    }
+
+    /// Takes the shared width of punctuation, unless it was stored under another
+    /// `chinese_punctuation` setting than the one just read: then the setting's width is
+    /// stored, for every application.
+    fn follow_stored_punctuation(&self) {
+        let (shared, half_width_setting) = {
+            let state = self.state.borrow();
+            (
+                state.punctuation_compartment.clone(),
+                state.half_width_setting,
+            )
+        };
+        let stored = shared.as_ref().and_then(compartment::read);
+        match stored {
+            Some(value) if (value & HALF_WIDTH_SETTING != 0) == half_width_setting => {
+                let full_width = value & HALF_WIDTH_NOW == 0;
+                self.state
+                    .borrow_mut()
+                    .engine
+                    .set_full_width_punctuation(full_width);
+                let button = self.state.borrow().button.clone();
+                if let Some(button) = button {
+                    button.set_full_width_punctuation(full_width);
+                }
+            }
+            _ => {
+                log::debug!(target: APP, "punctuation starts at the setting");
+                self.state
+                    .borrow_mut()
+                    .engine
+                    .set_full_width_punctuation(!half_width_setting);
+                publish_punctuation(&self.state);
+            }
+        }
+    }
+
+    /// The toggle key switched the width of punctuation: every application follows, and the
+    /// user sees the new width next to the text.
+    fn punctuation_changed(&self, context: Option<&ITfContext>) {
+        let full_width = self.state.borrow().engine.full_width_punctuation();
+        log::debug!(target: APP, "full-width punctuation changed by a key -> {full_width}");
+        publish_punctuation(&self.state);
+        let anchor = context.and_then(|context| self.caret_anchor(context));
+        self.ui.notice.flash(
+            punctuation_notice(full_width),
+            anchor,
+            Placement::Above,
+            NOTICE_MS,
+        );
     }
 
     /// The caret position in `context`. Synchronous sessions are granted while a key is
@@ -579,7 +711,7 @@ impl TextService_Impl {
                 });
             }
         });
-        if !changed {
+        if !changed.mode {
             return;
         }
         if gate == Gate::Closed {
@@ -620,7 +752,7 @@ impl TextService_Impl {
         log_key(stage, event, gate, context.is_some());
         if gate == Gate::Open {
             let (_, changed) = self.with_engine(|engine| engine.process_key(event));
-            if changed {
+            if changed.mode {
                 self.mode_changed(context);
             }
         } else {
@@ -637,6 +769,7 @@ impl TextService_Impl {
         }
         self.apply_settings();
         self.follow_stored_mode();
+        self.follow_stored_punctuation();
         let (button, thread_mgr) = {
             let state = self.state.borrow();
             (state.button.clone(), state.thread_mgr.clone())
@@ -880,6 +1013,30 @@ impl TextService_Impl {
         }
     }
 
+    /// Typing works without it: the width then stays this service's own.
+    fn watch_punctuation(&self, thread_mgr: &ITfThreadMgr, sink: &ITfCompartmentEventSink) {
+        // SAFETY: live objects; the cookie is kept for Deactivate.
+        let watched = unsafe {
+            thread_mgr
+                .GetGlobalCompartment()
+                .and_then(|global| global.GetCompartment(&GUID_PUNCTUATION_COMPARTMENT))
+                .and_then(|shared| {
+                    let cookie = shared
+                        .cast::<ITfSource>()?
+                        .AdviseSink(&ITfCompartmentEventSink::IID, sink)?;
+                    Ok((shared, cookie))
+                })
+        };
+        match watched {
+            Ok((shared, cookie)) => {
+                let mut state = self.state.borrow_mut();
+                state.punctuation_compartment = Some(shared);
+                state.punctuation_cookie = cookie;
+            }
+            Err(error) => log::warn!(target: APP, "punctuation compartment not watched: {error}"),
+        }
+    }
+
     /// Typing works without the button (e.g. where there is no language bar), so a failure
     /// here is not an activation failure.
     fn add_button(&self, thread_mgr: &ITfThreadMgr) {
@@ -931,6 +1088,7 @@ impl TextService_Impl {
             state.mode_cookie = cookie;
             state.mode_compartment = Some(shared);
         }
+        self.watch_punctuation(thread_mgr, &compartment_sink);
         self.apply_settings();
         self.follow_stored_mode();
         self.open_keyboard(thread_mgr, client_id, &compartment_sink);
@@ -939,6 +1097,7 @@ impl TextService_Impl {
         self.watch_edits(focus.as_ref());
         self.state.borrow_mut().attribute = display::register_atom().ok();
         self.add_button(thread_mgr);
+        self.follow_stored_punctuation();
         self.state.borrow_mut().active = true;
         let state = self.state.borrow();
         log::info!(
@@ -975,6 +1134,14 @@ impl TextService_Impl {
                 state.button.take(),
             )
         };
+        let (punctuation, punctuation_cookie) = {
+            let mut state = self.state.borrow_mut();
+            (
+                state.punctuation_compartment.take(),
+                std::mem::replace(&mut state.punctuation_cookie, TF_INVALID_COOKIE),
+            )
+        };
+        unadvise(punctuation.as_ref(), punctuation_cookie);
         // SAFETY: removes what `activate` registered; failures leave nothing to do.
         unsafe {
             if let Some(thread_mgr) = &thread_mgr {
@@ -1092,8 +1259,11 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 engine.process_key(event);
                 false
             });
-            if changed {
+            if changed.mode {
                 self.mode_changed(context.as_ref());
+            }
+            if changed.punctuation {
+                self.punctuation_changed(context.as_ref());
             }
             Ok(BOOL::from(wanted))
         })
@@ -1117,8 +1287,11 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             {
                 log::warn!(target: APP, "composition update failed: {error}");
             }
-            if changed {
+            if changed.mode {
                 self.mode_changed(context.as_ref());
+            }
+            if changed.punctuation {
+                self.punctuation_changed(context.as_ref());
             }
             Ok(BOOL::from(handled))
         })
@@ -1232,6 +1405,21 @@ impl ITfCompartmentEventSink_Impl for TextService_Impl {
                     self.state.borrow_mut().engine.set_mode(mode);
                 }
                 self.refresh_button();
+            } else if guid == GUID_PUNCTUATION_COMPARTMENT {
+                let shared = self.state.borrow().punctuation_compartment.clone();
+                let value = shared.as_ref().and_then(compartment::read);
+                log::debug!(target: APP, "punctuation compartment changed value={value:?}");
+                if let Some(value) = value {
+                    let full_width = value & HALF_WIDTH_NOW == 0;
+                    self.state
+                        .borrow_mut()
+                        .engine
+                        .set_full_width_punctuation(full_width);
+                    let button = self.state.borrow().button.clone();
+                    if let Some(button) = button {
+                        button.set_full_width_punctuation(full_width);
+                    }
+                }
             } else if guid == GUID_COMPARTMENT_KEYBOARD_OPENCLOSE {
                 log::debug!(target: APP, "keyboard open={}", self.is_open());
                 if !self.is_open() {
@@ -1273,6 +1461,17 @@ impl ITfFnConfigure_Impl for TextService_Impl {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_punctuation_compartment_keeps_the_width_and_its_setting() {
+        assert_eq!(punctuation_value(false, false), 0);
+        assert_eq!(punctuation_value(true, false), HALF_WIDTH_NOW);
+        assert_eq!(punctuation_value(false, true), HALF_WIDTH_SETTING);
+        assert_eq!(
+            punctuation_value(true, true),
+            HALF_WIDTH_NOW | HALF_WIDTH_SETTING
+        );
+    }
 
     #[test]
     fn caret_counts_ascii_one_unit_per_character() {

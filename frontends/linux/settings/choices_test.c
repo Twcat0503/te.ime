@@ -101,6 +101,48 @@ static void typed_numbers_are_kept_in_order(void) {
           entries.selected);
 }
 
+static void typed_shortcuts_are_kept(void) {
+    const TeRow *row = row_named("punctuation_toggle_key");
+    CHECK(row != NULL && row->kind == TE_ROW_SHORTCUT, "no punctuation_toggle_key row");
+    if (row == NULL)
+        return;
+    TeEntries entries;
+    te_row_entries(row, "", &entries);
+    CHECK(entries.count == 5 && entries.selected == 0, "none: %s, selected %zu", joined(&entries),
+          entries.selected);
+    CHECK(strcmp(entries.entries[0].label, "不使用（預設）") == 0, "label %s",
+          entries.entries[0].label);
+    te_row_entries(row, "ctrl+shift+.", &entries);
+    CHECK(entries.count == 5 && entries.selected == 2, "preset: %s, selected %zu",
+          joined(&entries), entries.selected);
+    te_row_entries(row, "alt+super+p", &entries);
+    CHECK(entries.count == 6 && entries.selected == 5, "typed: %s, selected %zu",
+          joined(&entries), entries.selected);
+    CHECK(strcmp(entries.entries[5].label, "Alt＋Super＋P") == 0, "label %s",
+          entries.entries[5].label);
+    char label[64];
+    te_shortcut_label("ctrl+shift+space", label, sizeof(label));
+    CHECK(strcmp(label, "Ctrl＋Shift＋Space") == 0, "%s", label);
+}
+
+static void marks_are_kept_half_width(void) {
+    TeSettingsEditor *editor = te_settings_editor_new();
+    size_t count = te_punctuation_mark_count();
+    CHECK(count == 14, "%zu marks", count);
+    for (size_t i = 0; i < count; i++) {
+        TePunctuationMark mark;
+        CHECK(te_punctuation_mark(i, &mark), "mark %zu", i);
+        CHECK(!te_settings_editor_punctuation_half_width(editor, mark.key), "%s is half-width",
+              mark.full_width);
+        CHECK(te_settings_editor_set_punctuation_half_width(editor, mark.key, true), "%s",
+              mark.full_width);
+        CHECK(te_settings_editor_punctuation_half_width(editor, mark.key), "%s", mark.full_width);
+    }
+    const char *all = te_settings_editor_get(editor, "half_width_punctuation");
+    CHECK(all != NULL && strcmp(all, "， 。 、 ； ： ？ ！ 「 」 『 』 （ ） ～") == 0, "%s", all);
+    te_settings_editor_free(editor);
+}
+
 static void ibus_names_the_input_field(void) {
     size_t count = 0;
     const TeRow *rows = te_settings_rows(TE_FRAMEWORK_IBUS, &count);
@@ -136,6 +178,8 @@ int main(void) {
     core_takes_every_value(TE_FRAMEWORK_IBUS);
     core_takes_every_value(TE_FRAMEWORK_FCITX5);
     typed_numbers_are_kept_in_order();
+    typed_shortcuts_are_kept();
+    marks_are_kept_half_width();
     ibus_names_the_input_field();
     plugin_titles();
     rmdir(dir);

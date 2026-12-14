@@ -18,8 +18,8 @@ use std::sync::{Arc, OnceLock};
 
 use te_core::dict::{Builder, Dictionary};
 use te_core::{
-    CANDIDATES_PER_PAGE, CapsLockCase, Engine, Key, KeyEvent, Modifiers, ShiftSide, UserDictionary,
-    WordList,
+    CANDIDATES_PER_PAGE, CapsLockCase, Engine, Hotkey, Key, KeyEvent, MarkSet, Modifiers,
+    ShiftSide, UserDictionary, WordList,
 };
 
 struct Case {
@@ -247,15 +247,22 @@ const PUNCTUATION_CASES: &[Case] = &[
     Case { keys: "{caps}{S-<}", document: "，", preedit: "" },
 ];
 
-/// `chinese_punctuation = off` (docs/adr/0023-user-settings.md): Smart mode types symbols as
-/// before docs/adr/0020-chinese-punctuation.md, with `tests/fixtures/mini-dict.tsv`.
+/// `chinese_punctuation = off` (docs/adr/0023-user-settings.md): Smart mode types half-width
+/// punctuation (docs/adr/0034-punctuation-width.md), with `tests/fixtures/mini-dict.tsv`.
 #[rustfmt::skip]
 const NO_CHINESE_PUNCTUATION_CASES: &[Case] = &[
-    // Shift+symbols are half-width: the application types them, or a composition takes them
-    Case { keys: "{S-<}{S->}", document: "<>", preedit: "" },
-    Case { keys: "{S-!}{S-?}", document: "!?", preedit: "" },
-    Case { keys: "su3cl3{S-<}", document: "", preedit: "你好<" },
-    Case { keys: "ok{S-<} ", document: "ok< ", preedit: "" },
+    // Shift+, Shift+. and Shift+' type the comma, period and semicolon, whose own keys are
+    // Zhuyin keys: committed, or put in the composition like other punctuation
+    Case { keys: "{S-<}{S->}{S-\"}", document: ",.;", preedit: "" },
+    Case { keys: "su3cl3{S-<}", document: "", preedit: "你好," },
+    Case { keys: "su3{S-<}cl3{S->}{enter}", document: "你,好.", preedit: "" },
+    Case { keys: "ok{S-<} ", document: "ok, ", preedit: "" },
+    Case { keys: "{S-H}i{S-<}", document: "", preedit: "Hi," },
+    Case { keys: "{caps}{S-<}", document: ",", preedit: "" },
+    // Other Shift+symbols are the key's own character, as before: the application types them,
+    // or a composition takes them
+    Case { keys: "{S-!}{S-?}{S-:}{S-(}{S-)}{S-~}{S-{}{S-}}", document: "!?:()~{}", preedit: "" },
+    Case { keys: "su3cl3{S-(}", document: "", preedit: "你好(" },
     // ' [ ] commit the composition and go to the application
     Case { keys: "'[]", document: "'[]", preedit: "" },
     Case { keys: "su3[", document: "你[", preedit: "" },
@@ -264,7 +271,57 @@ const NO_CHINESE_PUNCTUATION_CASES: &[Case] = &[
     Case { keys: "don't ", document: "don't ", preedit: "" },
     Case { keys: "su'", document: "", preedit: "su'" },
     Case { keys: "{S-I}'m ", document: "I'm ", preedit: "" },
-    Case { keys: "{caps}{S-<}", document: "<", preedit: "" },
+    // English mode types the key itself
+    Case { keys: "{shift}{S-<}", document: "<", preedit: "" },
+];
+
+/// `half_width_punctuation = ， （ ） ～ 「` (docs/adr/0034-punctuation-width.md): with
+/// full-width punctuation on, these marks stay half-width and the others are full-width, with
+/// `tests/fixtures/mini-dict.tsv`.
+#[rustfmt::skip]
+const HALF_WIDTH_MARKS_CASES: &[Case] = &[
+    Case { keys: "{S-<}{S->}", document: ",。", preedit: "" },
+    Case { keys: "{S-(}{S-)}{S-~}{S-?}", document: "()~？", preedit: "" },
+    Case { keys: "su3{S-(}cl3{S-)}{S-<}{enter}", document: "你(好),", preedit: "" },
+    Case { keys: "[]", document: "[」", preedit: "" },
+    Case { keys: "su3[cl3", document: "你[", preedit: "好" },
+];
+
+/// `punctuation_toggle_key = ctrl+.` (docs/adr/0034-punctuation-width.md): in Smart mode the
+/// key switches between full-width and half-width punctuation, keeping the composition, with
+/// `tests/fixtures/mini-dict.tsv`.
+#[rustfmt::skip]
+const PUNCTUATION_TOGGLE_CASES: &[Case] = &[
+    Case { keys: "{C-.}{S-<}", document: ",", preedit: "" },
+    Case { keys: "{C-.}{C-.}{S-<}", document: "，", preedit: "" },
+    Case { keys: "{C-.}[{S-\"}", document: "[;", preedit: "" },
+    Case { keys: "su3{C-.}{S-<}cl3{C-.}{S->}", document: "", preedit: "你,好。" },
+    Case { keys: "su{C-.}", document: "", preedit: "su" },
+    // An open candidate list stays open
+    Case { keys: "w8 {down}{C-.}{S-<}", document: "", preedit: "他," },
+    // In English mode the key is the application's shortcut, and the width stays
+    Case { keys: "{shift}{C-.}{shift}{S-<}", document: "，", preedit: "" },
+    // Other Control keys stay shortcuts
+    Case { keys: "su3{C-,}{S-<}", document: "", preedit: "你，" },
+    // A Shift tap around the key still switches the mode only when lone
+    Case { keys: "{shift-down}{C-.}{shift-up}{S-<}", document: ",", preedit: "" },
+];
+
+/// `punctuation_toggle_key = ctrl+shift+.`, reported as `>` by Windows and Linux and as `.` by
+/// macOS, and `shift+space`.
+#[rustfmt::skip]
+const SHIFTED_PUNCTUATION_TOGGLE_CASES: &[Case] = &[
+    Case { keys: "{CS->}{S-<}", document: ",", preedit: "" },
+    Case { keys: "{CS-.}{S-<}", document: ",", preedit: "" },
+    Case { keys: "{C-.}{S-<}", document: "，", preedit: "" },
+];
+
+#[rustfmt::skip]
+const SHIFT_SPACE_PUNCTUATION_TOGGLE_CASES: &[Case] = &[
+    Case { keys: "{S-space}{S-<}", document: ",", preedit: "" },
+    Case { keys: "su3{S-space}{S-<}", document: "", preedit: "你," },
+    // Without Shift, Space is a space
+    Case { keys: "su3 {S-<}", document: "", preedit: "你 ，" },
 ];
 
 /// `ctrl_punctuation = on` (requirement F-10, docs/adr/0023-user-settings.md): Control with
@@ -934,6 +991,72 @@ fn golden_no_chinese_punctuation() {
     check(NO_CHINESE_PUNCTUATION_CASES, no_chinese_punctuation_engine);
 }
 
+fn half_width_marks_engine() -> Engine {
+    let mut engine = dictionary_engine();
+    engine.set_half_width_punctuation(MarkSet::parse("， （ ） ～ 「").expect("marks"));
+    engine
+}
+
+#[test]
+fn golden_half_width_marks() {
+    check(HALF_WIDTH_MARKS_CASES, half_width_marks_engine);
+    // With punctuation half-width, every mark is
+    let mut engine = half_width_marks_engine();
+    engine.set_chinese_punctuation(false);
+    let (document, _) = run_on(engine, "{S-<}{S->}{S-?}]");
+    assert_eq!(document, ",.?]");
+}
+
+fn toggle_engine(key: &str) -> Engine {
+    let mut engine = dictionary_engine();
+    engine.set_punctuation_toggle_key(Some(Hotkey::parse(key).expect("hotkey")));
+    engine
+}
+
+fn ctrl_period_toggle_engine() -> Engine {
+    toggle_engine("ctrl+.")
+}
+
+fn ctrl_shift_period_toggle_engine() -> Engine {
+    toggle_engine("ctrl+shift+.")
+}
+
+fn shift_space_toggle_engine() -> Engine {
+    toggle_engine("shift+space")
+}
+
+#[test]
+fn golden_punctuation_toggle() {
+    check(PUNCTUATION_TOGGLE_CASES, ctrl_period_toggle_engine);
+    check(
+        SHIFTED_PUNCTUATION_TOGGLE_CASES,
+        ctrl_shift_period_toggle_engine,
+    );
+    check(
+        SHIFT_SPACE_PUNCTUATION_TOGGLE_CASES,
+        shift_space_toggle_engine,
+    );
+    // No key by default: Control+. stays the application's shortcut
+    check(
+        &[Case {
+            keys: "su3{C-.}{S-<}",
+            document: "",
+            preedit: "你，",
+        }],
+        dictionary_engine,
+    );
+    // Marks kept half-width stay so whichever width the key switches to
+    let mut engine = ctrl_period_toggle_engine();
+    engine.set_half_width_punctuation(MarkSet::parse("（").expect("marks"));
+    let (document, _) = run_on(engine, "{S-(}{C-.}{S-(}{S-<}{C-.}{S-(}{S-<}");
+    assert_eq!(document, "((,(，");
+    // The key goes before Control+punctuation
+    let mut engine = ctrl_period_toggle_engine();
+    engine.set_ctrl_punctuation(true);
+    let (document, _) = run_on(engine, "{C-,}{C-.}{S-<}");
+    assert_eq!(document, "，,");
+}
+
 fn ctrl_punctuation_engine() -> Engine {
     let mut engine = dictionary_engine();
     engine.set_ctrl_punctuation(true);
@@ -1278,6 +1401,16 @@ fn focus_out_commits_what_is_shown() {
     check_focus_out(DICTIONARY_CASES, dictionary_engine);
     check_focus_out(PUNCTUATION_CASES, dictionary_engine);
     check_focus_out(NO_CHINESE_PUNCTUATION_CASES, no_chinese_punctuation_engine);
+    check_focus_out(HALF_WIDTH_MARKS_CASES, half_width_marks_engine);
+    check_focus_out(PUNCTUATION_TOGGLE_CASES, ctrl_period_toggle_engine);
+    check_focus_out(
+        SHIFTED_PUNCTUATION_TOGGLE_CASES,
+        ctrl_shift_period_toggle_engine,
+    );
+    check_focus_out(
+        SHIFT_SPACE_PUNCTUATION_TOGGLE_CASES,
+        shift_space_toggle_engine,
+    );
     check_focus_out(CTRL_PUNCTUATION_CASES, ctrl_punctuation_engine);
     check_focus_out(
         CTRL_PUNCTUATION_ON_WINDOWS_CASES,

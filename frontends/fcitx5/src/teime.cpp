@@ -173,12 +173,15 @@ State::~State() { te_engine_free(engine_); }
 void State::keyEvent(fcitx::KeyEvent &event) {
     const TeKeyEvent key = toTeKey(event);
     const uint32_t before = mode();
+    const uint32_t width = punctuation();
     const bool handled = te_engine_process_key(engine_, key);
     if (!key.released)
         sync();
     // A lone Shift tap changes the mode on its release.
     if (mode() != before)
         owner_->modeChanged(ic_);
+    if (punctuation() != width)
+        owner_->punctuationChanged(ic_);
     if (handled)
         event.filterAndAccept();
 }
@@ -201,6 +204,10 @@ void State::chooseCandidate(size_t index) {
 uint32_t State::mode() const { return te_engine_mode(engine_); }
 
 void State::setMode(uint32_t mode) { te_engine_set_mode(engine_, mode); }
+
+uint32_t State::punctuation() const { return te_engine_punctuation(engine_); }
+
+void State::setPunctuation(uint32_t width) { te_engine_set_punctuation(engine_, width); }
 
 // The program name lets mode_scope = app keep one mode per program; without one the input
 // context keeps its own (docs/adr/0023-user-settings.md).
@@ -242,6 +249,12 @@ Engine::Engine(fcitx::Instance *instance)
     modeAction_.connect<fcitx::SimpleAction::Activated>(
         [this](fcitx::InputContext *ic) { toggleMode(ic); });
     instance_->userInterfaceManager().registerAction("teime-mode", &modeAction_);
+    punctuationAction_.setShortText("全形標點");
+    punctuationAction_.setLongText("智慧模式打全形標點；關掉時打半形");
+    punctuationAction_.setCheckable(true);
+    punctuationAction_.connect<fcitx::SimpleAction::Activated>(
+        [this](fcitx::InputContext *ic) { togglePunctuation(ic); });
+    instance_->userInterfaceManager().registerAction("teime-punctuation", &punctuationAction_);
     // The settings window runs on its own (docs/adr/0030-linux-settings-window.md).
     settingsAction_.setShortText("te.ime 設定…");
     settingsAction_.connect<fcitx::SimpleAction::Activated>(
@@ -259,7 +272,9 @@ void Engine::activate(const fcitx::InputMethodEntry & /*entry*/, fcitx::InputCon
     fcitx::InputContext *ic = event.inputContext();
     ic->propertyFor(&factory_)->applySettings();
     updateModeAction(ic);
+    updatePunctuationAction(ic);
     ic->statusArea().addAction(fcitx::StatusGroup::InputMethod, &modeAction_);
+    ic->statusArea().addAction(fcitx::StatusGroup::InputMethod, &punctuationAction_);
     ic->statusArea().addAction(fcitx::StatusGroup::InputMethod, &settingsAction_);
 }
 
@@ -308,6 +323,34 @@ void Engine::toggleMode(fcitx::InputContext *ic) {
     State *state = ic->propertyFor(&factory_);
     state->setMode(state->mode() == TE_MODE_ENGLISH ? TE_MODE_SMART : TE_MODE_ENGLISH);
     modeChanged(ic);
+}
+
+void Engine::updatePunctuationAction(fcitx::InputContext *ic) {
+    punctuationAction_.setChecked(ic->propertyFor(&factory_)->punctuation() ==
+                                  TE_PUNCTUATION_FULL_WIDTH);
+    punctuationAction_.update(ic);
+}
+
+// Fcitx5 5.1 shows no message of an input method's own, so the new width shows where the
+// reading goes until the next key (docs/adr/0034-punctuation-width.md).
+void Engine::punctuationChanged(fcitx::InputContext *ic) {
+    updatePunctuationAction(ic);
+    ic->updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
+    auto &panel = ic->inputPanel();
+    if (!panel.auxUp().empty())
+        return;
+    const bool full = ic->propertyFor(&factory_)->punctuation() == TE_PUNCTUATION_FULL_WIDTH;
+    panel.setAuxUp(fcitx::Text(full ? "全形標點" : "半形標點"));
+    ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
+}
+
+void Engine::togglePunctuation(fcitx::InputContext *ic) {
+    State *state = ic->propertyFor(&factory_);
+    state->setPunctuation(state->punctuation() == TE_PUNCTUATION_FULL_WIDTH
+                              ? TE_PUNCTUATION_HALF_WIDTH
+                              : TE_PUNCTUATION_FULL_WIDTH);
+    updatePunctuationAction(ic);
+    ic->updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
 }
 
 fcitx::AddonInstance *EngineFactory::create(fcitx::AddonManager *manager) {

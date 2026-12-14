@@ -18,6 +18,11 @@ typedef enum {
     TE_ROW_NUMBERS,
     TE_ROW_SWITCH,
     TE_ROW_FORGET,
+    /* A list of keys that also shows a key typed into the file. */
+    TE_ROW_SHORTCUT,
+    /* A note, then a check box per punctuation mark (te_punctuation_mark): checked is
+     * full-width. */
+    TE_ROW_MARKS,
 } TeRowKind;
 
 typedef struct {
@@ -37,7 +42,7 @@ typedef struct {
 #define TE_ENTRIES_MAX 8
 
 typedef struct {
-    char value[16];
+    char value[32];
     char label[64];
 } TeEntry;
 
@@ -54,6 +59,9 @@ const TeRow *te_settings_rows(TeFramework framework, size_t *count);
 /* The entries of a list or numbers row for `current`, the setting's value in the file. A
  * number the presets lack is added in its place so the window shows and keeps it. */
 void te_row_entries(const TeRow *row, const char *current, TeEntries *out);
+
+/* "ctrl+shift+." as "Ctrl＋Shift＋.". */
+void te_shortcut_label(const char *value, char *out, size_t size);
 
 /* "名稱（詞庫，1.0）", or the ID when the plugin cannot be used and has no name. */
 void te_plugin_title(const char *id, const char *name, const char *version, bool program,

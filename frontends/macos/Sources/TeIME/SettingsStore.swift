@@ -15,6 +15,16 @@ final class SettingsStore: ObservableObject {
         let enabled: Bool
     }
 
+    /// A punctuation mark of te-core (docs/adr/0034-punctuation-width.md).
+    struct Mark: Identifiable {
+        /// Names the mark to the core.
+        let key: UInt32
+        let fullWidth: String
+        /// The keys pressed, e.g. "Shift＋,".
+        let typed: String
+        var id: UInt32 { key }
+    }
+
     struct Message: Identifiable {
         let id = UUID()
         let title: String
@@ -23,6 +33,15 @@ final class SettingsStore: ObservableObject {
 
     @Published private(set) var values: [String: String] = [:]
     @Published private(set) var plugins: [Plugin] = []
+    /// Keys of the marks typed half-width while punctuation is full-width.
+    @Published private(set) var halfWidthMarks: Set<UInt32> = []
+    let marks: [Mark] = (0..<te_punctuation_mark_count()).compactMap { index in
+        var mark = TePunctuationMark()
+        guard te_punctuation_mark(index, &mark) else { return nil }
+        return Mark(
+            key: mark.key, fullWidth: String(cString: mark.full_width),
+            typed: String(cString: mark.typed))
+    }
     /// Shown in an alert, then cleared.
     @Published var message: Message?
     private var editor = SettingsEditor()
@@ -41,6 +60,18 @@ final class SettingsStore: ObservableObject {
         editor = SettingsEditor()
         values = Dictionary(uniqueKeysWithValues: SettingKey.all.map { ($0, editor.value($0) ?? "") })
         plugins = editor.plugins()
+        halfWidthMarks = Set(marks.map(\.key).filter { editor.halfWidth($0) })
+    }
+
+    /// On while the mark is full-width.
+    func mark(_ key: UInt32) -> Binding<Bool> {
+        Binding(
+            get: { !self.halfWidthMarks.contains(key) },
+            set: { fullWidth in
+                guard self.editor.setHalfWidth(key, !fullWidth) else { return }
+                self.save()
+                self.halfWidthMarks = Set(self.marks.map(\.key).filter { self.editor.halfWidth($0) })
+            })
     }
 
     func text(_ key: String) -> Binding<String> {
@@ -149,6 +180,14 @@ private final class SettingsEditor {
 
     func setPlugin(_ id: String, enabled: Bool) -> Bool {
         te_settings_editor_set_plugin_enabled(handle, id, enabled)
+    }
+
+    func halfWidth(_ key: UInt32) -> Bool {
+        te_settings_editor_punctuation_half_width(handle, key)
+    }
+
+    func setHalfWidth(_ key: UInt32, _ halfWidth: Bool) -> Bool {
+        te_settings_editor_set_punctuation_half_width(handle, key, halfWidth)
     }
 
     func plugins() -> [SettingsStore.Plugin] {
