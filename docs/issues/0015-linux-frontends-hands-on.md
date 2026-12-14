@@ -28,6 +28,7 @@ IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙�
 | 詞庫轉換 ★ | `su3cl3` 是「你好」、`5k4ek7` 是「這個」，Enter 送出的就是看到的文字；第一次打字沒有明顯停頓 |
 | 候選窗 ★ | `su3cl3` 後按 ↓ 列出候選（1–9 編號）；↑↓←→ 移動高亮、Space 翻頁、1–9 選字、Enter 選高亮的、Esc 關閉；滑鼠點一列就選字。候選窗出現在文字旁邊，深色主題下看得清楚 |
 | 組字游標 | `su3cl3` 後按 ←，游標移到「你」與「好」之間，再打 `ji3` 插在中間 |
+| 就地加詞的標記段（[ADR-0033](../adr/0033-context-override-and-decay-learning.md) 決策 3；beta.4 沒有） | `su3cl3` 後按 Shift+←。IBus：提示框顯示「標記：好」；GNOME 的 Wayland 工作階段裡組字區照常是一條底線（GNOME Shell 不轉送組字的屬性），其他環境「好」是雙底線。Fcitx5：「好」反白、游標在「好」前面。再按 Shift+← 擴大到「你好」，Shift+→ 縮回；Esc 只清除標記、組字還在。標記時按 Enter 會把詞寫進 `user-phrases.txt` |
 | 單按 Shift ★ | IBus：左右 Shift 單按都切換智慧注音／英文，組字保留；Shift＋字母不切換；按住超過 250 ms 不切換。Fcitx5：右 Shift 同上；左 Shift 照 Fcitx5 的預設測一次，記下是切換 te.ime 的模式，還是被 Fcitx5 拿去切換輸入法（[ISSUE-0004](0004-fcitx5-shift-trigger-conflict.md)），群組只有 te.ime 一個輸入法時再測一次 |
 | 模式指示 | IBus：GNOME 頂列的輸入來源指示器顯示「中」／「英」並跟著切換，選單有「智慧模式」或「英文模式」與「te.ime 設定…」，點模式那一項會切換。Fcitx5：托盤或面板顯示「中」／「英」，切換時文字旁短暫顯示新模式，Fcitx5 選單有模式與「te.ime 設定…」兩項，點模式那一項會切換 |
 | 設定視窗（[ADR-0030](../adr/0030-linux-settings-window.md)） | 打得開：IBus 從頂列選單的「te.ime 設定…」，以及 GNOME「設定 → 鍵盤 → 輸入來源」裡 te.ime 注音那一列的選單；Fcitx5 從 Fcitx5 選單的「te.ime 設定…」，以及 Fcitx5 設定工具與 KDE 系統設定裡 te.ime 的「設定」按鈕（beta.4 沒有；Ubuntu 24.04 的設定工具是 5.1.4，會先開一個只有「te.ime 設定」一列的對話框，按那一列的按鈕才開；5.1.6 以後直接開）。視窗出現在最前面，再打開一次只是把它帶到前面。「單按 Shift 切換中英」改成「只有右邊的 Shift」後切換視窗，左 Shift 不再切換；開 Ctrl＋符號全形標點後 Ctrl+`,` 打出「，」；「打開外掛資料夾」用檔案管理員打開，「用文字編輯器打開設定檔」打開 `~/.config/te.ime/settings.ini` |
@@ -50,3 +51,4 @@ IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙�
 ## 處理紀錄
 
 - 2026-12-13：建立。以 ISSUE-0010 的檢查清單為底，換成 IBus、Fcitx5 的入口與行為；Fcitx5 設定工具的「設定」按鈕同日加上（ADR-0030 決策 4），beta.4 沒有。
+- 2026-12-14：檢查清單加上「就地加詞的標記段」（[ADR-0033](../adr/0033-context-override-and-decay-learning.md) 決策 3）。容器裡建置、ctest、安裝與煙霧測試通過（**已驗證**）；桌面上的顯示**未驗證**。

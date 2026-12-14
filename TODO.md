@@ -144,7 +144,7 @@
   - [ ] 設定程式的外掛管理：清單、開關、開啟外掛資料夾已寫（Windows 2026-12-11，單元測試，實機未驗證；macOS 同日寫在設定視窗，Swift 在 Mac 上編譯通過，2026-12-12 維護者實機確認開關與「打開外掛資料夾」）；顯示授權與說明（ADR-0024 的後果）、安裝與移除還沒做
   - [x] 維護者接受 ADR-0026、ADR-0027、ADR-0029（2026-12-12；三份都已實作，macOS 實機確認了清除、外掛開關與設定視窗）
   - [ ] 維護者接受 ADR-0028（te-sync 先在實際的雲端資料夾跑過一次再決定）
-- [ ] 上下文改選記憶、邏輯時鐘衰減權重（UOM／POM）與就地加詞（`Shift+←/→`＋`Enter`）／刪詞（`Shift+Delete`）快捷鍵（[ADR-0033](docs/adr/0033-context-override-and-decay-learning.md) 已接受；核心、golden、單元與同步測試通過，四平台實機未驗證）
+- [ ] 上下文改選記憶、邏輯時鐘衰減權重（UOM／POM）與就地加詞（`Shift+←/→`＋`Enter`）／刪詞（`Shift+Delete`）快捷鍵（[ADR-0033](docs/adr/0033-context-override-and-decay-learning.md) 已接受；核心、golden、單元與同步測試通過；2026-12-14 四個前端畫出標記段（`te_engine_selection`），建置與測試通過；四平台實機未驗證）
 - [ ] 符號選單、全形標點（Mac 依 Apple 內建注音）、快捷文字與日期／數字金額巨集、其他注音鍵盤（倚天 41／26 鍵、許氏、漢語拼音）、設定介面（M4）
 - [x] 設定：Ctrl＋符號全形標點（預設關閉）、模式「每個 app 各自」、Shift 門檻、左右 Shift、Caps Lock、預設模式、中文標點開關、字級；四個平台共用的設定檔與 Windows 設定視窗（2026-12-10，[ADR-0023](docs/adr/0023-user-settings.md) 已接受）
   - [x] 維護者接受 ADR-0023（2026-12-11）

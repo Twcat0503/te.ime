@@ -30,6 +30,7 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
 | 詞庫轉換 | `su3cl3` 顯示「你好」、`5k4ek7` 顯示「這個」，Enter 送出的就是看到的文字；每個 app 第一次打字時沒有明顯停頓（內建詞庫，[ADR-0013](../adr/0013-builtin-dictionary.md)） |
 | 候選窗 | `su3cl3` 後按 ↓，組字下方列出候選（每列「n. 詞」、高亮的一列以藍色填滿，多頁時右下角有頁碼）；↑↓←→ 移動高亮、Space 翻頁、1–9 選字、Enter 選高亮的、Esc 關閉；深淺色主題、高對比、125%／150% 縮放都看得清楚，清單不超出螢幕；滑鼠在同一列按下並放開即選字，按下後拖到別列或清單外放開則不選，點選時 app 不失去焦點、組字不中斷 |
 | 組字游標 | `su3cl3` 後按 ←，文件裡的游標移到「你」與「好」之間，再打 `ji3` 插在中間；按 ← 到最前面時游標在組字開頭、組字不中斷 |
+| 就地加詞的標記段（[ADR-0033](../adr/0033-context-override-and-decay-learning.md) 決策 3） | `su3cl3` 後按 Shift+←，「好」的底線換成粗實線、「你」仍是點狀；再按 Shift+← 擴大到「你好」，Shift+→ 縮回「好」；Esc 只清除標記、組字還在；記事本、Word、瀏覽器、Windows Terminal 各看一次。標記時按 Enter 會把詞寫進 `user-phrases.txt` |
 | 單按 Shift | 左右 Shift 單按切換智慧／英文，組字保留，游標上方短暫顯示「中」／「英」；Shift+字母不切換；按住超過 250 ms 不切換；在記事本與第二個 app 都各測左、右 Shift |
 | 工作列圖示 | 輸入指示器顯示「中」／「英」，跟著切換；深色／淺色工作列都看得清楚 |
 | 工作列左鍵 | 左鍵點圖示切換智慧／英文，圖示跟著變 |
@@ -169,3 +170,4 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
 - 2026-12-11：加上使用者詞庫（[ADR-0025](../adr/0025-user-dictionary-and-learning.md)）：DLL 在每個行程第一次建立 text service 時從 `%APPDATA%\te.ime` 開啟使用者詞庫（app container 裡不存檔），選過的詞寫進 `learned\journal-<行程 ID>.txt`，取得焦點時重讀別的程式記的詞；第一次建立 `learned` 資料夾時替 app container 加上可繼承的讀取權限（權限程式碼移到 `src/acl.rs`，設定程式共用）。設定程式加上「記住在候選窗選過的詞」勾選框。檢查清單加上「記住選過的詞」一項。`cargo clippy`、`cargo test`（DLL 30 個、設定程式 5 個）、`build.ps1`（x64、x86 與 `te-settings.exe`）通過，新建的設定程式開啟後截圖確認新的一列排版正常（**已驗證**）；沒有重新安裝，實機打字**未驗證**。
 - 2026-12-12：這台安裝的仍是 12-10 的建置（沒有使用者詞庫）。以 `c21e2d2` 跑 fmt、clippy、`cargo test --workspace`、`build.ps1` 後重新安裝（UAC 由維護者同意）：x64、x86 DLL 與 `te-settings.exe` 的雜湊和建置的相同，開始功能表的「te.ime 設定」捷徑以先存 ASCII 檔名再改名的方式建立（**已驗證**，這台是 code page 950）。explorer、瀏覽器、VS Code 等安裝前開啟的程式仍載入舊 DLL。「記住選過的詞」「設定」兩項的實機打字**未驗證**，等維護者在新開的記事本照檢查清單打。
 - 2026-12-12（之後）：維護者在安裝後新開的記事本照「記住選過的詞」打字，回報「都ok」。對照 te.ime 資料夾：21:04:23 第一次學詞時建立 `learned`（`lock`、`reset` 的 `through` 是 0），`journal-<記事本的行程 ID>.txt` 依序是「妳」「你」「妳」（次數 1、1、2），所以選字後記得**已驗證**。檔案對照不到的部分**未驗證**：記事本仍是 21:04:14 啟動的同一個行程（沒有重開過），`settings.ini` 在 20:56 之後沒有存檔（沒有 `learning` 這一行），也沒有清除的紀錄；兩個 app、自訂詞、Store app 沒有痕跡。
+- 2026-12-14：加上就地加詞標記段的顯示（[ADR-0033](../adr/0033-context-override-and-decay-learning.md) 決策 3）：第二個 display attribute `GUID_DISPLAY_ATTRIBUTE_MARKED`（粗實線、`TF_ATTR_TARGET_CONVERTED`），`edit::show` 的參數收進 `edit::Preedit`；檢查清單加上「就地加詞的標記段」。Windows（MSVC）上的 `cargo fmt`、`clippy`、`cargo test --workspace`（te-windows 40 個）與 `build.ps1`（x64、x86 的 `teime.dll` 與 `te-settings.exe`）在 repo 外的暫存副本通過（**已驗證**）；`install.ps1` 後的實機打字**未驗證**。
