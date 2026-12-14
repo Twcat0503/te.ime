@@ -60,4 +60,4 @@
   7. 在檔案手寫 `punctuation_toggle_key = option+control+p`，重開設定視窗：選單最後一項「Control＋Option＋P」被選取；切回 app 後 Control+Option+`p` 能切換；之後設定視窗再寫入時，這一行存成 `ctrl+alt+p`。
   8. 預期行為，不是錯誤：用快捷鍵切成半形後打開設定視窗，全形標點開關仍顯示「開」，因為它是設定值、不是目前的寬度（[ADR-0034](../adr/0034-punctuation-width.md) 決策 5）；要回到全形就用快捷鍵或選單，或把開關關掉再打開（各切回 app 一次）。
   - Mac 回報（`00ca28b`）：`build.sh` 沒有警告、Swift 全量重編沒有警告、`swift test` 33 個（`SettingsModelTests` 5 個）與 `cargo test --workspace` 通過，`build.sh --install` 後執行檔含 `te_engine_punctuation`（**已驗證**）；步驟 2–8 等維護者操作。
-- 2026-12-14（合併）：把 `main`（標記段的顯示）合併進 `feat/punctuation-width`。`CoreEngine.swift`、`InputController.swift` 自動合併：標記段只動 `composition` 與 `render`，全形標點只動選單、`handle` 與通知，互不重疊。合併後的 Swift **未編譯**：Mac 上要再 `build.sh`、`swift test`（應為 33 個），並照 ISSUE-0008 確認標記段。
+- 2026-12-14（合併）：把 `main`（標記段的顯示）合併進 `feat/punctuation-width`。`CoreEngine.swift`、`InputController.swift` 自動合併：標記段只動 `composition` 與 `render`，全形標點只動選單、`handle` 與通知，互不重疊。Mac 在 `3e880fb` 的獨立 worktree（全新的 `.build`）建置：`build.sh` 沒有警告、`swift test` 33 個與 `cargo test --workspace` 通過（**已驗證**）；沒有安裝，安裝的仍是 `00ca28b`。標記段要等安裝後照 ISSUE-0008 確認。

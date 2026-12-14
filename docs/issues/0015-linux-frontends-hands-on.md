@@ -54,4 +54,4 @@ IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙�
 - 2026-12-13：建立。以 ISSUE-0010 的檢查清單為底，換成 IBus、Fcitx5 的入口與行為；Fcitx5 設定工具的「設定」按鈕同日加上（ADR-0030 決策 4），beta.4 沒有。
 - 2026-12-14：檢查清單加上「全形／半形標點」（[ADR-0034](../adr/0034-punctuation-width.md)）。容器裡建置、ctest（`settings-choices` 含快捷鍵清單與符號）、安裝與煙霧測試通過，設定視窗在 Xvfb 下截圖確認「標點」區的版面（**已驗證**）；桌面上的按鍵與選單**未驗證**。
 - 2026-12-14：檢查清單加上「就地加詞的標記段」（[ADR-0033](../adr/0033-context-override-and-decay-learning.md) 決策 3）。容器裡建置、ctest、安裝與煙霧測試通過（**已驗證**）；桌面上的顯示**未驗證**。
-- 2026-12-14（合併）：把 `main` 合併進 `feat/punctuation-width` 後，IBus 的標點通知改用 `hint_shown`（原本的 `reading_shown` 已被改名），提示框正在顯示讀音或「標記：<詞>」時不顯示通知。合併後的容器建置**未驗證**（Windows 的 Docker 起不來，交給 Mac 的 `docker compose run --rm linux`）。
+- 2026-12-14（合併）：把 `main` 合併進 `feat/punctuation-width` 後，IBus 的標點通知改用 `hint_shown`（原本的 `reading_shown` 已被改名），提示框正在顯示讀音或「標記：<詞>」時不顯示通知。Windows 的 Docker 起不來，改在 Mac 的 `3e880fb` worktree 跑 `docker compose run --rm linux`：`==> OK`，`engine.c`、`teime.cpp` 等重新編譯沒有警告，`cbindgen --verify`、ctest 2 個、煙霧測試 5 個通過（**已驗證**）；桌面上的顯示**未驗證**。
