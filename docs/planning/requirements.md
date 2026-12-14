@@ -12,7 +12,7 @@
 
 | 項目 | 規格 | 實作狀態 |
 | --- | --- | --- |
-| 模式 | 智慧注音／英文（預設）、純英文。**沒有純注音模式** | 核心實作（含智慧注音／英文判斷、英文接注音切分、中文標點、內建詞庫與詞對程式；Windows 記事本與 macOS 部分驗證，IBus／Fcitx5 未驗證） |
+| 模式 | 智慧注音／英文（預設）、純英文。**沒有純注音模式**（智慧模式的自動轉英可以用 `smart_english = off` 關閉，[ADR-0038](../adr/0038-english-word-selection.md) 決策 8，未實作） | 核心實作（含智慧注音／英文判斷、英文接注音切分、中文標點、內建詞庫與詞對程式；Windows 記事本與 macOS 部分驗證，IBus／Fcitx5 未驗證） |
 | 切換 | 單按 Shift；Shift 當修飾鍵用時不切換；按住超過 250 ms 不算單按（可設定，0 為不限） | 骨架（核心判定，golden 測試涵蓋） |
 | 切換時的組字 | 保留在組字區，不送出、不丟棄；後續按鍵用新模式處理 | 骨架 |
 | 左右 Shift | 使用者設定：兩側／只左／只右／關閉（設定檔的 `shift_toggle`，[設定說明](../settings.md)） | 三平台設定介面均已實作（Windows `te-settings.exe`、macOS SwiftUI [ADR-0029](../adr/0029-macos-settings-window.md)、Linux GTK 4 [ADR-0030](../adr/0030-linux-settings-window.md)）；Windows 記事本已驗證改為右 Shift（2026-12-10），macOS 實機確認設定視窗，Linux 桌面實機未驗證 |
@@ -28,7 +28,7 @@
 
 ## 平台差異：Windows（[ISSUE-0010](../issues/0010-windows-frontend-hands-on.md)）
 
-Windows 是華碩規格原本的平台，鍵位與快捷鍵照華碩與微軟注音，不另做對應。實作方式的差異（[ADR-0008](../adr/0008-windows-tsf-frontend.md)、[研究 09](../research/09-windows-tsf.md)）：
+Windows 是華碩規格原本的平台，鍵位與快捷鍵預設照華碩與微軟注音，使用者可以改（[ADR-0035](../adr/0035-keymap-actions-and-presets.md)，未實作）。實作方式的差異（[ADR-0008](../adr/0008-windows-tsf-frontend.md)、[研究 09](../research/09-windows-tsf.md)）：
 
 | 項目 | 規格／目前做法 | 待確認 |
 | --- | --- | --- |
@@ -64,17 +64,17 @@ Windows 是華碩規格原本的平台，鍵位與快捷鍵照華碩與微軟注
 | F-02 | 注音組字 | 聲母／介音／韻母／聲調各佔一格，依序填入；Space 為一聲。智慧模式不做同格取代：讓按鍵不再是合法讀音開頭的那一鍵，使整段變成英文，Backspace 後重新判斷（維護者 2026-12-08 決定，[ADR-0017](../adr/0017-smart-english-detection.md)；原為「同格新鍵取代舊鍵」） | P0 | 確認 | 核心：依序填入、不做同格取代（golden 測試涵蓋）；Windows 記事本實機已驗證（2026-12-08），其他平台未驗證 |
 | F-03 | 智慧注音／英文判斷 | 不切換模式即可中英混打，自動判斷每段按鍵是注音或英文；判斷前顯示原始按鍵與讀音提示。規則見 [ADR-0017](../adr/0017-smart-english-detection.md)：讀音前綴判斷、碰撞時取注音、只有英文的組字在 Space 時送出；中文後的 Space 是組字區裡的空白（[ADR-0018](../adr/0018-space-after-chinese.md)）；英文或數字後直接接注音時切開（[ADR-0019](../adr/0019-split-english-before-zhuyin.md)）；Shift 開頭的字也能接注音、切開後 Backspace 刪掉切下來的中文字、英文段結尾像音節時提示框顯示讀音（[ADR-0021](../adr/0021-zhuyin-after-english.md)，維護者 2026-12-10 決定） | P0 | 確認 | 核心：讀音前綴判斷（golden 測試與內建詞庫測試涵蓋）；Windows 記事本實機已驗證（2026-12-08，含 ADR-0018 的空白），其他平台未驗證；ADR-0019 的切分以英文詞表（SCOWLv2 size 50）完成核心與 golden 測試；ADR-0021（2026-12-10）改了 Shift+字母、切分後的 Backspace 與英文段的讀音提示；ADR-0019、ADR-0021 已在 macOS 與 Windows 記事本實機驗證（2026-12-10），IBus、Fcitx5 未驗證；自動完成未做 |
 | F-04 | 整句選字 | 依詞庫與語言模型自動選出最可能的字詞，可逐字修正 | P0 | 待確認（微軟有） | 核心：unigram 轉換（ADR-0011）、組字游標與固定選字（[ADR-0014](../adr/0014-candidates-and-correction.md)，golden 測試涵蓋）、詞 bigram 程式與內建詞對（`data/bigram/`，[ADR-0031](../adr/0031-word-bigram.md)，評測 127／140）已完成；Windows 記事本（2026-12-07）與 macOS（2026-12-10）已實機驗證（bigram 實機與 IBus／Fcitx5 實機未驗證） |
-| F-05 | 候選窗 | ↓ 叫出候選、選字鍵、雙向翻頁 | P0 | 待確認 | 核心：↓ 打開、1–9 選字、`Space`／`PageDown`／`PageUp`／`Shift+Space` 雙向翻頁（每頁 9 個）、`Home`／`End`、Enter／Esc／Delete 與左文脈候選排序（ADR-0014、[ADR-0032](../adr/0032-editing-keys-and-candidate-navigation.md)）；C ABI 與四個前端均已支援；Windows 記事本（2026-12-07）與 macOS（2026-12-10／12-11）已實機驗證基本候選窗與點選，雙向翻頁、左文脈排序與 IBus／Fcitx5 實機未驗證 |
-| F-06 | 自動完成 | 建議以虛線底線顯示，→ 或 Tab 接受，不阻擋繼續輸入 | P1 | 來源（官方） | —（M3；規劃以既有 SCOWLv2 做英文自動補全，並與下一字建議／聯想詞統一設計） |
+| F-05 | 候選窗 | ↓ 叫出候選、選字鍵、雙向翻頁；按鍵、選字鍵與每頁的數量可以改（[ADR-0035](../adr/0035-keymap-actions-and-presets.md)，未實作） | P0 | 待確認 | 核心：↓ 打開、1–9 選字、`Space`／`PageDown`／`PageUp`／`Shift+Space` 雙向翻頁（每頁 9 個）、`Home`／`End`、Enter／Esc／Delete 與左文脈候選排序（ADR-0014、[ADR-0032](../adr/0032-editing-keys-and-candidate-navigation.md)）；C ABI 與四個前端均已支援；Windows 記事本（2026-12-07）與 macOS（2026-12-10／12-11）已實機驗證基本候選窗與點選，雙向翻頁、左文脈排序與 IBus／Fcitx5 實機未驗證 |
+| F-06 | 自動完成 | 建議以虛線底線顯示，→ 或 Tab 接受，不阻擋繼續輸入 | P1 | 來源（官方） | —（[ADR-0038](../adr/0038-english-word-selection.md)：英文段的補全先顯示在讀音提示框，Tab 或組字結尾的 → 接受，↓ 開英文候選，詞頻用 SCOWLv2 分級；未實作。中文的下一字建議與聯想詞仍是 M3） |
 | F-07 | 自動刪除贅字 | 偵測多餘按鍵自動修正，可 undo；規則**待確認** | P1 | 來源（說法矛盾） | — |
 | F-08 | 修正替換選單 | 游標移到字前按 ↑ 叫出替換清單，←→ 選、Enter 確認 | P1 | 來源 | 部分：組字中游標移到字前按 ↓ 列出從那裡開始的詞（ADR-0014）；↑ 與送出後的修正待華碩實測 |
 | F-09 | 符號選單 | 按 `（重音鍵）開啟；Tab／PageUp／PageDown 換分類 | P1 | 來源（官方） | — |
 | F-10 | 全形標點 | Ctrl + 符號鍵直接輸出全形標點（與微軟注音相同）。會搶走 app 快捷鍵（例如 VS Code 的 Ctrl+/），因此做成設定、**預設關閉**，Ctrl+符號預設交給 app（維護者決定）；macOS 依 Apple 內建注音 | P1 | 來源（官方） | 核心：設定檔的 `ctrl_punctuation`（[ADR-0023](../adr/0023-user-settings.md)，golden 測試涵蓋），六個標點照小麥注音；Windows 記事本已實機驗證 Ctrl+`,`（2026-12-10），其他平台未驗證 |
 | F-11 | 使用者詞庫 | 自動學習常用詞與人名；自訂詞（華碩上限 2,500 個、最長 9 字）；可匯入微軟注音使用者片語。放在本體、預設開啟（維護者 2026-12-11 決定）：只學候選窗選過的詞、最近選的勝出、只在自己的讀音勝出；自訂詞是使用者的文字檔（[ADR-0025](../adr/0025-user-dictionary-and-learning.md)）。匯入微軟注音與圖形編輯器做成獨立程式外掛（ADR-0024） | P1 | 來源（官方 FAQ） | 學習詞與自訂詞、存檔（各行程各寫一份紀錄）、`learning` 設定、四個前端、清除記住的詞（[ADR-0026](../adr/0026-forgetting-and-the-shared-folder.md)）（2026-12-11，測試涵蓋）；macOS（2026-12-11、12-12）已確認學習、重開留存、自訂詞、開關與清除；Windows 記事本（2026-12-12）已確認初次學詞，跨 app、自訂詞與 Linux 實機未驗證；匯入微軟注音未做 |
 | F-12 | 快捷文字 | ` + Space 叫出縮寫展開清單（含日期／數字金額等巨集擴充方向） | P2 | 來源（官方） | — |
-| F-13 | 其他注音鍵盤配置 | 倚天（41／26 鍵）、許氏、漢語拼音等 | P2 | 待確認 | — |
+| F-13 | 其他注音鍵盤配置 | 倚天（41／26 鍵）、許氏、漢語拼音等 | P2 | 待確認 | 倚天 41、IBM 與自訂鍵盤檔照 [ADR-0037](../adr/0037-zhuyin-layouts-and-punctuation-maps.md)（未實作）；26 鍵與拼音延後 |
 | F-14 | 全形／半形切換 | 智慧模式標點的全形／半形：整體開關（`chinese_punctuation`）、個別符號固定半形（`half_width_punctuation`）、切換快捷鍵 `punctuation_toggle_key` **預設沒有**，由使用者在設定視窗選或在設定檔寫（維護者 2026-12-14 決定，[ADR-0034](../adr/0034-punctuation-width.md)）。微軟注音為 Shift+Space（清單裡可選）；華碩**待確認** | P2 | 待確認（華碩未實測） | 核心、C ABI、四個前端與三個設定視窗已實作（golden 測試涵蓋）；四平台實機與 macOS 編譯未驗證 |
-| F-15 | 設定介面 | 各平台原生設定（左右 Shift、鍵盤配置、自動完成開關…） | P1 | — | 四個平台共用的設定檔 `settings.ini`（10 個選項，[設定說明](../settings.md)）；Windows `te-settings.exe`（記事本部分驗證）、macOS SwiftUI 設定視窗（[ADR-0029](../adr/0029-macos-settings-window.md)，實機驗證）、Linux 共用 GTK 4 設定程式（[ADR-0030](../adr/0030-linux-settings-window.md)，容器與虛擬螢幕驗證，桌面實機未驗證） |
+| F-15 | 設定介面 | 各平台原生設定（左右 Shift、鍵盤配置、自動完成開關…）；分頁、快捷鍵錄製、匯出匯入照 [ADR-0036](../adr/0036-settings-tabs-and-shortcut-recording.md)（未實作） | P1 | — | 四個平台共用的設定檔 `settings.ini`（12 個選項，[設定說明](../settings.md)）；Windows `te-settings.exe`（記事本部分驗證）、macOS SwiftUI 設定視窗（[ADR-0029](../adr/0029-macos-settings-window.md)，實機驗證）、Linux 共用 GTK 4 設定程式（[ADR-0030](../adr/0030-linux-settings-window.md)，容器與虛擬螢幕驗證，桌面實機未驗證） |
 | F-16 | 中文標點 | 智慧模式的 Shift＋符號與 `'` `[` `]` 直接打中文標點（，。、；：？！「」『』（）～），對照同小麥注音、新酷音的標準鍵盤；英文模式照舊半形；英文段之後也是中文標點（維護者 2026-12-09 決定，[ADR-0020](../adr/0020-chinese-punctuation.md)，[ISSUE-0014](../issues/0014-chinese-punctuation.md)） | P0 | 待確認（華碩、微軟注音未實測） | 核心：已實作（golden 測試、內建詞庫測試、評測集 `punctuation` 類別涵蓋）；Windows 記事本實機已驗證（2026-12-09），macOS 確認 Shift+`,` 與 Shift+`1`（2026-12-10），IBus／Fcitx5 未驗證 |
 | F-17 | 外掛 | 本體只維持基礎功能，使用者自行選擇安裝外掛：資料包（額外詞庫、符號、emoji、簡繁對照表，不含程式）與獨立程式（在輸入法以外的行程執行，只透過 te.ime 資料夾的檔案往來）；不做行程內的程式外掛（維護者 2026-12-11 決定，[ADR-0024](../adr/0024-extensions-and-sync.md)） | P2 | — | 描述檔、`disabled_plugins`、資料包、三平台設定介面的外掛清單與開關（[ADR-0027](../adr/0027-plugin-descriptor-and-data-packs.md)）；macOS 實機已確認開關（2026-12-12），Windows／Linux 實機未確認；顯示授權與安裝／移除介面未做 |
 | F-18 | 跨裝置同步 | 獨立程式外掛，同步設定與使用者詞庫；後端是使用者自建的 hub（代管、獨立執行或使用者自己的 Cloudflare Worker）或使用者自己的雲端資料夾（OneDrive、iCloud Drive 等），te.ime 不經營伺服器；使用者詞庫上傳前在裝置上加密（ADR-0024） | P2 | — | 命令列 `te-sync`：雲端資料夾、自建 hub、Cloudflare Worker，同步密碼＋Argon2id、XChaCha20-Poly1305（[ADR-0028](../adr/0028-sync-plugin.md) 提議中，測試涵蓋、Windows 上手動跑過資料夾與 hub；未放進安裝檔、沒有圖形介面、未使用系統憑證庫） |

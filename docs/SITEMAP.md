@@ -251,6 +251,10 @@
 | `docs/adr/0032-editing-keys-and-candidate-navigation.md` | ADR-0032（已接受）：基礎編輯鍵（`Delete`／`Home`／`End`／`PageUp`／`PageDown`）、候選雙向翻頁（`Shift+Space`）與左文脈候選排序 |
 | `docs/adr/0033-context-override-and-decay-learning.md` | ADR-0033（已接受）：上下文改選記憶（UOM）、邏輯時鐘時間衰減權重（POM）與就地加刪詞快捷鍵（`Shift+←/→+Enter`、`Shift+Delete`） |
 | `docs/adr/0034-punctuation-width.md` | ADR-0034（提議中）：智慧模式標點的全形／半形、個別符號固定半形、切換快捷鍵（預設沒有）、所有程式共用的目前寬度與各前端的通知、選單與設定視窗 |
+| `docs/adr/0035-keymap-actions-and-presets.md` | ADR-0035（已接受）：按鍵動作對照（全域、組字區、候選窗）、`KeyTrigger` 的寫法、內建風格與 `settings.ini` 只記差異、衝突與系統保留鍵的檢查、防呆與重設、選字鍵與候選窗選項、新增的 C ABI 按鍵 |
+| `docs/adr/0036-settings-tabs-and-shortcut-recording.md` | ADR-0036（已接受）：三個設定視窗改成五個分頁、各平台的快捷鍵錄製（不用文字輸入框）、設定問題的提示列、重設、匯出匯入 |
+| `docs/adr/0037-zhuyin-layouts-and-punctuation-maps.md` | ADR-0037（已接受）：注音鍵盤配置（大千、倚天 41、IBM、`keymaps/` 自訂表與完整性檢查）、自訂標點 `punct.*` 與修飾鍵標點 `mod_punct.*` |
+| `docs/adr/0038-english-word-selection.md` | ADR-0038（已接受）：英文段按 ↓ 的英文候選、Tab／→ 接受的自動完成、SCOWLv2 分級詞頻、英文學習詞與 `user-english.txt`、關閉智慧轉英 `smart_english` |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |
@@ -262,3 +266,4 @@
 | `docs/research/15-bigram-corpus.md` | 研究 15：前後文（詞 bigram）用的台灣華語語料：政府公開文字與開放授權語料的授權與取得、評測錯誤分組、其他開源輸入法的語言模型、n-gram 統計的法律依據 |
 | `docs/research/16-bigram-experiment.md` | 研究 16：詞 bigram 的本機實驗：資料快照與雜湊、斷詞計數與解碼方法、參數與來源消融、評測集的變化、大小與解碼時間 |
 | `docs/research/17-project-review-and-ime-landscape.md` | 研究 17：專案現況盤點、計畫缺口與 2025–2026 社群／官方輸入法對照，以及分階段修正案路線 |
+| `docs/research/18-customization-and-english-word-selection.md` | 研究 18：極致客製化、快捷鍵錄製與英文單字選詞的設計評估（agy 唯讀建議、主代理核對、維護者的決定） |

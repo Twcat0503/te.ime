@@ -146,6 +146,13 @@
   - [ ] 維護者接受 ADR-0028（te-sync 先在實際的雲端資料夾跑過一次再決定）
 - [ ] 上下文改選記憶、邏輯時鐘衰減權重（UOM／POM）與就地加詞（`Shift+←/→`＋`Enter`）／刪詞（`Shift+Delete`）快捷鍵（[ADR-0033](docs/adr/0033-context-override-and-decay-learning.md) 已接受；核心、golden、單元與同步測試通過；2026-12-14 四個前端畫出標記段（`te_engine_selection`），建置與測試通過；標記段的顯示 macOS 與 Windows 記事本已確認，IBus、Fcitx5 實機未驗證）
 - [ ] 符號選單、全形標點（Mac 依 Apple 內建注音）、快捷文字與日期／數字金額巨集、其他注音鍵盤（倚天 41／26 鍵、許氏、漢語拼音）、設定介面（M4）
+- [ ] 極致客製化與英文單字選詞（2026-12-14 維護者決定，[研究 18](docs/research/18-customization-and-english-word-selection.md)；ADR-0035～0038 已接受）
+  - [x] 維護者審閱並接受 [ADR-0035](docs/adr/0035-keymap-actions-and-presets.md)～[ADR-0038](docs/adr/0038-english-word-selection.md)（2026-12-14 全部接受；需求規格的 Windows 鍵位、F-05、F-06、F-13、F-15、「沒有純注音模式」已加註）
+  - [ ] 第一期：按鍵動作對照、`KeyTrigger`、內建風格 `asus`、衝突與系統保留鍵的檢查、防呆與重設、選字鍵與候選窗選項、新按鍵的 C ABI 與四個前端（ADR-0035）
+  - [ ] 第二期：三個設定視窗分頁、Windows 的快捷鍵錄製、設定問題的提示列、匯出匯入（ADR-0036）
+  - [ ] 第三期：macOS、Linux 的錄製；倚天 41、IBM 與自訂鍵盤檔（先整理對照表並重算碰撞率）；自訂標點與修飾鍵標點（ADR-0036、ADR-0037）
+  - [ ] 第四期：英文段的候選與自動完成、英文學習詞與 `user-english.txt`、`smart_english`（先查證小麥注音與新酷音怎麼處理打不成讀音的鍵）（ADR-0038，可與第二、三期平行）
+  - [ ] 現有問題：正在打的英文段按 ↓ 會被切斷且不開候選（ADR-0038 決策 1 修正）
 - [ ] 智慧模式標點的全形／半形、個別符號與切換快捷鍵（預設沒有）：核心、C ABI、四個前端與三個設定視窗已實作，Rust 測試、Windows 建置與容器驗證通過；macOS 已在 Mac 建置並實測大部分步驟。快捷鍵與選單寫入設定檔、設定視窗只存改過的設定：Rust 測試與 Windows 建置通過，Swift、GTK 的編譯已在 Mac 與容器確認，Windows 實機（記事本、Microsoft Store）與 macOS 的 7 個步驟已確認，Ubuntu 實機未驗證；Windows 設定視窗在矮螢幕被工作列蓋住按鈕，已改成可捲動（畫面在 200% 縮放確認；2026-12-14 以 beta.5 的 zip 安裝，裝上後還沒看過）（2026-12-14，[ADR-0034](docs/adr/0034-punctuation-width.md) 提議中）
   - [ ] 存檔只改有變的設定行、`settings.lock` 讓同時存檔的程式輪流寫入、Windows 設定視窗的點擊／滾輪／換 DPI 螢幕／套用後重讀、GTK 下拉選單不重建（2026-12-14，agy 評估後修正；Rust 測試、Windows 建置通過，各平台實機未驗證）
   - [ ] `te-sync` 同步時整份取代 `settings.ini` 沒有拿 `settings.lock`（採用 ADR-0028 前補上）
