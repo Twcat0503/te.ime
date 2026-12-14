@@ -304,12 +304,9 @@ fn mode_notice(mode: Mode) -> &'static str {
     }
 }
 
+/// One character, like 中／英, as on macOS where the notice badge holds only one.
 fn punctuation_notice(full_width: bool) -> &'static str {
-    if full_width {
-        "全形標點"
-    } else {
-        "半形標點"
-    }
+    if full_width { "全" } else { "半" }
 }
 
 /// Saves the engine's width of punctuation in the shared compartment, which notifies every

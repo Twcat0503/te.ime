@@ -65,7 +65,7 @@
 6. **C ABI**：`TE_PUNCTUATION_FULL_WIDTH`／`TE_PUNCTUATION_HALF_WIDTH`；`te_engine_punctuation`（每個按鍵後查詢，變了就顯示）、`te_engine_set_punctuation`（選單切換）；設定視窗用 `te_punctuation_mark_count`／`te_punctuation_mark`（全形、半形、按鍵的字串）列出符號，`te_settings_editor_punctuation_half_width`／`te_settings_editor_set_punctuation_half_width` 讀寫個別符號；快捷鍵照舊經 `te_settings_editor_get`／`set` 以文字讀寫。
 
 7. **前端**：只做顯示與選單，判斷都在核心。
-   - 切換後在游標旁顯示「全形標點」或「半形標點」：Windows、macOS 用切換中英的通知；IBus、Fcitx5 沒有自己的通知（Fcitx5 5.1 只有顯示輸入法名稱的 `showInputMethodInformation`），顯示在讀音提示的位置直到下一個按鍵，正在顯示讀音時不顯示。
+   - 切換後在游標旁顯示新的寬度：Windows、macOS 用切換中英的通知，和「中」「英」一樣是一個字「全」或「半」（macOS 的通知徽章只放得下一個字，原本的「全形標點」左右被切掉；維護者 2026-12-14 在 Mac 實測後決定，Windows 一起改）；IBus、Fcitx5 沒有自己的通知（Fcitx5 5.1 只有顯示輸入法名稱的 `showInputMethodInformation`），在讀音提示的位置顯示「全形標點」或「半形標點」直到下一個按鍵，那裡正在顯示讀音或標記的片語時不顯示。
    - 選單加上可勾選的「全形標點」：Windows 工作列輸入指示器的選單、macOS 輸入法選單、IBus 的屬性（GNOME 頂列輸入來源選單）、Fcitx5 的狀態區。滑鼠也能切換，沒設快捷鍵的人也看得到目前狀態。
    - 設定視窗（Windows `te-settings.exe`、macOS、IBus／Fcitx5 的 GTK 視窗）的「標點」區：全形標點開關、14 個符號的核取方塊（7 個一列，勾選是全形）、快捷鍵下拉選單（不使用（預設）、Ctrl＋.、Ctrl＋Shift＋.、Ctrl＋Shift＋,、Shift＋Space；設定檔手寫的其他組合排在最後並選取）。macOS 的 Ctrl 顯示為 Control。
 

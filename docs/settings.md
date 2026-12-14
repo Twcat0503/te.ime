@@ -76,7 +76,7 @@ Windows、macOS、Linux 的設定視窗存檔時只改有變的值，你自己�
 
 #### 切換的快捷鍵
 
-`punctuation_toggle_key` 設定一個快捷鍵，在智慧注音模式下切換整體的全形／半形，切換後游標旁會顯示「全形標點」或「半形標點」（IBus、Fcitx5 顯示在讀音提示的位置，到下一個按鍵為止）。預設沒有快捷鍵；設定視窗的下拉選單可以選 Ctrl＋.、Ctrl＋Shift＋.、Ctrl＋Shift＋,、Shift＋Space，也可以在設定檔寫其他組合：
+`punctuation_toggle_key` 設定一個快捷鍵，在智慧注音模式下切換整體的全形／半形，切換後游標旁會顯示「全」或「半」，和切換中英的「中」「英」一樣（IBus、Fcitx5 在讀音提示的位置顯示「全形標點」或「半形標點」，到下一個按鍵為止）。預設沒有快捷鍵；設定視窗的下拉選單可以選 Ctrl＋.、Ctrl＋Shift＋.、Ctrl＋Shift＋,、Shift＋Space，也可以在設定檔寫其他組合：
 
 - 修飾鍵 `ctrl`、`alt`（macOS 的 Option）、`shift`、`super`（Windows 鍵、macOS 的 Command），以 `+` 接一個按鍵：`space` 或一個英數符號，例如 `ctrl+alt+p`。至少要有一個修飾鍵。
 - 要按 Shift 才打得出的符號會自動加上 Shift：`ctrl+>` 就是 `ctrl+shift+.`。`#` 是設定檔的註解，要寫成 `shift+3`。

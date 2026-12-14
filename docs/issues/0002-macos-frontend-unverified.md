@@ -61,3 +61,11 @@
   8. 預期行為，不是錯誤：用快捷鍵切成半形後打開設定視窗，全形標點開關仍顯示「開」，因為它是設定值、不是目前的寬度（[ADR-0034](../adr/0034-punctuation-width.md) 決策 5）；要回到全形就用快捷鍵或選單，或把開關關掉再打開（各切回 app 一次）。
   - Mac 回報（`00ca28b`）：`build.sh` 沒有警告、Swift 全量重編沒有警告、`swift test` 33 個（`SettingsModelTests` 5 個）與 `cargo test --workspace` 通過，`build.sh --install` 後執行檔含 `te_engine_punctuation`（**已驗證**）；步驟 2–8 等維護者操作。
 - 2026-12-14（合併）：把 `main`（標記段的顯示）合併進 `feat/punctuation-width`。`CoreEngine.swift`、`InputController.swift` 自動合併：標記段只動 `composition` 與 `render`，全形標點只動選單、`handle` 與通知，互不重疊。Mac 在 `3e880fb` 的獨立 worktree（全新的 `.build`）建置：`build.sh` 沒有警告、`swift test` 33 個與 `cargo test --workspace` 通過（**已驗證**）；沒有安裝，安裝的仍是 `00ca28b`。標記段要等安裝後照 ISSUE-0008 確認。
+- 2026-12-14（安裝與實測）：維護者要求先安裝合併後的版本，步驟 2–8 改在新版本上做。Mac 的 clone 更新到 `30e4f40`（程式和 `3e880fb` 相同），`build.sh --install` 沒有警告，安裝的副本與建置相同、`codesign --verify` 通過、執行檔有 `te_engine_punctuation`、`te_engine_set_punctuation`、`te_engine_selection`，新的 TeIME 啟動後讀入設定（**已驗證**）；`00ca28b` 的 `.app` 沒有另外備份（可以從 git 重建）。實測結果（維護者操作、對照 `settings.ini` 的變更）：
+  - 步驟 2 **已驗證**（截圖）：開關、說明文字、14 個勾選框 7 個一列且預設全勾、快捷鍵選單「不使用（預設）」、Control 標點開關都在；滑鼠停在勾選框上的提示**未驗證**。
+  - 步驟 3 **未驗證**：`chinese_punctuation` 一直沒有變過。
+  - 步驟 4 **已驗證**：取消勾選「（」寫入 `half_width_punctuation = （`、勾回後變成空白，打字正常。
+  - 步驟 5：寫入 `ctrl+.`，Control+`.` 能切換（截圖：半形 `,.(` → 全形 `，。（）`，**已驗證**）；通知「全形標點」在徽章裡左右被切掉（**失敗**）。原因是通知徽章固定為 `HintLayout.badgeSize`（30×23 pt），只放得下「中」「英」這樣一個字；維護者決定改成單字「全」「半」，Windows 一起改（ADR-0034 決策 7）。改過的 Mac 建置 `build.sh --install` 沒有警告、`swift test` 33 個通過，畫面等維護者再看。選單的勾選與點選單切換，維護者回報「測試皆可」但沒有逐項說明；Control＋Shift＋.、Shift＋Space **未驗證**。
+  - 步驟 6 **已驗證**：選回「不使用（預設）」後寫入 `punctuation_toggle_key = `（原本那一行是註解），Control+`.` 不再切換。
+  - 步驟 7 已在檔案手寫 `punctuation_toggle_key = option+control+p`，步驟 8 與標記段（ISSUE-0008）等維護者確認。
+  - 維護者之後把「： （ ） ～」設成半形，是個人偏好，不是測試步驟。

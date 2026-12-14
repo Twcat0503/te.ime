@@ -104,7 +104,8 @@ final class InputController: IMKInputController {
         if engine.isEnglish != wasEnglish {
             showNotice(engine.isEnglish ? "英" : "中", client)
         } else if engine.fullWidthPunctuation != wasFullWidth {
-            showNotice(engine.fullWidthPunctuation ? "全形標點" : "半形標點", client)
+            // The badge holds one character (HintLayout.badgeSize), like 中／英.
+            showNotice(engine.fullWidthPunctuation ? "全" : "半", client)
         }
         return handled
     }

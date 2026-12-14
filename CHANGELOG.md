@@ -17,7 +17,7 @@
 - 智慧模式標點的全形／半形、個別符號與切換快捷鍵（ADR-0034）：
   - 設定檔新增 `half_width_punctuation`（全形標點開著時仍打半形的符號，例如 `（ ） ～`）與 `punctuation_toggle_key`（切換全形／半形的快捷鍵，例如 `ctrl+.`、`shift+space`；**預設沒有**）。快捷鍵只在智慧模式作用，切換的狀態所有程式共用、不寫進設定檔，`chinese_punctuation` 改變時跟著新設定。
   - Windows、macOS、IBus／Fcitx5 的設定視窗在「標點」區加上 14 個符號的核取方塊（勾選是全形）與快捷鍵下拉選單（不使用、Ctrl＋.、Ctrl＋Shift＋.、Ctrl＋Shift＋,、Shift＋Space，設定檔手寫的其他組合也會列出）。
-  - 按快捷鍵後游標旁顯示「全形標點」或「半形標點」（IBus、Fcitx5 顯示在讀音提示的位置到下一個按鍵）；Windows 工作列按鈕的右鍵選單、macOS 輸入法選單、IBus 輸入來源選單、Fcitx5 選單多了可勾選的「全形標點」。
+  - 按快捷鍵後游標旁顯示「全」或「半」（Windows、macOS，和切換中英的「中」「英」一樣）；IBus、Fcitx5 在讀音提示的位置顯示「全形標點」或「半形標點」到下一個按鍵；Windows 工作列按鈕的右鍵選單、macOS 輸入法選單、IBus 輸入來源選單、Fcitx5 選單多了可勾選的「全形標點」。
   - C ABI 新增 `TE_PUNCTUATION_FULL_WIDTH`／`TE_PUNCTUATION_HALF_WIDTH`、`te_engine_punctuation`、`te_engine_set_punctuation`、`TePunctuationMark`、`te_punctuation_mark_count`、`te_punctuation_mark`、`te_settings_editor_punctuation_half_width`、`te_settings_editor_set_punctuation_half_width`；`te-core` 新增 `punctuation` 模組（`MARKS`、`MarkSet`）與 `Hotkey`。
   - IBus 的「全形標點」／「半形標點」只在提示框空著時顯示，不蓋掉讀音或「標記：<詞>」。
   - 四個平台實機未確認；macOS 前端已在 Mac 上建置與測試，設定視窗的實機操作還沒確認。
