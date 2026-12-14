@@ -19,17 +19,36 @@ pub enum Key {
     Right,
     Up,
     Down,
+    Insert,
+    /// F1 to F24.
+    Function(u8),
     /// Shift on its own; frontends must report both press and release so a lone tap can
     /// toggle the input mode.
-    Shift(ShiftSide),
-    /// Any other modifier key on its own (Ctrl, Alt/Option, Super/Command, Caps Lock, Fn).
-    /// Never consumed; it tells the engine that a held Shift is part of a combination.
+    Shift(Side),
+    /// Control on its own, pressed and released like Shift: a lone tap can be bound to an
+    /// action (docs/adr/0035-keymap-actions-and-presets.md).
+    Control(Side),
+    Alt(Side),
+    Super(Side),
+    CapsLock,
+    /// Any other modifier key on its own, such as Fn, or one the frontend cannot tell apart.
     Modifier,
     Other,
 }
 
+impl Key {
+    /// A modifier key other than Shift: never consumed, and it tells the engine that a held
+    /// Shift is part of a combination.
+    pub const fn is_modifier(self) -> bool {
+        matches!(
+            self,
+            Key::Control(_) | Key::Alt(_) | Key::Super(_) | Key::CapsLock | Key::Modifier
+        )
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShiftSide {
+pub enum Side {
     Left,
     Right,
 }
@@ -76,12 +95,12 @@ impl BitOr for Modifiers {
 }
 
 /// The modifiers a [`Hotkey`] is made of.
-const HOTKEY_MODIFIERS: u32 =
+pub(crate) const HOTKEY_MODIFIERS: u32 =
     Modifiers::SHIFT.0 | Modifiers::CONTROL.0 | Modifiers::ALT.0 | Modifiers::SUPER.0;
 
 /// The unshifted key of a US layout that types `c`, and whether that takes Shift. Frontends
 /// report the shifted character (`>`), except macOS with Control held (`.`).
-const fn us_key(c: char) -> (char, bool) {
+pub(crate) const fn us_key(c: char) -> (char, bool) {
     let base = match c {
         '!' => '1',
         '@' => '2',
@@ -111,7 +130,7 @@ const fn us_key(c: char) -> (char, bool) {
 
 /// The key of a [`Hotkey`]: Space, or a character key by its unshifted US character.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum HotkeyKey {
+pub(crate) enum HotkeyKey {
     Space,
     Char(char),
 }
@@ -121,8 +140,8 @@ enum HotkeyKey {
 /// never triggers it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Hotkey {
-    key: HotkeyKey,
-    modifiers: Modifiers,
+    pub(crate) key: HotkeyKey,
+    pub(crate) modifiers: Modifiers,
 }
 
 impl Hotkey {

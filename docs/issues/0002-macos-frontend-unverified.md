@@ -95,3 +95,10 @@
   - 步驟 7：先在檔案寫入 `chinese_punctuation = off`，結束 TeIME 後新的 TeIME 在 14:18:44 讀入設定，Shift+`,` 是半形、選單沒勾、開關是關；按 Control+`.` 閃出「全」、14:19:05 寫回 `on`（**已驗證**，檔案、log 與維護者回報）。登出再登入**未驗證**。
   - 選單的勾選與點選單切換包含在步驟 3、4、7 裡（**已驗證**，維護者回報）。
   - 測試後的 `settings.ini` 維持維護者設定的樣子：`chinese_punctuation = on`、`half_width_punctuation = ： （ ） ～`、`punctuation_toggle_key = ctrl+.`。
+- 2026-12-14（自訂按鍵，[ADR-0035](../adr/0035-keymap-actions-and-presets.md)）：`KeyMapper` 送出左右 Control／Option／Command、Caps Lock、F1–F20（編號放在 `codepoint`），PC 鍵盤的 Insert（macOS 的 Help 鍵）當成 Insert；Fn 照舊是其他修飾鍵。這台 Windows 沒辦法編譯 Swift，**未驗證**。在 Mac 上：
+  1. `build.sh` 沒有警告、`swift test` 通過，`build.sh --install`。
+  2. 在 `settings.ini` 寫入 `key.comp.commit = enter, insert`、`key.cand.next = j, down, right`、`key.global.toggle_mode = tap:ctrl_l`、`key.global.toggle_punctuation = f6`，切到別的 app 再切回來。
+  3. 「文字編輯」打 `su3cl3`，按 Insert（沒有 PC 鍵盤時略過）送出「你好」；`su3` ↓ 後按 `j` 高亮移到第二個、不打出 j。
+  4. 單按左 Control 切換智慧／英文並顯示「中」／「英」；右 Control、單按 Shift、Control+C、按住左 Control 超過 250 ms 都不切換。
+  5. 智慧模式按 F6（依「鍵盤」設定可能要按 fn＋F6）顯示「全」／「半」並切換寬度，選單的「全形標點」跟著變；英文模式的 F6 交給 app。
+  6. 刪掉這幾行、切回 app 後回到原本的按鍵。

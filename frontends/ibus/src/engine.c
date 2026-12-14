@@ -100,17 +100,34 @@ static TeKeyEvent to_te_key(guint keyval, guint modifiers) {
     case IBUS_KEY_Shift_R:
         event.kind = TE_KEY_SHIFT_RIGHT;
         break;
+    case IBUS_KEY_Insert:
+        event.kind = TE_KEY_INSERT;
+        break;
     case IBUS_KEY_Control_L:
+        event.kind = TE_KEY_CONTROL_LEFT;
+        break;
     case IBUS_KEY_Control_R:
+        event.kind = TE_KEY_CONTROL_RIGHT;
+        break;
     case IBUS_KEY_Alt_L:
+        event.kind = TE_KEY_ALT_LEFT;
+        break;
     case IBUS_KEY_Alt_R:
+        event.kind = TE_KEY_ALT_RIGHT;
+        break;
+    case IBUS_KEY_Super_L:
+        event.kind = TE_KEY_SUPER_LEFT;
+        break;
+    case IBUS_KEY_Super_R:
+        event.kind = TE_KEY_SUPER_RIGHT;
+        break;
+    case IBUS_KEY_Caps_Lock:
+        event.kind = TE_KEY_CAPS_LOCK;
+        break;
     case IBUS_KEY_Meta_L:
     case IBUS_KEY_Meta_R:
-    case IBUS_KEY_Super_L:
-    case IBUS_KEY_Super_R:
     case IBUS_KEY_Hyper_L:
     case IBUS_KEY_Hyper_R:
-    case IBUS_KEY_Caps_Lock:
     case IBUS_KEY_Shift_Lock:
     case IBUS_KEY_ISO_Level3_Shift:
     case IBUS_KEY_ISO_Level5_Shift:
@@ -118,6 +135,11 @@ static TeKeyEvent to_te_key(guint keyval, guint modifiers) {
         event.kind = TE_KEY_MODIFIER;
         break;
     default: {
+        if (keyval >= IBUS_KEY_F1 && keyval <= IBUS_KEY_F24) {
+            event.kind = TE_KEY_FUNCTION;
+            event.codepoint = keyval - IBUS_KEY_F1 + 1;
+            break;
+        }
         gunichar ch = ibus_keyval_to_unicode(keyval);
         if (ch != 0 && g_unichar_isprint(ch)) {
             event.kind = TE_KEY_CHAR;
@@ -268,7 +290,7 @@ static gboolean te_ibus_engine_process_key_event(IBusEngine *engine, guint keyva
     gboolean handled = te_engine_process_key(self->core, event);
     if (!event.released)
         te_ibus_engine_sync(self);
-    /* A lone Shift tap changes the mode on its release. */
+    /* A lone Shift or Ctrl tap acts on its release. */
     te_ibus_engine_update_mode(self);
     te_ibus_engine_update_punctuation(self);
     if (te_engine_punctuation(self->core) != width)

@@ -116,8 +116,35 @@ TeKeyEvent toTeKey(const fcitx::KeyEvent &event) {
     case FcitxKey_Shift_R:
         te.kind = TE_KEY_SHIFT_RIGHT;
         break;
+    case FcitxKey_Insert:
+        te.kind = TE_KEY_INSERT;
+        break;
+    case FcitxKey_Control_L:
+        te.kind = TE_KEY_CONTROL_LEFT;
+        break;
+    case FcitxKey_Control_R:
+        te.kind = TE_KEY_CONTROL_RIGHT;
+        break;
+    case FcitxKey_Alt_L:
+        te.kind = TE_KEY_ALT_LEFT;
+        break;
+    case FcitxKey_Alt_R:
+        te.kind = TE_KEY_ALT_RIGHT;
+        break;
+    case FcitxKey_Super_L:
+        te.kind = TE_KEY_SUPER_LEFT;
+        break;
+    case FcitxKey_Super_R:
+        te.kind = TE_KEY_SUPER_RIGHT;
+        break;
+    case FcitxKey_Caps_Lock:
+        te.kind = TE_KEY_CAPS_LOCK;
+        break;
     default:
-        if (key.isModifier()) {
+        if (key.sym() >= FcitxKey_F1 && key.sym() <= FcitxKey_F24) {
+            te.kind = TE_KEY_FUNCTION;
+            te.codepoint = key.sym() - FcitxKey_F1 + 1;
+        } else if (key.isModifier()) {
             te.kind = TE_KEY_MODIFIER;
         } else if (const uint32_t ucs = fcitx::Key::keySymToUnicode(key.sym()); ucs != 0) {
             te.kind = TE_KEY_CHAR;
@@ -182,7 +209,7 @@ void State::keyEvent(fcitx::KeyEvent &event) {
     const bool handled = te_engine_process_key(engine_, key);
     if (!key.released)
         sync();
-    // A lone Shift tap changes the mode on its release.
+    // A lone Shift or Ctrl tap acts on its release.
     if (mode() != before)
         owner_->modeChanged(ic_);
     if (punctuation() != width)

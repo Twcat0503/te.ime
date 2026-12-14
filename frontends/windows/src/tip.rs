@@ -232,18 +232,24 @@ fn read_key(wparam: WPARAM, lparam: LPARAM, released: bool) -> KeyEvent {
     keymap::key_event(
         wparam.0 as u32,
         keymap::scan_code(lparam.0),
+        keymap::extended(lparam.0),
         state,
         released,
         now_ms(),
     )
 }
 
-/// Shift is logged with its side; other keys only with what happened to them (logging.md).
+/// Shift and Control are logged with their side, for their taps; other keys only with what
+/// happened to them (logging.md).
 fn log_key(stage: &str, event: KeyEvent, gate: Gate, has_context: bool) {
     match event.key {
         Key::Shift(side) => log::debug!(
             target: APP,
             "{stage} shift {side:?} gate={gate:?} context={has_context}"
+        ),
+        Key::Control(side) => log::debug!(
+            target: APP,
+            "{stage} control {side:?} gate={gate:?} context={has_context}"
         ),
         _ => log::trace!(target: APP, "{stage} gate={gate:?} context={has_context}"),
     }
@@ -702,11 +708,12 @@ impl TextService_Impl {
             .flash(mode_notice(mode), anchor, Placement::Above, NOTICE_MS);
     }
 
-    /// Outside an editable context, or while the keyboard is closed, only Shift reaches the
-    /// engine; another key press cancels a pending lone Shift, as it would while typing.
+    /// Outside an editable context, or while the keyboard is closed, only Shift and Control
+    /// reach the engine, for their lone taps; another key press cancels a pending tap, as it
+    /// would while typing.
     fn track_shift_only(&self, event: KeyEvent, context: Option<&ITfContext>, gate: Gate) {
         let (_, changed) = self.with_engine(|engine| {
-            if matches!(event.key, Key::Shift(_)) {
+            if matches!(event.key, Key::Shift(_) | Key::Control(_)) {
                 engine.process_key(event);
             } else if !event.released {
                 // Seen as a modifier, the key disarms Shift without touching a composition.
@@ -716,6 +723,9 @@ impl TextService_Impl {
                 });
             }
         });
+        if changed.punctuation {
+            self.punctuation_changed(context);
+        }
         if !changed.mode {
             return;
         }
@@ -759,6 +769,10 @@ impl TextService_Impl {
             let (_, changed) = self.with_engine(|engine| engine.process_key(event));
             if changed.mode {
                 self.mode_changed(context);
+            }
+            // A lone tap may be bound to switching the width as well.
+            if changed.punctuation {
+                self.punctuation_changed(context);
             }
         } else {
             self.track_shift_only(event, context, gate);

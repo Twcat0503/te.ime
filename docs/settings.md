@@ -48,6 +48,8 @@ Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時�
 | `font_scale` | 50–300 | 100 | 讀音提示框、候選窗與中／英切換通知的字級（百分比）。只用在 Windows 與 macOS；IBus、Fcitx5 的候選窗字型跟著框架的面板設定 |
 | `learning` | `on`、`off` | `on` | 記住在候選窗選過的詞，下次同一個讀音優先用它（見下方「記住選過的詞」）。`off` 時不再記新的詞，已經記住的照樣使用 |
 | `disabled_plugins` | 外掛 id，以逗號分隔 | （空白） | 關掉的外掛（見下方「外掛」）。外掛裝好就啟用 |
+| `preset` | `default` | `default` | 按鍵的內建風格（見下方「按鍵」）。目前只有 `default`，就是 te.ime 一直以來的按鍵 |
+| `key.<範圍>.<動作>` | 按鍵，以逗號分隔；`none` 是不用按鍵 | 依 `preset` | 改掉某個動作的按鍵，例如 `key.comp.commit = enter, ctrl+m`（見下方「按鍵」） |
 
 開關類的值也可以寫 `true`／`false`、`yes`／`no`、`1`／`0`。
 
@@ -85,6 +87,65 @@ Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時�
 - Windows 的 Store app 與開始功能表的搜尋框不能寫設定檔：在那裡按快捷鍵只切換目前的狀態（所有程式照樣一起變），設定檔不變，重新開機後回到設定。
 - 設定檔裡的 `chinese_punctuation` 改了之後，所有程式改用新的設定。
 - 不設快捷鍵也能用選單切換：Windows 工作列「中／英」按鈕的右鍵選單、macOS 的輸入法選單、IBus 的輸入來源選單、Fcitx5 選單裡的「全形標點」。選單的切換和快捷鍵一樣寫進設定檔。
+
+### 按鍵
+
+`key.` 開頭的設定改掉某個動作的按鍵（[ADR-0035](adr/0035-keymap-actions-and-presets.md)；預設風格的名稱與 Shift 的比對見 [ADR-0039](adr/0039-keymap-default-preset-and-shift.md)，提議中）。沒寫的動作用 `preset` 的按鍵。設定視窗還沒有這些項目，要在設定檔裡寫；設定視窗存檔時不會動到這些行，也不會替你加上沒寫的動作。
+
+```ini
+# Ctrl＋M 也能送出組字
+key.comp.commit = enter, ctrl+m
+# 單按左 Ctrl 切換智慧注音／英文
+key.global.toggle_mode = tap:ctrl_l
+```
+
+| 名稱 | `default` 的按鍵 | 動作 |
+| --- | --- | --- |
+| `key.global.toggle_mode` | 依 `shift_toggle`（`tap:shift`） | 切換智慧注音／英文 |
+| `key.global.toggle_punctuation` | 依 `punctuation_toggle_key`（沒有） | 切換全形／半形標點，只在智慧注音模式 |
+| `key.comp.add_phrase` | `enter` | 把標記的片段加入自訂詞（有標記時才有作用） |
+| `key.comp.commit` ✱ | `enter` | 送出組字 |
+| `key.comp.cancel` ✱ | `escape` | 清除標記，沒有標記時清除組字 |
+| `key.comp.backspace` ✱ | `backspace` | 刪除游標前的字 |
+| `key.comp.delete` | `delete` | 刪除游標後的字 |
+| `key.comp.home`、`key.comp.end` | `home`、`end` | 游標移到組字開頭、結尾 |
+| `key.comp.left`、`key.comp.right` | `left`、`right` | 游標左移、右移 |
+| `key.comp.mark_left`、`key.comp.mark_right` | `shift+left`、`shift+right` | 往左、往右標記片段 |
+| `key.comp.open_candidates` | `down` | 開候選窗 |
+| `key.cand.next` | `down, right` | 下一個候選 |
+| `key.cand.prev` | `up, left` | 上一個候選 |
+| `key.cand.first`、`key.cand.last` | `home`、`end` | 第一個、最後一個候選 |
+| `key.cand.page_next` | `space, pagedown` | 候選窗下一頁 |
+| `key.cand.page_prev` | `shift+space, pageup` | 候選窗上一頁 |
+| `key.cand.commit` ✱ | `enter` | 選擇高亮的候選 |
+| `key.cand.cancel` ✱ | `escape, backspace, delete` | 關閉候選窗 |
+| `key.cand.forget` | `shift+delete` | 忘掉高亮的學習詞 |
+
+✱ 必要的動作，至少要有一個鍵。
+
+範圍決定動作什麼時候有作用，也決定能用哪些鍵：
+
+- `global`：任何時候，沒有組字也有作用。只能用 app 不會單獨需要的鍵：有 Ctrl、Alt 或 Super 的組合、`f1`–`f24`、Shift＋具名鍵（例如 `shift+space`）、單按修飾鍵（`tap:`）。
+- `comp`：組字時。不能用會打字的鍵（字母、數字、符號、Space），除非加上 Ctrl、Alt 或 Super。
+- `cand`：候選窗開著時，任何鍵都可以。設成字母或符號的鍵，候選窗開著時就不打字（例如 `key.cand.next = j`）；沒設成動作的 1–9 照舊選擇候選。
+
+按鍵的寫法：
+
+- 多個鍵以逗號分隔；`none` 或空白是不用按鍵。名稱不分大小寫。
+- 一個鍵是修飾鍵 `ctrl`、`alt`（macOS 的 Option）、`shift`、`super`（Windows 鍵、macOS 的 Command）以 `+` 接一個按鍵，也可以沒有修飾鍵。
+- 按鍵：`space`、`enter`、`tab`、`escape`（或 `esc`）、`backspace`、`delete`（或 `del`）、`insert`、`home`、`end`、`pageup`（或 `pgup`）、`pagedown`（或 `pgdn`）、`left`、`right`、`up`、`down`、`f1`–`f24`、一個字母或數字，或符號鍵的名稱 `comma` `period` `slash` `semicolon` `quote` `lbracket` `rbracket` `backslash` `grave` `minus` `equal`。符號也可以直接寫，但 `,` 是分隔、`#` 是註解，寫名稱比較不會出錯；要按 Shift 才打得出的符號會自動加上 Shift（`ctrl+>` 就是 `ctrl+shift+period`）。
+- 單按修飾鍵：`tap:shift`（任一邊）、`tap:shift_l`、`tap:shift_r`、`tap:ctrl_l`、`tap:ctrl_r`，只能用在 `key.global.*`。和單按 Shift 一樣，按下到放開不超過 `shift_tap_timeout_ms`、中間沒有按其他鍵才算。
+- 數字鍵盤的數字與符號一律照常打字，不會對到按鍵設定；數字鍵盤的 Enter 就是 `enter`。
+- macOS 的鍵盤沒有 Insert：外接 PC 鍵盤的 Insert 在 macOS 是 Help 鍵，te.ime 當成 `insert`。macOS 只有 F1–F20。
+
+規則：
+
+- 設成動作的鍵在那個範圍裡不再交給 app。改掉一個動作的鍵後，原本的鍵沒有其他動作用時，和其他沒設定的鍵一樣：組字時不做事，沒有組字時交給 app。
+- 同一個範圍裡一個鍵設給好幾個動作時，上表排在前面、當下能用的動作優先：例如 Enter 有標記時加入自訂詞，沒有標記時送出。
+- 按 Shift＋具名鍵而這個範圍沒有設定這個組合、或設定的動作當下不能用時，當成沒按 Shift：例如把 `key.comp.mark_left` 改成 `f3` 之後，組字時的 Shift＋← 就是 ←；`key.comp.add_phrase = shift+enter` 時，沒有標記的 Shift＋Enter 送出組字。
+- 一行裡有任何一個鍵讀不懂、或不能用在這個範圍，整行略過，這個動作照舊用 `preset` 的按鍵；必要的動作寫 `none` 也一樣。被略過的行會記在 runtime log。
+- 寫了 `key.global.toggle_mode` 就取代 `shift_toggle`，寫了 `key.global.toggle_punctuation` 就取代 `punctuation_toggle_key`，和行的先後無關。這時設定視窗的「中英切換」與標點的快捷鍵下拉選單改的是舊的設定，不會生效。
+- 舊版 te.ime 不認得 `preset` 與 `key.*`，會略過這些行。
 
 ### 「每個程式各自記住」的「程式」
 

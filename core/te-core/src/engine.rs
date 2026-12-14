@@ -2,16 +2,17 @@ use std::sync::Arc;
 
 use crate::convert::{Fixed, convert_with_user};
 use crate::dict::{Before, Dictionary, START_TEXT};
-use crate::key::{Hotkey, Key, KeyEvent, Modifiers, ShiftSide};
+use crate::key::{HOTKEY_MODIFIERS, Hotkey, Key, KeyEvent, Modifiers};
+use crate::keymap::{Action, Context, KeyTrigger, Keymap, Preset, TapKey};
 use crate::log_target;
 use crate::punctuation::MarkSet;
 use crate::user_dict::{UserDictionary, UserWords};
 use crate::wordlist::WordList;
 use crate::zhuyin::{self, Syllable, Symbol, Tone};
 
-/// Input mode. There is deliberately no Zhuyin-only mode: like ASUS Smart Input, the
-/// default mode decides whether the user is typing Zhuyin or English, and a lone Shift tap
-/// switches to plain English and back (docs/adr/0003-smart-and-english-modes.md).
+/// Input mode. There is deliberately no Zhuyin-only mode: Smart mode itself tells whether the
+/// user is typing Zhuyin or English, and a lone Shift tap switches to plain English and back
+/// (docs/adr/0003-smart-and-english-modes.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
     #[default]
@@ -19,7 +20,8 @@ pub enum Mode {
     English,
 }
 
-/// Which lone Shift tap toggles [`Mode`]; a user setting.
+/// Which lone Shift tap toggles [`Mode`]; a user setting, which `key.global.toggle_mode`
+/// overrides (docs/adr/0035-keymap-actions-and-presets.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ShiftToggle {
     #[default]
@@ -30,22 +32,24 @@ pub enum ShiftToggle {
 }
 
 impl ShiftToggle {
-    fn accepts(self, side: ShiftSide) -> bool {
-        matches!(
-            (self, side),
-            (ShiftToggle::Both, _)
-                | (ShiftToggle::Left, ShiftSide::Left)
-                | (ShiftToggle::Right, ShiftSide::Right)
-        )
+    /// The setting as keys of `key.global.toggle_mode`.
+    pub fn keys(self) -> Vec<KeyTrigger> {
+        let tap = match self {
+            ShiftToggle::Both => TapKey::Shift,
+            ShiftToggle::Left => TapKey::ShiftLeft,
+            ShiftToggle::Right => TapKey::ShiftRight,
+            ShiftToggle::Off => return Vec::new(),
+        };
+        vec![KeyTrigger::Tap(tap)]
     }
 }
 
 /// What Caps Lock does (docs/adr/0003-smart-and-english-modes.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CapsLockCase {
-    /// ASUS Smart Input: only the letter case changes. Zhuyin keeps working in Smart mode,
-    /// and the keys of an unfinished reading show in uppercase because that is what they
-    /// would commit as English. Shift+letter types lowercase English.
+    /// Only the letter case changes. Zhuyin keeps working in Smart mode, and the keys of an
+    /// unfinished reading show in uppercase because that is what they would commit as
+    /// English. Shift+letter types lowercase English.
     #[default]
     Upper,
     /// macOS Zhuyin input methods (vChewing, McBopomofo): plain English in lowercase, or
@@ -57,7 +61,7 @@ pub enum CapsLockCase {
 /// Shift while hesitating or while clicking the mouse must not switch the mode.
 pub const DEFAULT_SHIFT_TAP_TIMEOUT_MS: u32 = 250;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Behavior {
     shift_toggle: ShiftToggle,
     shift_tap_timeout_ms: u32,
@@ -68,9 +72,10 @@ struct Behavior {
     chinese_punctuation: bool,
     /// Marks that stay half-width while punctuation is full-width.
     half_width_marks: MarkSet,
-    punctuation_toggle: Option<Hotkey>,
     ctrl_punctuation: bool,
     learning: bool,
+    /// Shared, so copies made by [`Engine::wants_key`] stay cheap.
+    keymap: Arc<Keymap>,
 }
 
 impl Default for Behavior {
@@ -83,9 +88,13 @@ impl Default for Behavior {
             commit_on_super_press: false,
             chinese_punctuation: true,
             half_width_marks: MarkSet::EMPTY,
-            punctuation_toggle: None,
             ctrl_punctuation: false,
             learning: true,
+            keymap: Arc::new(Keymap::preset(
+                Preset::default(),
+                ShiftToggle::default().keys(),
+                Vec::new(),
+            )),
         }
     }
 }
@@ -152,8 +161,7 @@ struct Piece {
 /// Input state machine shared by all frontends: the mode and the composition buffer are
 /// managed separately.
 ///
-/// Like ASUS Smart Input, keys of an unfinished reading stay in the preedit exactly as
-/// typed (`5k`), because they may still turn out to be English; their Zhuyin reading
+/// Keys of an unfinished reading stay in the preedit exactly as typed (`5k`), because they may still turn out to be English; their Zhuyin reading
 /// (`ㄓㄜ`) is exposed separately for a hint popup. A tone key completes the reading. In
 /// Smart mode the keys must follow the slot order and start a reading the dictionary knows;
 /// the first key that cannot makes them English, until Space
@@ -162,7 +170,8 @@ struct Piece {
 /// Completed readings in a row convert to text through the attached [`Dictionary`] and are
 /// shown and committed that way; without one they stay Zhuyin. A cursor moves through the
 /// composition, and ↓ lists candidates for the word at the cursor; a chosen candidate stays
-/// fixed (docs/adr/0014-candidates-and-correction.md).
+/// fixed (docs/adr/0014-candidates-and-correction.md). Which key does what outside typing is
+/// the [`Keymap`]'s (docs/adr/0035-keymap-actions-and-presets.md).
 ///
 /// In Smart mode Shift+symbols and the symbol keys outside the layout type Chinese
 /// punctuation (docs/adr/0020-chinese-punctuation.md).
@@ -178,8 +187,8 @@ pub struct Engine {
     word_list: Option<Arc<WordList>>,
     /// A copy that only answers [`Engine::wants_key`]: it must not learn.
     probe: bool,
-    /// Shift pressed on its own so far, and when.
-    pending_shift: Option<(ShiftSide, u32)>,
+    /// Shift or Control pressed on its own so far, and when: a lone tap of it may be bound.
+    pending_tap: Option<(Key, u32)>,
     units: Vec<Unit>,
     /// Between units, `0..=units.len()`; unfinished keys sit here.
     cursor: usize,
@@ -217,8 +226,10 @@ impl Engine {
         self.behavior.shift_toggle
     }
 
+    /// Binds `key.global.toggle_mode` to the taps of `toggle`.
     pub fn set_shift_toggle(&mut self, toggle: ShiftToggle) {
         self.behavior.shift_toggle = toggle;
+        Arc::make_mut(&mut self.behavior.keymap).set(Action::ToggleMode, toggle.keys());
     }
 
     /// Longest Shift hold in milliseconds that still toggles the mode; 0 means no limit.
@@ -276,7 +287,14 @@ impl Engine {
     /// The key that switches the width of punctuation in Smart mode; `None` (the default) for
     /// none.
     pub fn set_punctuation_toggle_key(&mut self, key: Option<Hotkey>) {
-        self.behavior.punctuation_toggle = key;
+        let keys = key.map(KeyTrigger::from).into_iter().collect();
+        Arc::make_mut(&mut self.behavior.keymap).set(Action::TogglePunctuation, keys);
+    }
+
+    /// The keys of every action, the global ones included: they replace what
+    /// [`Engine::set_shift_toggle`] and [`Engine::set_punctuation_toggle_key`] set.
+    pub fn set_keymap(&mut self, keymap: Arc<Keymap>) {
+        self.behavior.keymap = keymap;
     }
 
     /// Smart mode types Chinese punctuation with Control and the keys of
@@ -537,11 +555,12 @@ impl Engine {
     }
 
     /// Returns `true` when the key was consumed; `false` means the application should
-    /// receive it (after committing [`Engine::commit_text`], if any). Shift events are never
-    /// consumed, but a lone Shift tap toggles [`Mode`].
+    /// receive it (after committing [`Engine::commit_text`], if any). Modifier key events are
+    /// never consumed, but a lone Shift or Ctrl tap may run a global action, such as toggling
+    /// [`Mode`].
     pub fn process_key(&mut self, event: KeyEvent) -> bool {
         self.commit = None;
-        let handled = if self.track_shift(event) || event.released {
+        let handled = if self.track_taps(event) || event.released {
             false
         } else {
             self.dispatch(event)
@@ -569,7 +588,7 @@ impl Engine {
     /// Shift held across that is no longer a tap (e.g. Shift+click to extend a selection).
     pub fn flush(&mut self) -> bool {
         self.commit = None;
-        self.pending_shift = None;
+        self.pending_tap = None;
         if !self.is_composing() {
             return false;
         }
@@ -584,54 +603,62 @@ impl Engine {
     /// Discards the composition without committing. The mode is kept.
     pub fn reset(&mut self) {
         self.commit = None;
-        self.pending_shift = None;
+        self.pending_tap = None;
         self.clear_composition();
     }
 
-    /// Returns `true` for Shift events. A press arms the toggle, any other key press disarms
-    /// it, and the matching release within the tap timeout toggles the mode. Ctrl / Alt /
-    /// Super held at either end means a shortcut: the OS may swallow the middle key (e.g.
-    /// Cmd+Shift+4 on macOS), so the tap would otherwise look lone. The timeout covers what
-    /// input methods never see, such as a mouse click while Shift is held.
-    fn track_shift(&mut self, event: KeyEvent) -> bool {
-        let shortcut = event.modifiers.has_shortcut_modifier();
-        match (event.key, event.released) {
-            (Key::Shift(side), false) => {
-                self.pending_shift = match self.pending_shift {
+    /// Returns `true` for Shift events, which are never consumed. A press of Shift or Control
+    /// arms a tap, any other key press disarms it, and the matching release within the tap
+    /// timeout runs the global action bound to that tap (docs/adr/0035-keymap-actions-and-presets.md).
+    /// Another modifier held at either end means a shortcut: the OS may swallow the middle key
+    /// (e.g. Cmd+Shift+4 on macOS), so the tap would otherwise look lone. The timeout covers
+    /// what input methods never see, such as a mouse click while Shift is held.
+    fn track_taps(&mut self, event: KeyEvent) -> bool {
+        let own = match event.key {
+            Key::Shift(_) => Modifiers::SHIFT,
+            Key::Control(_) => Modifiers::CONTROL,
+            _ => Modifiers::NONE,
+        };
+        // Platforms differ on whether a modifier key's own event reports it held.
+        let shortcut = event.modifiers.bits() & HOTKEY_MODIFIERS & !own.bits() != 0;
+        match (own != Modifiers::NONE, event.released) {
+            (true, false) => {
+                self.pending_tap = match self.pending_tap {
                     _ if shortcut => None,
                     // Auto-repeat sends the press again; the hold started with the first one.
-                    Some((pending, pressed)) if pending == side => Some((side, pressed)),
-                    _ => Some((side, event.time_ms)),
+                    Some((pending, pressed)) if pending == event.key => Some((pending, pressed)),
+                    _ => Some((event.key, event.time_ms)),
                 };
-                true
             }
-            (Key::Shift(side), true) => {
-                let armed = self.pending_shift.take();
-                let tap = armed.is_some_and(|(pending, pressed)| {
-                    pending == side
-                        && !shortcut
-                        && self.behavior.shift_toggle.accepts(side)
-                        && self.is_tap(pressed, event.time_ms)
+            (true, true) => {
+                let armed = self.pending_tap.take();
+                let tapped = armed.is_some_and(|(pending, pressed)| {
+                    pending == event.key && !shortcut && self.is_tap(pressed, event.time_ms)
                 });
-                if tap {
-                    self.toggle_mode();
+                let action = if tapped {
+                    self.behavior
+                        .keymap
+                        .find_tap(event.key, |action| self.usable(action))
                 } else {
-                    log::debug!(
+                    None
+                };
+                match action {
+                    Some(action) => self.run_global(action),
+                    None => log::debug!(
                         target: log_target::ENGINE,
-                        "shift release kept the mode armed={} shortcut={shortcut}",
+                        "modifier release ran nothing armed={} tapped={tapped} shortcut={shortcut}",
                         armed.is_some()
-                    );
+                    ),
                 }
-                true
             }
-            (_, false) => {
-                if self.pending_shift.take().is_some() {
-                    log::debug!(target: log_target::ENGINE, "lone shift cancelled by a key");
+            (false, false) => {
+                if self.pending_tap.take().is_some() {
+                    log::debug!(target: log_target::ENGINE, "lone tap cancelled by a key");
                 }
-                false
             }
-            (_, true) => false,
+            (false, true) => {}
         }
+        matches!(event.key, Key::Shift(_))
     }
 
     fn is_tap(&self, pressed_ms: u32, released_ms: u32) -> bool {
@@ -647,25 +674,56 @@ impl Engine {
         log::debug!(target: log_target::ENGINE, "mode={:?}", self.mode);
     }
 
+    /// Whether `action` can run now; its key goes on to the next action or to typing otherwise.
+    fn usable(&self, action: Action) -> bool {
+        match action {
+            Action::TogglePunctuation => self.mode == Mode::Smart,
+            Action::AddPhrase => self.mark.is_some(),
+            _ => true,
+        }
+    }
+
+    fn run_global(&mut self, action: Action) {
+        match action {
+            Action::ToggleMode => self.toggle_mode(),
+            Action::TogglePunctuation => {
+                self.half_width = !self.half_width;
+                log::debug!(target: log_target::ENGINE, "half-width punctuation={}", self.half_width);
+            }
+            _ => {}
+        }
+    }
+
+    /// Keys are compared with the bound actions first: global ones, those of the candidate list
+    /// while it is open, and those of the composition while there is one; the rest type.
     fn dispatch(&mut self, event: KeyEvent) -> bool {
-        // Before shortcuts and the candidate list: the user chose this key for it.
-        if self.mode == Mode::Smart
-            && self
-                .behavior
-                .punctuation_toggle
-                .is_some_and(|key| key.matches(event))
+        // Before shortcuts and the candidate list: the user chose these keys for them.
+        if let Some(action) = self
+            .behavior
+            .keymap
+            .find(Context::Global, event, |action| self.usable(action))
         {
-            self.half_width = !self.half_width;
-            log::debug!(target: log_target::ENGINE, "half-width punctuation={}", self.half_width);
+            self.run_global(action);
             return true;
         }
-        let shortcut = event.modifiers.has_shortcut_modifier();
-        if shortcut {
+        if let Some(handled) = self.candidate_key(event) {
+            return handled;
+        }
+        if self.is_composing()
+            && let Some(action) = self
+                .behavior
+                .keymap
+                .find(Context::Composing, event, |action| self.usable(action))
+        {
+            self.run_composing(action);
+            return true;
+        }
+        if event.modifiers.has_shortcut_modifier() {
             if let Some(punctuation) = self.ctrl_punctuation(event) {
                 self.candidates = None;
                 return self.input_punctuation(punctuation);
             }
-            let commit = if event.key == Key::Modifier {
+            let commit = if event.key.is_modifier() {
                 self.behavior.commit_on_super_press && event.modifiers.contains(Modifiers::SUPER)
             } else {
                 self.behavior.commit_on_shortcut
@@ -675,21 +733,7 @@ impl Engine {
             }
             return false;
         }
-        if let Some(handled) = self.candidate_key(event) {
-            return handled;
-        }
-        // English is settled, so unlike an unfinished reading it does not hold the cursor back.
-        if self.english
-            && matches!(
-                event.key,
-                Key::Left | Key::Right | Key::Down | Key::Delete | Key::Home | Key::End
-            )
-        {
-            self.close_reading();
-        }
         let composing = self.is_composing();
-        // The cursor and the candidates wait until the unfinished reading is typed or deleted.
-        let editable = composing && self.keys.is_empty();
         let caps_lock = event.modifiers.contains(Modifiers::CAPS_LOCK);
         let literal = self.mode == Mode::English
             || event.modifiers.contains(Modifiers::KEYPAD)
@@ -734,129 +778,131 @@ impl Engine {
             }
             Key::Space if literal => self.input_latin(' '),
             Key::Space if composing => self.input_space(),
-            Key::Enter if composing => {
-                if self.mark.is_some() {
-                    self.add_marked_phrase();
-                    self.mark = None;
-                } else {
-                    self.flush();
-                }
-                true
-            }
-            Key::Backspace if composing => {
-                self.mark = None;
-                self.backspace();
-                true
-            }
-            Key::Delete if editable => {
-                self.mark = None;
-                self.delete_at_cursor();
-                true
-            }
-            Key::Escape if composing => {
-                if self.mark.take().is_none() {
-                    self.clear_composition();
-                }
-                true
-            }
-            Key::Home if editable => {
-                self.mark = None;
-                self.cursor = 0;
-                true
-            }
-            Key::End if editable => {
-                self.mark = None;
-                self.cursor = self.units.len();
-                true
-            }
-            Key::Left if editable => {
-                if event.modifiers.contains(Modifiers::SHIFT) {
-                    let anchor = *self.mark.get_or_insert(self.cursor);
-                    self.cursor = self.cursor.saturating_sub(1);
-                    if self.cursor == anchor {
-                        self.mark = None;
-                    }
-                } else {
-                    self.mark = None;
-                    self.cursor = self.cursor.saturating_sub(1);
-                }
-                true
-            }
-            Key::Right if editable => {
-                if event.modifiers.contains(Modifiers::SHIFT) {
-                    let anchor = *self.mark.get_or_insert(self.cursor);
-                    self.cursor = (self.cursor + 1).min(self.units.len());
-                    if self.cursor == anchor {
-                        self.mark = None;
-                    }
-                } else {
-                    self.mark = None;
-                    self.cursor = (self.cursor + 1).min(self.units.len());
-                }
-                true
-            }
-            Key::Down if editable => {
-                self.mark = None;
-                self.open_candidates();
-                true
-            }
-            Key::Modifier => return false,
+            key if key.is_modifier() => return false,
+            // A key no action takes is still the composition's while there is one.
             _ => composing,
         };
-        if handled && !matches!(event.key, Key::Left | Key::Right | Key::Enter | Key::Escape) {
+        if handled {
             self.mark = None;
         }
         handled
     }
 
-    /// Keys while the candidate list is open; `None` when there is no list or the key closed
-    /// it and is handled as usual.
+    /// An action of the composition. The cursor, the mark and the candidates wait until the
+    /// unfinished reading is typed or deleted.
+    fn run_composing(&mut self, action: Action) {
+        // A shortcut bound here ends the list as any key the list does not take.
+        self.candidates = None;
+        // English is settled, so unlike an unfinished reading it does not hold the cursor back.
+        if self.english
+            && matches!(
+                action,
+                Action::Left
+                    | Action::Right
+                    | Action::MarkLeft
+                    | Action::MarkRight
+                    | Action::OpenCandidates
+                    | Action::Delete
+                    | Action::Home
+                    | Action::End
+            )
+        {
+            self.close_reading();
+        }
+        if !matches!(
+            action,
+            Action::AddPhrase | Action::Cancel | Action::MarkLeft | Action::MarkRight
+        ) {
+            self.mark = None;
+        }
+        let editable = self.keys.is_empty();
+        let last = self.units.len();
+        match action {
+            Action::Commit => {
+                self.flush();
+            }
+            Action::AddPhrase => {
+                self.add_marked_phrase();
+                self.mark = None;
+            }
+            Action::Cancel => {
+                if self.mark.take().is_none() {
+                    self.clear_composition();
+                }
+            }
+            Action::Backspace => self.backspace(),
+            Action::Delete if editable => self.delete_at_cursor(),
+            Action::Home if editable => self.cursor = 0,
+            Action::End if editable => self.cursor = last,
+            Action::Left if editable => self.cursor = self.cursor.saturating_sub(1),
+            Action::Right if editable => self.cursor = (self.cursor + 1).min(last),
+            Action::MarkLeft if editable => self.extend_mark(self.cursor.saturating_sub(1)),
+            Action::MarkRight if editable => self.extend_mark((self.cursor + 1).min(last)),
+            Action::OpenCandidates if editable => self.open_candidates(),
+            _ => {}
+        }
+    }
+
+    /// Moves the cursor to `to`, marking from where the mark started; back there, no mark.
+    fn extend_mark(&mut self, to: usize) {
+        let anchor = *self.mark.get_or_insert(self.cursor);
+        self.cursor = to;
+        if self.cursor == anchor {
+            self.mark = None;
+        }
+    }
+
+    /// Keys while the candidate list is open; `None` when there is no list or the key is not
+    /// the list's: then the list closes, except for a shortcut, and the key is handled as usual.
     fn candidate_key(&mut self, event: KeyEvent) -> Option<bool> {
         let list = self.candidates.as_mut()?;
         let last = list.items.len().saturating_sub(1);
-        // Keypad digits always type digits, so they close the list like any other key.
-        let typed = event.modifiers.contains(Modifiers::KEYPAD)
-            || event.modifiers.contains(Modifiers::SHIFT);
-        match event.key {
-            Key::Down | Key::Right => list.highlighted = (list.highlighted + 1).min(last),
-            Key::Up | Key::Left => list.highlighted = list.highlighted.saturating_sub(1),
-            Key::Home => list.highlighted = 0,
-            Key::End => list.highlighted = last,
-            Key::PageUp => {
-                let start = list.page_start();
-                list.highlighted = if start >= CANDIDATES_PER_PAGE {
-                    start - CANDIDATES_PER_PAGE
-                } else {
-                    last / CANDIDATES_PER_PAGE * CANDIDATES_PER_PAGE
-                };
+        let start = list.page_start();
+        let action = self
+            .behavior
+            .keymap
+            .find(Context::Candidates, event, |_| true);
+        match action {
+            Some(Action::CandidateNext) => list.highlighted = (list.highlighted + 1).min(last),
+            Some(Action::CandidatePrevious) => {
+                list.highlighted = list.highlighted.saturating_sub(1);
             }
-            Key::Space if event.modifiers.contains(Modifiers::SHIFT) => {
-                let start = list.page_start();
-                list.highlighted = if start >= CANDIDATES_PER_PAGE {
-                    start - CANDIDATES_PER_PAGE
-                } else {
-                    last / CANDIDATES_PER_PAGE * CANDIDATES_PER_PAGE
-                };
-            }
-            Key::Space | Key::PageDown => {
-                let next = list.page_start() + CANDIDATES_PER_PAGE;
+            Some(Action::CandidateFirst) => list.highlighted = 0,
+            Some(Action::CandidateLast) => list.highlighted = last,
+            Some(Action::CandidatePageNext) => {
+                let next = start + CANDIDATES_PER_PAGE;
                 list.highlighted = if next > last { 0 } else { next };
             }
-            Key::Enter => {
+            Some(Action::CandidatePagePrevious) => {
+                list.highlighted = if start >= CANDIDATES_PER_PAGE {
+                    start - CANDIDATES_PER_PAGE
+                } else {
+                    last / CANDIDATES_PER_PAGE * CANDIDATES_PER_PAGE
+                };
+            }
+            Some(Action::CandidateChoose) => {
                 let chosen = list.highlighted;
                 self.choose(chosen);
             }
-            Key::Escape | Key::Backspace => self.candidates = None,
-            Key::Delete if event.modifiers.contains(Modifiers::SHIFT) => {
-                self.forget_highlighted_candidate();
-            }
-            Key::Delete => self.candidates = None,
-            Key::Char(c @ '1'..='9') if !typed => {
-                self.choose_on_page(c as usize - '1' as usize);
-            }
+            Some(Action::CandidateClose) => self.candidates = None,
+            Some(Action::CandidateForget) => self.forget_highlighted_candidate(),
             _ => {
-                self.candidates = None;
-                return None;
+                // Shift, the keypad and shortcuts make a digit type rather than choose.
+                let modifiers = event.modifiers;
+                let typed = modifiers.contains(Modifiers::KEYPAD)
+                    || modifiers.contains(Modifiers::SHIFT)
+                    || modifiers.has_shortcut_modifier();
+                match event.key {
+                    Key::Char(c @ '1'..='9') if !typed => {
+                        self.choose_on_page(c as usize - '1' as usize);
+                    }
+                    _ => {
+                        if !modifiers.has_shortcut_modifier() {
+                            self.candidates = None;
+                        }
+                        return None;
+                    }
+                }
             }
         }
         Some(true)
@@ -1614,6 +1660,7 @@ fn split_syllable(keys: &[char], tone: Option<Tone>) -> Option<Syllable> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::key::Side;
 
     fn press(engine: &mut Engine, keys: &str) {
         for c in keys.chars() {
@@ -1621,7 +1668,7 @@ mod tests {
         }
     }
 
-    fn tap_shift(engine: &mut Engine, side: ShiftSide) {
+    fn tap_shift(engine: &mut Engine, side: Side) {
         assert!(!engine.process_key(KeyEvent::press(Key::Shift(side))));
         assert!(!engine.process_key(KeyEvent::release(Key::Shift(side))));
     }
@@ -1649,9 +1696,9 @@ mod tests {
         assert!(engine.wants_key(KeyEvent::press(Key::Char('j'))));
         assert!(!engine.wants_key(KeyEvent::press(Key::Enter)));
 
-        engine.process_key(KeyEvent::press(Key::Shift(ShiftSide::Left)));
+        engine.process_key(KeyEvent::press(Key::Shift(Side::Left)));
         assert!(engine.wants_key(KeyEvent::press(Key::Char('j'))));
-        engine.process_key(KeyEvent::release(Key::Shift(ShiftSide::Left)));
+        engine.process_key(KeyEvent::release(Key::Shift(Side::Left)));
         assert_eq!(engine.mode(), Mode::English);
         assert!(!engine.wants_key(KeyEvent::press(Key::Char('a'))));
 
@@ -1666,7 +1713,7 @@ mod tests {
     #[test]
     fn reset_discards_composition_but_keeps_mode() {
         let mut engine = Engine::new();
-        tap_shift(&mut engine, ShiftSide::Left);
+        tap_shift(&mut engine, Side::Left);
         press(&mut engine, "su3c");
         engine.reset();
         assert!(!engine.is_composing());
@@ -1678,25 +1725,25 @@ mod tests {
     fn lone_shift_tap_toggles_mode() {
         let mut engine = Engine::new();
         assert_eq!(engine.mode(), Mode::Smart);
-        tap_shift(&mut engine, ShiftSide::Left);
+        tap_shift(&mut engine, Side::Left);
         assert_eq!(engine.mode(), Mode::English);
-        tap_shift(&mut engine, ShiftSide::Right);
+        tap_shift(&mut engine, Side::Right);
         assert_eq!(engine.mode(), Mode::Smart);
     }
 
     #[test]
     fn shift_used_as_modifier_does_not_toggle() {
         let mut engine = Engine::new();
-        engine.process_key(KeyEvent::press(Key::Shift(ShiftSide::Left)));
+        engine.process_key(KeyEvent::press(Key::Shift(Side::Left)));
         engine.process_key(KeyEvent::press(Key::Char('A')).with_modifiers(Modifiers::SHIFT));
-        engine.process_key(KeyEvent::release(Key::Shift(ShiftSide::Left)));
+        engine.process_key(KeyEvent::release(Key::Shift(Side::Left)));
         assert_eq!(engine.mode(), Mode::Smart);
     }
 
     #[test]
     fn shift_with_shortcut_modifier_does_not_toggle() {
         let mut engine = Engine::new();
-        let shift = Key::Shift(ShiftSide::Left);
+        let shift = Key::Shift(Side::Left);
         for held in [Modifiers::CONTROL, Modifiers::ALT, Modifiers::SUPER] {
             engine.process_key(KeyEvent::press(shift).with_modifiers(held));
             engine.process_key(KeyEvent::release(shift).with_modifiers(held));
@@ -1709,7 +1756,7 @@ mod tests {
     }
 
     fn hold_shift(engine: &mut Engine, pressed: u32, released: u32) {
-        let shift = Key::Shift(ShiftSide::Left);
+        let shift = Key::Shift(Side::Left);
         engine.process_key(KeyEvent::press(shift).at(pressed));
         engine.process_key(KeyEvent::release(shift).at(released));
     }
@@ -1735,7 +1782,7 @@ mod tests {
     #[test]
     fn shift_auto_repeat_keeps_first_press_time() {
         let mut engine = Engine::new();
-        let shift = Key::Shift(ShiftSide::Left);
+        let shift = Key::Shift(Side::Left);
         for time in [0, 200, 400, 600] {
             engine.process_key(KeyEvent::press(shift).at(time));
         }
@@ -1755,7 +1802,7 @@ mod tests {
     fn modifier_key_disarms_shift_and_is_never_consumed() {
         let mut engine = Engine::new();
         press(&mut engine, "su");
-        let shift = Key::Shift(ShiftSide::Left);
+        let shift = Key::Shift(Side::Left);
         engine.process_key(KeyEvent::press(shift));
         assert!(!engine.process_key(KeyEvent::press(Key::Modifier)));
         engine.process_key(KeyEvent::release(shift));
@@ -1829,13 +1876,13 @@ mod tests {
     fn shift_toggle_setting_limits_sides() {
         let mut engine = Engine::new();
         engine.set_shift_toggle(ShiftToggle::Left);
-        tap_shift(&mut engine, ShiftSide::Right);
+        tap_shift(&mut engine, Side::Right);
         assert_eq!(engine.mode(), Mode::Smart);
-        tap_shift(&mut engine, ShiftSide::Left);
+        tap_shift(&mut engine, Side::Left);
         assert_eq!(engine.mode(), Mode::English);
 
         engine.set_shift_toggle(ShiftToggle::Off);
-        tap_shift(&mut engine, ShiftSide::Left);
+        tap_shift(&mut engine, Side::Left);
         assert_eq!(engine.mode(), Mode::English);
     }
 
@@ -1922,7 +1969,7 @@ mod tests {
     fn mode_switch_keeps_composition() {
         let mut engine = Engine::new();
         press(&mut engine, "su");
-        tap_shift(&mut engine, ShiftSide::Left);
+        tap_shift(&mut engine, Side::Left);
         assert_eq!(engine.commit_text(), None);
         press(&mut engine, "ok");
         assert_eq!(engine.preedit(), "suok");

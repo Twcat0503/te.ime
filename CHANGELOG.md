@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- 自訂按鍵（ADR-0035 第一期；預設風格的名稱與 Shift 的比對見 ADR-0039，提議中）：設定檔新增 `preset`（按鍵的內建風格，目前只有 `default`，就是之前的按鍵）與 23 個 `key.<範圍>.<動作>`，例如 `key.comp.commit = enter, ctrl+m`、`key.cand.next = j`、`key.global.toggle_mode = tap:ctrl_l`，可以改組字時的送出、清除、刪除、游標移動、標記、加入自訂詞、開候選窗，候選窗的移動、翻頁、選擇、關閉、遺忘，以及切換中英、切換全形／半形標點的按鍵。按鍵可以用 F1–F24、Insert、單按左右 Ctrl；寫了 `key.global.*` 就取代 `shift_toggle`、`punctuation_toggle_key`。沒寫的動作照舊，設定檔只記你自己設的 `key.*`，設定視窗存檔時不會加上。送出、清除、刪除、候選窗的選擇與關閉至少要留一個鍵，否則那一行略過、照舊用預設的鍵並記在 runtime log。設定視窗還沒有這些項目（ADR-0036 第二期）；寫法見 `docs/settings.md` 的「按鍵」。各平台實機未確認。
+- `te-core` 新增 `keymap` 模組（`Action`、`KeyTrigger`、`Keymap`、`Preset`）與 `Engine::set_keymap`；`Key` 新增 `Insert`、`Function`、`Control`、`Alt`、`Super`、`CapsLock`。C ABI 新增 `TE_KEY_INSERT`、`TE_KEY_FUNCTION`（`codepoint` 是 1–24 的編號）、`TE_KEY_CONTROL_LEFT`／`_RIGHT`、`TE_KEY_ALT_LEFT`／`_RIGHT`、`TE_KEY_SUPER_LEFT`／`_RIGHT`、`TE_KEY_CAPS_LOCK`，`TE_KEY_MODIFIER` 只剩其他修飾鍵（Fn、Meta、Hyper 等）。Windows、macOS、IBus、Fcitx5 四個前端送出這些按鍵（Windows 以延伸鍵旗標分辨左右 Ctrl、Alt；macOS 是 F1–F20，PC 鍵盤的 Insert 在 macOS 是 Help 鍵，當成 Insert），單按 Ctrl 放開時切換的模式或標點寬度和單按 Shift 一樣顯示。
+
+### Changed
+
+- `te-core` 的 `ShiftSide` 改名 `Side`（左右 Ctrl、Alt、Super 共用）；`Engine::set_shift_toggle`、`Engine::set_punctuation_toggle_key` 改成設定 `key.global.toggle_mode`、`key.global.toggle_punctuation` 這兩個動作的按鍵。
+
 ### Fixed
 
 - 用快捷鍵或選單切換全形／半形標點時，設定檔裡其他設定的行會被改寫成標準寫法（`yes` 變成 `on`，不合法的值變成預設值）。現在快捷鍵、選單與三個設定視窗存檔時只改有變的設定那幾行（ADR-0034 決策 5）。

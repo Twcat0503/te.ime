@@ -1,15 +1,18 @@
 //! The user settings file every frontend reads (docs/adr/0023-user-settings.md): one UTF-8
 //! `key = value` file per user, parsed here so all platforms accept and reject the same text.
 
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use crate::engine::{CapsLockCase, DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode, ShiftToggle};
 use crate::key::Hotkey;
+use crate::keymap::{Action, Bindings, KeyTrigger, Keymap, Preset, list_to_text, parse_list};
 use crate::log_target;
 use crate::plugins::valid_id;
 use crate::punctuation::MarkSet;
@@ -82,6 +85,11 @@ pub struct Settings {
     /// IDs of plugins the user turned off, sorted, without repeats
     /// (docs/adr/0027-plugin-descriptor-and-data-packs.md).
     pub disabled_plugins: Vec<String>,
+    /// The built-in keys (docs/adr/0035-keymap-actions-and-presets.md).
+    pub preset: Preset,
+    /// Keys written for actions (`key.*`); the other actions keep the preset's, and the global
+    /// ones `shift_toggle` and `punctuation_toggle_key`.
+    pub keys: Bindings,
 }
 
 impl Settings {
@@ -102,6 +110,8 @@ impl Settings {
             font_scale: 100,
             learning: true,
             disabled_plugins: Vec::new(),
+            preset: Preset::Default,
+            keys: Bindings::default(),
         }
     }
 
@@ -124,7 +134,11 @@ impl Settings {
                 continue;
             };
             if !field.set(&mut settings, value) {
-                problems.push(Problem::new(line_number, key, ProblemKind::InvalidValue));
+                let kind = match field {
+                    Field::Key(action) if action.required() => ProblemKind::RequiredKeys,
+                    _ => ProblemKind::InvalidValue,
+                };
+                problems.push(Problem::new(line_number, key, kind));
             }
         }
         Parsed { settings, problems }
@@ -133,9 +147,10 @@ impl Settings {
     /// `original` with these settings written into it: lines of known keys get the new
     /// values, everything else (comments, unknown keys) stays as it was. A setting with no
     /// line is added, commented out while it has its default value, so the file still lists
-    /// every option without pinning defaults that later versions may change.
+    /// every option without pinning defaults that later versions may change; keys of actions are
+    /// added only where these settings give them their own.
     pub fn write_into(&self, original: &str, platform: Platform) -> String {
-        self.write_fields_into(original, platform, &FIELDS)
+        self.write_fields_into(original, platform, &all_fields().collect::<Vec<_>>())
     }
 
     /// [`Settings::write_into`] for the settings in `fields` only: lines of other known keys
@@ -177,9 +192,8 @@ impl Settings {
             }
             out.push((*line).to_owned());
         }
-        let missing: Vec<Field> = FIELDS
-            .iter()
-            .copied()
+        let missing: Vec<Field> = all_fields()
+            .filter(|field| field.listed(self))
             .filter(|field| {
                 !active.contains(field)
                     && !written.contains(field)
@@ -193,7 +207,7 @@ impl Settings {
             }
             for field in missing {
                 out.push(String::new());
-                out.push(field.comment().to_owned());
+                out.push(field.comment().into_owned());
                 let line = field.line(self, None);
                 if field.value(self) == field.value(&defaults) {
                     out.push(format!("# {line}"));
@@ -222,6 +236,26 @@ impl Settings {
     /// unknown key or a value the key does not take.
     pub fn set_value(&mut self, key: &str, value: &str) -> bool {
         Field::named(key).is_some_and(|field| field.set(self, value.trim()))
+    }
+
+    /// The keys of every action: the preset's, the global ones from `shift_toggle` and
+    /// `punctuation_toggle_key`, then the keys written for each action. Keys an action cannot
+    /// take are left out, so a required action keeps the preset's.
+    pub fn keymap(&self) -> Keymap {
+        let toggle_punctuation = self.punctuation_toggle_key.map(KeyTrigger::from);
+        let mut keymap = Keymap::preset(
+            self.preset,
+            self.shift_toggle.keys(),
+            toggle_punctuation.into_iter().collect(),
+        );
+        for action in Action::ALL {
+            if let Some(keys) = self.keys.get(action)
+                && action.takes(keys)
+            {
+                keymap.set(action, keys.to_vec());
+            }
+        }
+        keymap
     }
 
     /// Turns plugin `id` on or off. IDs of plugins not installed keep their place, so a plugin
@@ -301,9 +335,8 @@ pub fn save_changes(
     platform: Platform,
     before_replace: impl FnOnce(&Path),
 ) -> io::Result<Settings> {
-    let changed: Vec<Field> = FIELDS
-        .into_iter()
-        .filter(|field| field.value(edited) != field.value(base))
+    let changed: Vec<Field> = all_fields()
+        .filter(|field| field.differs(edited, base))
         .collect();
     let _lock = lock(path)?;
     let original = read_original(path)?;
@@ -374,6 +407,7 @@ impl Engine {
         self.set_punctuation_toggle_key(settings.punctuation_toggle_key);
         self.set_ctrl_punctuation(settings.ctrl_punctuation);
         self.set_learning(settings.learning);
+        self.set_keymap(Arc::new(settings.keymap()));
     }
 }
 
@@ -404,6 +438,9 @@ pub enum ProblemKind {
     Malformed,
     UnknownKey,
     InvalidValue,
+    /// A required action without a key it can take: it keeps the preset's keys
+    /// (docs/adr/0035-keymap-actions-and-presets.md decision 7).
+    RequiredKeys,
 }
 
 /// The settings file at `path`, read again only when it appears, disappears or changes size
@@ -579,9 +616,13 @@ enum Field {
     FontScale,
     Learning,
     DisabledPlugins,
+    Preset,
+    Key(Action),
 }
 
-const FIELDS: [Field; 12] = [
+/// The settings a new file lists, each with its comment. Keys of actions are written only where
+/// the user gave an action its own (docs/adr/0035-keymap-actions-and-presets.md decision 2).
+const LISTED: [Field; 13] = [
     Field::ShiftToggle,
     Field::ShiftTapTimeout,
     Field::CapsLock,
@@ -594,14 +635,40 @@ const FIELDS: [Field; 12] = [
     Field::FontScale,
     Field::Learning,
     Field::DisabledPlugins,
+    Field::Preset,
 ];
+
+fn all_fields() -> impl Iterator<Item = Field> {
+    LISTED
+        .into_iter()
+        .chain(Action::ALL.into_iter().map(Field::Key))
+}
 
 impl Field {
     fn named(key: &str) -> Option<Self> {
-        FIELDS
-            .iter()
-            .copied()
+        LISTED
+            .into_iter()
             .find(|field| field.key().eq_ignore_ascii_case(key))
+            .or_else(|| Action::named(key).map(Field::Key))
+    }
+
+    /// Whether a file without a line for it gets one.
+    fn listed(self, settings: &Settings) -> bool {
+        match self {
+            Field::Key(action) => settings.keys.get(action).is_some(),
+            _ => true,
+        }
+    }
+
+    /// Whether `a` and `b` write this setting differently. Keys count only where either gave
+    /// the action its own, so changing `shift_toggle` does not also write
+    /// `key.global.toggle_mode`.
+    fn differs(self, a: &Settings, b: &Settings) -> bool {
+        let own = match self {
+            Field::Key(action) => a.keys.get(action).is_some() || b.keys.get(action).is_some(),
+            _ => true,
+        };
+        own && self.value(a) != self.value(b)
     }
 
     fn key(self) -> &'static str {
@@ -618,11 +685,13 @@ impl Field {
             Field::FontScale => "font_scale",
             Field::Learning => "learning",
             Field::DisabledPlugins => "disabled_plugins",
+            Field::Preset => "preset",
+            Field::Key(action) => action.name(),
         }
     }
 
-    fn comment(self) -> &'static str {
-        match self {
+    fn comment(self) -> Cow<'static, str> {
+        Cow::Borrowed(match self {
             Field::ShiftToggle => {
                 "# 單按哪一個 Shift 切換中英：both（兩側）、left、right、off（不切換）"
             }
@@ -653,7 +722,14 @@ impl Field {
             Field::DisabledPlugins => {
                 "# 關閉的外掛：plugins 資料夾裡的資料夾名稱，以逗號分隔；空白是全部使用"
             }
-        }
+            Field::Preset => "# 按鍵的內建風格：default；key. 開頭的設定改掉其中的按鍵",
+            Field::Key(action) => {
+                return Cow::Owned(format!(
+                    "# {}的按鍵，以逗號分隔，例如 ctrl+m, f2；none 是不用按鍵",
+                    action.label()
+                ));
+            }
+        })
     }
 
     fn line(self, settings: &Settings, comment: Option<&str>) -> String {
@@ -700,6 +776,8 @@ impl Field {
             Field::FontScale => settings.font_scale.to_string(),
             Field::Learning => on_off(settings.learning).to_owned(),
             Field::DisabledPlugins => settings.disabled_plugins.join(","),
+            Field::Preset => settings.preset.name().to_owned(),
+            Field::Key(action) => list_to_text(settings.keymap().keys(action)),
         }
     }
 
@@ -768,6 +846,14 @@ impl Field {
             Field::FontScale => assign(&mut settings.font_scale, number(FONT_SCALE_RANGE)),
             Field::Learning => assign(&mut settings.learning, on_off),
             Field::DisabledPlugins => assign(&mut settings.disabled_plugins, plugin_ids(value)),
+            Field::Preset => assign(&mut settings.preset, Preset::named(value)),
+            Field::Key(action) => match parse_list(value).filter(|keys| action.takes(keys)) {
+                Some(keys) => {
+                    settings.keys.set(action, keys);
+                    true
+                }
+                None => false,
+            },
         }
     }
 }
@@ -839,6 +925,8 @@ mod tests {
                 font_scale: 150,
                 learning: false,
                 disabled_plugins: vec!["places".to_owned(), "sync".to_owned()],
+                preset: Preset::Default,
+                keys: Bindings::default(),
             }
         );
         assert!(parse("disabled_plugins =\n").problems.is_empty());
@@ -951,7 +1039,7 @@ mod tests {
         assert!(text.contains("\nshift_toggle = right\n"));
         // Defaults stay commented out
         assert!(text.contains("\n# font_scale = 100\n"));
-        for field in FIELDS {
+        for field in LISTED {
             assert!(text.contains(field.key()), "{}", field.key());
         }
         let parsed = parse(&text);
@@ -1287,6 +1375,145 @@ mod tests {
         assert!(file.reload());
         assert_eq!(file.settings().font_scale, 150);
         assert!(!file.reload());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn keys_of_actions_read_over_the_preset() {
+        let parsed = parse(
+            "key.cand.page_next = Minus, PgDn\nkey.comp.home = none\n\
+             key.global.toggle_mode = tap:shift_r\nshift_toggle = left\npreset = Default\n",
+        );
+        assert_eq!(parsed.problems, []);
+        let settings = parsed.settings;
+        let value = |settings: &Settings, key| settings.value(key);
+        assert_eq!(
+            value(&settings, "key.cand.page_next").as_deref(),
+            Some("minus, pagedown")
+        );
+        assert_eq!(value(&settings, "key.comp.home").as_deref(), Some("none"));
+        assert_eq!(
+            value(&settings, "key.global.toggle_mode").as_deref(),
+            Some("tap:shift_r")
+        );
+        assert_eq!(value(&settings, "preset").as_deref(), Some("default"));
+        // Actions without a line keep the preset's keys, the global ones the older settings'
+        assert_eq!(
+            value(&settings, "key.cand.prev").as_deref(),
+            Some("up, left")
+        );
+        let older = parse("shift_toggle = off\npunctuation_toggle_key = ctrl+.\n").settings;
+        assert_eq!(
+            value(&older, "key.global.toggle_mode").as_deref(),
+            Some("none")
+        );
+        assert_eq!(
+            value(&older, "key.global.toggle_punctuation").as_deref(),
+            Some("ctrl+period")
+        );
+        assert_eq!(
+            value(
+                &Settings::defaults(Platform::Linux),
+                "key.global.toggle_mode"
+            )
+            .as_deref(),
+            Some("tap:shift")
+        );
+    }
+
+    #[test]
+    fn keys_an_action_cannot_take_skip_the_line() {
+        let parsed = parse(
+            "key.comp.commit = none\nkey.cand.cancel = escape, sideways\n\
+             key.global.toggle_mode = a\nkey.comp.home = space\nkey.cand.nope = f2\n\
+             preset = asus\n",
+        );
+        assert_eq!(
+            parsed.problems,
+            [
+                Problem::new(1, "key.comp.commit", ProblemKind::RequiredKeys),
+                Problem::new(2, "key.cand.cancel", ProblemKind::RequiredKeys),
+                Problem::new(3, "key.global.toggle_mode", ProblemKind::InvalidValue),
+                Problem::new(4, "key.comp.home", ProblemKind::InvalidValue),
+                Problem::new(5, "key.cand.nope", ProblemKind::UnknownKey),
+                Problem::new(6, "preset", ProblemKind::InvalidValue),
+            ]
+        );
+        assert_eq!(parsed.settings, Settings::defaults(Platform::Windows));
+        // An earlier line the action could take stays
+        let settings = parse("key.comp.commit = ctrl+m\nkey.comp.commit = none\n").settings;
+        assert_eq!(settings.value("key.comp.commit").as_deref(), Some("ctrl+m"));
+        // Keys set some other way than the file still never leave a required action without one
+        let mut settings = Settings::defaults(Platform::Windows);
+        settings.keys.set(Action::Commit, Vec::new());
+        assert_eq!(settings.value("key.comp.commit").as_deref(), Some("enter"));
+    }
+
+    #[test]
+    fn only_keys_the_user_chose_are_written() {
+        let defaults = Settings::defaults(Platform::Windows);
+        let text = defaults.write_into("", Platform::Windows);
+        assert!(text.contains("\n# preset = default\n"));
+        let key_lines = |text: &str| {
+            text.lines()
+                .filter(|line| line.trim_start_matches("# ").starts_with("key."))
+                .count()
+        };
+        assert_eq!(key_lines(&text), 0);
+        let mut settings = defaults.clone();
+        assert!(settings.set_value("key.cand.page_next", "minus, pagedown"));
+        // The preset's own keys stay an example
+        assert!(settings.set_value("key.comp.commit", "Enter"));
+        assert!(!settings.set_value("key.comp.commit", "a"));
+        let text = settings.write_into("", Platform::Windows);
+        assert!(text.contains("\nkey.cand.page_next = minus, pagedown\n"));
+        assert!(text.contains("\n# key.comp.commit = enter\n"));
+        assert!(text.contains("\n# 送出組字的按鍵，以逗號分隔"));
+        assert_eq!(parse(&text).problems, []);
+        assert_eq!(parse(&text).settings.keymap(), settings.keymap());
+    }
+
+    #[test]
+    fn saving_changes_writes_keys_only_where_chosen() {
+        let dir = std::env::temp_dir().join(format!("te-ime-settings-keys-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        fs::write(&path, "# mine\n").unwrap();
+        let read = || fs::read_to_string(&path).unwrap();
+        let base = Settings::parse(&read(), Platform::Linux).settings;
+        let mut edited = base.clone();
+        edited.shift_toggle = ShiftToggle::Right;
+        edited
+            .keys
+            .set(Action::CandidatePageNext, parse_list("minus").unwrap());
+        let saved = save_changes(&path, &edited, &base, Platform::Linux, |_| {}).unwrap();
+        let text = read();
+        assert!(text.starts_with("# mine\n"));
+        assert!(text.contains("\nshift_toggle = right\n"));
+        assert!(text.contains("\nkey.cand.page_next = minus\n"));
+        assert!(!text.contains("key.global"));
+        assert_eq!(saved.keymap(), edited.keymap());
+        // A key line changes in place
+        let mut edited = saved.clone();
+        edited.keys.set(
+            Action::CandidatePageNext,
+            parse_list("equal, pagedown").unwrap(),
+        );
+        save_changes(&path, &edited, &saved, Platform::Linux, |_| {}).unwrap();
+        let text = read();
+        assert_eq!(text.matches("key.cand.page_next").count(), 1);
+        assert!(text.contains("\nkey.cand.page_next = equal, pagedown\n"));
+        // One key setting on its own, refused when the action cannot take it
+        let saved = save_value(&path, "key.comp.commit", "ctrl+m", Platform::Linux, |_| {});
+        assert_eq!(
+            saved.unwrap().value("key.comp.commit").as_deref(),
+            Some("ctrl+m")
+        );
+        let error =
+            save_value(&path, "key.comp.commit", "none", Platform::Linux, |_| {}).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(read().contains("\nkey.comp.commit = ctrl+m\n"));
         fs::remove_dir_all(&dir).unwrap();
     }
 

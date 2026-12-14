@@ -1,0 +1,941 @@
+//! The keys each action of the input method answers to, as settings write them
+//! (docs/adr/0035-keymap-actions-and-presets.md decision 4), and where a key may be bound
+//! (decision 5).
+
+use crate::key::{HOTKEY_MODIFIERS, Hotkey, HotkeyKey, Key, KeyEvent, Modifiers, Side, us_key};
+
+/// A key as bindings name it: a character key by its unshifted US character, or a named key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BindKey {
+    Char(char),
+    Space,
+    Enter,
+    Tab,
+    Escape,
+    Backspace,
+    Delete,
+    Insert,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Left,
+    Right,
+    Up,
+    Down,
+    /// F1 to F24.
+    Function(u8),
+}
+
+/// A modifier key pressed and released with no other key in between.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TapKey {
+    /// Either Shift.
+    Shift,
+    ShiftLeft,
+    ShiftRight,
+    ControlLeft,
+    ControlRight,
+}
+
+/// One key of a binding (`ctrl+shift+period`, `pagedown`, `tap:shift_l`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyTrigger {
+    Press { key: BindKey, modifiers: Modifiers },
+    Tap(TapKey),
+}
+
+/// Where an action's keys are compared (decision 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Context {
+    /// Every key in Smart mode, composing or not.
+    Global,
+    /// While there is a composition and no candidate list.
+    Composing,
+    /// While the candidate list is open.
+    Candidates,
+}
+
+const FUNCTION_KEYS: std::ops::RangeInclusive<u8> = 1..=24;
+
+/// The unshifted symbol keys, written by name so that `,` never reads as the list separator
+/// and `#` never as the start of a settings file comment.
+const SYMBOL_NAMES: [(char, &str); 11] = [
+    (',', "comma"),
+    ('.', "period"),
+    ('/', "slash"),
+    (';', "semicolon"),
+    ('\'', "quote"),
+    ('[', "lbracket"),
+    (']', "rbracket"),
+    ('\\', "backslash"),
+    ('`', "grave"),
+    ('-', "minus"),
+    ('=', "equal"),
+];
+
+/// Named keys as written, then the other spellings read as them.
+const NAMED_KEYS: [(BindKey, &str); 15] = [
+    (BindKey::Space, "space"),
+    (BindKey::Enter, "enter"),
+    (BindKey::Tab, "tab"),
+    (BindKey::Escape, "escape"),
+    (BindKey::Backspace, "backspace"),
+    (BindKey::Delete, "delete"),
+    (BindKey::Insert, "insert"),
+    (BindKey::Home, "home"),
+    (BindKey::End, "end"),
+    (BindKey::PageUp, "pageup"),
+    (BindKey::PageDown, "pagedown"),
+    (BindKey::Left, "left"),
+    (BindKey::Right, "right"),
+    (BindKey::Up, "up"),
+    (BindKey::Down, "down"),
+];
+const KEY_ALIASES: [(BindKey, &str); 5] = [
+    (BindKey::Escape, "esc"),
+    (BindKey::Delete, "del"),
+    (BindKey::PageUp, "pgup"),
+    (BindKey::PageDown, "pgdn"),
+    (BindKey::Enter, "return"),
+];
+
+const TAP_NAMES: [(TapKey, &str); 5] = [
+    (TapKey::Shift, "shift"),
+    (TapKey::ShiftLeft, "shift_l"),
+    (TapKey::ShiftRight, "shift_r"),
+    (TapKey::ControlLeft, "ctrl_l"),
+    (TapKey::ControlRight, "ctrl_r"),
+];
+
+const MODIFIER_ORDER: [(Modifiers, &str); 4] = [
+    (Modifiers::CONTROL, "ctrl"),
+    (Modifiers::ALT, "alt"),
+    (Modifiers::SHIFT, "shift"),
+    (Modifiers::SUPER, "super"),
+];
+
+impl BindKey {
+    fn named(name: &str) -> Option<Self> {
+        let named = NAMED_KEYS.iter().chain(&KEY_ALIASES);
+        if let Some((key, _)) = named.into_iter().find(|(_, n)| *n == name) {
+            return Some(*key);
+        }
+        if let Some((c, _)) = SYMBOL_NAMES.iter().find(|(_, n)| *n == name) {
+            return Some(BindKey::Char(*c));
+        }
+        let number = name.strip_prefix('f')?.parse::<u8>().ok()?;
+        FUNCTION_KEYS
+            .contains(&number)
+            .then_some(BindKey::Function(number))
+    }
+
+    fn to_text(self) -> String {
+        match self {
+            BindKey::Char(c) => SYMBOL_NAMES
+                .iter()
+                .find(|(symbol, _)| *symbol == c)
+                .map_or_else(|| c.to_string(), |(_, name)| (*name).to_owned()),
+            BindKey::Function(n) => format!("f{n}"),
+            named => NAMED_KEYS
+                .iter()
+                .find(|(key, _)| *key == named)
+                .map(|(_, name)| (*name).to_owned())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// The key of `event` as bindings name it, with the Shift its character took added to
+    /// `modifiers`; `None` for keys no binding names.
+    fn of(event: KeyEvent, modifiers: &mut Modifiers) -> Option<Self> {
+        Some(match event.key {
+            Key::Char(c) if c.is_ascii_alphabetic() => BindKey::Char(c.to_ascii_lowercase()),
+            Key::Char(c) if c.is_ascii_graphic() => {
+                let (base, shifted) = us_key(c);
+                if shifted {
+                    *modifiers = *modifiers | Modifiers::SHIFT;
+                }
+                BindKey::Char(base)
+            }
+            Key::Space => BindKey::Space,
+            Key::Enter => BindKey::Enter,
+            Key::Tab => BindKey::Tab,
+            Key::Escape => BindKey::Escape,
+            Key::Backspace => BindKey::Backspace,
+            Key::Delete => BindKey::Delete,
+            Key::Home => BindKey::Home,
+            Key::End => BindKey::End,
+            Key::PageUp => BindKey::PageUp,
+            Key::PageDown => BindKey::PageDown,
+            Key::Left => BindKey::Left,
+            Key::Right => BindKey::Right,
+            Key::Up => BindKey::Up,
+            Key::Down => BindKey::Down,
+            Key::Insert => BindKey::Insert,
+            Key::Function(n) if FUNCTION_KEYS.contains(&n) => BindKey::Function(n),
+            _ => return None,
+        })
+    }
+}
+
+impl TapKey {
+    /// Whether a lone press and release of `key` is this tap.
+    fn accepts(self, key: Key) -> bool {
+        matches!(
+            (self, key),
+            (TapKey::Shift, Key::Shift(_))
+                | (TapKey::ShiftLeft, Key::Shift(Side::Left))
+                | (TapKey::ShiftRight, Key::Shift(Side::Right))
+                | (TapKey::ControlLeft, Key::Control(Side::Left))
+                | (TapKey::ControlRight, Key::Control(Side::Right))
+        )
+    }
+}
+
+/// The legacy `punctuation_toggle_key` (docs/adr/0034-punctuation-width.md) as a binding.
+impl From<Hotkey> for KeyTrigger {
+    fn from(hotkey: Hotkey) -> Self {
+        let key = match hotkey.key {
+            HotkeyKey::Space => BindKey::Space,
+            HotkeyKey::Char(c) => BindKey::Char(c),
+        };
+        KeyTrigger::Press {
+            key,
+            modifiers: hotkey.modifiers,
+        }
+    }
+}
+
+impl KeyTrigger {
+    /// One key as settings write it, any case: `tap:` and a modifier key, or modifiers
+    /// (`ctrl`/`control`, `alt`/`option`, `shift`, `super`/`win`/`cmd`/`command`) joined by `+`
+    /// to a named key, `f1`–`f24`, a symbol key's name, a letter or digit, or a printable symbol
+    /// (a shifted one takes Shift: `ctrl+>` is `ctrl+shift+period`). `None` for anything else.
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim().to_ascii_lowercase();
+        if let Some(name) = text.strip_prefix("tap:") {
+            return TAP_NAMES
+                .iter()
+                .find(|(_, n)| *n == name.trim())
+                .map(|(tap, _)| KeyTrigger::Tap(*tap));
+        }
+        let mut rest = text.as_str();
+        let mut modifiers = Modifiers::NONE;
+        while let Some((name, after)) = rest.split_once('+')
+            && !after.is_empty()
+        {
+            let modifier = match name.trim() {
+                "ctrl" | "control" => Modifiers::CONTROL,
+                "alt" | "option" => Modifiers::ALT,
+                "shift" => Modifiers::SHIFT,
+                "super" | "win" | "cmd" | "command" => Modifiers::SUPER,
+                _ => break,
+            };
+            modifiers = modifiers | modifier;
+            rest = after;
+        }
+        let rest = rest.trim();
+        let key = match BindKey::named(rest) {
+            Some(key) => key,
+            None => {
+                let mut chars = rest.chars();
+                let (Some(c), None) = (chars.next(), chars.next()) else {
+                    return None;
+                };
+                if !c.is_ascii_graphic() {
+                    return None;
+                }
+                let (base, shifted) = us_key(c);
+                if shifted {
+                    modifiers = modifiers | Modifiers::SHIFT;
+                }
+                BindKey::Char(base)
+            }
+        };
+        Some(KeyTrigger::Press { key, modifiers })
+    }
+
+    /// As the settings file writes it: modifiers in the order `ctrl`, `alt`, `shift`, `super`,
+    /// then the key, with symbol keys by name.
+    pub fn to_text(self) -> String {
+        match self {
+            KeyTrigger::Tap(tap) => {
+                let name = TAP_NAMES
+                    .iter()
+                    .find(|(t, _)| *t == tap)
+                    .map_or("", |(_, name)| *name);
+                format!("tap:{name}")
+            }
+            KeyTrigger::Press { key, modifiers } => {
+                let mut parts: Vec<String> = MODIFIER_ORDER
+                    .iter()
+                    .filter(|(modifier, _)| modifiers.contains(*modifier))
+                    .map(|(_, name)| (*name).to_owned())
+                    .collect();
+                parts.push(key.to_text());
+                parts.join("+")
+            }
+        }
+    }
+
+    /// Whether `event` presses this key, whichever character the frontend reported for it.
+    /// Caps Lock does not matter; releases and taps never match here, and neither do the keypad's
+    /// characters, which always type themselves (its Enter is Enter).
+    pub fn matches(self, event: KeyEvent) -> bool {
+        let KeyTrigger::Press { key, modifiers } = self else {
+            return false;
+        };
+        if event.released
+            || (event.modifiers.contains(Modifiers::KEYPAD) && matches!(event.key, Key::Char(_)))
+        {
+            return false;
+        }
+        let mut pressed = Modifiers::from_bits_truncate(event.modifiers.bits() & HOTKEY_MODIFIERS);
+        BindKey::of(event, &mut pressed) == Some(key) && pressed == modifiers
+    }
+
+    /// Whether a lone tap of `key` (pressed and released with nothing in between) is this.
+    pub fn tapped_by(self, key: Key) -> bool {
+        matches!(self, KeyTrigger::Tap(tap) if tap.accepts(key))
+    }
+
+    /// Whether this key may be bound to an action of `context` (decision 5): global keys never
+    /// take a key applications need alone, and composing keys never take a key that types.
+    pub fn allowed_in(self, context: Context) -> bool {
+        let (key, modifiers) = match self {
+            KeyTrigger::Tap(_) => return context == Context::Global,
+            KeyTrigger::Press { key, modifiers } => (key, modifiers),
+        };
+        let shortcut = modifiers.has_shortcut_modifier();
+        let types = matches!(key, BindKey::Char(_) | BindKey::Space);
+        match context {
+            Context::Global => {
+                shortcut
+                    || matches!(key, BindKey::Function(_))
+                    || (modifiers == Modifiers::SHIFT && !matches!(key, BindKey::Char(_)))
+            }
+            Context::Composing => shortcut || !types,
+            Context::Candidates => true,
+        }
+    }
+}
+
+/// The keys of one action as settings write them: separated by commas, `none` or nothing for
+/// no key. A comma key is written `comma`; `ctrl+,` is still read when a comma follows it.
+/// `None` when any key cannot be read. Repeats are dropped.
+pub fn parse_list(text: &str) -> Option<Vec<KeyTrigger>> {
+    let text = text.trim();
+    if text.is_empty() || text.eq_ignore_ascii_case("none") {
+        return Some(Vec::new());
+    }
+    let mut keys: Vec<KeyTrigger> = Vec::new();
+    let mut items = text.split(',');
+    while let Some(item) = items.next() {
+        let key = if item.trim_end().ends_with('+') {
+            // `ctrl+,` split at its own comma: the next item is the empty rest.
+            let rest = items.next()?;
+            if !rest.trim().is_empty() {
+                return None;
+            }
+            KeyTrigger::parse(&format!("{},", item.trim()))?
+        } else {
+            KeyTrigger::parse(item)?
+        };
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    Some(keys)
+}
+
+/// What a key can be bound to (decision 3), in the order of [`ACTIONS`]. Typing keys (Zhuyin,
+/// symbols, digits, Space as the first tone) belong to the keyboard layout instead
+/// (docs/adr/0037-zhuyin-layouts-and-punctuation-maps.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    ToggleMode,
+    TogglePunctuation,
+    /// Takes the key only while a phrase is marked; otherwise the key goes on to [`Action::Commit`].
+    AddPhrase,
+    Commit,
+    Cancel,
+    Backspace,
+    Delete,
+    Home,
+    End,
+    Left,
+    Right,
+    MarkLeft,
+    MarkRight,
+    OpenCandidates,
+    CandidateNext,
+    CandidatePrevious,
+    CandidateFirst,
+    CandidateLast,
+    CandidatePageNext,
+    CandidatePagePrevious,
+    CandidateChoose,
+    CandidateClose,
+    CandidateForget,
+}
+
+const ACTION_COUNT: usize = 23;
+
+struct Entry {
+    action: Action,
+    /// The setting's name.
+    name: &'static str,
+    context: Context,
+    /// The keys of [`Preset::Default`]; the global actions take theirs from `shift_toggle` and
+    /// `punctuation_toggle_key`.
+    keys: &'static [&'static str],
+    /// What the action does, for the settings file and settings windows.
+    label: &'static str,
+}
+
+/// Every action, where one key is bound to several of a context the first usable one wins
+/// (docs/adr/0039-keymap-default-preset-and-shift.md decision 3).
+#[rustfmt::skip]
+const ACTIONS: [Entry; ACTION_COUNT] = [
+    Entry { action: Action::ToggleMode, name: "key.global.toggle_mode", context: Context::Global, keys: &[], label: "切換智慧注音／英文" },
+    Entry { action: Action::TogglePunctuation, name: "key.global.toggle_punctuation", context: Context::Global, keys: &[], label: "切換全形／半形標點（智慧模式）" },
+    // Before Commit: while a phrase is marked, the same Enter adds it.
+    Entry { action: Action::AddPhrase, name: "key.comp.add_phrase", context: Context::Composing, keys: &["enter"], label: "把標記的片段加入自訂詞" },
+    Entry { action: Action::Commit, name: "key.comp.commit", context: Context::Composing, keys: &["enter"], label: "送出組字" },
+    Entry { action: Action::Cancel, name: "key.comp.cancel", context: Context::Composing, keys: &["escape"], label: "清除標記，沒有標記時清除組字" },
+    Entry { action: Action::Backspace, name: "key.comp.backspace", context: Context::Composing, keys: &["backspace"], label: "刪除游標前的字" },
+    Entry { action: Action::Delete, name: "key.comp.delete", context: Context::Composing, keys: &["delete"], label: "刪除游標後的字" },
+    Entry { action: Action::Home, name: "key.comp.home", context: Context::Composing, keys: &["home"], label: "游標移到組字開頭" },
+    Entry { action: Action::End, name: "key.comp.end", context: Context::Composing, keys: &["end"], label: "游標移到組字結尾" },
+    Entry { action: Action::Left, name: "key.comp.left", context: Context::Composing, keys: &["left"], label: "游標左移" },
+    Entry { action: Action::Right, name: "key.comp.right", context: Context::Composing, keys: &["right"], label: "游標右移" },
+    Entry { action: Action::MarkLeft, name: "key.comp.mark_left", context: Context::Composing, keys: &["shift+left"], label: "往左標記片段" },
+    Entry { action: Action::MarkRight, name: "key.comp.mark_right", context: Context::Composing, keys: &["shift+right"], label: "往右標記片段" },
+    Entry { action: Action::OpenCandidates, name: "key.comp.open_candidates", context: Context::Composing, keys: &["down"], label: "開候選窗" },
+    Entry { action: Action::CandidateNext, name: "key.cand.next", context: Context::Candidates, keys: &["down", "right"], label: "下一個候選" },
+    Entry { action: Action::CandidatePrevious, name: "key.cand.prev", context: Context::Candidates, keys: &["up", "left"], label: "上一個候選" },
+    Entry { action: Action::CandidateFirst, name: "key.cand.first", context: Context::Candidates, keys: &["home"], label: "第一個候選" },
+    Entry { action: Action::CandidateLast, name: "key.cand.last", context: Context::Candidates, keys: &["end"], label: "最後一個候選" },
+    Entry { action: Action::CandidatePageNext, name: "key.cand.page_next", context: Context::Candidates, keys: &["space", "pagedown"], label: "候選窗下一頁" },
+    Entry { action: Action::CandidatePagePrevious, name: "key.cand.page_prev", context: Context::Candidates, keys: &["shift+space", "pageup"], label: "候選窗上一頁" },
+    Entry { action: Action::CandidateChoose, name: "key.cand.commit", context: Context::Candidates, keys: &["enter"], label: "選擇高亮的候選" },
+    Entry { action: Action::CandidateClose, name: "key.cand.cancel", context: Context::Candidates, keys: &["escape", "backspace", "delete"], label: "關閉候選窗" },
+    Entry { action: Action::CandidateForget, name: "key.cand.forget", context: Context::Candidates, keys: &["shift+delete"], label: "忘掉高亮的學習詞" },
+];
+
+impl Action {
+    pub const ALL: [Action; ACTION_COUNT] = {
+        let mut all = [Action::ToggleMode; ACTION_COUNT];
+        let mut i = 0;
+        while i < ACTION_COUNT {
+            all[i] = ACTIONS[i].action;
+            i += 1;
+        }
+        all
+    };
+
+    fn entry(self) -> &'static Entry {
+        &ACTIONS[self as usize]
+    }
+
+    /// The setting's name, e.g. `key.cand.page_next`.
+    pub fn name(self) -> &'static str {
+        self.entry().name
+    }
+
+    /// The action of a setting's name, any case.
+    pub fn named(name: &str) -> Option<Self> {
+        ACTIONS
+            .iter()
+            .find(|entry| entry.name.eq_ignore_ascii_case(name))
+            .map(|entry| entry.action)
+    }
+
+    pub fn context(self) -> Context {
+        self.entry().context
+    }
+
+    /// What the action does, in the words of the settings windows.
+    pub fn label(self) -> &'static str {
+        self.entry().label
+    }
+
+    /// Without a key for these the composition or the list could not be left (decision 7).
+    pub fn required(self) -> bool {
+        matches!(
+            self,
+            Action::Commit
+                | Action::Cancel
+                | Action::Backspace
+                | Action::CandidateChoose
+                | Action::CandidateClose
+        )
+    }
+
+    /// Whether these keys can be this action's: each one allowed in its context, and at least
+    /// one for a required action (decisions 5 and 7).
+    pub fn takes(self, keys: &[KeyTrigger]) -> bool {
+        keys.iter().all(|key| key.allowed_in(self.context()))
+            && !(self.required() && keys.is_empty())
+    }
+}
+
+/// Built-in keys the `key.*` settings go over
+/// (docs/adr/0039-keymap-default-preset-and-shift.md decision 1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Preset {
+    /// The keys te.ime has always had.
+    #[default]
+    Default,
+}
+
+impl Preset {
+    pub const ALL: [Preset; 1] = [Preset::Default];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Preset::Default => "default",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|preset| preset.name().eq_ignore_ascii_case(name.trim()))
+    }
+
+    fn keys(self, action: Action) -> Vec<KeyTrigger> {
+        match self {
+            Preset::Default => action
+                .entry()
+                .keys
+                .iter()
+                .map(|key| KeyTrigger::parse(key).expect("preset keys parse"))
+                .collect(),
+        }
+    }
+}
+
+/// The keys the settings give actions in place of the preset's: the `key.*` lines.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Bindings([Option<Vec<KeyTrigger>>; ACTION_COUNT]);
+
+impl Bindings {
+    pub fn get(&self, action: Action) -> Option<&[KeyTrigger]> {
+        self.0[action as usize].as_deref()
+    }
+
+    pub fn set(&mut self, action: Action, keys: Vec<KeyTrigger>) {
+        self.0[action as usize] = Some(keys);
+    }
+
+    /// Back to the preset's keys.
+    pub fn clear(&mut self, action: Action) {
+        self.0[action as usize] = None;
+    }
+}
+
+/// The keys of every action. A named key held with Shift alone also presses the action bound
+/// to the key without Shift, unless an action of the same context takes it with Shift: so
+/// Shift+Enter still commits while Shift+Left marks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Keymap {
+    keys: [Vec<KeyTrigger>; ACTION_COUNT],
+}
+
+impl Keymap {
+    /// The keys of `preset`, with the given keys for the two global actions.
+    pub fn preset(
+        preset: Preset,
+        toggle_mode: Vec<KeyTrigger>,
+        toggle_punctuation: Vec<KeyTrigger>,
+    ) -> Self {
+        let mut keymap = Self {
+            keys: Action::ALL.map(|action| preset.keys(action)),
+        };
+        keymap.set(Action::ToggleMode, toggle_mode);
+        keymap.set(Action::TogglePunctuation, toggle_punctuation);
+        keymap
+    }
+
+    pub fn keys(&self, action: Action) -> &[KeyTrigger] {
+        &self.keys[action as usize]
+    }
+
+    pub fn set(&mut self, action: Action, keys: Vec<KeyTrigger>) {
+        self.keys[action as usize] = keys;
+    }
+
+    /// The first action of `context` in table order that `event` presses and `usable` accepts.
+    pub fn find(
+        &self,
+        context: Context,
+        event: KeyEvent,
+        usable: impl Fn(Action) -> bool,
+    ) -> Option<Action> {
+        let in_context = |event: KeyEvent| {
+            Action::ALL.into_iter().find(|&action| {
+                action.context() == context
+                    && self.keys(action).iter().any(|key| key.matches(event))
+                    && usable(action)
+            })
+        };
+        if let Some(action) = in_context(event) {
+            return Some(action);
+        }
+        let held = event.modifiers.bits() & HOTKEY_MODIFIERS;
+        let named = !matches!(event.key, Key::Char(_));
+        if held != Modifiers::SHIFT.bits() || !named {
+            return None;
+        }
+        let unshifted =
+            Modifiers::from_bits_truncate(event.modifiers.bits() & !Modifiers::SHIFT.bits());
+        in_context(event.with_modifiers(unshifted))
+    }
+
+    /// The first global action bound to a lone tap of `key` that `usable` accepts.
+    pub fn find_tap(&self, key: Key, usable: impl Fn(Action) -> bool) -> Option<Action> {
+        Action::ALL.into_iter().find(|&action| {
+            action.context() == Context::Global
+                && self
+                    .keys(action)
+                    .iter()
+                    .any(|trigger| trigger.tapped_by(key))
+                && usable(action)
+        })
+    }
+}
+
+/// `keys` as [`parse_list`] reads them back; `none` for no key.
+pub fn list_to_text(keys: &[KeyTrigger]) -> String {
+    if keys.is_empty() {
+        return "none".to_owned();
+    }
+    keys.iter()
+        .map(|key| key.to_text())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(key: &str) -> Option<String> {
+        KeyTrigger::parse(key).map(KeyTrigger::to_text)
+    }
+
+    fn press(key: Key, modifiers: Modifiers) -> KeyEvent {
+        KeyEvent::press(key).with_modifiers(modifiers)
+    }
+
+    #[test]
+    fn keys_read_and_write_in_one_form() {
+        for (written, expected) in [
+            ("ctrl+.", "ctrl+period"),
+            ("Ctrl+>", "ctrl+shift+period"),
+            ("control+shift+.", "ctrl+shift+period"),
+            ("ctrl++", "ctrl+shift+equal"),
+            ("shift+3", "shift+3"),
+            ("#", "shift+3"),
+            ("super+alt+ctrl+A", "ctrl+alt+super+a"),
+            ("cmd+option+k", "alt+super+k"),
+            ("shift+space", "shift+space"),
+            ("PgDn", "pagedown"),
+            ("esc", "escape"),
+            ("F5", "f5"),
+            ("f24", "f24"),
+            ("comma", "comma"),
+            ("ctrl+comma", "ctrl+comma"),
+            ("minus", "minus"),
+            ("=", "equal"),
+            ("a", "a"),
+            ("tap:Shift_L", "tap:shift_l"),
+            ("tap:ctrl_r", "tap:ctrl_r"),
+        ] {
+            assert_eq!(text(written).as_deref(), Some(expected), "{written}");
+            assert_eq!(text(expected).as_deref(), Some(expected), "{expected}");
+        }
+        for wrong in [
+            "",
+            "ctrl+",
+            "ctrl+abc",
+            "f0",
+            "f25",
+            "tap:alt_l",
+            "tap:caps_lock",
+            "hyper+a",
+            "é",
+        ] {
+            assert_eq!(KeyTrigger::parse(wrong), None, "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn keys_match_whatever_character_the_frontend_reported() {
+        let ctrl_shift_period = KeyTrigger::parse("ctrl+shift+period").unwrap();
+        let both = Modifiers::CONTROL | Modifiers::SHIFT;
+        // Windows and Linux report the shifted character, macOS the key's own
+        assert!(ctrl_shift_period.matches(press(Key::Char('>'), both)));
+        assert!(ctrl_shift_period.matches(press(Key::Char('.'), both)));
+        assert!(!ctrl_shift_period.matches(press(Key::Char('.'), Modifiers::CONTROL)));
+        let page = KeyTrigger::parse("pagedown").unwrap();
+        assert!(page.matches(press(Key::PageDown, Modifiers::NONE)));
+        assert!(page.matches(press(Key::PageDown, Modifiers::CAPS_LOCK)));
+        assert!(!page.matches(press(Key::PageDown, Modifiers::SHIFT)));
+        assert!(!page.matches(KeyEvent::release(Key::PageDown)));
+        let shift_space = KeyTrigger::parse("shift+space").unwrap();
+        assert!(shift_space.matches(press(Key::Space, Modifiers::SHIFT)));
+        assert!(!shift_space.matches(press(Key::Space, Modifiers::NONE)));
+        let a = KeyTrigger::parse("a").unwrap();
+        assert!(a.matches(press(Key::Char('A'), Modifiers::CAPS_LOCK)));
+        assert!(!a.matches(press(Key::Char('A'), Modifiers::SHIFT)));
+        let digit = KeyTrigger::parse("1").unwrap();
+        assert!(!digit.matches(press(Key::Char('1'), Modifiers::KEYPAD)));
+        let enter = KeyTrigger::parse("enter").unwrap();
+        assert!(enter.matches(press(Key::Enter, Modifiers::KEYPAD)));
+        let f5 = KeyTrigger::parse("f5").unwrap();
+        assert!(f5.matches(press(Key::Function(5), Modifiers::NONE)));
+        assert!(!f5.matches(press(Key::Function(6), Modifiers::NONE)));
+        assert!(
+            KeyTrigger::parse("insert")
+                .unwrap()
+                .matches(press(Key::Insert, Modifiers::NONE))
+        );
+        // Frontends may send any number; only F1–F24 are keys
+        assert!(!f5.matches(press(Key::Function(0), Modifiers::NONE)));
+        assert!(
+            !KeyTrigger::parse("tap:shift")
+                .unwrap()
+                .matches(press(Key::Space, Modifiers::NONE))
+        );
+    }
+
+    #[test]
+    fn taps_are_lone_modifier_keys() {
+        let tap = |text: &str, key| KeyTrigger::parse(text).unwrap().tapped_by(key);
+        assert!(tap("tap:shift", Key::Shift(Side::Left)));
+        assert!(tap("tap:shift", Key::Shift(Side::Right)));
+        assert!(tap("tap:shift_l", Key::Shift(Side::Left)));
+        assert!(!tap("tap:shift_l", Key::Shift(Side::Right)));
+        assert!(tap("tap:shift_r", Key::Shift(Side::Right)));
+        assert!(tap("tap:ctrl_l", Key::Control(Side::Left)));
+        assert!(!tap("tap:ctrl_l", Key::Control(Side::Right)));
+        assert!(tap("tap:ctrl_r", Key::Control(Side::Right)));
+        assert!(!tap("tap:ctrl_r", Key::Shift(Side::Right)));
+        assert!(!tap("tap:shift", Key::Modifier));
+        assert!(!tap("ctrl+a", Key::Control(Side::Left)));
+        let keymap = Keymap::preset(
+            Preset::Default,
+            vec![KeyTrigger::parse("tap:shift_r").unwrap()],
+            vec![KeyTrigger::parse("tap:ctrl_r").unwrap()],
+        );
+        assert_eq!(
+            keymap.find_tap(Key::Shift(Side::Right), |_| true),
+            Some(Action::ToggleMode)
+        );
+        assert_eq!(keymap.find_tap(Key::Shift(Side::Left), |_| true), None);
+        assert_eq!(
+            keymap.find_tap(Key::Control(Side::Right), |_| true),
+            Some(Action::TogglePunctuation)
+        );
+        assert_eq!(
+            keymap.find_tap(Key::Control(Side::Right), |a| a
+                != Action::TogglePunctuation),
+            None
+        );
+    }
+
+    #[test]
+    fn the_legacy_toggle_key_is_a_binding() {
+        for text in ["ctrl+.", "ctrl+shift+.", "shift+space", "alt+super+p"] {
+            let hotkey = Hotkey::parse(text).unwrap();
+            let trigger = KeyTrigger::from(hotkey);
+            assert_eq!(KeyTrigger::parse(text), Some(trigger), "{text}");
+        }
+    }
+
+    #[test]
+    fn lists_are_separated_by_commas() {
+        let keys = |text| parse_list(text).map(|keys| list_to_text(&keys));
+        assert_eq!(keys("space, pagedown").as_deref(), Some("space, pagedown"));
+        assert_eq!(keys("ctrl+,, Enter").as_deref(), Some("ctrl+comma, enter"));
+        assert_eq!(keys("ctrl+,").as_deref(), Some("ctrl+comma"));
+        assert_eq!(keys("down, right, down").as_deref(), Some("down, right"));
+        assert_eq!(keys("none").as_deref(), Some("none"));
+        assert_eq!(keys("").as_deref(), Some("none"));
+        assert_eq!(keys("space, sideways"), None);
+        assert_eq!(keys("ctrl+, enter"), None);
+    }
+
+    #[test]
+    fn actions_have_settings_names_and_default_keys_their_context_allows() {
+        let keymap = Keymap::preset(Preset::Default, Vec::new(), Vec::new());
+        for (i, action) in Action::ALL.into_iter().enumerate() {
+            assert_eq!(action as usize, i, "{}", action.name());
+            assert_eq!(Action::named(action.name()), Some(action));
+            assert!(action.name().starts_with("key."));
+            assert!(!action.label().is_empty());
+            assert!(action.takes(keymap.keys(action)), "{}", action.name());
+        }
+        assert_eq!(
+            Action::named("key.cand.PAGE_next"),
+            Some(Action::CandidatePageNext)
+        );
+        assert_eq!(Action::named("cand.page_next"), None);
+        assert_eq!(Action::named("key.cand.nope"), None);
+        assert_eq!(Preset::named(" Default "), Some(Preset::Default));
+        assert_eq!(Preset::named("asus"), None);
+    }
+
+    #[test]
+    fn actions_take_keys_their_context_allows_and_required_ones_need_one() {
+        let keys = |text| parse_list(text).unwrap();
+        assert!(Action::Commit.takes(&keys("enter, ctrl+m, f2")));
+        assert!(!Action::Commit.takes(&keys("none")));
+        assert!(!Action::Commit.takes(&keys("enter, a")));
+        assert!(Action::Home.takes(&keys("none")));
+        assert!(Action::CandidatePageNext.takes(&keys("minus")));
+        assert!(!Action::CandidateClose.takes(&keys("")));
+        assert!(Action::ToggleMode.takes(&keys("tap:ctrl_r, f5")));
+        assert!(!Action::ToggleMode.takes(&keys("space")));
+        assert!(Action::TogglePunctuation.takes(&keys("none")));
+        let mut bindings = Bindings::default();
+        assert_eq!(bindings.get(Action::Home), None);
+        bindings.set(Action::Home, Vec::new());
+        assert_eq!(bindings.get(Action::Home), Some(&[][..]));
+        bindings.clear(Action::Home);
+        assert_eq!(bindings, Bindings::default());
+    }
+
+    #[test]
+    fn default_keys_are_the_keys_the_engine_had() {
+        let keymap = Keymap::preset(Preset::Default, Vec::new(), Vec::new());
+        let find = |context, key, modifiers| keymap.find(context, press(key, modifiers), |_| true);
+        let unmarked = |context, key, modifiers| {
+            keymap.find(context, press(key, modifiers), |a| a != Action::AddPhrase)
+        };
+        let (none, shift) = (Modifiers::NONE, Modifiers::SHIFT);
+        assert_eq!(
+            find(Context::Composing, Key::Enter, none),
+            Some(Action::AddPhrase)
+        );
+        assert_eq!(
+            unmarked(Context::Composing, Key::Enter, none),
+            Some(Action::Commit)
+        );
+        // A named key with Shift falls back to the key without, unless Shift has its own action
+        assert_eq!(
+            unmarked(Context::Composing, Key::Enter, shift),
+            Some(Action::Commit)
+        );
+        assert_eq!(
+            find(Context::Composing, Key::Left, shift),
+            Some(Action::MarkLeft)
+        );
+        assert_eq!(
+            find(Context::Composing, Key::Left, none),
+            Some(Action::Left)
+        );
+        assert_eq!(
+            find(Context::Composing, Key::Delete, shift),
+            Some(Action::Delete)
+        );
+        assert_eq!(
+            find(Context::Composing, Key::Down, shift),
+            Some(Action::OpenCandidates)
+        );
+        assert_eq!(
+            find(Context::Candidates, Key::Space, shift),
+            Some(Action::CandidatePagePrevious)
+        );
+        assert_eq!(
+            find(Context::Candidates, Key::PageDown, shift),
+            Some(Action::CandidatePageNext)
+        );
+        assert_eq!(
+            find(Context::Candidates, Key::Delete, shift),
+            Some(Action::CandidateForget)
+        );
+        assert_eq!(
+            find(Context::Candidates, Key::Delete, none),
+            Some(Action::CandidateClose)
+        );
+        assert_eq!(
+            find(Context::Candidates, Key::Left, none),
+            Some(Action::CandidatePrevious)
+        );
+        assert_eq!(
+            find(Context::Candidates, Key::Enter, Modifiers::KEYPAD),
+            Some(Action::CandidateChoose)
+        );
+        // Keys no action takes, and characters, which Shift changes
+        assert_eq!(find(Context::Composing, Key::Tab, none), None);
+        assert_eq!(find(Context::Composing, Key::Up, none), None);
+        assert_eq!(find(Context::Candidates, Key::Char('a'), shift), None);
+        assert_eq!(
+            find(Context::Composing, Key::Enter, Modifiers::CONTROL),
+            None
+        );
+    }
+
+    #[test]
+    fn bound_keys_replace_the_defaults() {
+        let mut keymap = Keymap::preset(
+            Preset::Default,
+            vec![KeyTrigger::parse("tap:shift_r").unwrap()],
+            vec![KeyTrigger::parse("ctrl+period").unwrap()],
+        );
+        keymap.set(
+            Action::CandidatePageNext,
+            parse_list("minus, pagedown").unwrap(),
+        );
+        let find = |context, key, modifiers| keymap.find(context, press(key, modifiers), |_| true);
+        assert_eq!(
+            find(Context::Candidates, Key::Char('-'), Modifiers::NONE),
+            Some(Action::CandidatePageNext)
+        );
+        assert_eq!(find(Context::Candidates, Key::Space, Modifiers::NONE), None);
+        assert_eq!(
+            find(Context::Global, Key::Char('.'), Modifiers::CONTROL),
+            Some(Action::TogglePunctuation)
+        );
+        assert_eq!(list_to_text(keymap.keys(Action::ToggleMode)), "tap:shift_r");
+    }
+
+    #[test]
+    fn each_context_takes_only_keys_that_leave_typing_alone() {
+        let allowed = |key: &str, context| KeyTrigger::parse(key).unwrap().allowed_in(context);
+        for key in [
+            "ctrl+a",
+            "alt+shift+comma",
+            "f5",
+            "shift+space",
+            "shift+f2",
+            "tap:shift_l",
+        ] {
+            assert!(allowed(key, Context::Global), "{key}");
+        }
+        for key in ["a", "shift+a", "left", "enter", "space", "minus"] {
+            assert!(!allowed(key, Context::Global), "{key}");
+        }
+        for key in ["enter", "shift+enter", "left", "f2", "ctrl+a", "insert"] {
+            assert!(allowed(key, Context::Composing), "{key}");
+        }
+        for key in [
+            "a",
+            "shift+a",
+            "1",
+            "minus",
+            "space",
+            "shift+space",
+            "tap:shift",
+        ] {
+            assert!(!allowed(key, Context::Composing), "{key}");
+        }
+        for key in ["minus", "h", "space", "shift+space", "pagedown"] {
+            assert!(allowed(key, Context::Candidates), "{key}");
+        }
+        assert!(!allowed("tap:ctrl_l", Context::Candidates));
+    }
+}

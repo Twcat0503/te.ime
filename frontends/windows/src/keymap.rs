@@ -4,7 +4,7 @@
 //! registered for Traditional Chinese (Taiwan), whose keyboard layout is US. Virtual keys
 //! are therefore read as US keys whatever character the active layout would produce.
 
-use te_core::{Key, KeyEvent, Modifiers, ShiftSide};
+use te_core::{Key, KeyEvent, Modifiers, Side};
 
 pub mod vk {
     pub const BACK: u32 = 0x08;
@@ -24,6 +24,7 @@ pub mod vk {
     pub const UP: u32 = 0x26;
     pub const RIGHT: u32 = 0x27;
     pub const DOWN: u32 = 0x28;
+    pub const INSERT: u32 = 0x2D;
     pub const DELETE: u32 = 0x2E;
     pub const LWIN: u32 = 0x5B;
     pub const RWIN: u32 = 0x5C;
@@ -34,9 +35,13 @@ pub mod vk {
     pub const SUBTRACT: u32 = 0x6D;
     pub const DECIMAL: u32 = 0x6E;
     pub const DIVIDE: u32 = 0x6F;
+    pub const F1: u32 = 0x70;
+    pub const F24: u32 = 0x87;
     pub const LSHIFT: u32 = 0xA0;
     pub const RSHIFT: u32 = 0xA1;
     pub const LCONTROL: u32 = 0xA2;
+    pub const RCONTROL: u32 = 0xA3;
+    pub const LMENU: u32 = 0xA4;
     pub const RMENU: u32 = 0xA5;
 }
 
@@ -59,7 +64,20 @@ pub const fn scan_code(lparam: isize) -> u32 {
     ((lparam >> 16) & 0xFF) as u32
 }
 
-pub fn key_event(vk: u32, scan: u32, state: KeyState, released: bool, time_ms: u32) -> KeyEvent {
+/// Bit 24 of a keystroke's `LPARAM`: window messages report both Control keys as
+/// `VK_CONTROL` and both Alt keys as `VK_MENU`, the right one with this bit.
+pub const fn extended(lparam: isize) -> bool {
+    (lparam >> 24) & 1 != 0
+}
+
+pub fn key_event(
+    vk: u32,
+    scan: u32,
+    extended: bool,
+    state: KeyState,
+    released: bool,
+    time_ms: u32,
+) -> KeyEvent {
     let mut modifiers = Modifiers::NONE;
     for (held, flag) in [
         (state.shift, Modifiers::SHIFT),
@@ -87,12 +105,21 @@ pub fn key_event(vk: u32, scan: u32, state: KeyState, released: bool, time_ms: u
         vk::UP => Key::Up,
         vk::DOWN => Key::Down,
         vk::DELETE => Key::Delete,
-        vk::LSHIFT => Key::Shift(ShiftSide::Left),
-        vk::RSHIFT => Key::Shift(ShiftSide::Right),
-        vk::SHIFT if scan == SCAN_RIGHT_SHIFT => Key::Shift(ShiftSide::Right),
-        vk::SHIFT => Key::Shift(ShiftSide::Left),
-        vk::CONTROL | vk::MENU | vk::CAPITAL | vk::LWIN | vk::RWIN => Key::Modifier,
-        vk::LCONTROL..=vk::RMENU => Key::Modifier,
+        vk::INSERT => Key::Insert,
+        vk::F1..=vk::F24 => Key::Function((vk - vk::F1 + 1) as u8),
+        vk::LSHIFT => Key::Shift(Side::Left),
+        vk::RSHIFT => Key::Shift(Side::Right),
+        vk::SHIFT if scan == SCAN_RIGHT_SHIFT => Key::Shift(Side::Right),
+        vk::SHIFT => Key::Shift(Side::Left),
+        vk::CONTROL if extended => Key::Control(Side::Right),
+        vk::CONTROL | vk::LCONTROL => Key::Control(Side::Left),
+        vk::RCONTROL => Key::Control(Side::Right),
+        vk::MENU if extended => Key::Alt(Side::Right),
+        vk::MENU | vk::LMENU => Key::Alt(Side::Left),
+        vk::RMENU => Key::Alt(Side::Right),
+        vk::LWIN => Key::Super(Side::Left),
+        vk::RWIN => Key::Super(Side::Right),
+        vk::CAPITAL => Key::CapsLock,
         _ => match keypad_char(vk) {
             Some(c) => {
                 modifiers = modifiers | Modifiers::KEYPAD;
@@ -168,7 +195,7 @@ mod tests {
     };
 
     fn key(vk: u32, state: KeyState) -> Key {
-        key_event(vk, 0, state, false, 0).key
+        key_event(vk, 0, false, state, false, 0).key
     }
 
     #[test]
@@ -202,38 +229,58 @@ mod tests {
         let lparam_right: isize = 0x0036_0001;
         let scan = scan_code(lparam_right);
         assert_eq!(scan, SCAN_RIGHT_SHIFT);
-        let right = key_event(vk::SHIFT, scan, SHIFT, true, 7);
-        assert_eq!(right.key, Key::Shift(ShiftSide::Right));
+        let right = key_event(vk::SHIFT, scan, false, SHIFT, true, 7);
+        assert_eq!(right.key, Key::Shift(Side::Right));
         assert!(right.released);
         assert_eq!(right.time_ms, 7);
         assert_eq!(
-            key_event(vk::SHIFT, 0x2A, SHIFT, false, 0).key,
-            Key::Shift(ShiftSide::Left)
+            key_event(vk::SHIFT, 0x2A, false, SHIFT, false, 0).key,
+            Key::Shift(Side::Left)
         );
-        assert_eq!(key(vk::RSHIFT, SHIFT), Key::Shift(ShiftSide::Right));
+        assert_eq!(key(vk::RSHIFT, SHIFT), Key::Shift(Side::Right));
     }
 
     #[test]
     fn keypad_types_digits_with_the_keypad_flag() {
-        let event = key_event(vk::NUMPAD0 + 7, 0, KeyState::default(), false, 0);
+        let event = key_event(vk::NUMPAD0 + 7, 0, false, KeyState::default(), false, 0);
         assert_eq!(event.key, Key::Char('7'));
         assert!(event.modifiers.contains(Modifiers::KEYPAD));
         assert_eq!(key(vk::DIVIDE, KeyState::default()), Key::Char('/'));
     }
 
     #[test]
-    fn modifiers_and_unknown_keys() {
-        for modifier in [vk::CONTROL, vk::MENU, vk::CAPITAL, vk::LWIN, vk::RMENU] {
-            assert_eq!(key(modifier, KeyState::default()), Key::Modifier);
-        }
-        assert_eq!(key(0x70, KeyState::default()), Key::Other);
+    fn modifier_keys_come_with_their_side() {
+        let none = KeyState::default();
+        let lparam_right_control: isize = 0x011D_0001;
+        assert!(extended(lparam_right_control));
+        assert!(!extended(0x001D_0001));
+        let side = |vk, extended| key_event(vk, 0x1D, extended, none, false, 0).key;
+        assert_eq!(side(vk::CONTROL, false), Key::Control(Side::Left));
+        assert_eq!(side(vk::CONTROL, true), Key::Control(Side::Right));
+        assert_eq!(side(vk::MENU, false), Key::Alt(Side::Left));
+        assert_eq!(side(vk::MENU, true), Key::Alt(Side::Right));
+        assert_eq!(key(vk::LCONTROL, none), Key::Control(Side::Left));
+        assert_eq!(key(vk::RCONTROL, none), Key::Control(Side::Right));
+        assert_eq!(key(vk::LMENU, none), Key::Alt(Side::Left));
+        assert_eq!(key(vk::RMENU, none), Key::Alt(Side::Right));
+        assert_eq!(key(vk::LWIN, none), Key::Super(Side::Left));
+        assert_eq!(key(vk::RWIN, none), Key::Super(Side::Right));
+        assert_eq!(key(vk::CAPITAL, none), Key::CapsLock);
+    }
+
+    #[test]
+    fn function_keys_and_unknown_keys() {
+        assert_eq!(key(vk::F1, KeyState::default()), Key::Function(1));
+        assert_eq!(key(vk::F24, KeyState::default()), Key::Function(24));
+        assert_eq!(key(vk::INSERT, KeyState::default()), Key::Insert);
+        assert_eq!(key(vk::F24 + 1, KeyState::default()), Key::Other);
         let state = KeyState {
             control: true,
             win: true,
             caps_lock: true,
             ..KeyState::default()
         };
-        let modifiers = key_event(0x43, 0, state, false, 0).modifiers;
+        let modifiers = key_event(0x43, 0, false, state, false, 0).modifiers;
         assert!(modifiers.contains(Modifiers::CONTROL | Modifiers::SUPER | Modifiers::CAPS_LOCK));
         assert!(!modifiers.contains(Modifiers::SHIFT));
     }

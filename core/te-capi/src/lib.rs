@@ -36,7 +36,7 @@ use te_core::plugins::{self, Kind, Listed};
 use te_core::punctuation::MARKS;
 use te_core::{
     CapsLockCase, Engine, Key, KeyEvent, Mode, ModeScope, Modifiers, Platform, Settings,
-    SettingsFile, ShiftSide, ShiftToggle, UserDictionary,
+    SettingsFile, ShiftToggle, Side, UserDictionary,
 };
 use te_core::{log_target, settings, user_dict};
 
@@ -53,14 +53,28 @@ pub const TE_KEY_DOWN: u32 = 9;
 /// Send both press and release of a Shift key on its own; a lone tap toggles the mode.
 pub const TE_KEY_SHIFT_LEFT: u32 = 10;
 pub const TE_KEY_SHIFT_RIGHT: u32 = 11;
-/// Any other modifier key on its own (Ctrl, Alt/Option, Super/Command, Caps Lock, Fn).
-/// Never consumed; send it so a Shift held across a shortcut is not taken as a lone tap.
+/// Any other modifier key on its own, such as Fn, or one the frontend cannot tell apart from the
+/// `TE_KEY_CONTROL_LEFT` to `TE_KEY_CAPS_LOCK` keys. Never consumed; send it so a Shift held
+/// across a shortcut is not taken as a lone tap.
 pub const TE_KEY_MODIFIER: u32 = 12;
 pub const TE_KEY_DELETE: u32 = 13;
 pub const TE_KEY_HOME: u32 = 14;
 pub const TE_KEY_END: u32 = 15;
 pub const TE_KEY_PAGE_UP: u32 = 16;
 pub const TE_KEY_PAGE_DOWN: u32 = 17;
+pub const TE_KEY_INSERT: u32 = 18;
+/// A function key: `codepoint` is its number, 1 to 24; any other number is `TE_KEY_OTHER`.
+pub const TE_KEY_FUNCTION: u32 = 19;
+/// Modifier keys on their own, each side apart: send both press and release, as for Shift, so a
+/// lone tap of Control can be bound to an action (docs/adr/0035-keymap-actions-and-presets.md).
+/// Never consumed.
+pub const TE_KEY_CONTROL_LEFT: u32 = 20;
+pub const TE_KEY_CONTROL_RIGHT: u32 = 21;
+pub const TE_KEY_ALT_LEFT: u32 = 22;
+pub const TE_KEY_ALT_RIGHT: u32 = 23;
+pub const TE_KEY_SUPER_LEFT: u32 = 24;
+pub const TE_KEY_SUPER_RIGHT: u32 = 25;
+pub const TE_KEY_CAPS_LOCK: u32 = 26;
 pub const TE_KEY_OTHER: u32 = 255;
 
 pub const TE_MODE_SMART: u32 = 0;
@@ -133,14 +147,26 @@ impl TeKeyEvent {
             TE_KEY_RIGHT => Key::Right,
             TE_KEY_UP => Key::Up,
             TE_KEY_DOWN => Key::Down,
-            TE_KEY_SHIFT_LEFT => Key::Shift(ShiftSide::Left),
-            TE_KEY_SHIFT_RIGHT => Key::Shift(ShiftSide::Right),
+            TE_KEY_SHIFT_LEFT => Key::Shift(Side::Left),
+            TE_KEY_SHIFT_RIGHT => Key::Shift(Side::Right),
             TE_KEY_MODIFIER => Key::Modifier,
             TE_KEY_DELETE => Key::Delete,
             TE_KEY_HOME => Key::Home,
             TE_KEY_END => Key::End,
             TE_KEY_PAGE_UP => Key::PageUp,
             TE_KEY_PAGE_DOWN => Key::PageDown,
+            TE_KEY_INSERT => Key::Insert,
+            TE_KEY_FUNCTION => u8::try_from(self.codepoint)
+                .ok()
+                .filter(|n| (1..=24).contains(n))
+                .map_or(Key::Other, Key::Function),
+            TE_KEY_CONTROL_LEFT => Key::Control(Side::Left),
+            TE_KEY_CONTROL_RIGHT => Key::Control(Side::Right),
+            TE_KEY_ALT_LEFT => Key::Alt(Side::Left),
+            TE_KEY_ALT_RIGHT => Key::Alt(Side::Right),
+            TE_KEY_SUPER_LEFT => Key::Super(Side::Left),
+            TE_KEY_SUPER_RIGHT => Key::Super(Side::Right),
+            TE_KEY_CAPS_LOCK => Key::CapsLock,
             _ => Key::Other,
         };
         KeyEvent {
@@ -712,9 +738,9 @@ pub unsafe extern "C" fn te_engine_set_shift_tap_timeout(engine: *mut TeEngine, 
     true
 }
 
-/// What Caps Lock does (`TE_CAPS_LOCK_*`). `TE_CAPS_LOCK_UPPERCASE` (default, as ASUS Smart
-/// Input) only changes the letter case: Zhuyin keeps working in Smart mode, unfinished readings
-/// show their keys in uppercase, and Shift+letter types lowercase English.
+/// What Caps Lock does (`TE_CAPS_LOCK_*`). `TE_CAPS_LOCK_UPPERCASE` (default) only changes the
+/// letter case: Zhuyin keeps working in Smart mode, unfinished readings show their keys in
+/// uppercase, and Shift+letter types lowercase English.
 /// `TE_CAPS_LOCK_LOWERCASE`, the convention of Mac Zhuyin input methods, types plain English:
 /// lowercase, or uppercase with Shift. Returns false and changes nothing for NULL or an unknown
 /// value.
@@ -2506,6 +2532,54 @@ mod tests {
             assert!(!te_engine_process_key(engine, super_down));
             assert_eq!(read(te_engine_commit_text(engine)).as_deref(), Some("你"));
             assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some(""));
+            te_engine_free(engine);
+        }
+    }
+
+    #[test]
+    fn function_insert_and_modifier_keys_reach_the_engine() {
+        let function = |n| TeKeyEvent {
+            codepoint: n,
+            ..special(TE_KEY_FUNCTION)
+        };
+        assert_eq!(function(1).to_core().key, Key::Function(1));
+        assert_eq!(function(24).to_core().key, Key::Function(24));
+        for n in [0, 25, 256 + 5, u32::MAX] {
+            assert_eq!(function(n).to_core().key, Key::Other, "{n}");
+        }
+        for (kind, key) in [
+            (TE_KEY_INSERT, Key::Insert),
+            (TE_KEY_CONTROL_LEFT, Key::Control(Side::Left)),
+            (TE_KEY_CONTROL_RIGHT, Key::Control(Side::Right)),
+            (TE_KEY_ALT_LEFT, Key::Alt(Side::Left)),
+            (TE_KEY_ALT_RIGHT, Key::Alt(Side::Right)),
+            (TE_KEY_SUPER_LEFT, Key::Super(Side::Left)),
+            (TE_KEY_SUPER_RIGHT, Key::Super(Side::Right)),
+            (TE_KEY_CAPS_LOCK, Key::CapsLock),
+            (27, Key::Other),
+        ] {
+            assert_eq!(special(kind).to_core().key, key, "{kind}");
+        }
+        let _mode = exclusive_smart_mode();
+        let engine = te_engine_new();
+        let control = |released| TeKeyEvent {
+            modifiers: if released { 0 } else { TE_MOD_CONTROL },
+            ..shift(TE_KEY_CONTROL_LEFT, released)
+        };
+        // SAFETY: `engine` is live until te_engine_free below.
+        unsafe {
+            type_keys(engine, "su3");
+            // Never consumed, and no tap of it is bound by default
+            assert!(!te_engine_process_key(engine, control(false)));
+            assert!(!te_engine_process_key(engine, control(true)));
+            assert_eq!(te_engine_mode(engine), TE_MODE_SMART);
+            // Pressed while Shift is held, Shift is no longer a lone tap
+            te_engine_process_key(engine, shift(TE_KEY_SHIFT_LEFT, false));
+            te_engine_process_key(engine, control(false));
+            te_engine_process_key(engine, control(true));
+            te_engine_process_key(engine, shift(TE_KEY_SHIFT_LEFT, true));
+            assert_eq!(te_engine_mode(engine), TE_MODE_SMART);
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("你"));
             te_engine_free(engine);
         }
     }

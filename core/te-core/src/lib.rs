@@ -9,6 +9,7 @@ pub mod convert;
 pub mod dict;
 mod engine;
 mod key;
+pub mod keymap;
 pub mod log_target;
 pub mod plugins;
 pub mod punctuation;
@@ -26,7 +27,7 @@ pub use engine::{
     CANDIDATES_PER_PAGE, CandidatePage, CapsLockCase, DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode,
     ShiftToggle,
 };
-pub use key::{Hotkey, Key, KeyEvent, Modifiers, ShiftSide};
+pub use key::{Hotkey, Key, KeyEvent, Modifiers, Side};
 pub use punctuation::MarkSet;
 pub use settings::{ModeScope, Platform, Settings, SettingsFile};
 

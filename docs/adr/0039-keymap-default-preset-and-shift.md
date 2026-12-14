@@ -19,10 +19,10 @@ ADR-0035 的其他內容不變；這些實作還沒發布，現在改不影響�
 1. **預設風格叫 `default`**：`preset` 的預設值是 `default`，內容就是 ADR-0035 決策 3 表格裡「目前的行為」那一欄。之後加入的其他風格以描述行為的名稱命名（例如 `laptop`），不用其他輸入法或公司的名稱。設定檔裡寫 `preset = asus` 的情況不會發生（第一期之前沒有這個設定），所以不收這個別名。
 
 2. **Shift 與具名鍵**：按下的是具名鍵（Enter、方向鍵、Space、PageUp 等，不含字母、數字與符號鍵），而且只多按了 Shift 時：
-   - 先找同一情境裡有沒有動作綁定「Shift＋這個鍵」，有就用它（例如 Shift＋← 是 `mark_left`、候選窗的 Shift＋Space 是 `page_prev`）。
-   - 沒有的話，當成沒按 Shift 的這個鍵（例如 Shift＋Enter 是 `commit`、候選窗的 Shift＋PageDown 是 `page_next`）。
+   - 先找同一情境裡有沒有現在能用的動作綁定「Shift＋這個鍵」，有就用它（例如 Shift＋← 是 `mark_left`、候選窗的 Shift＋Space 是 `page_prev`）。
+   - 沒有的話，當成沒按 Shift 的這個鍵（例如 Shift＋Enter 是 `commit`、候選窗的 Shift＋PageDown 是 `page_next`）。綁定的動作現在不能用時也一樣：`key.comp.add_phrase = shift+enter` 時，沒有標記的 Shift＋Enter 送出組字，不會沒有反應。
    - 字母、數字與符號鍵按 Shift 會變成另一個字元，不套用這條；Ctrl、Alt、Super 也不套用。
-   - 這樣預設按鍵不必列出每個鍵的 Shift 版本，設定檔與設定視窗也比較好讀。使用者綁定了「Shift＋某鍵」時，那個組合就只做綁定的動作。
+   - 這樣預設按鍵不必列出每個鍵的 Shift 版本，設定檔與設定視窗也比較好讀。使用者綁定了「Shift＋某鍵」時，那個組合在動作能用時只做綁定的動作。
 
 3. **同一個鍵對到多個動作**：同一情境裡依 ADR-0035 決策 3 表格的順序取第一個「現在能用」的動作。`key.comp.add_phrase` 只在有標記時能用，排在 `key.comp.commit` 前面，所以預設的 Enter 有標記時加詞、沒有時送出。ADR-0035 決策 6 的衝突檢查把這一對當成允許的組合；其他動作之間的重複仍算衝突。
 

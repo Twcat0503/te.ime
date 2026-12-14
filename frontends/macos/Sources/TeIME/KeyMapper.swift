@@ -21,8 +21,9 @@ enum KeyMapper {
         case .keyDown:
             let keypad = keypadKeyCodes.contains(Int(event.keyCode)) ? UInt32(TE_MOD_KEYPAD) : 0
             return TeKeyEvent(
-                kind: kind(for: event), codepoint: codepoint(for: event), modifiers: modifiers | keypad,
-                released: false, time_ms: time)
+                kind: kind(for: event),
+                codepoint: functionKeys[Int(event.keyCode)] ?? codepoint(for: event),
+                modifiers: modifiers | keypad, released: false, time_ms: time)
         default:
             return nil
         }
@@ -36,21 +37,34 @@ enum KeyMapper {
         kVK_ANSI_KeypadDivide, kVK_ANSI_KeypadEnter, kVK_ANSI_KeypadMinus, kVK_ANSI_KeypadEquals,
     ]
 
+    /// The core takes the function key's number as its codepoint.
+    private static let functionKeys: [Int: UInt32] = [
+        kVK_F1: 1, kVK_F2: 2, kVK_F3: 3, kVK_F4: 4, kVK_F5: 5, kVK_F6: 6, kVK_F7: 7, kVK_F8: 8,
+        kVK_F9: 9, kVK_F10: 10, kVK_F11: 11, kVK_F12: 12, kVK_F13: 13, kVK_F14: 14, kVK_F15: 15,
+        kVK_F16: 16, kVK_F17: 17, kVK_F18: 18, kVK_F19: 19, kVK_F20: 20,
+    ]
+
     private static func modifierKey(_ keyCode: Int) -> (kind: Int32, flag: NSEvent.ModifierFlags)? {
         switch keyCode {
         case kVK_Shift: return (TE_KEY_SHIFT_LEFT, .shift)
         case kVK_RightShift: return (TE_KEY_SHIFT_RIGHT, .shift)
-        case kVK_Control, kVK_RightControl: return (TE_KEY_MODIFIER, .control)
-        case kVK_Option, kVK_RightOption: return (TE_KEY_MODIFIER, .option)
-        case kVK_Command, kVK_RightCommand: return (TE_KEY_MODIFIER, .command)
-        case kVK_CapsLock: return (TE_KEY_MODIFIER, .capsLock)
+        case kVK_Control: return (TE_KEY_CONTROL_LEFT, .control)
+        case kVK_RightControl: return (TE_KEY_CONTROL_RIGHT, .control)
+        case kVK_Option: return (TE_KEY_ALT_LEFT, .option)
+        case kVK_RightOption: return (TE_KEY_ALT_RIGHT, .option)
+        case kVK_Command: return (TE_KEY_SUPER_LEFT, .command)
+        case kVK_RightCommand: return (TE_KEY_SUPER_RIGHT, .command)
+        case kVK_CapsLock: return (TE_KEY_CAPS_LOCK, .capsLock)
         case kVK_Function: return (TE_KEY_MODIFIER, .function)
         default: return nil
         }
     }
 
     private static func kind(for event: NSEvent) -> UInt32 {
+        if functionKeys[Int(event.keyCode)] != nil { return UInt32(TE_KEY_FUNCTION) }
         switch Int(event.keyCode) {
+        // A PC keyboard's Insert key arrives as Help.
+        case kVK_Help: return UInt32(TE_KEY_INSERT)
         case kVK_Space: return UInt32(TE_KEY_SPACE)
         case kVK_Return, kVK_ANSI_KeypadEnter: return UInt32(TE_KEY_ENTER)
         case kVK_Delete: return UInt32(TE_KEY_BACKSPACE)

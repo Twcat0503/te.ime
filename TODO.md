@@ -149,6 +149,10 @@
 - [ ] 極致客製化與英文單字選詞（2026-12-14 維護者決定，[研究 18](docs/research/18-customization-and-english-word-selection.md)；ADR-0035～0038 已接受）
   - [x] 維護者審閱並接受 [ADR-0035](docs/adr/0035-keymap-actions-and-presets.md)～[ADR-0038](docs/adr/0038-english-word-selection.md)（2026-12-14 全部接受；需求規格的 Windows 鍵位、F-05、F-06、F-13、F-15、「沒有純注音模式」已加註）
   - [ ] 第一期：按鍵動作對照、`KeyTrigger`、內建風格 `default`（[ADR-0039](docs/adr/0039-keymap-default-preset-and-shift.md) 提議中）、衝突與系統保留鍵的檢查、防呆與重設、選字鍵與候選窗選項、新按鍵的 C ABI 與四個前端（ADR-0035）
+    - [ ] `keymap.rs`、引擎依 `Keymap` 分派、設定檔的 `preset` 與 `key.*`（必要動作的防呆）、新按鍵（Insert、F1–F24、左右 Ctrl／Alt／Super、Caps Lock、單按 Ctrl）的 C ABI 與四個前端、`docs/settings.md`（2026-12-14，`feat/keymap-actions` 未 commit；Rust 測試、Windows 建置與容器驗證通過，macOS 未編譯，各平台實機未驗證：ISSUE-0002／0010／0015 的「自訂按鍵」）
+    - [ ] 候選窗選項：`candidate_select_keys`、`candidate_anchor`、`cursor_after_choose`、`mode_switch_composition`、`switch_notice`，C ABI `te_engine_candidate_label`
+    - [ ] 衝突與系統保留鍵的檢查（決策 6）、重設（決策 8）、設定編輯器的按鍵 C ABI、把設定問題交給設定視窗
+    - [ ] `cargo bench -p te-data` 確認按鍵分派沒有拖慢每鍵處理（決策 11）
   - [ ] 第二期：三個設定視窗分頁、Windows 的快捷鍵錄製、設定問題的提示列、匯出匯入（ADR-0036）
   - [ ] 第三期：macOS、Linux 的錄製；倚天 41、IBM 與自訂鍵盤檔（先整理對照表並重算碰撞率）；自訂標點與修飾鍵標點（ADR-0036、ADR-0037）
   - [ ] 第四期：英文段的候選與自動完成、英文學習詞與 `user-english.txt`、`smart_english`（先查證小麥注音與新酷音怎麼處理打不成讀音的鍵）（ADR-0038，可與第二、三期平行）

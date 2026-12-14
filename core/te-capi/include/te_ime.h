@@ -34,8 +34,9 @@
 
 #define TE_KEY_SHIFT_RIGHT 11
 
-// Any other modifier key on its own (Ctrl, Alt/Option, Super/Command, Caps Lock, Fn).
-// Never consumed; send it so a Shift held across a shortcut is not taken as a lone tap.
+// Any other modifier key on its own, such as Fn, or one the frontend cannot tell apart from the
+// `TE_KEY_CONTROL_LEFT` to `TE_KEY_CAPS_LOCK` keys. Never consumed; send it so a Shift held
+// across a shortcut is not taken as a lone tap.
 #define TE_KEY_MODIFIER 12
 
 #define TE_KEY_DELETE 13
@@ -47,6 +48,28 @@
 #define TE_KEY_PAGE_UP 16
 
 #define TE_KEY_PAGE_DOWN 17
+
+#define TE_KEY_INSERT 18
+
+// A function key: `codepoint` is its number, 1 to 24; any other number is `TE_KEY_OTHER`.
+#define TE_KEY_FUNCTION 19
+
+// Modifier keys on their own, each side apart: send both press and release, as for Shift, so a
+// lone tap of Control can be bound to an action (docs/adr/0035-keymap-actions-and-presets.md).
+// Never consumed.
+#define TE_KEY_CONTROL_LEFT 20
+
+#define TE_KEY_CONTROL_RIGHT 21
+
+#define TE_KEY_ALT_LEFT 22
+
+#define TE_KEY_ALT_RIGHT 23
+
+#define TE_KEY_SUPER_LEFT 24
+
+#define TE_KEY_SUPER_RIGHT 25
+
+#define TE_KEY_CAPS_LOCK 26
 
 #define TE_KEY_OTHER 255
 
@@ -294,9 +317,9 @@ bool te_engine_set_shift_toggle(struct TeEngine *engine, uint32_t toggle);
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 bool te_engine_set_shift_tap_timeout(struct TeEngine *engine, uint32_t ms);
 
-// What Caps Lock does (`TE_CAPS_LOCK_*`). `TE_CAPS_LOCK_UPPERCASE` (default, as ASUS Smart
-// Input) only changes the letter case: Zhuyin keeps working in Smart mode, unfinished readings
-// show their keys in uppercase, and Shift+letter types lowercase English.
+// What Caps Lock does (`TE_CAPS_LOCK_*`). `TE_CAPS_LOCK_UPPERCASE` (default) only changes the
+// letter case: Zhuyin keeps working in Smart mode, unfinished readings show their keys in
+// uppercase, and Shift+letter types lowercase English.
 // `TE_CAPS_LOCK_LOWERCASE`, the convention of Mac Zhuyin input methods, types plain English:
 // lowercase, or uppercase with Shift. Returns false and changes nothing for NULL or an unknown
 // value.

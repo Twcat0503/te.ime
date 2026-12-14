@@ -108,7 +108,7 @@ final class InputController: IMKInputController {
         if !key.released {
             render(client)
         }
-        // A lone Shift tap switches on its release.
+        // A lone Shift or Ctrl tap acts on its release.
         if engine.isEnglish != wasEnglish {
             showNotice(engine.isEnglish ? "英" : "中", client)
         } else if engine.fullWidthPunctuation != wasFullWidth {

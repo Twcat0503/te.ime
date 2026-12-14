@@ -1,7 +1,9 @@
 //! Golden key-sequence tests: keys in, document text and preedit out.
 //!
 //! Key notation: plain characters are key presses (a literal space is the Space key);
-//! `{enter}` `{bs}` `{esc}` `{tab}` `{left}` `{right}` `{up}` `{down}` are named keys; `{shift}` / `{rshift}` tap the left /
+//! `{enter}` `{bs}` `{esc}` `{tab}` `{left}` `{right}` `{up}` `{down}` `{ins}` `{f1}`–`{f24}` are named keys;
+//! `{K-enter}` is the keypad's Enter; `{lctrl}` / `{rctrl}` tap the left / right Control on its
+//! own; `{shift}` / `{rshift}` tap the left /
 //! right Shift on its own, `{shift:N}` holds it for N ms first; `{shift-down}` /
 //! `{shift-up}` press and release left Shift separately; `{S-x}` types `x` while holding left
 //! Shift, as a US layout reports it (`{S-<}` is Shift+comma, `{S-}}` Shift+]); `{C-x}` presses
@@ -18,8 +20,8 @@ use std::sync::{Arc, OnceLock};
 
 use te_core::dict::{Builder, Dictionary};
 use te_core::{
-    CANDIDATES_PER_PAGE, CapsLockCase, Engine, Hotkey, Key, KeyEvent, MarkSet, Modifiers,
-    ShiftSide, UserDictionary, WordList,
+    CANDIDATES_PER_PAGE, CapsLockCase, Engine, Hotkey, Key, KeyEvent, MarkSet, Modifiers, Platform,
+    Settings, Side, UserDictionary, WordList,
 };
 
 struct Case {
@@ -103,7 +105,7 @@ const CASES: &[Case] = &[
     Case { keys: "{shift:250}su3", document: "su3", preedit: "" },
     Case { keys: "{shift:251}su3", document: "", preedit: "ㄋㄧˇ" },
     Case { keys: "su{rshift:1000}3", document: "", preedit: "ㄋㄧˇ" },
-    // Caps Lock only uppercases (ASUS): Zhuyin keeps working in Smart mode, the keys of an
+    // Caps Lock only uppercases by default: Zhuyin keeps working in Smart mode, the keys of an
     // unfinished reading show in uppercase, and English is uppercase; the mode is unchanged
     Case { keys: "{caps}5k", document: "", preedit: "5K" },
     Case { keys: "{caps}5k4", document: "", preedit: "ㄓㄜˋ" },
@@ -124,8 +126,8 @@ const CASES: &[Case] = &[
     // Keypad keys always type their own character
     Case { keys: "{K-1}{K-/}{K-.}", document: "1/.", preedit: "" },
     Case { keys: "su3{K-1}", document: "", preedit: "ㄋㄧˇ1" },
-    // Focus leaving commits the composition exactly as shown, once (never lost, as ASUS users
-    // report on mouse clicks); the mode is kept and a held Shift no longer counts as a tap
+    // Focus leaving commits the composition exactly as shown, once (never lost, e.g. on a mouse
+    // click); the mode is kept and a held Shift no longer counts as a tap
     Case { keys: "5k{blur}", document: "5k", preedit: "" },
     Case { keys: "{caps}5k{blur}", document: "5K", preedit: "" },
     Case { keys: "su3cl{blur}", document: "ㄋㄧˇcl", preedit: "" },
@@ -542,6 +544,71 @@ const CANDIDATE_CASES: &[CandidateCase] = &[
     CandidateCase { keys: "u4{down}{end}", document: "", preedit: "意", cursor: 1, candidates: "役 [譯]" },
     CandidateCase { keys: "u4{down}{end}{home}", document: "", preedit: "意", cursor: 1, candidates: "[意] 億 義 易 藝 議 異 益 亦" },
     CandidateCase { keys: "u4{down}{del}", document: "", preedit: "意", cursor: 1, candidates: "" },
+    // Keys no composition action uses are taken and change nothing; Shift does not change Enter
+    // (docs/adr/0035-keymap-actions-and-presets.md keeps these as the default bindings)
+    CandidateCase { keys: "w8 {tab}", document: "", preedit: "他", cursor: 1, candidates: "" },
+    CandidateCase { keys: "w8 {up}", document: "", preedit: "他", cursor: 1, candidates: "" },
+    CandidateCase { keys: "w8 {pgup}", document: "", preedit: "他", cursor: 1, candidates: "" },
+    CandidateCase { keys: "w8 {pgdn}", document: "", preedit: "他", cursor: 1, candidates: "" },
+    CandidateCase { keys: "w8 {S-enter}", document: "他", preedit: "", cursor: 0, candidates: "" },
+    CandidateCase { keys: "w8 {down}{S-enter}", document: "", preedit: "他", cursor: 1, candidates: "" },
+    // The keypad's Enter is Enter: macOS, IBus and Fcitx5 report it with the keypad flag
+    CandidateCase { keys: "w8 {K-enter}", document: "他", preedit: "", cursor: 0, candidates: "" },
+    CandidateCase { keys: "w8 {down}{right}{K-enter}", document: "", preedit: "她", cursor: 1, candidates: "" },
+];
+
+/// Keys bound in the settings file over the default preset: an action answers to its own keys
+/// only, a named key held with Shift is the key itself unless Shift has a binding of its own,
+/// and a line an action cannot take is skipped (docs/adr/0035-keymap-actions-and-presets.md,
+/// docs/adr/0039-keymap-default-preset-and-shift.md)
+struct KeymapCase {
+    settings: &'static str,
+    keys: &'static str,
+    document: &'static str,
+    preedit: &'static str,
+    candidates: &'static str,
+}
+
+#[rustfmt::skip]
+const KEYMAP_CASES: &[KeymapCase] = &[
+    // A composition key moved elsewhere leaves the old key like any key no action uses
+    KeymapCase { settings: "key.comp.commit = ctrl+m", keys: "su3cl3{C-m}", document: "你好", preedit: "", candidates: "" },
+    KeymapCase { settings: "key.comp.commit = ctrl+m", keys: "su3cl3{enter}", document: "", preedit: "你好", candidates: "" },
+    KeymapCase { settings: "key.comp.commit = ctrl+m", keys: "{enter}", document: "\n", preedit: "", candidates: "" },
+    KeymapCase { settings: "key.comp.commit = enter, insert", keys: "su3{enter}cl3{ins}", document: "你好", preedit: "", candidates: "" },
+    KeymapCase { settings: "key.comp.cancel = f2", keys: "su3{f2}", document: "", preedit: "", candidates: "" },
+    KeymapCase { settings: "key.comp.cancel = f2", keys: "su3{esc}", document: "", preedit: "你", candidates: "" },
+    KeymapCase { settings: "key.comp.open_candidates = tab", keys: "w8 {tab}", document: "", preedit: "他", candidates: "[他] 她 它" },
+    KeymapCase { settings: "key.comp.open_candidates = tab", keys: "w8 {down}", document: "", preedit: "他", candidates: "" },
+    KeymapCase { settings: "key.comp.home = none", keys: "su3cl3{left}{home}{del}", document: "", preedit: "你", candidates: "" },
+    // Without a Shift binding of its own, Shift+Left is Left
+    KeymapCase { settings: "key.comp.mark_left = f3", keys: "su3cl3{S-left}{enter}", document: "你好", preedit: "", candidates: "" },
+    KeymapCase { settings: "key.comp.mark_left = f3", keys: "su3cl3{f3}{enter}", document: "", preedit: "你好", candidates: "" },
+    // A Shift binding its action cannot take now falls back too: Shift+Enter commits unmarked
+    KeymapCase { settings: "key.comp.add_phrase = shift+enter", keys: "su3cl3{S-left}{S-enter}", document: "", preedit: "你好", candidates: "" },
+    KeymapCase { settings: "key.comp.add_phrase = shift+enter", keys: "su3cl3{S-enter}", document: "你好", preedit: "", candidates: "" },
+    KeymapCase { settings: "key.comp.add_phrase = shift+enter", keys: "su3cl3{S-left}{enter}", document: "你好", preedit: "", candidates: "" },
+    // Candidate keys, a letter or a symbol included, which then no longer type
+    KeymapCase { settings: "key.cand.page_next = minus, pagedown\nkey.cand.page_prev = equal, pageup", keys: "u4{down}-", document: "", preedit: "意", candidates: "[役] 譯" },
+    KeymapCase { settings: "key.cand.page_next = minus, pagedown\nkey.cand.page_prev = equal, pageup", keys: "u4{down}-=", document: "", preedit: "意", candidates: "[意] 億 義 易 藝 議 異 益 亦" },
+    KeymapCase { settings: "key.cand.page_next = minus, pagedown\nkey.cand.page_prev = equal, pageup", keys: "u4{down} ", document: "", preedit: "意 ", candidates: "" },
+    KeymapCase { settings: "key.cand.commit = tab", keys: "w8 {down}{right}{tab}", document: "", preedit: "她", candidates: "" },
+    KeymapCase { settings: "key.cand.commit = tab", keys: "w8 {down}{right}{enter}", document: "他", preedit: "", candidates: "" },
+    KeymapCase { settings: "key.cand.next = j\nkey.cand.prev = k", keys: "w8 {down}jjk", document: "", preedit: "他", candidates: "他 [她] 它" },
+    // Global keys, and `key.global.*` over `shift_toggle` and `punctuation_toggle_key` in any order
+    KeymapCase { settings: "key.global.toggle_mode = f5", keys: "{f5}su3", document: "su3", preedit: "", candidates: "" },
+    KeymapCase { settings: "key.global.toggle_mode = f5", keys: "{shift}su3", document: "", preedit: "你", candidates: "" },
+    KeymapCase { settings: "shift_toggle = left\nkey.global.toggle_mode = tap:shift_r", keys: "{shift}su3", document: "", preedit: "你", candidates: "" },
+    KeymapCase { settings: "key.global.toggle_mode = tap:shift_r\nshift_toggle = left", keys: "{rshift}su3", document: "su3", preedit: "", candidates: "" },
+    KeymapCase { settings: "key.global.toggle_mode = tap:ctrl_l", keys: "{lctrl}su3", document: "su3", preedit: "", candidates: "" },
+    KeymapCase { settings: "key.global.toggle_mode = tap:ctrl_l", keys: "{rctrl}su3", document: "", preedit: "你", candidates: "" },
+    KeymapCase { settings: "key.global.toggle_punctuation = f6", keys: "su3{f6}{S-<}", document: "", preedit: "你,", candidates: "" },
+    KeymapCase { settings: "punctuation_toggle_key = ctrl+.\nkey.global.toggle_punctuation = f6", keys: "su3{C-.}{S-<}", document: "", preedit: "你，", candidates: "" },
+    // A required action left without a key keeps the preset's; a key the action's context
+    // cannot take skips the line
+    KeymapCase { settings: "key.comp.commit = none", keys: "su3{enter}", document: "你", preedit: "", candidates: "" },
+    KeymapCase { settings: "key.comp.commit = a", keys: "su3{enter}", document: "你", preedit: "", candidates: "" },
+    KeymapCase { settings: "key.global.toggle_mode = a", keys: "{shift}su3", document: "su3", preedit: "", candidates: "" },
 ];
 
 /// Learning (docs/adr/0025-user-dictionary-and-learning.md) with `tests/fixtures/mini-dict.tsv`
@@ -727,7 +794,7 @@ const WORD_LIST_READINGS: &[(&str, &str)] = &[
     ("5k", "ㄓㄜ"),
 ];
 
-fn shift(side: ShiftSide, released: bool, modifiers: Modifiers) -> KeyEvent {
+fn shift(side: Side, released: bool, modifiers: Modifiers) -> KeyEvent {
     let key = Key::Shift(side);
     let event = if released {
         KeyEvent::release(key)
@@ -801,6 +868,24 @@ fn parse(keys: &str) -> Vec<Step> {
             "right" => timeline.push(KeyEvent::press(Key::Right).with_modifiers(lock)),
             "up" => timeline.push(KeyEvent::press(Key::Up).with_modifiers(lock)),
             "down" => timeline.push(KeyEvent::press(Key::Down).with_modifiers(lock)),
+            "ins" => timeline.push(KeyEvent::press(Key::Insert).with_modifiers(lock)),
+            "K-enter" => {
+                timeline.push(KeyEvent::press(Key::Enter).with_modifiers(Modifiers::KEYPAD | lock))
+            }
+            t if t.len() > 1 && t.starts_with('f') && t[1..].parse::<u8>().is_ok() => {
+                let number = t[1..].parse().expect("checked above");
+                timeline.push(KeyEvent::press(Key::Function(number)).with_modifiers(lock));
+            }
+            "lctrl" | "rctrl" => {
+                let key = Key::Control(if token == "lctrl" {
+                    Side::Left
+                } else {
+                    Side::Right
+                });
+                // The press reports Control held, as Windows does for the key itself.
+                timeline.push(KeyEvent::press(key).with_modifiers(Modifiers::CONTROL | lock));
+                timeline.push(KeyEvent::release(key).with_modifiers(lock));
+            }
             "caps" => {
                 timeline.push(KeyEvent::press(Key::Modifier).with_modifiers(lock));
                 lock = if lock.contains(Modifiers::CAPS_LOCK) {
@@ -812,9 +897,9 @@ fn parse(keys: &str) -> Vec<Step> {
             }
             "shift" | "rshift" => {
                 let side = if token == "shift" {
-                    ShiftSide::Left
+                    Side::Left
                 } else {
-                    ShiftSide::Right
+                    Side::Right
                 };
                 timeline.push(shift(side, false, lock));
                 timeline.push_after(hold, shift(side, true, lock));
@@ -829,27 +914,28 @@ fn parse(keys: &str) -> Vec<Step> {
                     .push(KeyEvent::press(Key::Modifier).with_modifiers(Modifiers::SUPER | lock));
                 timeline.push(KeyEvent::release(Key::Modifier).with_modifiers(lock));
             }
-            "shift-down" => timeline.push(shift(ShiftSide::Left, false, lock)),
-            "shift-up" => timeline.push(shift(ShiftSide::Left, true, lock)),
+            "shift-down" => timeline.push(shift(Side::Left, false, lock)),
+            "shift-up" => timeline.push(shift(Side::Left, true, lock)),
             "blur" => timeline.steps.push(Step::Blur),
-            "S-space" | "S-left" | "S-right" | "S-del" => {
+            "S-space" | "S-left" | "S-right" | "S-del" | "S-enter" => {
                 let key = match token {
                     "S-space" => Key::Space,
                     "S-left" => Key::Left,
                     "S-right" => Key::Right,
                     "S-del" => Key::Delete,
+                    "S-enter" => Key::Enter,
                     _ => unreachable!(),
                 };
-                timeline.push(shift(ShiftSide::Left, false, lock));
+                timeline.push(shift(Side::Left, false, lock));
                 timeline.push(KeyEvent::press(key).with_modifiers(Modifiers::SHIFT | lock));
-                timeline.push(shift(ShiftSide::Left, true, lock));
+                timeline.push(shift(Side::Left, true, lock));
             }
             t if t.starts_with("S-") => {
                 let ch = key_after("S-");
-                timeline.push(shift(ShiftSide::Left, false, lock));
+                timeline.push(shift(Side::Left, false, lock));
                 timeline
                     .push(KeyEvent::press(Key::Char(ch)).with_modifiers(Modifiers::SHIFT | lock));
-                timeline.push(shift(ShiftSide::Left, true, lock));
+                timeline.push(shift(Side::Left, true, lock));
             }
             t if t.starts_with("K-") => {
                 let ch = key_after("K-");
@@ -858,12 +944,12 @@ fn parse(keys: &str) -> Vec<Step> {
             }
             t if t.starts_with("CS-") => {
                 let ch = key_after("CS-");
-                timeline.push(shift(ShiftSide::Left, false, lock));
+                timeline.push(shift(Side::Left, false, lock));
                 timeline.push(
                     KeyEvent::press(Key::Char(ch))
                         .with_modifiers(Modifiers::CONTROL | Modifiers::SHIFT | lock),
                 );
-                timeline.push(shift(ShiftSide::Left, true, lock));
+                timeline.push(shift(Side::Left, true, lock));
             }
             t if t.starts_with("C-") => {
                 let ch = key_after("C-");
@@ -1148,6 +1234,26 @@ fn shown_candidates(engine: &Engine) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+#[test]
+fn golden_keymap() {
+    for case in KEYMAP_CASES {
+        let mut engine = dictionary_engine();
+        engine.apply_settings(&Settings::parse(case.settings, Platform::Linux).settings);
+        let (document, engine) = run_on(engine, case.keys);
+        assert_eq!(
+            (
+                document.as_str(),
+                engine.preedit().as_str(),
+                shown_candidates(&engine).as_str()
+            ),
+            (case.document, case.preedit, case.candidates),
+            "settings: {:?} keys: {}",
+            case.settings,
+            case.keys
+        );
+    }
 }
 
 #[test]
@@ -1519,6 +1625,16 @@ fn golden_adr_0033_context_override_decay_and_inplace_editing() {
     assert_eq!(engine.selection(), None);
     let custom_contents = std::fs::read_to_string(dir.join(CUSTOM_FILE)).unwrap();
     assert_eq!(custom_contents, "入法\tㄖㄨˋ ㄈㄚˇ\n");
+
+    // Shift+Right marks forward from the cursor; moving back to the anchor drops the mark
+    let (_, engine) = run_on(engine, "{esc}gj bj4z83{home}{S-right}");
+    assert_eq!(engine.selection(), Some((0, 1)));
+    let (_, engine) = run_on(engine, "{S-right}");
+    assert_eq!(engine.selection(), Some((0, 2)));
+    let (_, engine) = run_on(engine, "{S-left}{S-left}");
+    assert_eq!(engine.selection(), None);
+    assert_eq!(engine.cursor(), 0);
+    let (_, engine) = run_on(engine, "{esc}");
 
     // Escape clears only the selection mark; second Escape clears composition
     let (_, engine) = run_on(engine, "{esc}su3cl3{S-left}{S-left}{esc}");
