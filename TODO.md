@@ -144,9 +144,9 @@
   - [ ] 設定程式的外掛管理：清單、開關、開啟外掛資料夾已寫（Windows 2026-12-11，單元測試，實機未驗證；macOS 同日寫在設定視窗，Swift 在 Mac 上編譯通過，2026-12-12 維護者實機確認開關與「打開外掛資料夾」）；顯示授權與說明（ADR-0024 的後果）、安裝與移除還沒做
   - [x] 維護者接受 ADR-0026、ADR-0027、ADR-0029（2026-12-12；三份都已實作，macOS 實機確認了清除、外掛開關與設定視窗）
   - [ ] 維護者接受 ADR-0028（te-sync 先在實際的雲端資料夾跑過一次再決定）
-- [ ] 上下文改選記憶、邏輯時鐘衰減權重（UOM／POM）與就地加詞（`Shift+←/→`＋`Enter`）／刪詞（`Shift+Delete`）快捷鍵（[ADR-0033](docs/adr/0033-context-override-and-decay-learning.md) 已接受；核心、golden、單元與同步測試通過；2026-12-14 四個前端畫出標記段（`te_engine_selection`），建置與測試通過；四平台實機未驗證）
+- [ ] 上下文改選記憶、邏輯時鐘衰減權重（UOM／POM）與就地加詞（`Shift+←/→`＋`Enter`）／刪詞（`Shift+Delete`）快捷鍵（[ADR-0033](docs/adr/0033-context-override-and-decay-learning.md) 已接受；核心、golden、單元與同步測試通過；2026-12-14 四個前端畫出標記段（`te_engine_selection`），建置與測試通過；標記段的顯示 macOS 與 Windows 記事本已確認，IBus、Fcitx5 實機未驗證）
 - [ ] 符號選單、全形標點（Mac 依 Apple 內建注音）、快捷文字與日期／數字金額巨集、其他注音鍵盤（倚天 41／26 鍵、許氏、漢語拼音）、設定介面（M4）
-- [ ] 智慧模式標點的全形／半形、個別符號與切換快捷鍵（預設沒有）：核心、C ABI、四個前端與三個設定視窗已實作，Rust 測試、Windows 建置與容器驗證通過；macOS 已在 Mac 建置並實測大部分步驟。快捷鍵與選單寫入設定檔、設定視窗只存改過的設定：Rust 測試與 Windows 建置通過，Swift、GTK 的編譯與四平台實機未驗證（2026-12-14，[ADR-0034](docs/adr/0034-punctuation-width.md) 提議中）
+- [ ] 智慧模式標點的全形／半形、個別符號與切換快捷鍵（預設沒有）：核心、C ABI、四個前端與三個設定視窗已實作，Rust 測試、Windows 建置與容器驗證通過；macOS 已在 Mac 建置並實測大部分步驟。快捷鍵與選單寫入設定檔、設定視窗只存改過的設定：Rust 測試與 Windows 建置通過，Swift、GTK 的編譯已在 Mac 與容器確認，Windows 實機（記事本、Microsoft Store）與 macOS 的 7 個步驟已確認，Ubuntu 實機未驗證；Windows 設定視窗在矮螢幕被工作列蓋住按鈕，已改成可捲動（畫面在 200% 縮放確認，沒有重新安裝）（2026-12-14，[ADR-0034](docs/adr/0034-punctuation-width.md) 提議中）
 - [x] 設定：Ctrl＋符號全形標點（預設關閉）、模式「每個 app 各自」、Shift 門檻、左右 Shift、Caps Lock、預設模式、中文標點開關、字級；四個平台共用的設定檔與 Windows 設定視窗（2026-12-10，[ADR-0023](docs/adr/0023-user-settings.md) 已接受）
   - [x] 維護者接受 ADR-0023（2026-12-11）
   - [ ] 實機：Windows 安裝後的「設定…」選單與開始功能表捷徑、改設定後切回 app 生效、`mode_scope = app`、Ctrl＋符號、字級、Store app 讀得到設定（ISSUE-0010 的「設定」；開始功能表捷徑在英文系統存不了，2026-12-12 改成先存 ASCII 檔名再改名，CI 的安裝測試通過）

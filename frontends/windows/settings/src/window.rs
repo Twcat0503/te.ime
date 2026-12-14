@@ -1,6 +1,7 @@
 //! The window: standard Win32 controls placed in code instead of a dialog resource, scaled to
 //! the DPI of the monitor it is on, with dialog keyboard handling from `IsDialogMessageW`
-//! (Tab, Alt+mnemonic, Enter for 確定, Esc for 取消).
+//! (Tab, Alt+mnemonic, Enter for 確定, Esc for 取消). The settings sit in a panel that scrolls
+//! when the window would be taller than the screen's work area; the footer buttons stay below it.
 
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -11,39 +12,48 @@ use te_core::punctuation::MARKS;
 use te_core::user_dict::{self, LEARNED_DIR};
 use te_core::{Platform, Settings, SettingsFile};
 use windows::Win32::Foundation::{
-    COLORREF, ERROR_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM,
+    COLORREF, ERROR_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT,
+    WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, COLOR_3DFACE, COLOR_GRAYTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT, CreateFontIndirectW,
     DeleteObject, EndPaint, FW_BOLD, FillRect, GetMonitorInfoW, GetSysColor, GetSysColorBrush,
-    HBRUSH, HDC, HFONT, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
-    PAINTSTRUCT, SetBkColor, SetTextColor,
+    HBRUSH, HDC, HFONT, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITORINFO, MapWindowPoints,
+    MonitorFromWindow, PAINTSTRUCT, SetBkColor, SetTextColor,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::{SS_CENTERIMAGE, SS_NOPREFIX};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Controls::{
     BST_CHECKED, BST_UNCHECKED, ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
+    SetScrollInfo,
 };
 use windows::Win32::UI::HiDpi::{
-    AdjustWindowRectExForDpi, GetDpiForWindow, SystemParametersInfoForDpi,
+    AdjustWindowRectExForDpi, GetDpiForWindow, GetSystemMetricsForDpi, SystemParametersInfoForDpi,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus};
-use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::Shell::{
+    DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteW,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BM_SETCHECK, BN_CLICKED, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON,
-    CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST,
-    CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowW,
-    GetClientRect, GetDlgCtrlID, GetMessageW, GetSystemMetrics, GetWindowRect, HICON, HMENU,
-    IDC_ARROW, IDYES, IMAGE_ICON, IsDialogMessageW, LR_DEFAULTCOLOR, LoadCursorW, LoadIconW,
-    LoadImageW, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_YESNO,
-    MESSAGEBOX_STYLE, MSG, MessageBoxW, MoveWindow, NONCLIENTMETRICSW, PostQuitMessage,
-    RegisterClassExW, SM_CXSMICON, SM_CYSMICON, SPI_GETNONCLIENTMETRICS, SW_RESTORE, SW_SHOWNORMAL,
-    SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow,
+    CB_ADDSTRING, CB_GETCURSEL, CB_GETDROPPEDSTATE, CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE,
+    CBS_DROPDOWNLIST, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
+    DispatchMessageW, FindWindowW, GetClientRect, GetDlgCtrlID, GetMessageW, GetParent,
+    GetScrollInfo, GetSystemMetrics, GetWindowRect, HICON, HMENU, IDC_ARROW, IDYES, IMAGE_ICON,
+    IsChild, IsDialogMessageW, LR_DEFAULTCOLOR, LoadCursorW, LoadIconW, LoadImageW, MB_DEFBUTTON2,
+    MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_YESNO, MESSAGEBOX_STYLE, MSG,
+    MessageBoxW, MoveWindow, NONCLIENTMETRICSW, PostQuitMessage, RegisterClassExW, SB_BOTTOM,
+    SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION, SB_THUMBTRACK, SB_TOP,
+    SB_VERT, SCROLLINFO, SIF_ALL, SIF_PAGE, SIF_POS, SIF_RANGE, SM_CXSMICON, SM_CXVSCROLL,
+    SM_CYSMICON, SPI_GETNONCLIENTMETRICS, SPI_GETWHEELSCROLLLINES, SW_ERASE, SW_INVALIDATE,
+    SW_RESTORE, SW_SCROLLCHILDREN, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, ScrollWindowEx,
+    SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, SystemParametersInfoW,
     TranslateMessage, WA_INACTIVE, WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_COMMAND,
-    WM_CTLCOLORBTN, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_PAINT, WM_SETFONT,
-    WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_DISABLED, WS_EX_CONTROLPARENT, WS_MINIMIZEBOX,
-    WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    WM_CTLCOLORBTN, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_MOUSEWHEEL, WM_NCDESTROY,
+    WM_PAINT, WM_SETFONT, WM_VSCROLL, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
+    WS_DISABLED, WS_EX_CONTROLPARENT, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
+    WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -51,6 +61,7 @@ use crate::choices::{self, Action, PluginCheck, ROWS, Row, Value};
 use crate::file;
 
 const CLASS: PCWSTR = w!("te.ime.settings");
+const PANEL_CLASS: PCWSTR = w!("te.ime.settings.panel");
 const MUTEX: PCWSTR = w!("Local\\te.ime.settings");
 /// MAKEINTRESOURCE(1): the icon group build.rs links in.
 const ICON: PCWSTR = PCWSTR(std::ptr::without_provenance(1));
@@ -70,7 +81,7 @@ const ID_ROW: u16 = 200;
 const ID_PLUGIN: u16 = 400;
 /// The check box of punctuation mark `i` has the control ID `ID_MARK + i`.
 const ID_MARK: u16 = 600;
-/// The window does not scroll: further plugins are turned on and off in the settings file.
+/// Further plugins are turned on and off in the settings file, keeping the page short.
 const MAX_PLUGINS_SHOWN: usize = 12;
 
 const STYLE: WINDOW_STYLE =
@@ -94,6 +105,8 @@ const NOTE_HEIGHT: i32 = 36;
 const MARK_COLUMNS: usize = 7;
 const MARK_HEIGHT: i32 = 26;
 const FOOTER_HEIGHT: i32 = 52;
+/// The settings panel never shrinks below this many rows, however short the work area.
+const MIN_ROWS_SHOWN: i32 = 4;
 const BUTTON_HEIGHT: i32 = 28;
 const BUTTON_WIDTH: i32 = 84;
 const WIDE_BUTTON_WIDTH: i32 = 120;
@@ -103,6 +116,13 @@ const BUTTON_GAP: i32 = 8;
 
 fn scale(value: i32, dpi: u32) -> i32 {
     value * i32::try_from(dpi).unwrap_or(96) / 96
+}
+
+/// The client height for `content` above the footer, within `available` (the work area less
+/// the window frame) but never below `minimum`; content taller than what is left scrolls.
+fn client_height(content: i32, footer: i32, available: Option<i32>, minimum: i32) -> i32 {
+    let wanted = content + footer;
+    available.map_or(wanted, |available| wanted.min(available.max(minimum)))
 }
 
 struct Field {
@@ -162,6 +182,8 @@ impl Drop for Fonts {
 
 struct App {
     window: HWND,
+    /// Holds every control above the footer and scrolls them.
+    panel: HWND,
     file: SettingsFile,
     fields: Vec<Field>,
     /// Each punctuation mark's key and check box.
@@ -229,6 +251,29 @@ fn child(parent: HWND, class: PCWSTR, text: &str, style: u32, id: u16) -> HWND {
     .unwrap_or_default()
 }
 
+/// The scrolling panel; `IsDialogMessageW` still moves through its controls, as it is a
+/// control parent.
+fn create_panel(parent: HWND) -> HWND {
+    // SAFETY: a child of our own window, of the class `run` registers.
+    unsafe {
+        CreateWindowExW(
+            WS_EX_CONTROLPARENT,
+            PANEL_CLASS,
+            PCWSTR::null(),
+            WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_CLIPCHILDREN,
+            0,
+            0,
+            0,
+            0,
+            Some(parent),
+            None,
+            None,
+            None,
+        )
+    }
+    .unwrap_or_default()
+}
+
 fn message(owner: HWND, text: &str, style: MESSAGEBOX_STYLE) -> bool {
     let text = HSTRING::from(text);
     let title = HSTRING::from(choices::TITLE);
@@ -251,6 +296,7 @@ fn share_folder(dir: &Path) {
 
 impl App {
     fn create(window: HWND) -> Self {
+        let panel = create_panel(window);
         let mut fields = Vec::new();
         let mut marks = Vec::new();
         for (index, row) in ROWS.iter().enumerate() {
@@ -260,7 +306,7 @@ impl App {
                     row: *row,
                     label: None,
                     control: child(
-                        window,
+                        panel,
                         w!("STATIC"),
                         text,
                         SS_NOPREFIX.0 | SS_CENTERIMAGE.0,
@@ -270,9 +316,9 @@ impl App {
                 },
                 Row::List(text, _) => Field {
                     row: *row,
-                    label: Some(child(window, w!("STATIC"), text, SS_CENTERIMAGE.0, 0)),
+                    label: Some(child(panel, w!("STATIC"), text, SS_CENTERIMAGE.0, 0)),
                     control: child(
-                        window,
+                        panel,
                         w!("COMBOBOX"),
                         "",
                         WS_TABSTOP.0 | WS_VSCROLL.0 | CBS_DROPDOWNLIST as u32,
@@ -284,7 +330,7 @@ impl App {
                     row: *row,
                     label: None,
                     control: child(
-                        window,
+                        panel,
                         w!("BUTTON"),
                         text,
                         WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32,
@@ -296,7 +342,7 @@ impl App {
                     row: *row,
                     label: None,
                     control: child(
-                        window,
+                        panel,
                         w!("BUTTON"),
                         text,
                         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
@@ -305,10 +351,10 @@ impl App {
                     values: Vec::new(),
                 },
                 Row::Marks(text) => {
-                    let note = child(window, w!("STATIC"), text, SS_NOPREFIX.0, ID_MARKS_NOTE);
+                    let note = child(panel, w!("STATIC"), text, SS_NOPREFIX.0, ID_MARKS_NOTE);
                     for (i, mark) in MARKS.iter().enumerate() {
                         let control = child(
-                            window,
+                            panel,
                             w!("BUTTON"),
                             &choices::mark_label(i),
                             WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32,
@@ -326,6 +372,12 @@ impl App {
             };
             fields.push(field);
         }
+        for field in &fields {
+            if let Row::List(..) = field.row {
+                // SAFETY: our own control; the procedure lives as long as the program.
+                let _ = unsafe { SetWindowSubclass(field.control, Some(list_proc), 0, 0) };
+            }
+        }
         let mut file = SettingsFile::new(file::path(), Platform::Windows);
         file.refresh();
         let dir = file.path().and_then(Path::parent).map(Path::to_path_buf);
@@ -334,7 +386,7 @@ impl App {
         }
         let listed = dir.as_deref().map(plugins::list).unwrap_or_default();
         let plugins_heading = child(
-            window,
+            panel,
             w!("STATIC"),
             choices::PLUGINS,
             SS_NOPREFIX.0 | SS_CENTERIMAGE.0,
@@ -348,7 +400,7 @@ impl App {
                 let check = PluginCheck::new(listed);
                 let disabled = if check.usable { 0 } else { WS_DISABLED.0 };
                 let control = child(
-                    window,
+                    panel,
                     w!("BUTTON"),
                     &check.label,
                     WS_TABSTOP.0 | disabled | BS_AUTOCHECKBOX as u32,
@@ -362,15 +414,15 @@ impl App {
             n if n > MAX_PLUGINS_SHOWN => Some(choices::more_plugins(n - MAX_PLUGINS_SHOWN)),
             _ => None,
         }
-        .map(|text| child(window, w!("STATIC"), &text, SS_NOPREFIX.0, ID_PLUGINS_NOTE));
-        let note = child(window, w!("STATIC"), choices::NOTE, SS_NOPREFIX.0, ID_NOTE);
-        let button = |text, style: i32, id| {
-            child(window, w!("BUTTON"), text, WS_TABSTOP.0 | style as u32, id)
+        .map(|text| child(panel, w!("STATIC"), &text, SS_NOPREFIX.0, ID_PLUGINS_NOTE));
+        let note = child(panel, w!("STATIC"), choices::NOTE, SS_NOPREFIX.0, ID_NOTE);
+        let button = |parent, text, style: i32, id| {
+            child(parent, w!("BUTTON"), text, WS_TABSTOP.0 | style as u32, id)
         };
-        let open_plugins = button(choices::OPEN_PLUGINS, BS_PUSHBUTTON, ID_OPEN_PLUGINS);
-        let open_file = button(choices::OPEN_FILE, BS_PUSHBUTTON, ID_OPEN_FILE);
-        let ok = button(choices::OK, BS_DEFPUSHBUTTON, ID_OK);
-        let cancel = button(choices::CANCEL, BS_PUSHBUTTON, ID_CANCEL);
+        let open_plugins = button(panel, choices::OPEN_PLUGINS, BS_PUSHBUTTON, ID_OPEN_PLUGINS);
+        let open_file = button(window, choices::OPEN_FILE, BS_PUSHBUTTON, ID_OPEN_FILE);
+        let ok = button(window, choices::OK, BS_DEFPUSHBUTTON, ID_OK);
+        let cancel = button(window, choices::CANCEL, BS_PUSHBUTTON, ID_CANCEL);
         let apply = child(
             window,
             w!("BUTTON"),
@@ -380,6 +432,7 @@ impl App {
         );
         let mut app = Self {
             window,
+            panel,
             file,
             fields,
             marks,
@@ -618,10 +671,44 @@ impl App {
         set_font(self.note, fonts.text);
         place(self.note, left, y, px(CONTENT_WIDTH), px(NOTE_HEIGHT));
         y += px(NOTE_HEIGHT);
+        let content = y;
 
-        let button_top = y + (px(FOOTER_HEIGHT) - px(BUTTON_HEIGHT)) / 2;
-        let right = left + px(CONTENT_WIDTH);
-        let mut x = right;
+        let footer = px(FOOTER_HEIGHT);
+        let mut frame = RECT::default();
+        // SAFETY: a writable rectangle.
+        let _ = unsafe { AdjustWindowRectExForDpi(&mut frame, STYLE, false, EX_STYLE, dpi) };
+        let (frame_width, frame_height) = (frame.right - frame.left, frame.bottom - frame.top);
+        let area = self.work_area();
+        let height = client_height(
+            content,
+            footer,
+            area.map(|area| area.bottom - area.top - frame_height),
+            footer + px(ROW_HEIGHT) * MIN_ROWS_SHOWN,
+        );
+        let view = height - footer;
+        let scrollbar = if view < content {
+            // SAFETY: no preconditions.
+            unsafe { GetSystemMetricsForDpi(SM_CXVSCROLL, dpi) }
+        } else {
+            0
+        };
+        let width = px(MARGIN) * 2 + px(CONTENT_WIDTH) + scrollbar;
+        // The controls are back at their unscrolled places.
+        place(self.panel, 0, 0, width, view);
+        let range = SCROLLINFO {
+            cbSize: size_of::<SCROLLINFO>() as u32,
+            fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
+            nMin: 0,
+            nMax: content - 1,
+            nPage: u32::try_from(view).unwrap_or(0),
+            nPos: 0,
+            nTrackPos: 0,
+        };
+        // SAFETY: our own panel and a complete structure.
+        unsafe { SetScrollInfo(self.panel, SB_VERT, &range, true) };
+
+        let button_top = view + (footer - px(BUTTON_HEIGHT)) / 2;
+        let mut x = width - px(MARGIN);
         for button in [self.apply, self.cancel, self.ok] {
             x -= px(BUTTON_WIDTH);
             set_font(button, fonts.text);
@@ -639,18 +726,11 @@ impl App {
         // The old fonts go only now that no control uses them.
         self.fonts = Some(fonts);
 
-        let mut frame = RECT {
-            left: 0,
-            top: 0,
-            right: right + px(MARGIN),
-            bottom: y + px(FOOTER_HEIGHT),
-        };
-        // SAFETY: a writable rectangle; our own window.
-        unsafe {
-            let _ = AdjustWindowRectExForDpi(&mut frame, STYLE, false, EX_STYLE, dpi);
-            let (width, height) = (frame.right - frame.left, frame.bottom - frame.top);
-            let (x, y) = position.unwrap_or_else(|| self.centered(width, height));
-            let _ = SetWindowPos(
+        let (width, height) = (width + frame_width, height + frame_height);
+        let (x, y) = position.unwrap_or_else(|| self.centered(area, width, height));
+        // SAFETY: our own window.
+        let _ = unsafe {
+            SetWindowPos(
                 self.window,
                 None,
                 x,
@@ -658,11 +738,12 @@ impl App {
                 width,
                 height,
                 SWP_NOZORDER | SWP_NOACTIVATE,
-            );
-        }
+            )
+        };
     }
 
-    fn centered(&self, width: i32, height: i32) -> (i32, i32) {
+    /// The work area of the monitor the window is on.
+    fn work_area(&self) -> Option<RECT> {
         let mut info = MONITORINFO {
             cbSize: size_of::<MONITORINFO>() as u32,
             ..Default::default()
@@ -674,14 +755,52 @@ impl App {
                 &mut info,
             )
         };
-        if !found.as_bool() {
+        found.as_bool().then_some(info.rcWork)
+    }
+
+    fn centered(&self, area: Option<RECT>, width: i32, height: i32) -> (i32, i32) {
+        let Some(area) = area else {
             return (CW_USEDEFAULT, CW_USEDEFAULT);
-        }
-        let area = info.rcWork;
+        };
         (
             area.left + ((area.right - area.left - width) / 2).max(0),
             area.top + ((area.bottom - area.top - height) / 2).max(0),
         )
+    }
+
+    /// Scrolls a control that Tab or a mnemonic moved the focus to into view.
+    fn reveal(&self, focus: HWND) {
+        // SAFETY: our own panel; `focus` is only queried.
+        if !unsafe { IsChild(self.panel, focus) }.as_bool() {
+            return;
+        }
+        let mut shown = RECT::default();
+        let mut view = RECT::default();
+        // SAFETY: windows of this thread and writable rectangles.
+        unsafe {
+            let _ = GetWindowRect(focus, &mut shown);
+            let _ = GetClientRect(self.panel, &mut view);
+        }
+        let mut corners = [
+            POINT {
+                x: shown.left,
+                y: shown.top,
+            },
+            POINT {
+                x: shown.right,
+                y: shown.bottom,
+            },
+        ];
+        // SAFETY: screen points into our own panel's client coordinates.
+        unsafe { MapWindowPoints(None, Some(self.panel), &mut corners) };
+        // SAFETY: our own panel.
+        let margin = scale(SECTION_GAP, unsafe { GetDpiForWindow(self.panel) });
+        let position = scroll_position(self.panel).nPos;
+        if corners[0].y < 0 {
+            scroll_panel(self.panel, position + corners[0].y - margin);
+        } else if corners[1].y > view.bottom {
+            scroll_panel(self.panel, position + corners[1].y - view.bottom + margin);
+        }
     }
 
     fn command(&mut self, id: u16, code: u32) -> Outcome {
@@ -851,6 +970,141 @@ impl App {
     }
 }
 
+fn scroll_position(panel: HWND) -> SCROLLINFO {
+    let mut info = SCROLLINFO {
+        cbSize: size_of::<SCROLLINFO>() as u32,
+        fMask: SIF_ALL,
+        ..Default::default()
+    };
+    // SAFETY: our own panel and a writable structure with its size set; on failure it stays
+    // at position 0 with no range.
+    let _ = unsafe { GetScrollInfo(panel, SB_VERT, &mut info) };
+    info
+}
+
+/// Scrolls the panel's controls so that `position` is at its top, kept within the range.
+fn scroll_panel(panel: HWND, position: i32) {
+    let info = scroll_position(panel);
+    let page = i32::try_from(info.nPage).unwrap_or(0);
+    let last = (info.nMax - page + 1).max(0);
+    let target = position.clamp(0, last);
+    if target == info.nPos {
+        return;
+    }
+    let moved = SCROLLINFO {
+        fMask: SIF_POS,
+        nPos: target,
+        ..info
+    };
+    // SAFETY: our own panel and a complete structure; the controls move with the content.
+    unsafe {
+        SetScrollInfo(panel, SB_VERT, &moved, true);
+        ScrollWindowEx(
+            panel,
+            0,
+            info.nPos - target,
+            None,
+            None,
+            None,
+            None,
+            SW_SCROLLCHILDREN | SW_INVALIDATE | SW_ERASE,
+        );
+    }
+}
+
+/// Scrolls by the lines per wheel notch the user set, or a page.
+fn scroll_by_wheel(panel: HWND, wparam: WPARAM) {
+    let notches = i32::from(((wparam.0 >> 16) & 0xffff) as u16 as i16);
+    let mut lines = 3u32;
+    // SAFETY: a writable u32, as this query fills.
+    let _ = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWHEELSCROLLLINES,
+            0,
+            Some((&raw mut lines).cast()),
+            Default::default(),
+        )
+    };
+    let info = scroll_position(panel);
+    // u32::MAX is WHEEL_PAGESCROLL: a page per notch.
+    let step = if lines == u32::MAX {
+        i32::try_from(info.nPage).unwrap_or(0)
+    } else {
+        // SAFETY: our own panel.
+        i32::try_from(lines).unwrap_or(3) * scale(ROW_HEIGHT, unsafe { GetDpiForWindow(panel) })
+    };
+    scroll_panel(panel, info.nPos - notches * step / 120);
+}
+
+/// The panel scrolls; what its controls report goes on to the window, which handles it as
+/// for its own controls.
+unsafe extern "system" fn panel_proc(
+    panel: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match message {
+        WM_COMMAND | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
+            // SAFETY: the panel is a child of the window.
+            match unsafe { GetParent(panel) } {
+                Ok(window) => LRESULT(send(window, message, wparam.0, lparam.0)),
+                // SAFETY: default handling of a message of our own window.
+                Err(_) => unsafe { DefWindowProcW(panel, message, wparam, lparam) },
+            }
+        }
+        WM_VSCROLL => {
+            let info = scroll_position(panel);
+            // SAFETY: our own panel.
+            let line = scale(ROW_HEIGHT, unsafe { GetDpiForWindow(panel) });
+            let page = i32::try_from(info.nPage).unwrap_or(0);
+            let target = match (wparam.0 & 0xffff) as i32 {
+                code if code == SB_LINEUP.0 => info.nPos - line,
+                code if code == SB_LINEDOWN.0 => info.nPos + line,
+                code if code == SB_PAGEUP.0 => info.nPos - page,
+                code if code == SB_PAGEDOWN.0 => info.nPos + page,
+                code if code == SB_THUMBTRACK.0 || code == SB_THUMBPOSITION.0 => info.nTrackPos,
+                code if code == SB_TOP.0 => 0,
+                code if code == SB_BOTTOM.0 => info.nMax,
+                _ => info.nPos,
+            };
+            scroll_panel(panel, target);
+            LRESULT(0)
+        }
+        WM_MOUSEWHEEL => {
+            scroll_by_wheel(panel, wparam);
+            LRESULT(0)
+        }
+        // SAFETY: default handling of a message of our own window.
+        _ => unsafe { DefWindowProcW(panel, message, wparam, lparam) },
+    }
+}
+
+/// A closed drop-down list would take the wheel for a new selection while the page scrolls
+/// past it; the panel scrolls instead. An open list still scrolls its entries.
+unsafe extern "system" fn list_proc(
+    list: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    if message == WM_MOUSEWHEEL && send(list, CB_GETDROPPEDSTATE, 0, 0) == 0 {
+        // SAFETY: the list is a child of the panel.
+        if let Ok(panel) = unsafe { GetParent(list) } {
+            scroll_by_wheel(panel, wparam);
+            return LRESULT(0);
+        }
+    }
+    if message == WM_NCDESTROY {
+        // SAFETY: removes the subclass `App::create` set on this control.
+        let _ = unsafe { RemoveWindowSubclass(list, Some(list_proc), 0) };
+    }
+    // SAFETY: the next procedure in the chain handles the rest.
+    unsafe { DefSubclassProc(list, message, wparam, lparam) }
+}
+
 fn paint(window: HWND) {
     let mut paint = PAINTSTRUCT::default();
     // SAFETY: our own window, painted between BeginPaint and EndPaint.
@@ -940,6 +1194,13 @@ unsafe extern "system" fn window_proc(
             paint(window);
             LRESULT(0)
         }
+        // The wheel over the footer, or with a footer button focused, scrolls the settings.
+        WM_MOUSEWHEEL => {
+            if let Some(panel) = with_app(|app| app.panel) {
+                scroll_by_wheel(panel, wparam);
+            }
+            LRESULT(0)
+        }
         WM_DESTROY => {
             // SAFETY: no preconditions.
             unsafe { PostQuitMessage(0) };
@@ -990,8 +1251,17 @@ fn register_class(instance: HINSTANCE) -> bool {
         lpszClassName: CLASS,
         ..Default::default()
     };
-    // SAFETY: the class structure is complete and the window procedure lives for the program.
-    unsafe { RegisterClassExW(&class) != 0 }
+    let panel = WNDCLASSEXW {
+        cbSize: size_of::<WNDCLASSEXW>() as u32,
+        lpfnWndProc: Some(panel_proc),
+        hInstance: instance,
+        hCursor: class.hCursor,
+        hbrBackground: class.hbrBackground,
+        lpszClassName: PANEL_CLASS,
+        ..Default::default()
+    };
+    // SAFETY: the class structures are complete and the window procedures live for the program.
+    unsafe { RegisterClassExW(&class) != 0 && RegisterClassExW(&panel) != 0 }
 }
 
 pub fn run() {
@@ -1054,6 +1324,7 @@ pub fn run() {
         }
     }
     let mut message = MSG::default();
+    let mut focus = HWND::default();
     // SAFETY: the message loop of this thread; messages for the window go through the dialog
     // manager first, for Tab and the mnemonics.
     unsafe {
@@ -1062,8 +1333,29 @@ pub fn run() {
                 let _ = TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
+            let now = GetFocus();
+            if now != focus {
+                focus = now;
+                with_app(|app| app.reveal(now));
+            }
         }
     }
     // The controls are gone; their fonts can go now.
     APP.with(|slot| slot.borrow_mut().take());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_settings_scroll_only_when_the_work_area_is_too_short() {
+        // 96 dpi: content 818, footer 52, frame 31.
+        assert_eq!(client_height(818, 52, Some(1040 - 31), 180), 870);
+        assert_eq!(client_height(818, 52, None, 180), 870);
+        // A 875 px work area leaves 844 for the client: the panel shows 792 of 818.
+        assert_eq!(client_height(818, 52, Some(875 - 31), 180), 844);
+        // However short the work area, a few rows stay.
+        assert_eq!(client_height(818, 52, Some(100), 180), 180);
+    }
 }

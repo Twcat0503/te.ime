@@ -150,7 +150,7 @@
 | `frontends/windows/settings/src/main.rs` | 程式進入點（不開主控台視窗） |
 | `frontends/windows/settings/src/choices.rs` | 設定視窗的文字、每一列的選項與值、選項和 `Settings` 的對應、按鈕列（清除記住的詞）、外掛勾選框和 `disabled_plugins` 的對應與測試（不依賴 Win32） |
 | `frontends/windows/settings/src/file.rs` | 存檔：用核心的 `settings::save` 與只寫改過設定的 `settings::save_changes`（保留註解、先寫暫存檔再取代），取代前替設定檔加上 app container 的讀取權限（`src/acl.rs`） |
-| `frontends/windows/settings/src/window.rs` | Win32 設定視窗：標準控制項、系統訊息字型與 DPI、單一執行個體、套用／確定／取消、開啟設定檔、切回視窗時重新載入；清除記住的詞（先確認）、外掛清單與開啟外掛資料夾、開啟與存檔時替 te.ime 資料夾加上 app container 的讀取權限（ADR-0026、ADR-0027） |
+| `frontends/windows/settings/src/window.rs` | Win32 設定視窗：標準控制項、系統訊息字型與 DPI、單一執行個體、套用／確定／取消、開啟設定檔、切回視窗時重新載入；設定放在可捲動的子視窗，視窗最高到螢幕的工作區，底部按鈕固定、Tab 到的控制項自動捲進畫面；清除記住的詞（先確認）、外掛清單與開啟外掛資料夾、開啟與存檔時替 te.ime 資料夾加上 app container 的讀取權限（ADR-0026、ADR-0027） |
 
 ## 外掛
 
