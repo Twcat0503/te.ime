@@ -31,6 +31,7 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 - [ ] 組字區顯示原始按鍵（`5k`）、聲調後顯示注音；Enter 送出看到的內容
 - [ ] 讀音提示框：打 `5k` 時組字區下方出現「ㄓㄜ」，打完聲調後消失；不搶焦點（打字照常進 app）；深色模式、增加對比時看得清楚；TextEdit、Safari、Chrome、終端機、Spotlight 裡的位置
 - [ ] 組字游標：←→ 移動時組字區的游標跟著移動，含 emoji 等兩個 UTF-16 單位的字
+- [ ] 就地加詞的標記段（[ADR-0033](../adr/0033-context-override-and-decay-learning.md) 決策 3）：`su3cl3` 後按 ⇧←，「好」換成粗底線、「你」變淡；再按一次 ⇧← 擴大到「你好」，⇧→ 縮回「好」；Esc 只清除標記，組字還在。TextEdit、Safari、Chrome 各看一次。標記時按 Enter 會把詞寫進 `user-phrases.txt`，只看顯示時不要按
 - [ ] 候選窗：↓ 打開，1–9 選字、Space 翻頁（右側的捲動指示跟著移動）、↑↓←→ 移動、Enter 選、Esc 關閉；滑鼠點一列會選字、拖到別列放開不選，點完 app 沒有失焦；靠近螢幕下緣時改到文字上方
 - [x] 英文後接注音（[ADR-0021](../adr/0021-zhuyin-after-english.md)）：打以 ⇧+`s` 開頭的 `Session1u/4`，組字是「Session並」；打 `session1u/4` 是「session並」，Backspace 刪掉「並」、剩下 `session`，再打 `1u/4` 又是「session並」（2026-12-10 維護者在開發版上回報刪回 `session` 重打仍是英文，原因是 Backspace 還原後這一段不再切；改版後維護者確認）
 - [ ] 英文段的讀音提示：打 `session1u` 時提示框顯示「ㄅㄧ」，再打 `/` 顯示「ㄅㄧㄥ」，打 `4` 後提示框消失；一般英文字（`hello`）打到一半偶爾閃出提示是預期的，約每 16 個字 1 個（2026-12-10 維護者確認打到 `/` 時顯示「ㄅㄧㄥ」；「ㄅㄧ」與打 `4` 後消失沒有另外回報）

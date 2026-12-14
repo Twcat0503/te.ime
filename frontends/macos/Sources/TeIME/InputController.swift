@@ -120,10 +120,14 @@ final class InputController: IMKInputController {
         let composition = engine.composition
         if !composition.text.isEmpty || hasMarkedText {
             hasMarkedText = !composition.text.isEmpty
-            let marked = NSAttributedString(
+            let marked = NSMutableAttributedString(
                 string: composition.text,
                 attributes: [.underlineStyle: NSUnderlineStyle.single.rawValue]
             )
+            // macOS draws the thick part as the active clause and fades the rest.
+            if let phrase = composition.phrase {
+                marked.addAttribute(.underlineStyle, value: NSUnderlineStyle.thick.rawValue, range: phrase)
+            }
             client.setMarkedText(
                 marked,
                 selectionRange: NSRange(location: composition.caret, length: 0),

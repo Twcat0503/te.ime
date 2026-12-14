@@ -1,4 +1,5 @@
 import CTeIME
+import Foundation
 import HintLayout
 
 /// Thin owner of a te-core engine handle; one per IMKInputController. Strings are copied out at
@@ -8,6 +9,8 @@ final class CoreEngine {
         let text: String
         /// The caret in UTF-16 units, as marked text counts.
         let caret: Int
+        /// The phrase being marked with Shift+←/→, in UTF-16 units; nil when none is.
+        let phrase: NSRange?
     }
 
     private let handle: OpaquePointer
@@ -56,7 +59,15 @@ final class CoreEngine {
     var composition: Composition {
         let text = String(cString: te_engine_preedit(handle))
         let caret = TextPosition.utf16Count(ofUTF8: text.utf8.prefix(te_engine_cursor(handle)))
-        return Composition(text: text, caret: caret)
+        var start = 0
+        var end = 0
+        var phrase: NSRange?
+        if te_engine_selection(handle, &start, &end) {
+            let from = TextPosition.utf16Count(ofUTF8: text.utf8.prefix(start))
+            let to = TextPosition.utf16Count(ofUTF8: text.utf8.prefix(end))
+            phrase = NSRange(location: from, length: to - from)
+        }
+        return Composition(text: text, caret: caret, phrase: phrase)
     }
 
     var reading: String {

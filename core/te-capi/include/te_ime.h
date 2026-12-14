@@ -349,6 +349,18 @@ const char *te_engine_commit_text(const struct TeEngine *engine);
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 size_t te_engine_cursor(const struct TeEngine *engine);
 
+// The part of `te_engine_preedit` being marked as a phrase with Shift+←/→
+// (docs/adr/0033-context-override-and-decay-learning.md), which Enter adds to the user's
+// phrases. Fills `start` and `end` with its UTF-8 byte offsets, on character boundaries and
+// with `start` below `end`, and returns true; the caret is at one end of it. Draw it apart from
+// the rest of the preedit. Returns false, leaving both as they were, when no phrase is being
+// marked or for NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`; `start` and `end` NULL or
+// writable.
+bool te_engine_selection(const struct TeEngine *engine, size_t *start, size_t *end);
+
 // Whether a candidate list is open (↓ opens it); show the candidate window while it is.
 // Returns false for NULL.
 //

@@ -13,12 +13,14 @@
   - 選字送出時以同一邏輯時鐘同時記錄一般學習詞與 `(前詞, 讀音) → 詞` 上下文覆寫，讓不同語境下的同音改選互不覆蓋（並可自行覆寫多音字句首轉換）。
   - 學習詞改依邏輯間隔 `age` 與次數 `count` 套用二次衰減（僅選過 1 次的誤選約 173 次選字後不再蓋過內建轉換，仍留在候選窗前段）；`user-phrases.txt` 自訂詞永不衰減。
   - 組字區 `Shift+←`／`Shift+→` 標記片段＋`Enter` 直接將已轉換詞句加入 `user-phrases.txt` 並立即生效（`Esc` 只清除標記），`Engine::selection()` 回傳標記字元範圍；候選窗對高亮學習詞按 `Shift+Delete` 可就地遺忘並寫入 `count = 0` 墓碑，保留 `# te.ime user dictionary 1` 格式向下相容，並可透過 `te-sync` 跨裝置同步。
+  - 四個前端把 `Shift+←`／`Shift+→` 標記的片段畫出來，不再只看得到游標移動：macOS 粗底線、Windows 粗實線底線、IBus 雙底線並在提示框顯示「標記：<詞>」（GNOME 的 Wayland 工作階段不畫組字的底線）、Fcitx5 反白。C ABI 新增 `te_engine_selection`（標記段在 `te_engine_preedit` 裡的 UTF-8 位元組範圍）。四個平台都還沒實機確認。
 - 智慧模式標點的全形／半形、個別符號與切換快捷鍵（ADR-0034）：
   - 設定檔新增 `half_width_punctuation`（全形標點開著時仍打半形的符號，例如 `（ ） ～`）與 `punctuation_toggle_key`（切換全形／半形的快捷鍵，例如 `ctrl+.`、`shift+space`；**預設沒有**）。快捷鍵只在智慧模式作用，切換的狀態所有程式共用、不寫進設定檔，`chinese_punctuation` 改變時跟著新設定。
   - Windows、macOS、IBus／Fcitx5 的設定視窗在「標點」區加上 14 個符號的核取方塊（勾選是全形）與快捷鍵下拉選單（不使用、Ctrl＋.、Ctrl＋Shift＋.、Ctrl＋Shift＋,、Shift＋Space，設定檔手寫的其他組合也會列出）。
   - 按快捷鍵後游標旁顯示「全形標點」或「半形標點」（IBus、Fcitx5 顯示在讀音提示的位置到下一個按鍵）；Windows 工作列按鈕的右鍵選單、macOS 輸入法選單、IBus 輸入來源選單、Fcitx5 選單多了可勾選的「全形標點」。
   - C ABI 新增 `TE_PUNCTUATION_FULL_WIDTH`／`TE_PUNCTUATION_HALF_WIDTH`、`te_engine_punctuation`、`te_engine_set_punctuation`、`TePunctuationMark`、`te_punctuation_mark_count`、`te_punctuation_mark`、`te_settings_editor_punctuation_half_width`、`te_settings_editor_set_punctuation_half_width`；`te-core` 新增 `punctuation` 模組（`MARKS`、`MarkSet`）與 `Hotkey`。
-  - 四個平台實機未確認；macOS 前端在這次的開發機上沒有編譯。
+  - IBus 的「全形標點」／「半形標點」只在提示框空著時顯示，不蓋掉讀音或「標記：<詞>」。
+  - 四個平台實機未確認；macOS 前端已在 Mac 上建置與測試，設定視窗的實機操作還沒確認。
 - 核心效能改善（ISSUE-0018）：`Engine::preedit_with_cursor()` 單次轉換同時回傳組字字串與游標位置，`te-capi`、Windows 前端與評測工具改用此介面減少每鍵重複轉換。
 
 ### Changed

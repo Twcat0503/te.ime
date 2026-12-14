@@ -29,6 +29,7 @@
    - **自訂詞（`user-phrases.txt`）不衰減**（`factor = 1.0`），永遠保持使用者明確指定的優先權。
 3. **就地加詞與刪詞快捷鍵**：
    - **就地加詞**：組字區處於可編輯狀態時，支援 `Shift+←`／`Shift+→` 標記一段連續音節（經 `Engine::selection()` 回傳目前 `preedit` 字元範圍），按 `Enter` 直接將該已轉換文字與讀音寫入 `user-phrases.txt`（格式 `詞<Tab>讀音`）並立即在記憶體中作為自訂詞生效、清除標記並維持組字區開啟；按 `Esc` 只清除標記，其他移動或輸入鍵亦先清除標記。依既有核心規則，按住 Shift 期間按方向鍵不會觸發單按 Shift 切換中英。
+   - **標記段的顯示**（2026-12-14 補上）：C ABI `te_engine_selection(engine, &start, &end)` 以 UTF-8 位元組回傳標記段在 `te_engine_preedit` 裡的範圍（字元邊界、`start < end`，游標在其中一端），沒有標記或 NULL 時回傳 false、不動輸出；Windows 前端直接用 `Engine::selection()`。四個前端把標記段畫得和其餘組字不同，游標照舊不選取：macOS 在單底線上把標記段改成粗底線（系統當成作用中的子句，標記段變深、其餘變淡）；Windows 給標記段第二個 display attribute（粗實線、`TF_ATTR_TARGET_CONVERTED`），TSF 的選取維持游標，因為非空的選取會結束組字；IBus 標記段雙底線、其餘單底線，並在提示框顯示「標記：<詞>」（優先於讀音），因為 GNOME Shell 46 只把組字的文字與游標交給程式、不畫屬性（`js/misc/inputMethod.js` 的 `_onUpdatePreeditText`）；Fcitx5 標記段加 `HighLight`，並把游標放在標記段開頭，因為 Fcitx5 5.1.7 的 Wayland 前端（`waylandimserverv2.cpp` 的 `updatePreeditImpl`）與 KWin 5.27／6.0（`src/inputmethod.cpp`）只在游標位於唯一一段 highlight 的開頭時，才把它變成 text-input-v3 的範圍（以上原始碼 2026-12-14 讀取）。
    - **就地刪詞**：候選窗開啟且高亮到某一「已學習詞」時，按 `Shift+Delete` 將該筆高亮詞在目前脈絡與單純讀音下的學習紀錄標記遺忘（計數歸零／寫入墓碑以供多行程與 `te-sync` 同步）、同步移除組字區對應的固定選字並立即重開候選清單。`user-phrases.txt` 自訂詞不被此操作刪除；`wants_key` 探索永不修改詞庫或寫檔。
 4. **檔案格式向下相容**：
    - `learned` 資料夾與快照繼續沿用 `# te.ime user dictionary 1` 標頭，並以 4／5 欄與 `count == 0` 墓碑擴充純文字行格式：
