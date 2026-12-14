@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.1.0-beta.5] - 2026-12-14
+
+第五個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.5.md)）。
+
 ### Added
 
 - Fcitx5：在 Fcitx5 設定工具（`fcitx5-configtool`、KDE 系統設定的 Fcitx 5）的輸入法清單選 te.ime 按「設定」，會打開 te.ime 的設定視窗（ADR-0030 決策 4）。設定工具 5.1.6 起直接打開；Ubuntu 24.04 的 5.1.4 先開一個只有「te.ime 設定」一列的對話框，按那一列的按鈕才打開。te.ime 不在 Fcitx5 裡另存任何設定。桌面上實機未確認。
@@ -13,7 +17,7 @@
   - 選字送出時以同一邏輯時鐘同時記錄一般學習詞與 `(前詞, 讀音) → 詞` 上下文覆寫，讓不同語境下的同音改選互不覆蓋（並可自行覆寫多音字句首轉換）。
   - 學習詞改依邏輯間隔 `age` 與次數 `count` 套用二次衰減（僅選過 1 次的誤選約 173 次選字後不再蓋過內建轉換，仍留在候選窗前段）；`user-phrases.txt` 自訂詞永不衰減。
   - 組字區 `Shift+←`／`Shift+→` 標記片段＋`Enter` 直接將已轉換詞句加入 `user-phrases.txt` 並立即生效（`Esc` 只清除標記），`Engine::selection()` 回傳標記字元範圍；候選窗對高亮學習詞按 `Shift+Delete` 可就地遺忘並寫入 `count = 0` 墓碑，保留 `# te.ime user dictionary 1` 格式向下相容，並可透過 `te-sync` 跨裝置同步。
-  - 四個前端把 `Shift+←`／`Shift+→` 標記的片段畫出來，不再只看得到游標移動：macOS 粗底線、Windows 粗實線底線、IBus 雙底線並在提示框顯示「標記：<詞>」（GNOME 的 Wayland 工作階段不畫組字的底線）、Fcitx5 反白。C ABI 新增 `te_engine_selection`（標記段在 `te_engine_preedit` 裡的 UTF-8 位元組範圍）。四個平台都還沒實機確認。
+  - 四個前端把 `Shift+←`／`Shift+→` 標記的片段畫出來，不再只看得到游標移動：macOS 粗底線、Windows 粗實線底線、IBus 雙底線並在提示框顯示「標記：<詞>」（GNOME 的 Wayland 工作階段不畫組字的底線）、Fcitx5 反白。C ABI 新增 `te_engine_selection`（標記段在 `te_engine_preedit` 裡的 UTF-8 位元組範圍）。macOS 與 Windows 的記事本已實機確認，IBus、Fcitx5 還沒在桌面上確認。
 - 智慧模式標點的全形／半形、個別符號與切換快捷鍵（ADR-0034）：
   - 設定檔新增 `half_width_punctuation`（全形標點開著時仍打半形的符號，例如 `（ ） ～`）與 `punctuation_toggle_key`（切換全形／半形的快捷鍵，例如 `ctrl+.`、`shift+space`；**預設沒有**）。快捷鍵只在智慧模式作用，切換的狀態所有程式共用，並寫進設定檔的 `chinese_punctuation`（選單切換也一樣），設定視窗的「全形標點」開關因此顯示目前的狀態、重新開機後保留；Windows 的 Store app 等 app container 寫不了設定檔，在那裡切換只改目前的狀態。
   - 三個設定視窗存檔時只寫入在視窗裡改過的設定，開著的視窗不會把快捷鍵剛寫的值蓋回去；視窗取得焦點時重讀設定檔（Windows 只在沒有未套用的改動時），macOS 在快捷鍵或選單切換時就更新。`te-core` 新增 `settings::save_value`、`settings::save_changes`；C ABI 的 `te_settings_editor_save` 改成只寫入改過的設定，存檔後編輯器的內容就是設定檔的內容。
@@ -21,7 +25,7 @@
   - 按快捷鍵後游標旁顯示「全」或「半」（Windows、macOS，和切換中英的「中」「英」一樣）；IBus、Fcitx5 在讀音提示的位置顯示「全形標點」或「半形標點」到下一個按鍵；Windows 工作列按鈕的右鍵選單、macOS 輸入法選單、IBus 輸入來源選單、Fcitx5 選單多了可勾選的「全形標點」。
   - C ABI 新增 `TE_PUNCTUATION_FULL_WIDTH`／`TE_PUNCTUATION_HALF_WIDTH`、`te_engine_punctuation`、`te_engine_set_punctuation`、`TePunctuationMark`、`te_punctuation_mark_count`、`te_punctuation_mark`、`te_settings_editor_punctuation_half_width`、`te_settings_editor_set_punctuation_half_width`；`te-core` 新增 `punctuation` 模組（`MARKS`、`MarkSet`）與 `Hotkey`。
   - IBus 的「全形標點」／「半形標點」只在提示框空著時顯示，不蓋掉讀音或「標記：<詞>」。
-  - 四個平台實機未確認；macOS 前端已在 Mac 上建置與測試，設定視窗的實機操作還沒確認。
+  - Windows（記事本、Microsoft Store）與 macOS 已實機確認，含快捷鍵與選單寫入設定檔；IBus、Fcitx5 還沒在桌面上確認。
 - 核心效能改善（ISSUE-0018）：`Engine::preedit_with_cursor()` 單次轉換同時回傳組字字串與游標位置，`te-capi`、Windows 前端與評測工具改用此介面減少每鍵重複轉換。
 
 ### Changed
@@ -153,7 +157,8 @@
 - 專案授權：Apache-2.0（`LICENSE`、`NOTICE`）。
 - 社群文件：行為準則（Contributor Covenant 2.1 正體中文版）、安全政策（GitHub 私下回報）、issue 表單與 PR 範本；README 加上 CI 與授權徽章、英文簡介，以及與華碩無關的聲明。
 
-[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.4...HEAD
+[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.5...HEAD
+[0.1.0-beta.5]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.5
 [0.1.0-beta.4]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.4
 [0.1.0-beta.3]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.3
 [0.1.0-beta.2]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.2
