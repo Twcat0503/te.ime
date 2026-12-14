@@ -167,7 +167,7 @@
 - [x] 測試版 v0.1.0-beta.4：Linux 的設定視窗（ADR-0030）與 IBus、Fcitx5 的輸入法圖示；Windows、macOS 的內容和 beta.3 相同。由 release workflow 在 CI 建置、安裝測試後公開為 pre-release（2026-12-12，[發佈說明](docs/releases/v0.1.0-beta.4.md)；發佈前先以 `workflow_dispatch` 試跑）
   - [ ] 在 Ubuntu 上安裝 beta.4 的兩個 `.deb`：設定視窗從 GNOME 頂列選單、GNOME 設定、Fcitx5 選單打開，輸入法圖示，實機打字
 - [x] 測試版 v0.1.0-beta.5：全形／半形標點與切換快捷鍵（ADR-0034，提議中）、詞對轉換（ADR-0031）、編輯鍵與候選窗翻頁（ADR-0032）、上下文記憶與就地加刪詞、標記片段的顯示（ADR-0033）、Fcitx5 設定工具的「設定」、Windows 設定視窗的捲動。由 release workflow 在 CI 建置、安裝測試後公開為 pre-release（2026-12-14，[發佈說明](docs/releases/v0.1.0-beta.5.md)；發佈前先以 `workflow_dispatch` 試跑並檢查安裝檔內容）
-  - [ ] 實際下載安裝 beta.5 的安裝檔（Windows zip、Ubuntu 兩個 `.deb`、macOS `.pkg`），在實機打字；Ubuntu 一併確認全形／半形標點與標記片段
+  - [ ] 實際下載安裝 beta.5 的安裝檔（Windows zip 已安裝 2026-12-14；Ubuntu 兩個 `.deb`、macOS `.pkg`），在實機打字；Ubuntu 一併確認全形／半形標點與標記片段
 - [ ] 發佈：AUR、Windows 安裝程式（出現在「應用程式」清單）、Windows on Arm（ARM64）、macOS Universal Binary、Developer ID 簽章與公證、Windows 程式碼簽章（評估 SignPath.io 等開源方案）、WebAssembly 線上試打 Demo（M5）
 - [ ] 無障礙與 Windows 相容補強：自繪候選窗支援 UIA／VoiceOver 螢幕報讀、Windows `ITfTextLayoutSink`、`VK_PACKET` 與 UI-less 遊戲模式（M6）
 - [ ] 可選外掛進階 N-gram 語法資料包與選配本機輕量 AI（SLM／ONNX）獨立校對行程探索（M6；[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
