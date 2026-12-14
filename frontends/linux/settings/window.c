@@ -1,5 +1,7 @@
 #include "window.h"
 
+#include <string.h>
+
 #include <te_ime.h>
 
 #define PAGE_KEY "te-page"
@@ -270,22 +272,41 @@ static GtkWidget *button_new(const char *label, GCallback clicked) {
     return button;
 }
 
+static gboolean same_entries(const TeEntries *a, const TeEntries *b) {
+    if (a->count != b->count)
+        return FALSE;
+    for (size_t i = 0; i < a->count; i++) {
+        if (strcmp(a->entries[i].value, b->entries[i].value) != 0 ||
+            strcmp(a->entries[i].label, b->entries[i].label) != 0)
+            return FALSE;
+    }
+    return TRUE;
+}
+
 /* The entries of `row` for `current`, the value in the file, with the current one selected. A
- * key typed into the file may need an entry of its own, so the entries are made again. */
+ * key typed into the file may need an entry of its own, so the entries are made again; the
+ * list keeps its model while they stay the same, so a click that makes the window active is
+ * not lost to a new model. */
 static void show_entries(GtkDropDown *dropdown, const TeRow *row, const char *current) {
     TeEntries *entries = g_new(TeEntries, 1);
     te_row_entries(row, current, entries);
-    const char *labels[TE_ENTRIES_MAX + 1];
-    for (size_t i = 0; i < entries->count; i++)
-        labels[i] = entries->entries[i].label;
-    labels[entries->count] = NULL;
-    GtkStringList *model = gtk_string_list_new(labels);
-    gtk_drop_down_set_model(dropdown, G_LIST_MODEL(model));
-    g_object_unref(model);
-    g_object_set_data_full(G_OBJECT(dropdown), "te-entries", entries, g_free);
-    gtk_drop_down_set_selected(dropdown, entries->selected < entries->count
-                                             ? (guint)entries->selected
-                                             : GTK_INVALID_LIST_POSITION);
+    guint selected =
+        entries->selected < entries->count ? (guint)entries->selected : GTK_INVALID_LIST_POSITION;
+    const TeEntries *shown = g_object_get_data(G_OBJECT(dropdown), "te-entries");
+    if (shown != NULL && same_entries(shown, entries)) {
+        g_free(entries);
+    } else {
+        const char *labels[TE_ENTRIES_MAX + 1];
+        for (size_t i = 0; i < entries->count; i++)
+            labels[i] = entries->entries[i].label;
+        labels[entries->count] = NULL;
+        GtkStringList *model = gtk_string_list_new(labels);
+        gtk_drop_down_set_model(dropdown, G_LIST_MODEL(model));
+        g_object_unref(model);
+        g_object_set_data_full(G_OBJECT(dropdown), "te-entries", entries, g_free);
+    }
+    if (gtk_drop_down_get_selected(dropdown) != selected)
+        gtk_drop_down_set_selected(dropdown, selected);
 }
 
 static GtkWidget *list_new(Page *page, const TeRow *row) {
