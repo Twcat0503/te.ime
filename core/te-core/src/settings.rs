@@ -13,10 +13,13 @@ use crate::key::Hotkey;
 use crate::log_target;
 use crate::plugins::valid_id;
 use crate::punctuation::MarkSet;
+use crate::user_files::{Lock, hold};
 
 /// Folder under the platform's per-user settings folder.
 pub const DIR_NAME: &str = "te.ime";
 pub const FILE_NAME: &str = "settings.ini";
+/// `settings.lock`: an empty file whose lock every save of the settings file holds.
+const LOCK_EXTENSION: &str = "lock";
 /// Larger files are not settings anyone wrote by hand; they are ignored whole.
 pub const MAX_FILE_BYTES: u64 = 64 * 1024;
 pub const SHIFT_TAP_TIMEOUT_RANGE_MS: RangeInclusive<u32> = 0..=5000;
@@ -132,6 +135,12 @@ impl Settings {
     /// line is added, commented out while it has its default value, so the file still lists
     /// every option without pinning defaults that later versions may change.
     pub fn write_into(&self, original: &str, platform: Platform) -> String {
+        self.write_fields_into(original, platform, &FIELDS)
+    }
+
+    /// [`Settings::write_into`] for the settings in `fields` only: lines of other known keys
+    /// stay as the user wrote them, `yes` or a value out of range included.
+    fn write_fields_into(&self, original: &str, platform: Platform, fields: &[Field]) -> String {
         let defaults = Settings::defaults(platform);
         let newline = if original.contains("\r\n") {
             "\r\n"
@@ -150,12 +159,14 @@ impl Settings {
         for line in &lines {
             if let Some(Some((key, _))) = entry(line)
                 && let Some(field) = Field::named(key)
+                && fields.contains(&field)
             {
                 out.push(field.line(self, comment_of(line)));
                 written.push(field);
                 continue;
             }
             if let Some(field) = example_field(line)
+                && fields.contains(&field)
                 && !active.contains(&field)
                 && !written.contains(&field)
                 && field.value(self) != field.value(&defaults)
@@ -170,7 +181,9 @@ impl Settings {
             .iter()
             .copied()
             .filter(|field| {
-                !written.contains(field) && !lines.iter().any(|l| example_field(l) == Some(*field))
+                !active.contains(field)
+                    && !written.contains(field)
+                    && !lines.iter().any(|l| example_field(l) == Some(*field))
             })
             .collect();
         if !missing.is_empty() {
@@ -229,12 +242,15 @@ impl Settings {
 /// Writes `settings` into the file at `path`, created with its folder if needed, keeping the
 /// user's own lines ([`Settings::write_into`]). The text goes beside it first and is then
 /// moved over it, so no reader sees half a file; `before_replace` gets that new file first.
+/// Every save holds the lock beside the file throughout, so processes saving at once take
+/// turns instead of one putting back what the other just wrote.
 pub fn save(
     path: &Path,
     settings: &Settings,
     platform: Platform,
     before_replace: impl FnOnce(&Path),
 ) -> io::Result<()> {
+    let _lock = lock(path)?;
     let original = read_original(path)?;
     replace(
         path,
@@ -254,17 +270,21 @@ pub fn save_value(
     platform: Platform,
     before_replace: impl FnOnce(&Path),
 ) -> io::Result<Settings> {
+    let field = Field::named(key)
+        .filter(|field| field.set(&mut Settings::defaults(platform), value.trim()))
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "not a setting and value of the settings file",
+            )
+        })?;
+    let _lock = lock(path)?;
     let original = read_original(path)?;
     let mut settings = Settings::parse(&original, platform).settings;
-    if !settings.set_value(key, value) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "not a setting and value of the settings file",
-        ));
-    }
+    field.set(&mut settings, value.trim());
     replace(
         path,
-        &settings.write_into(&original, platform),
+        &settings.write_fields_into(&original, platform, &[field]),
         before_replace,
     )?;
     Ok(settings)
@@ -281,11 +301,15 @@ pub fn save_changes(
     platform: Platform,
     before_replace: impl FnOnce(&Path),
 ) -> io::Result<Settings> {
+    let changed: Vec<Field> = FIELDS
+        .into_iter()
+        .filter(|field| field.value(edited) != field.value(base))
+        .collect();
+    let _lock = lock(path)?;
     let original = read_original(path)?;
     let mut settings = Settings::parse(&original, platform).settings;
-    for field in FIELDS {
-        let value = field.value(edited);
-        if value != field.value(base) && !field.set(&mut settings, &value) {
+    for field in &changed {
+        if !field.set(&mut settings, &field.value(edited)) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "a setting does not read back as written",
@@ -294,10 +318,24 @@ pub fn save_changes(
     }
     replace(
         path,
-        &settings.write_into(&original, platform),
+        &settings.write_fields_into(&original, platform, &changed),
         before_replace,
     )?;
     Ok(settings)
+}
+
+/// The lock beside the settings file at `path`, made with its folder if needed.
+fn lock(path: &Path) -> io::Result<Lock> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path.with_extension(LOCK_EXTENSION))?;
+    hold(file)
 }
 
 /// The text of the file at `path`, or "" when there is none.
@@ -313,11 +351,9 @@ fn read_original(path: &Path) -> io::Result<String> {
     }
 }
 
-/// Writes `text` beside `path` and moves it over the file, so no reader sees half of it.
+/// Writes `text` beside `path` and moves it over the file, so no reader sees half of it; the
+/// caller holds the lock, so no other process writes the same new file meanwhile.
 fn replace(path: &Path, text: &str, before_replace: impl FnOnce(&Path)) -> io::Result<()> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)?;
-    }
     let temporary = path.with_extension("ini.new");
     fs::write(&temporary, text)?;
     before_replace(&temporary);
@@ -408,6 +444,13 @@ impl SettingsFile {
 
     pub fn settings(&self) -> &Settings {
         &self.settings
+    }
+
+    /// Reads the file even if its size and modification time look the same, as right after
+    /// saving it: a write may keep the size and land within the same tick of the clock.
+    pub fn reload(&mut self) -> bool {
+        self.stamp = None;
+        self.refresh()
     }
 
     /// Re-reads the file if needed; true when the settings differ from before the call.
@@ -1131,6 +1174,119 @@ mod tests {
             assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         }
         assert_eq!(read().settings, saved);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The toggle key saves on every press; lines of other settings stay as the user wrote them
+    /// rather than being rewritten to the forms the file uses or to defaults.
+    #[test]
+    fn saving_some_settings_leaves_the_other_lines_as_written() {
+        let dir =
+            std::env::temp_dir().join(format!("te-ime-settings-lines-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        let mine = "shift_toggle = LEFT\nlearning = yes\nfont_scale = 999\n\
+                    chinese_punctuation = on # mine\n";
+        fs::write(&path, mine).unwrap();
+        let saved =
+            save_value(&path, "chinese_punctuation", "off", Platform::Linux, |_| {}).unwrap();
+        assert!(!saved.chinese_punctuation);
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with(
+            "shift_toggle = LEFT\nlearning = yes\nfont_scale = 999\n\
+             chinese_punctuation = off # mine\n"
+        ));
+        let base = Settings::parse(&text, Platform::Linux).settings;
+        let mut edited = base.clone();
+        edited.learning = false;
+        save_changes(&path, &edited, &base, Platform::Linux, |_| {}).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with(
+            "shift_toggle = LEFT\nlearning = off\nfont_scale = 999\n\
+             chinese_punctuation = off # mine\n"
+        ));
+        // A changed setting with only an example line takes it over
+        assert!(text.contains("\n# ctrl_punctuation = off\n"));
+        let mut edited = Settings::parse(&text, Platform::Linux).settings;
+        let base = edited.clone();
+        edited.ctrl_punctuation = true;
+        save_changes(&path, &edited, &base, Platform::Linux, |_| {}).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\nctrl_punctuation = on\n"));
+        assert!(!text.contains("# ctrl_punctuation"));
+        assert!(text.starts_with("shift_toggle = LEFT\nlearning = off\nfont_scale = 999\n"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn saves_wait_their_turn_for_the_lock() {
+        let dir = std::env::temp_dir().join(format!("te-ime-settings-lock-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join(FILE_NAME);
+        // Held by another writer past the wait: nothing is written
+        let held = lock(&path).unwrap();
+        let error = save_value(&path, "learning", "off", Platform::Linux, |_| {}).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert!(!path.exists());
+        drop(held);
+        assert!(path.with_extension(LOCK_EXTENSION).exists());
+        // Writers at once each keep what the others wrote
+        let writes = [
+            ("learning", "off"),
+            ("ctrl_punctuation", "on"),
+            ("caps_lock", "lower"),
+            ("font_scale", "150"),
+            ("default_mode", "english"),
+            ("chinese_punctuation", "off"),
+        ];
+        let start = std::sync::Barrier::new(writes.len());
+        std::thread::scope(|scope| {
+            for (key, value) in writes {
+                let (path, start) = (&path, &start);
+                scope.spawn(move || {
+                    start.wait();
+                    loop {
+                        match save_value(path, key, value, Platform::Linux, |_| {}) {
+                            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                            saved => break saved.unwrap(),
+                        }
+                    }
+                });
+            }
+        });
+        let text = fs::read_to_string(&path).unwrap();
+        let settings = Settings::parse(&text, Platform::Linux).settings;
+        for (key, value) in writes {
+            assert_eq!(settings.value(key).as_deref(), Some(value), "{key}");
+        }
+        assert!(!path.with_extension("ini.new").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn reloading_reads_a_file_that_looks_unchanged() {
+        let dir =
+            std::env::temp_dir().join(format!("te-ime-settings-reload-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        fs::write(&path, "font_scale = 125\n").unwrap();
+        let mut file = SettingsFile::new(Some(path.clone()), Platform::Windows);
+        assert!(file.refresh());
+        let modified = fs::metadata(&path).unwrap().modified().unwrap();
+        fs::write(&path, "font_scale = 150\n").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        assert!(!file.refresh());
+        assert_eq!(file.settings().font_scale, 125);
+        assert!(file.reload());
+        assert_eq!(file.settings().font_scale, 150);
+        assert!(!file.reload());
         fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -457,7 +457,7 @@ fn replace(path: &Path, text: &str) -> io::Result<()> {
     })
 }
 
-fn hold(file: File) -> io::Result<Lock> {
+pub(crate) fn hold(file: File) -> io::Result<Lock> {
     let mut attempts = 0;
     loop {
         attempts += 1;
