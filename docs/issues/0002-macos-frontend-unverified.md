@@ -84,3 +84,5 @@
   5. 用快捷鍵切成半形後，在設定視窗改另一個選項（例如取消勾選「～」）：`chinese_punctuation = off` 沒有被改回 `on`。
   6. 在「文字編輯」手寫改 `chinese_punctuation`，存檔後點設定視窗：開關顯示檔案裡的值。
   7. 結束 TeIME 或登出再登入：寬度和設定檔一致（之前會回到設定的值，現在設定就是切換後的值）。
+  - Mac 回報（`af6be71`）：clone 從 `ee7ebfc` 快轉；`build.sh` 沒有警告、另外全量重編 Swift 也沒有警告，`swift test` 33 個與 `cargo test --workspace` 通過；先把安裝的 `TeIME.app`（`ee7ebfc`）備份，再 `build.sh --install`，安裝的副本和建置以 `diff -r` 比對相同、`codesign --verify` 通過、舊的 TeIME 已結束（**已驗證**）。步驟 2–7 與選單的逐項切換等維護者實測。
+  - 補充上一筆的步驟 3（`ee7ebfc` 版）：之後的檔案紀錄顯示，維護者 11:43:03 關掉設定視窗的全形標點開關時寫入 `chinese_punctuation = off`、11:43:04 打開時寫入 `on`，所以舊版的開關有寫檔（**已驗證**）；當時沒有打字確認（**未驗證**）。

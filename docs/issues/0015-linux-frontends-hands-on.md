@@ -56,3 +56,4 @@ IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙�
 - 2026-12-14：檢查清單加上「就地加詞的標記段」（[ADR-0033](../adr/0033-context-override-and-decay-learning.md) 決策 3）。容器裡建置、ctest、安裝與煙霧測試通過（**已驗證**）；桌面上的顯示**未驗證**。
 - 2026-12-14（合併）：把 `main` 合併進 `feat/punctuation-width` 後，IBus 的標點通知改用 `hint_shown`（原本的 `reading_shown` 已被改名），提示框正在顯示讀音或「標記：<詞>」時不顯示通知。Windows 的 Docker 起不來，改在 Mac 的 `3e880fb` worktree 跑 `docker compose run --rm linux`：`==> OK`，`engine.c`、`teime.cpp` 等重新編譯沒有警告，`cbindgen --verify`、ctest 2 個、煙霧測試 5 個通過（**已驗證**）；桌面上的顯示**未驗證**。
 - 2026-12-14（快捷鍵寫入設定）：快捷鍵與選單切換全形／半形時由 C ABI 寫入設定檔的 `chinese_punctuation`，IBus、Fcitx5 的程式沒有改；GTK 設定視窗在視窗變成作用中時重讀設定檔，就地更新開關、下拉選單與勾選框（不重建頁面，捲動位置不變），更新時不再存檔。檢查清單的「全形／半形標點」加上寫入設定的項目。這台 Windows 的 Docker 無法啟動新容器，容器裡的建置與測試**未驗證**（交給 Mac 的容器）；桌面上**未驗證**。
+- 2026-12-14（容器驗證）：Mac 的容器在 `af6be71` 跑 `docker compose run --rm linux`：`==> OK`，`window.c`、`engine.c`、`main.c`、`teime.cpp` 重新編譯沒有警告，ctest 2 個、staged install 與煙霧測試 5 個通過（**已驗證**）；GTK 設定視窗的重讀在桌面上**未驗證**。
