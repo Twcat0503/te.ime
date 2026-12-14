@@ -109,6 +109,8 @@ jobs:
         run: |
           sudo installer -pkg "dist/te.ime-${{ needs.version.outputs.version }}-macos.pkg" -target /
           codesign --verify --verbose "/Library/Input Methods/TeIME.app"
+          test -s "/Library/Input Methods/TeIME.app/Contents/Resources/LICENSE"
+          test -s "/Library/Input Methods/TeIME.app/Contents/Resources/NOTICE"
           test -s "/Library/Input Methods/TeIME.app/Contents/Resources/data/mcbopomofo/LICENSE.txt"
           test -s "/Library/Input Methods/TeIME.app/Contents/Resources/data/scowl/Copyright"
           test -s "/Library/Input Methods/TeIME.app/Contents/Resources/data/bigram/LICENSE.txt"
