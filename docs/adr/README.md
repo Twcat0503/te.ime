@@ -5,7 +5,7 @@
 - 新增：`uv run scripts/logtool.py new adr <slug> --title "標題" --scope core`（沒有 uv 時改用 `python3`）
 - 狀態流程：提議中 → 已接受；被新決策取代時改為「已取代」，並在「取代」欄填新 ADR 編號；不再適用改為「已棄用」
 - 已接受的 ADR 不改寫內容，要變更就開新的 ADR 取代它
-- 範圍（scope）：core、dict、macos、ibus、fcitx5、infra、docs
+- 範圍（scope）：core、dict、macos、ibus、fcitx5、windows、infra、docs
 - 下表由 `logtool.py index` 自動產生，請勿手改
 
 <!-- logtool:index:start -->

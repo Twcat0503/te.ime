@@ -8,13 +8,13 @@
 
 ## 現象
 
-IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙霧測試（`scripts/linux-check.sh`），設定視窗只在虛擬螢幕上操作過。已經發佈四個測試版（beta.1–beta.4），還沒有在任何 Linux 桌面上打過字。M1 的完成條件（[roadmap](../planning/roadmap.md)）要 Ubuntu GNOME Wayland＋IBus 與 KDE Plasma＋Fcitx5 實機打字。Windows 的同類檢查在 [ISSUE-0010](0010-windows-frontend-hands-on.md)，macOS 在 [ISSUE-0002](0002-macos-frontend-unverified.md) 與 [ISSUE-0008](0008-macos-keys-shortcuts-mode.md)。
+IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙霧測試（`scripts/linux-check.sh`），設定視窗只在虛擬螢幕上操作過。已經發佈五個測試版（beta.1–beta.5），還沒有在任何 Linux 桌面上打過字。M1 的完成條件（[roadmap](../planning/roadmap.md)）要 Ubuntu GNOME Wayland＋IBus 與 KDE Plasma＋Fcitx5 實機打字。Windows 的同類檢查在 [ISSUE-0010](0010-windows-frontend-hands-on.md)，macOS 在 [ISSUE-0002](0002-macos-frontend-unverified.md) 與 [ISSUE-0008](0008-macos-keys-shortcuts-mode.md)。
 
 ## 重現／驗證方式
 
 1. 安裝。
    - 發佈的套件（同時驗證安裝檔）：GitHub Release 的 `.deb`。IBus 是 `sudo apt install ./te-ime-ibus_<版本>_amd64.deb` 再 `ibus restart`；Fcitx5 是 `sudo apt install ./te-ime-fcitx5_<版本>_amd64.deb` 再 `fcitx5 -r -d`。
-   - 從原始碼：`sudo sh scripts/linux-deps.sh`、`sh scripts/linux-package.sh`，再安裝 `dist/linux/` 的 `.deb`（[CONTRIBUTING](../../CONTRIBUTING.md)）。標「beta.4 沒有」的項目要用這個方式，或等下一個測試版。
+   - 從原始碼：`sudo sh scripts/linux-deps.sh`、`sh scripts/linux-package.sh`，再安裝 `dist/linux/` 的 `.deb`（[CONTRIBUTING](../../CONTRIBUTING.md)）。標「beta.4 沒有」的項目 beta.5 起都有；beta.5 之後才加的修正要用這個方式，或等下一個測試版。
 2. 加入輸入法。
    - GNOME＋IBus：設定 → 鍵盤 → 輸入來源，加入中文（台灣）底下的「te.ime 注音」。用 Wayland 工作階段（`echo $XDG_SESSION_TYPE` 是 `wayland`）。
    - KDE＋Fcitx5：安裝 Fcitx5 與設定工具，以 `im-config -n fcitx5` 設為輸入法框架後登出再登入，在 Fcitx5 設定工具加入 te.ime。Wayland 上的設定見 Fcitx5 wiki 的 [Using Fcitx 5 on Wayland](https://fcitx-im.org/wiki/Using_Fcitx_5_on_Wayland)。
@@ -57,3 +57,4 @@ IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙�
 - 2026-12-14（合併）：把 `main` 合併進 `feat/punctuation-width` 後，IBus 的標點通知改用 `hint_shown`（原本的 `reading_shown` 已被改名），提示框正在顯示讀音或「標記：<詞>」時不顯示通知。Windows 的 Docker 起不來，改在 Mac 的 `3e880fb` worktree 跑 `docker compose run --rm linux`：`==> OK`，`engine.c`、`teime.cpp` 等重新編譯沒有警告，`cbindgen --verify`、ctest 2 個、煙霧測試 5 個通過（**已驗證**）；桌面上的顯示**未驗證**。
 - 2026-12-14（快捷鍵寫入設定）：快捷鍵與選單切換全形／半形時由 C ABI 寫入設定檔的 `chinese_punctuation`，IBus、Fcitx5 的程式沒有改；GTK 設定視窗在視窗變成作用中時重讀設定檔，就地更新開關、下拉選單與勾選框（不重建頁面，捲動位置不變），更新時不再存檔。檢查清單的「全形／半形標點」加上寫入設定的項目。這台 Windows 的 Docker 無法啟動新容器，容器裡的建置與測試**未驗證**（交給 Mac 的容器）；桌面上**未驗證**。
 - 2026-12-14（容器驗證）：Mac 的容器在 `af6be71` 跑 `docker compose run --rm linux`：`==> OK`，`window.c`、`engine.c`、`main.c`、`teime.cpp` 重新編譯沒有警告，ctest 2 個、staged install 與煙霧測試 5 個通過（**已驗證**）；GTK 設定視窗的重讀在桌面上**未驗證**。
+- 2026-12-14（agy 評估後）：GTK 設定視窗變成作用中時，選項沒變的下拉選單不再換掉 model，只在選取不同時改選取，避免點非作用中視窗的下拉選單時那一下被打斷（評估指出的風險，實際會不會打斷**未驗證**）。存檔只改有變的設定行、`settings.lock` 讓同時存檔的程式輪流寫入（核心，[ADR-0034](../adr/0034-punctuation-width.md) 決策 5），Rust 測試在 Windows 通過，`docker compose run --rm linux` 的 `==> OK`（`window.c` 重新編譯沒有警告、ctest 2 個、煙霧測試 5 個）（**已驗證**）；桌面上**未驗證**。

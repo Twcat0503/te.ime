@@ -94,8 +94,8 @@
   - [x] 評測門檻：維護者 2026-12-13 接受 127／140（只用 `sentence-collector.txt`；加回捐贈的 4 個檔是 129）
   - [ ] 資料進 repo 後：`te-data` 建置時嵌入詞對（已於 2026-12-13 完成：`cargo test -p te-data` 門檻 127／140、`cargo bench -p te-data` 100 音節 P99 688.4 µs／含 10k 學習詞＋10k 資料包 1.49 ms 記在 ADR-0015）；剩 Windows 實機打字
   - [x] 資料進 repo 與打包授權標示（2026-12-13）：`data/bigram/`（`pairs.txt`、`LICENSE.txt`、`README.md`）、`LICENSES/CC-BY-4.0.txt`、`REUSE.toml`、`NOTICE` 與安裝打包授權複製（`CMakeLists.txt`、`scripts/linux-check.sh`、`frontends/macos/build.sh`、`frontends/windows/build.ps1`、`install.ps1`、`package.ps1`、`package/README.txt`、CI／release workflows；`reuse lint` 與 Windows／Linux 打包檢查通過）
-  - [x] 記住使用者在前後文裡的改選（2026-12-13，[ADR-0033](docs/adr/0033-context-override-and-decay-learning.md) 已接受；核心、golden、單元測試與 `te-sync` 同步測試通過，四平台實機未驗證）
-- [ ] 基礎編輯鍵（`Delete`／`Home`／`End`／`PageUp`／`PageDown`）、候選雙向翻頁（`Shift+Space`）與左文脈候選排序（2026-12-13，[ADR-0032](docs/adr/0032-editing-keys-and-candidate-navigation.md) 已接受、[ISSUE-0016](docs/issues/0016-editing-keys-and-candidate-paging.md) 已解決；核心、C ABI、`te_ime.h`、四個前端按鍵對應與測試通過，Windows／Linux 建置驗證通過；macOS 編譯與四平台實機按鍵未驗證）
+  - [ ] 記住使用者在前後文裡的改選（2026-12-13，[ADR-0033](docs/adr/0033-context-override-and-decay-learning.md) 已接受；核心、golden、單元測試與 `te-sync` 同步測試通過，四平台實機未驗證）
+- [ ] 基礎編輯鍵（`Delete`／`Home`／`End`／`PageUp`／`PageDown`）、候選雙向翻頁（`Shift+Space`）與左文脈候選排序（2026-12-13，[ADR-0032](docs/adr/0032-editing-keys-and-candidate-navigation.md) 已接受、[ISSUE-0016](docs/issues/0016-editing-keys-and-candidate-paging.md) 已解決；核心、C ABI、`te_ime.h`、四個前端按鍵對應與測試通過，Windows／Linux 建置驗證通過；2026-12-14 macOS 在 Mac 上編譯通過，在「文字編輯」實際按過組字中的 Home／End／Delete 與候選窗的 PageDown、Shift＋Space；PageUp、候選窗的 Home／End／Delete、Mac 筆電的 Fn＋↑↓，以及 Windows、IBus、Fcitx5 的實機按鍵未驗證）
 - [ ] 每鍵效能優化（`Engine::preedit_with_cursor` 已實作並降低長組字延遲；內部渲染快取與 `wants_key` 免深拷貝待辦，[ISSUE-0018](docs/issues/0018-per-key-double-render-and-wants-key-clone.md)）
 - [ ] 擴充轉換與混打評測集至 500+ 句，加入 `proptest` 不變式測試與 `cargo-fuzz`（[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
 
@@ -146,7 +146,9 @@
   - [ ] 維護者接受 ADR-0028（te-sync 先在實際的雲端資料夾跑過一次再決定）
 - [ ] 上下文改選記憶、邏輯時鐘衰減權重（UOM／POM）與就地加詞（`Shift+←/→`＋`Enter`）／刪詞（`Shift+Delete`）快捷鍵（[ADR-0033](docs/adr/0033-context-override-and-decay-learning.md) 已接受；核心、golden、單元與同步測試通過；2026-12-14 四個前端畫出標記段（`te_engine_selection`），建置與測試通過；標記段的顯示 macOS 與 Windows 記事本已確認，IBus、Fcitx5 實機未驗證）
 - [ ] 符號選單、全形標點（Mac 依 Apple 內建注音）、快捷文字與日期／數字金額巨集、其他注音鍵盤（倚天 41／26 鍵、許氏、漢語拼音）、設定介面（M4）
-- [ ] 智慧模式標點的全形／半形、個別符號與切換快捷鍵（預設沒有）：核心、C ABI、四個前端與三個設定視窗已實作，Rust 測試、Windows 建置與容器驗證通過；macOS 已在 Mac 建置並實測大部分步驟。快捷鍵與選單寫入設定檔、設定視窗只存改過的設定：Rust 測試與 Windows 建置通過，Swift、GTK 的編譯已在 Mac 與容器確認，Windows 實機（記事本、Microsoft Store）與 macOS 的 7 個步驟已確認，Ubuntu 實機未驗證；Windows 設定視窗在矮螢幕被工作列蓋住按鈕，已改成可捲動（畫面在 200% 縮放確認，沒有重新安裝）（2026-12-14，[ADR-0034](docs/adr/0034-punctuation-width.md) 提議中）
+- [ ] 智慧模式標點的全形／半形、個別符號與切換快捷鍵（預設沒有）：核心、C ABI、四個前端與三個設定視窗已實作，Rust 測試、Windows 建置與容器驗證通過；macOS 已在 Mac 建置並實測大部分步驟。快捷鍵與選單寫入設定檔、設定視窗只存改過的設定：Rust 測試與 Windows 建置通過，Swift、GTK 的編譯已在 Mac 與容器確認，Windows 實機（記事本、Microsoft Store）與 macOS 的 7 個步驟已確認，Ubuntu 實機未驗證；Windows 設定視窗在矮螢幕被工作列蓋住按鈕，已改成可捲動（畫面在 200% 縮放確認；2026-12-14 以 beta.5 的 zip 安裝，裝上後還沒看過）（2026-12-14，[ADR-0034](docs/adr/0034-punctuation-width.md) 提議中）
+  - [ ] 存檔只改有變的設定行、`settings.lock` 讓同時存檔的程式輪流寫入、Windows 設定視窗的點擊／滾輪／換 DPI 螢幕／套用後重讀、GTK 下拉選單不重建（2026-12-14，agy 評估後修正；Rust 測試、Windows 建置通過，各平台實機未驗證）
+  - [ ] `te-sync` 同步時整份取代 `settings.ini` 沒有拿 `settings.lock`（採用 ADR-0028 前補上）
 - [x] 設定：Ctrl＋符號全形標點（預設關閉）、模式「每個 app 各自」、Shift 門檻、左右 Shift、Caps Lock、預設模式、中文標點開關、字級；四個平台共用的設定檔與 Windows 設定視窗（2026-12-10，[ADR-0023](docs/adr/0023-user-settings.md) 已接受）
   - [x] 維護者接受 ADR-0023（2026-12-11）
   - [ ] 實機：Windows 安裝後的「設定…」選單與開始功能表捷徑、改設定後切回 app 生效、`mode_scope = app`、Ctrl＋符號、字級、Store app 讀得到設定（ISSUE-0010 的「設定」；開始功能表捷徑在英文系統存不了，2026-12-12 改成先存 ASCII 檔名再改名，CI 的安裝測試通過）

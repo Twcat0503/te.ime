@@ -29,7 +29,7 @@
 
 - 詞庫資料管線：只用 [data-sources](../data-sources.md) 審過的來源；建置期轉成唯讀二進位格式（mmap）與 CNS11643 字音校對補字
 - 轉換：音節 → 詞圖（DAG）→ 最佳路徑（unigram／詞 bigram，[ADR-0031](../adr/0031-word-bigram.md) 程式與 `data/bigram/` 已完成、評測 127／140）；逐字修正
-- 基礎編輯鍵（`Delete`／`Home`／`End`）、候選雙向翻頁（`PageUp`／`PageDown`／`Shift+Space`）與左文脈候選排序（[ADR-0032](../adr/0032-editing-keys-and-candidate-navigation.md) 已接受與實作、[ISSUE-0016](../issues/0016-editing-keys-and-candidate-paging.md) 已解決；macOS 編譯與實機待測）
+- 基礎編輯鍵（`Delete`／`Home`／`End`）、候選雙向翻頁（`PageUp`／`PageDown`／`Shift+Space`）與左文脈候選排序（[ADR-0032](../adr/0032-editing-keys-and-candidate-navigation.md) 已接受與實作、[ISSUE-0016](../issues/0016-editing-keys-and-candidate-paging.md) 已解決；macOS 2026-12-14 已編譯並實測部分按鍵，其他按鍵與 Windows、Linux 的實機待測）
 - C ABI 與 `te-core` API 擴充：候選清單、游標、選字
 - 四個前端的候選窗（Windows／macOS 已實作；IBus／Fcitx5 待實機確認）
 - 以標準函式庫實作 `cargo bench -p te-data` 校正延遲目標（[ADR-0015](../adr/0015-conversion-evaluation-and-latency.md)，不加 criterion）；每鍵效能優化（[ISSUE-0018](../issues/0018-per-key-double-render-and-wants-key-clone.md) `preedit_with_cursor`、內部渲染快取、`wants_key` 免深拷貝）

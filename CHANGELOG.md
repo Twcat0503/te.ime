@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 用快捷鍵或選單切換全形／半形標點時，設定檔裡其他設定的行會被改寫成標準寫法（`yes` 變成 `on`，不合法的值變成預設值）。現在快捷鍵、選單與三個設定視窗存檔時只改有變的設定那幾行（ADR-0034 決策 5）。
+- 兩個程式幾乎同時存檔時（例如設定視窗與另一個 app 的快捷鍵），可能共用同一個暫存檔，或把對方剛寫的值蓋回去。現在存檔前先拿 te.ime 資料夾裡 `settings.lock` 的鎖，輪流寫入；`te-core` 新增 `SettingsFile::reload`。
+- Windows 設定視窗：
+  - 用滑鼠點只露出一半的項目時，頁面先捲動，這次點擊可能沒作用。現在只有用 Tab 或快速鍵移動時才自動捲動。
+  - 精確式觸控板與無段滾輪的小幅捲動會被忽略，現在累積起來捲動。
+  - 拖到 DPI 不同的螢幕時，視窗高度依新螢幕的工作區計算，不會超出畫面；底部按鈕區重畫。
+  - 按「套用」後顯示重新讀到的設定檔內容，下一次套用以它為準。
+- IBus／Fcitx5 的設定視窗：切回視窗時，選項沒變的下拉選單不再重建，切回視窗的那一下點擊不會被打斷。
+
 ## [0.1.0-beta.5] - 2026-12-14
 
 第五個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.5.md)）。
@@ -24,7 +35,7 @@
   - Windows、macOS、IBus／Fcitx5 的設定視窗在「標點」區加上 14 個符號的核取方塊（勾選是全形）與快捷鍵下拉選單（不使用、Ctrl＋.、Ctrl＋Shift＋.、Ctrl＋Shift＋,、Shift＋Space，設定檔手寫的其他組合也會列出）。
   - 按快捷鍵後游標旁顯示「全」或「半」（Windows、macOS，和切換中英的「中」「英」一樣）；IBus、Fcitx5 在讀音提示的位置顯示「全形標點」或「半形標點」到下一個按鍵；Windows 工作列按鈕的右鍵選單、macOS 輸入法選單、IBus 輸入來源選單、Fcitx5 選單多了可勾選的「全形標點」。
   - C ABI 新增 `TE_PUNCTUATION_FULL_WIDTH`／`TE_PUNCTUATION_HALF_WIDTH`、`te_engine_punctuation`、`te_engine_set_punctuation`、`TePunctuationMark`、`te_punctuation_mark_count`、`te_punctuation_mark`、`te_settings_editor_punctuation_half_width`、`te_settings_editor_set_punctuation_half_width`；`te-core` 新增 `punctuation` 模組（`MARKS`、`MarkSet`）與 `Hotkey`。
-  - IBus 的「全形標點」／「半形標點」只在提示框空著時顯示，不蓋掉讀音或「標記：<詞>」。
+  - IBus 與 Fcitx5 的「全形標點」／「半形標點」只在提示框空著時顯示，不蓋掉讀音（IBus 還有「標記：<詞>」）。
   - Windows（記事本、Microsoft Store）與 macOS 已實機確認，含快捷鍵與選單寫入設定檔；IBus、Fcitx5 還沒在桌面上確認。
 - 核心效能改善（ISSUE-0018）：`Engine::preedit_with_cursor()` 單次轉換同時回傳組字字串與游標位置，`te-capi`、Windows 前端與評測工具改用此介面減少每鍵重複轉換。
 
