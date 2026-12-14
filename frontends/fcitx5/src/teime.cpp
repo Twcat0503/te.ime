@@ -148,6 +148,11 @@ private:
     size_t index_;
 };
 
+void appendSegment(fcitx::Text &text, const std::string &segment, fcitx::TextFormatFlags flags) {
+    if (!segment.empty())
+        text.append(segment, flags);
+}
+
 // Holds only the open page: the core pages with Space, so the panel has no pages of its own.
 std::unique_ptr<fcitx::CommonCandidateList> candidatePage(State *state, TeEngine *engine) {
     auto list = std::make_unique<fcitx::CommonCandidateList>();
@@ -218,9 +223,24 @@ void State::sync() {
     auto &panel = ic_->inputPanel();
     panel.reset();
     if (!preedit.empty()) {
-        fcitx::Text text(preedit, fcitx::TextFormatFlag::Underline);
+        const fcitx::TextFormatFlags underline = fcitx::TextFormatFlag::Underline;
+        fcitx::Text text;
+        size_t cursor = te_engine_cursor(engine_);
+        size_t start = 0;
+        size_t end = 0;
+        if (te_engine_selection(engine_, &start, &end)) {
+            appendSegment(text, preedit.substr(0, start), underline);
+            appendSegment(text, preedit.substr(start, end - start),
+                          underline | fcitx::TextFormatFlag::HighLight);
+            appendSegment(text, preedit.substr(end), underline);
+            // Fcitx5's Wayland frontend and KWin turn the highlight into a visible range only
+            // when the caret is at its start; anywhere else they show just a caret.
+            cursor = start;
+        } else {
+            text.append(preedit, underline);
+        }
         // Both count UTF-8 bytes.
-        text.setCursor(static_cast<int>(te_engine_cursor(engine_)));
+        text.setCursor(static_cast<int>(cursor));
         if (ic_->capabilityFlags().test(fcitx::CapabilityFlag::Preedit))
             panel.setClientPreedit(text);
         else

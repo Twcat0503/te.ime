@@ -32,6 +32,7 @@
 //! next key edits that selection instead of a composition the user no longer looks at.
 
 use std::cell::{Cell, RefCell};
+use std::ops::Range;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -86,7 +87,7 @@ struct State {
     mode_cookie: u32,
     open_compartment: Option<ITfCompartment>,
     open_cookie: u32,
-    attribute: Option<u32>,
+    atoms: Option<display::Atoms>,
     button: Option<ComObject<ModeButton>>,
     composition: Option<ITfComposition>,
     /// The focused context whose edits the text edit sink sees.
@@ -118,7 +119,7 @@ impl Default for State {
             mode_cookie: TF_INVALID_COOKIE,
             open_compartment: None,
             open_cookie: TF_INVALID_COOKIE,
-            attribute: None,
+            atoms: None,
             button: None,
             composition: None,
             edit_context: None,
@@ -280,16 +281,18 @@ fn mode_notice(mode: Mode) -> &'static str {
 #[derive(Debug, Clone)]
 struct Update {
     commit: Option<String>,
-    preedit: String,
-    /// Where the caret goes in `preedit`, in UTF-16 units: the unit TSF counts text in.
-    caret: usize,
-    atom: Option<u32>,
+    preedit: edit::Preedit,
 }
 
-/// The engine counts its cursor in characters; TSF positions are UTF-16 units, which differ
-/// for characters outside the Basic Multilingual Plane. A cursor past the end stays at the end.
-fn utf16_caret(preedit: &str, cursor: usize) -> usize {
-    preedit.chars().take(cursor).map(char::len_utf16).sum()
+/// The engine counts positions in characters; TSF positions are UTF-16 units, which differ for
+/// characters outside the Basic Multilingual Plane. A position past the end stays at the end.
+fn utf16_offset(preedit: &str, chars: usize) -> usize {
+    preedit.chars().take(chars).map(char::len_utf16).sum()
+}
+
+/// A range of characters of `preedit`, in UTF-16 units.
+fn utf16_range(preedit: &str, (start, end): (usize, usize)) -> Range<usize> {
+    utf16_offset(preedit, start)..utf16_offset(preedit, end)
 }
 
 fn candidate_view(page: CandidatePage<'_>) -> CandidateView {
@@ -315,16 +318,8 @@ fn apply_update(
         edit::commit(cookie, context, composition.as_ref(), text)?;
         *composition = None;
     }
-    if !update.preedit.is_empty() {
-        let shown = edit::show(
-            cookie,
-            context,
-            composition.as_ref(),
-            sink,
-            &update.preedit,
-            update.atom,
-            update.caret,
-        )?;
+    if !update.preedit.text.is_empty() {
+        let shown = edit::show(cookie, context, composition.as_ref(), sink, &update.preedit)?;
         if let Some(anchor) = anchor {
             anchor.set(edit::composition_anchor(cookie, context, &shown));
         }
@@ -664,9 +659,15 @@ impl TextService_Impl {
                     .commit_text()
                     .filter(|text| !text.is_empty())
                     .map(str::to_owned),
-                caret: utf16_caret(&preedit, caret),
-                preedit,
-                atom: state.attribute,
+                preedit: edit::Preedit {
+                    caret: utf16_offset(&preedit, caret),
+                    marked: state
+                        .engine
+                        .selection()
+                        .map(|range| utf16_range(&preedit, range)),
+                    text: preedit,
+                    atoms: state.atoms,
+                },
             };
             (
                 update,
@@ -937,7 +938,7 @@ impl TextService_Impl {
         // SAFETY: a live thread manager; no document focus comes back as an error.
         let focus = unsafe { thread_mgr.GetFocus() }.ok();
         self.watch_edits(focus.as_ref());
-        self.state.borrow_mut().attribute = display::register_atom().ok();
+        self.state.borrow_mut().atoms = display::register_atoms().ok();
         self.add_button(thread_mgr);
         self.state.borrow_mut().active = true;
         let state = self.state.borrow();
@@ -947,7 +948,7 @@ impl TextService_Impl {
             te_core::VERSION,
             state.engine.mode(),
             state.open_compartment.is_some(),
-            state.attribute.is_some(),
+            state.atoms.is_some(),
             state.button.is_some()
         );
         Ok(())
@@ -961,7 +962,7 @@ impl TextService_Impl {
         self.ui.notice.destroy();
         let (thread_mgr, client_id, thread_cookie, shared, mode_cookie, open, open_cookie, button) = {
             let mut state = self.state.borrow_mut();
-            state.attribute = None;
+            state.atoms = None;
             state.active = false;
             state.reopen_on_focus = false;
             (
@@ -1276,28 +1277,48 @@ mod tests {
 
     #[test]
     fn caret_counts_ascii_one_unit_per_character() {
-        assert_eq!(utf16_caret("abc", 0), 0);
-        assert_eq!(utf16_caret("abc", 2), 2);
-        assert_eq!(utf16_caret("abc", 3), 3);
+        assert_eq!(utf16_offset("abc", 0), 0);
+        assert_eq!(utf16_offset("abc", 2), 2);
+        assert_eq!(utf16_offset("abc", 3), 3);
     }
 
     #[test]
     fn caret_counts_cjk_one_unit_per_character() {
-        assert_eq!(utf16_caret("你好嗎", 1), 1);
-        assert_eq!(utf16_caret("ㄋㄧˇ好", 3), 3);
+        assert_eq!(utf16_offset("你好嗎", 1), 1);
+        assert_eq!(utf16_offset("ㄋㄧˇ好", 3), 3);
     }
 
     #[test]
     fn caret_counts_two_units_for_a_supplementary_plane_character() {
-        assert_eq!(utf16_caret("𠮷a", 1), 2);
-        assert_eq!(utf16_caret("a𠮷b", 2), 3);
-        assert_eq!(utf16_caret("a𠮷b", 3), 4);
+        assert_eq!(utf16_offset("𠮷a", 1), 2);
+        assert_eq!(utf16_offset("a𠮷b", 2), 3);
+        assert_eq!(utf16_offset("a𠮷b", 3), 4);
     }
 
     #[test]
     fn caret_past_the_end_stays_at_the_end() {
-        assert_eq!(utf16_caret("你好", 9), 2);
-        assert_eq!(utf16_caret("𠮷", 9), 2);
-        assert_eq!(utf16_caret("", 3), 0);
+        assert_eq!(utf16_offset("你好", 9), 2);
+        assert_eq!(utf16_offset("𠮷", 9), 2);
+        assert_eq!(utf16_offset("", 3), 0);
+    }
+
+    #[test]
+    fn marked_range_counts_one_unit_per_character_in_the_basic_plane() {
+        assert_eq!(utf16_range("abc", (1, 3)), 1..3);
+        assert_eq!(utf16_range("你好嗎", (0, 2)), 0..2);
+    }
+
+    #[test]
+    fn marked_range_moves_past_a_supplementary_plane_character_before_it() {
+        assert_eq!(utf16_range("𠮷ab", (1, 3)), 2..4);
+        assert_eq!(utf16_range("a𠮷bc", (2, 4)), 3..5);
+    }
+
+    #[test]
+    fn marked_range_grows_by_a_supplementary_plane_character_inside_it() {
+        assert_eq!(utf16_range("a𠮷b", (0, 2)), 0..3);
+        assert_eq!(utf16_range("a𠮷b", (1, 3)), 1..4);
+        assert_eq!(utf16_range("𠮷𠮷", (0, 2)), 0..4);
+        assert_eq!(utf16_range("𠮷a𠮷", (1, 3)), 2..5);
     }
 }

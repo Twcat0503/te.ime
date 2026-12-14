@@ -15,7 +15,7 @@ typedef struct {
     IBusProperty *setup_property;
     uint32_t shown_mode;
     gboolean preedit_shown;
-    gboolean reading_shown;
+    gboolean hint_shown;
     gboolean candidates_shown;
 } TeIbusEngine;
 
@@ -126,6 +126,11 @@ static TeKeyEvent to_te_key(guint keyval, guint modifiers) {
     return event;
 }
 
+static void te_ibus_engine_underline(IBusText *text, guint style, guint from, guint to) {
+    if (from < to)
+        ibus_text_append_attribute(text, IBUS_ATTR_TYPE_UNDERLINE, style, from, to);
+}
+
 static void te_ibus_engine_update_preedit(TeIbusEngine *self) {
     const char *preedit = te_engine_preedit(self->core);
     if (*preedit == '\0' && !self->preedit_shown)
@@ -133,10 +138,19 @@ static void te_ibus_engine_update_preedit(TeIbusEngine *self) {
 
     IBusText *text = ibus_text_new_from_string(preedit);
     guint length = ibus_text_get_length(text);
-    if (length > 0)
-        ibus_text_append_attribute(text, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_SINGLE, 0,
-                                   length);
-    /* The core reports a UTF-8 byte offset on a character boundary; IBus counts characters. */
+    /* The core reports UTF-8 byte offsets on character boundaries; IBus counts characters. */
+    guint marked_start = 0;
+    guint marked_end = 0;
+    size_t start = 0;
+    size_t end = 0;
+    if (te_engine_selection(self->core, &start, &end)) {
+        marked_start = (guint)g_utf8_pointer_to_offset(preedit, preedit + start);
+        marked_end = (guint)g_utf8_pointer_to_offset(preedit, preedit + end);
+    }
+    /* Attributes do not overlap: with no mark the whole text gets the single underline. */
+    te_ibus_engine_underline(text, IBUS_ATTR_UNDERLINE_SINGLE, 0, marked_start);
+    te_ibus_engine_underline(text, IBUS_ATTR_UNDERLINE_DOUBLE, marked_start, marked_end);
+    te_ibus_engine_underline(text, IBUS_ATTR_UNDERLINE_SINGLE, marked_end, length);
     guint cursor = (guint)g_utf8_pointer_to_offset(preedit, preedit + te_engine_cursor(self->core));
     /* PREEDIT_COMMIT: IBus commits the visible preedit itself when focus leaves the client. */
     ibus_engine_update_preedit_text_with_mode(IBUS_ENGINE(self), text, cursor, length > 0,
@@ -144,14 +158,24 @@ static void te_ibus_engine_update_preedit(TeIbusEngine *self) {
     self->preedit_shown = length > 0;
 }
 
-static void te_ibus_engine_update_reading(TeIbusEngine *self) {
+/* The popup shows the phrase being marked, or else the reading. GNOME Shell on Wayland draws no
+ * preedit attributes, so the underline alone would leave the mark unseen there. */
+static void te_ibus_engine_update_hint(TeIbusEngine *self) {
+    size_t start = 0;
+    size_t end = 0;
+    gboolean marked = te_engine_selection(self->core, &start, &end);
     const char *reading = te_engine_reading(self->core);
-    gboolean visible = *reading != '\0';
-    if (!visible && !self->reading_shown)
+    gboolean visible = marked || *reading != '\0';
+    if (!visible && !self->hint_shown)
         return;
-    ibus_engine_update_auxiliary_text(IBUS_ENGINE(self), ibus_text_new_from_string(reading),
-                                      visible);
-    self->reading_shown = visible;
+    IBusText *text;
+    if (marked)
+        text = ibus_text_new_from_printf("標記：%.*s", (int)(end - start),
+                                         te_engine_preedit(self->core) + start);
+    else
+        text = ibus_text_new_from_string(reading);
+    ibus_engine_update_auxiliary_text(IBUS_ENGINE(self), text, visible);
+    self->hint_shown = visible;
 }
 
 /* The table holds only the open page: the core pages with Space, so the panel shows no page
@@ -181,7 +205,7 @@ static void te_ibus_engine_sync(TeIbusEngine *self) {
     if (commit != NULL)
         ibus_engine_commit_text(IBUS_ENGINE(self), ibus_text_new_from_string(commit));
     te_ibus_engine_update_preedit(self);
-    te_ibus_engine_update_reading(self);
+    te_ibus_engine_update_hint(self);
     te_ibus_engine_update_candidates(self);
 }
 
@@ -320,7 +344,7 @@ static void te_ibus_engine_init(TeIbusEngine *self) {
     g_object_ref_sink(self->setup_property);
     ibus_prop_list_append(self->properties, self->setup_property);
     self->preedit_shown = FALSE;
-    self->reading_shown = FALSE;
+    self->hint_shown = FALSE;
     self->candidates_shown = FALSE;
 }
 

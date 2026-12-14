@@ -13,6 +13,7 @@
   - 選字送出時以同一邏輯時鐘同時記錄一般學習詞與 `(前詞, 讀音) → 詞` 上下文覆寫，讓不同語境下的同音改選互不覆蓋（並可自行覆寫多音字句首轉換）。
   - 學習詞改依邏輯間隔 `age` 與次數 `count` 套用二次衰減（僅選過 1 次的誤選約 173 次選字後不再蓋過內建轉換，仍留在候選窗前段）；`user-phrases.txt` 自訂詞永不衰減。
   - 組字區 `Shift+←`／`Shift+→` 標記片段＋`Enter` 直接將已轉換詞句加入 `user-phrases.txt` 並立即生效（`Esc` 只清除標記），`Engine::selection()` 回傳標記字元範圍；候選窗對高亮學習詞按 `Shift+Delete` 可就地遺忘並寫入 `count = 0` 墓碑，保留 `# te.ime user dictionary 1` 格式向下相容，並可透過 `te-sync` 跨裝置同步。
+  - 四個前端把 `Shift+←`／`Shift+→` 標記的片段畫出來，不再只看得到游標移動：macOS 粗底線、Windows 粗實線底線、IBus 雙底線並在提示框顯示「標記：<詞>」（GNOME 的 Wayland 工作階段不畫組字的底線）、Fcitx5 反白。C ABI 新增 `te_engine_selection`（標記段在 `te_engine_preedit` 裡的 UTF-8 位元組範圍）。四個平台都還沒實機確認。
 - 核心效能改善（ISSUE-0018）：`Engine::preedit_with_cursor()` 單次轉換同時回傳組字字串與游標位置，`te-capi`、Windows 前端與評測工具改用此介面減少每鍵重複轉換。
 
 ### Changed

@@ -14,6 +14,10 @@ pub const GUID_MODE_COMPARTMENT: GUID = GUID::from_u128(0xaf0cc9b6_1166_423b_a92
 pub const GUID_DISPLAY_ATTRIBUTE_INPUT: GUID =
     GUID::from_u128(0x6ee50891_ea9a_4dec_9f81_9474d9e88033);
 
+/// Display attribute of the phrase marked inside the composition (bold solid underline).
+pub const GUID_DISPLAY_ATTRIBUTE_MARKED: GUID =
+    GUID::from_u128(0xa1505094_365c_4a52_ade4_945bf408dedf);
+
 /// Traditional Chinese (Taiwan).
 pub const LANGID_ZH_TW: u16 = 0x0404;
 

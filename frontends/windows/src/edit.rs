@@ -4,6 +4,7 @@
 
 use std::cell::RefCell;
 use std::mem::ManuallyDrop;
+use std::ops::Range;
 
 use windows::Win32::Foundation::RECT;
 use windows::Win32::UI::TextServices::{
@@ -15,7 +16,7 @@ use windows::Win32::UI::TextServices::{
 use windows::core::{BOOL, Interface, Result, implement};
 
 use crate::com::{Apartment, guard};
-use crate::display;
+use crate::display::{self, Atoms};
 use crate::hint::Anchor;
 use crate::logger::APP;
 
@@ -162,16 +163,58 @@ pub fn commit(
     Ok(())
 }
 
-/// Shows `text` as the composition, starting one at the selection if needed, and marks it
-/// with the display attribute `atom`. The caret goes `caret` UTF-16 units into the text.
+/// A composition as it is shown. Positions count UTF-16 units, the unit TSF counts text in.
+#[derive(Debug, Clone)]
+pub struct Preedit {
+    pub text: String,
+    /// Where the caret goes in `text`.
+    pub caret: usize,
+    /// The phrase being marked in `text` with Shift+←/→.
+    pub marked: Option<Range<usize>>,
+    /// The display attributes to mark `text` with; none while they are not registered.
+    pub atoms: Option<Atoms>,
+}
+
+/// The part of `range` from UTF-16 unit `part.start` to `part.end`. Like `caret_inside`, it
+/// shifts the end of an empty range at the start first and only then the start, so no step
+/// depends on how a text store treats a start that passes its end.
+fn part_of(cookie: u32, range: &ITfRange, part: &Range<usize>) -> Result<ITfRange> {
+    let units = |count: usize| i32::try_from(count).unwrap_or(i32::MAX);
+    // SAFETY: called inside an edit session with its cookie; all objects are live, and a null
+    // halt condition is allowed.
+    unsafe {
+        let phrase = range.Clone()?;
+        phrase.Collapse(cookie, TF_ANCHOR_START)?;
+        let mut moved = 0;
+        phrase.ShiftEnd(cookie, units(part.end), &mut moved, std::ptr::null())?;
+        if part.start > 0 {
+            phrase.ShiftStart(cookie, units(part.start), &mut moved, std::ptr::null())?;
+        }
+        Ok(phrase)
+    }
+}
+
+/// Gives the phrase `marked` of `range` the display attribute `atom`, over the one `range`
+/// has. The phrase is not selected: a selection that is not a caret ends the composition
+/// (`caret_in_composition`). Only the look of the phrase depends on this, so a failure leaves it
+/// unmarked instead of failing the edit.
+fn mark(cookie: u32, context: &ITfContext, range: &ITfRange, marked: &Range<usize>, atom: u32) {
+    let applied = part_of(cookie, range, marked)
+        .and_then(|phrase| display::apply(cookie, context, &phrase, atom));
+    if let Err(error) = applied {
+        log::warn!(target: APP, "marked phrase not shown: {error}");
+    }
+}
+
+/// Shows `preedit` as the composition, starting one at the selection if needed. The whole text
+/// gets the display attribute of a composition and the marked phrase, if any, the attribute of
+/// a marked phrase over it. The caret goes `preedit.caret` units into the text.
 pub fn show(
     cookie: u32,
     context: &ITfContext,
     composition: Option<&ITfComposition>,
     sink: &ITfCompositionSink,
-    text: &str,
-    atom: Option<u32>,
-    caret: usize,
+    preedit: &Preedit,
 ) -> Result<ITfComposition> {
     // SAFETY: called inside an edit session with its cookie; all objects are live.
     unsafe {
@@ -187,16 +230,19 @@ pub fn show(
             }
         };
         let range = composition.GetRange()?;
-        let units = utf16(text);
+        let units = utf16(&preedit.text);
         range.SetText(cookie, 0, &units)?;
-        if let Some(atom) = atom {
+        if let Some(atoms) = preedit.atoms {
             // Without the underline the composition still works, so this may fail.
-            let _ = display::apply(cookie, context, &range, atom);
+            let _ = display::apply(cookie, context, &range, atoms.input);
+            if let Some(marked) = &preedit.marked {
+                mark(cookie, context, &range, marked, atoms.marked);
+            }
         }
-        if caret >= units.len() {
+        if preedit.caret >= units.len() {
             caret_after(cookie, context, &range)?;
         } else {
-            caret_inside(cookie, context, &range, caret)?;
+            caret_inside(cookie, context, &range, preedit.caret)?;
         }
         Ok(composition)
     }

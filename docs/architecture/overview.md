@@ -62,7 +62,7 @@
    - `modifiers`：`TE_MOD_*` 位元；`released`：是否為放開事件
    - `time_ms`：單調時鐘的毫秒數（可溢位繞回）。有事件時間就用事件時間（macOS `NSEvent.timestamp`），沒有就用收到的時間（IBus `g_get_monotonic_time`、Fcitx5 `steady_clock`）
 2. `te_engine_process_key` 回傳是否攔截。Shift 與修飾鍵事件永遠不攔截，但核心用按下／放開配對判斷「單按 Shift」並切換模式：中間按過任何鍵（含修飾鍵）、兩端任一時刻按著 Ctrl／Alt／Super，或按住超過門檻（預設 250 ms），都不算單按。macOS 只能從 `flagsChanged` 得知修飾鍵變化，所以 `KeyMapper` 必須把所有修飾鍵都送進核心。
-3. 前端依序：若 `te_engine_commit_text` 非 NULL 先送出 → 依 `te_engine_preedit` 更新組字區，游標放在 `te_engine_cursor`（UTF-8 位元組；IBus 換成字元、Fcitx5 直接用；Windows 用 `Engine::preedit_with_cursor` 換成 UTF-16；macOS 用 `HintLayout` 換成 UTF-16）→ 依 `te_engine_reading` 顯示或隱藏讀音提示框（IBus auxiliary text、Fcitx5 `setAuxUp`、macOS 與 Windows 自繪不搶焦點面板）→ `te_engine_candidates_open` 時依 `te_engine_candidate*` 顯示候選窗，只放目前這一頁、翻頁由核心處理（IBus lookup table、Fcitx5 `CommonCandidateList`、Windows 與 macOS 自繪彈窗，皆與讀音提示框共用視窗並支援滑鼠點選），滑鼠點選呼叫 `te_engine_choose_candidate` 後再照這一步處理 → 依 `te_engine_mode` 更新模式指示；放開按鍵後也要查，單按 Shift 是在放開時切換（IBus `InputMode` 屬性、Fcitx5 subMode 與狀態區按鈕、Windows 工作列按鈕、macOS 游標旁短暫「中／英」徽章；macOS 選單列動態模式圖示尚未製作）。
+3. 前端依序：若 `te_engine_commit_text` 非 NULL 先送出 → 依 `te_engine_preedit` 更新組字區，游標放在 `te_engine_cursor`（UTF-8 位元組；IBus 換成字元、Fcitx5 直接用；Windows 用 `Engine::preedit_with_cursor` 換成 UTF-16；macOS 用 `HintLayout` 換成 UTF-16）；`te_engine_selection` 回報 `Shift+←`／`Shift+→` 標記的片段時，把它畫得和其餘組字不同（macOS 粗底線、Windows 第二個 display attribute、IBus 雙底線並在提示框顯示「標記：<詞>」、Fcitx5 `HighLight` 且游標放在標記段開頭；[ADR-0033](../adr/0033-context-override-and-decay-learning.md) 決策 3）→ 依 `te_engine_reading` 顯示或隱藏讀音提示框（IBus auxiliary text、Fcitx5 `setAuxUp`、macOS 與 Windows 自繪不搶焦點面板）→ `te_engine_candidates_open` 時依 `te_engine_candidate*` 顯示候選窗，只放目前這一頁、翻頁由核心處理（IBus lookup table、Fcitx5 `CommonCandidateList`、Windows 與 macOS 自繪彈窗，皆與讀音提示框共用視窗並支援滑鼠點選），滑鼠點選呼叫 `te_engine_choose_candidate` 後再照這一步處理 → 依 `te_engine_mode` 更新模式指示；放開按鍵後也要查，單按 Shift 是在放開時切換（IBus `InputMode` 屬性、Fcitx5 subMode 與狀態區按鈕、Windows 工作列按鈕、macOS 游標旁短暫「中／英」徽章；macOS 選單列動態模式圖示尚未製作）。
 4. 回傳 false 時，按鍵交還給應用程式（例如閒置時的 Enter、Ctrl 快捷鍵）。
 
 失焦、切換輸入法、滑鼠點擊時，組字要送出一次（[ADR-0003](../adr/0003-smart-and-english-modes.md)）。框架會自己送出顯示中的組字時，前端呼叫 `te_engine_reset`；不會時呼叫 `te_engine_flush`，再照第 3 步處理。IBus 一律 reset（組字以 `PREEDIT_COMMIT` 顯示）；Fcitx5 只在 `deactivate` 收到切換輸入法時 flush，其他 reset；macOS 在 `commitComposition` flush。依據見[研究 08](../research/08-focus-out-commit.md)。
@@ -111,7 +111,7 @@ Enter → 送出看到的內容（或於 `Shift+←/→` 標記片段時將詞�
 - 數字鍵盤的按鍵要帶 `TE_MOD_KEYPAD`，核心一律當字元輸出，不當注音鍵。
 - 每個按鍵事件都要填 `time_ms`；核心只比較兩個事件的時間差，不讀系統時鐘，所以測試可重現。
 - 使用者設定存在四個平台共用的 `settings.ini`，由核心解析（[ADR-0023](../adr/0023-user-settings.md)、[設定說明](../settings.md)）。前端在輸入情境取得焦點時呼叫 `te_settings_refresh`（檔案沒變只是一次 `stat`）與 `te_engine_apply_settings`；`font_scale` 等由前端處理的值以 `te_settings_*` 讀取。各 `te_engine_set_*` 照舊可以直接設定單一引擎。
-- 回傳的字串由引擎持有，有效到下一次傳入可變指標的呼叫。候選清單關閉或索引越界時回傳 NULL／0／false；文字位置（`te_engine_cursor`）以 UTF-8 位元組計。
+- 回傳的字串由引擎持有，有效到下一次傳入可變指標的呼叫。候選清單關閉或索引越界時回傳 NULL／0／false；文字位置（`te_engine_cursor`、`te_engine_selection`）以 UTF-8 位元組計。
 - 修改 `core/te-capi/src/lib.rs` 的公開介面後要重新產生 header（指令見 [AGENTS.md](../../AGENTS.md)），CI 以 `cbindgen --verify` 檢查。
 - Fcitx5 addon 以 `--exclude-libs,ALL` 隱藏 `te_*` 符號，`scripts/linux-check.sh` 會檢查。
 

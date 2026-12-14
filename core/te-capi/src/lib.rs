@@ -9,7 +9,8 @@
 //!   (docs/adr/0023-user-settings.md).
 //! - After `te_engine_process_key` / `te_engine_flush` / `te_engine_choose_candidate`, commit
 //!   `te_engine_commit_text` (if not NULL) first, then render `te_engine_preedit` with the
-//!   caret at `te_engine_cursor`, show `te_engine_reading` in a hint popup (hidden when
+//!   caret at `te_engine_cursor` and, while `te_engine_selection` reports a marked phrase, that
+//!   phrase drawn apart from the rest, show `te_engine_reading` in a hint popup (hidden when
 //!   empty), and show the candidate window while `te_engine_candidates_open`
 //!   (docs/adr/0014-candidates-and-correction.md). Returned strings are UTF-8, owned by the
 //!   engine and valid until the next call that takes a mutable engine pointer.
@@ -267,6 +268,8 @@ pub struct TeEngine {
     preedit: CString,
     /// UTF-8 byte offset of the caret in `preedit`.
     cursor: usize,
+    /// UTF-8 byte offsets in `preedit` of the phrase being marked with Shift+←/→.
+    selection: Option<(usize, usize)>,
     reading: CString,
     commit: Option<CString>,
     candidates: Option<Candidates>,
@@ -295,6 +298,7 @@ impl TeEngine {
             engine,
             preedit: CString::default(),
             cursor: 0,
+            selection: None,
             reading: CString::default(),
             commit: None,
             candidates: None,
@@ -309,6 +313,12 @@ impl TeEngine {
         self.preedit = to_c_string(&preedit);
         // A preedit dropped for containing NUL is "", and the caret must stay inside it.
         self.cursor = cursor.min(self.preedit.as_bytes().len());
+        // For the same reason a marked phrase that no longer fits in the preedit is dropped.
+        self.selection = self
+            .engine
+            .selection()
+            .map(|(start, end)| (byte_offset(&preedit, start), byte_offset(&preedit, end)))
+            .filter(|&(start, end)| start < end && end <= self.preedit.as_bytes().len());
         self.reading = to_c_string(&self.engine.reading());
         self.commit = self.engine.commit_text().map(to_c_string);
         self.candidates = self.engine.candidates().map(|page| Candidates {
@@ -708,6 +718,40 @@ pub unsafe extern "C" fn te_engine_commit_text(engine: *const TeEngine) -> *cons
 pub unsafe extern "C" fn te_engine_cursor(engine: *const TeEngine) -> usize {
     // SAFETY: guaranteed by the caller contract above.
     unsafe { engine.as_ref() }.map_or(0, |engine| engine.cursor)
+}
+
+/// The part of `te_engine_preedit` being marked as a phrase with Shift+←/→
+/// (docs/adr/0033-context-override-and-decay-learning.md), which Enter adds to the user's
+/// phrases. Fills `start` and `end` with its UTF-8 byte offsets, on character boundaries and
+/// with `start` below `end`, and returns true; the caret is at one end of it. Draw it apart from
+/// the rest of the preedit. Returns false, leaving both as they were, when no phrase is being
+/// marked or for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`; `start` and `end` NULL or
+/// writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_selection(
+    engine: *const TeEngine,
+    start: *mut usize,
+    end: *mut usize,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(engine) = (unsafe { engine.as_ref() }) else {
+        return false;
+    };
+    let Some((from, to)) = engine.selection else {
+        return false;
+    };
+    if start.is_null() || end.is_null() {
+        return false;
+    }
+    // SAFETY: both pointers are non-NULL and writable by the caller contract above.
+    unsafe {
+        start.write(from);
+        end.write(to);
+    }
+    true
 }
 
 /// Whether a candidate list is open (↓ opens it); show the candidate window while it is.
@@ -1673,6 +1717,9 @@ mod tests {
             );
             assert_eq!(read(te_engine_commit_text(std::ptr::null())), None);
             assert_eq!(te_engine_cursor(std::ptr::null()), 0);
+            let (mut start, mut end) = (7, 8);
+            assert!(!te_engine_selection(std::ptr::null(), &mut start, &mut end));
+            assert_eq!((start, end), (7, 8));
             assert!(!te_engine_candidates_open(std::ptr::null()));
             assert_eq!(te_engine_candidate_count(std::ptr::null()), 0);
             assert!(te_engine_candidate(std::ptr::null(), 0).is_null());
@@ -1823,6 +1870,64 @@ mod tests {
 
             te_engine_reset(engine);
             assert_eq!(te_engine_cursor(engine), 0);
+            te_engine_free(engine);
+        }
+    }
+
+    /// Enter is never pressed while a phrase is marked: that would write it to the user's
+    /// phrases.
+    #[test]
+    fn selection_is_the_marked_phrase_as_a_byte_range() {
+        let _mode = exclusive_smart_mode();
+        let engine = te_engine_new();
+        let shifted = |kind| TeKeyEvent {
+            modifiers: TE_MOD_SHIFT,
+            ..special(kind)
+        };
+        let (left, right) = (shifted(TE_KEY_LEFT), shifted(TE_KEY_RIGHT));
+        let (mut start, mut end) = (7, 8);
+        // SAFETY: `engine` is live until te_engine_free below.
+        unsafe {
+            type_keys(engine, "su3cl3");
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("你好"));
+            assert!(!te_engine_selection(engine, &mut start, &mut end));
+            assert_eq!((start, end), (7, 8));
+
+            assert!(te_engine_process_key(engine, left));
+            assert!(te_engine_selection(engine, &mut start, &mut end));
+            assert_eq!((start, end), (3, 6));
+            assert!(te_engine_process_key(engine, left));
+            assert!(te_engine_selection(engine, &mut start, &mut end));
+            assert_eq!((start, end), (0, 6));
+            assert!(te_engine_process_key(engine, right));
+            assert!(te_engine_selection(engine, &mut start, &mut end));
+            assert_eq!((start, end), (3, 6));
+
+            // Escape only clears the mark.
+            assert!(te_engine_process_key(engine, special(TE_KEY_ESCAPE)));
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("你好"));
+            (start, end) = (7, 8);
+            assert!(!te_engine_selection(engine, &mut start, &mut end));
+            assert_eq!((start, end), (7, 8));
+
+            assert!(te_engine_process_key(engine, special(TE_KEY_HOME)));
+            assert!(te_engine_process_key(engine, right));
+            assert!(te_engine_selection(engine, &mut start, &mut end));
+            assert_eq!((start, end), (0, 3));
+            assert_eq!(te_engine_cursor(engine), 3);
+
+            // A phrase is marked, but one output cannot be written.
+            (start, end) = (7, 8);
+            assert!(!te_engine_selection(engine, std::ptr::null_mut(), &mut end));
+            assert!(!te_engine_selection(
+                engine,
+                &mut start,
+                std::ptr::null_mut()
+            ));
+            assert_eq!((start, end), (7, 8));
+
+            te_engine_reset(engine);
+            assert!(!te_engine_selection(engine, &mut start, &mut end));
             te_engine_free(engine);
         }
     }
