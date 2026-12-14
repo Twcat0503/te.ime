@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::convert::{Fixed, convert_with_user};
 use crate::dict::{Before, Dictionary, START_TEXT};
 use crate::key::{HOTKEY_MODIFIERS, Hotkey, Key, KeyEvent, Modifiers};
-use crate::keymap::{Action, Context, KeyTrigger, Keymap, Preset, TapKey};
+use crate::keymap::{Action, Context, KeyTrigger, Keymap, Preset, SelectKeys, TapKey};
 use crate::log_target;
 use crate::punctuation::MarkSet;
 use crate::user_dict::{UserDictionary, UserWords};
@@ -57,6 +57,38 @@ pub enum CapsLockCase {
     Lower,
 }
 
+/// Which words the candidate list offers for the cursor
+/// (docs/adr/0035-keymap-actions-and-presets.md decision 9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CandidateAnchor {
+    /// Words from the syllable after the cursor, or else those ending before it, so the word
+    /// just typed is one ↓ away (docs/adr/0014-candidates-and-correction.md decision 2).
+    #[default]
+    Auto,
+    /// Words from the syllable after the cursor; at the end, from the last syllable.
+    After,
+    /// Words ending before the cursor; at the start, ending with the first syllable.
+    Before,
+}
+
+/// Where the cursor goes when a candidate is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CursorAfterChoose {
+    #[default]
+    Stay,
+    AfterWord,
+}
+
+/// What a key that switches the mode does to the composition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ModeSwitchComposition {
+    /// Chinese and English stay side by side (docs/adr/0003-smart-and-english-modes.md).
+    #[default]
+    Keep,
+    Commit,
+    Clear,
+}
+
 /// Longest Shift hold that still counts as a tap, as in Fcitx5 (vChewing uses 200 ms). Holding
 /// Shift while hesitating or while clicking the mouse must not switch the mode.
 pub const DEFAULT_SHIFT_TAP_TIMEOUT_MS: u32 = 250;
@@ -76,6 +108,13 @@ struct Behavior {
     learning: bool,
     /// Shared, so copies made by [`Engine::wants_key`] stay cheap.
     keymap: Arc<Keymap>,
+    select_keys: SelectKeys,
+    candidate_anchor: CandidateAnchor,
+    cursor_after_choose: CursorAfterChoose,
+    mode_switch_composition: ModeSwitchComposition,
+    /// Applied by frontends: whether they show the mode and the width next to the cursor when
+    /// they change.
+    switch_notice: bool,
 }
 
 impl Default for Behavior {
@@ -95,12 +134,17 @@ impl Default for Behavior {
                 ShiftToggle::default().keys(),
                 Vec::new(),
             )),
+            select_keys: SelectKeys::default(),
+            candidate_anchor: CandidateAnchor::default(),
+            cursor_after_choose: CursorAfterChoose::default(),
+            mode_switch_composition: ModeSwitchComposition::default(),
+            switch_notice: true,
         }
     }
 }
 
-/// Candidates per page; the digit keys 1–9 choose on the open page
-/// (docs/adr/0014-candidates-and-correction.md).
+/// The most candidates a page holds, as the default select keys 1–9 do
+/// (docs/adr/0014-candidates-and-correction.md); `candidate_select_keys` may choose fewer.
 pub const CANDIDATES_PER_PAGE: usize = 9;
 
 /// One cursor stop of the composition: a completed reading or one English character. Mode
@@ -131,19 +175,27 @@ struct Candidate {
 struct CandidateList {
     items: Vec<Candidate>,
     highlighted: usize,
+    /// As when the list opened: they decide the pages.
+    select_keys: SelectKeys,
 }
 
 impl CandidateList {
+    fn page_size(&self) -> usize {
+        self.select_keys.page_size()
+    }
+
     fn page_start(&self) -> usize {
-        self.highlighted / CANDIDATES_PER_PAGE * CANDIDATES_PER_PAGE
+        self.highlighted / self.page_size() * self.page_size()
     }
 }
 
 /// The page of the open candidate list that a frontend shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CandidatePage<'a> {
-    /// Candidates on this page; the digit key `n` chooses `texts[n - 1]`.
+    /// Candidates on this page; the key `labels[i]` chooses `texts[i]`.
     pub texts: Vec<&'a str>,
+    /// The select key of each candidate, to show before it.
+    pub labels: Vec<char>,
     /// Index into `texts` of the highlighted candidate, which Enter chooses.
     pub highlighted: usize,
     pub page: usize,
@@ -327,6 +379,36 @@ impl Engine {
         self.behavior.learning
     }
 
+    /// The keys that choose candidates, which also set how many a page holds. A list already
+    /// open keeps its keys.
+    pub fn set_candidate_select_keys(&mut self, keys: SelectKeys) {
+        self.behavior.select_keys = keys;
+    }
+
+    pub fn set_candidate_anchor(&mut self, anchor: CandidateAnchor) {
+        self.behavior.candidate_anchor = anchor;
+    }
+
+    pub fn set_cursor_after_choose(&mut self, cursor: CursorAfterChoose) {
+        self.behavior.cursor_after_choose = cursor;
+    }
+
+    /// What `key.global.toggle_mode` does to the composition. [`Engine::set_mode`] never
+    /// touches it.
+    pub fn set_mode_switch_composition(&mut self, composition: ModeSwitchComposition) {
+        self.behavior.mode_switch_composition = composition;
+    }
+
+    /// Frontends show the mode and the punctuation width next to the cursor when a key changes
+    /// them only while this is on; the taskbar and menus show them regardless.
+    pub fn set_switch_notice(&mut self, on: bool) {
+        self.behavior.switch_notice = on;
+    }
+
+    pub fn switch_notice(&self) -> bool {
+        self.behavior.switch_notice
+    }
+
     /// Attaches the English words that end English typed without a space before Zhuyin
     /// (`iPhone拍`, docs/adr/0019-split-english-before-zhuyin.md); `None` never splits.
     /// Engines can share one list.
@@ -399,15 +481,18 @@ impl Engine {
     pub fn candidates(&self) -> Option<CandidatePage<'_>> {
         let list = self.candidates.as_ref()?;
         let start = list.page_start();
-        let end = (start + CANDIDATES_PER_PAGE).min(list.items.len());
+        let end = (start + list.page_size()).min(list.items.len());
         Some(CandidatePage {
             texts: list.items[start..end]
                 .iter()
                 .map(|c| c.choice.text.as_str())
                 .collect(),
+            labels: (0..end - start)
+                .filter_map(|i| list.select_keys.label(i))
+                .collect(),
             highlighted: list.highlighted - start,
-            page: start / CANDIDATES_PER_PAGE,
-            page_count: list.items.len().div_ceil(CANDIDATES_PER_PAGE),
+            page: start / list.page_size(),
+            page_count: list.items.len().div_ceil(list.page_size()),
         })
     }
 
@@ -685,7 +770,16 @@ impl Engine {
 
     fn run_global(&mut self, action: Action) {
         match action {
-            Action::ToggleMode => self.toggle_mode(),
+            Action::ToggleMode => {
+                match self.behavior.mode_switch_composition {
+                    ModeSwitchComposition::Keep => {}
+                    ModeSwitchComposition::Commit => {
+                        self.flush();
+                    }
+                    ModeSwitchComposition::Clear => self.clear_composition(),
+                }
+                self.toggle_mode();
+            }
             Action::TogglePunctuation => {
                 self.half_width = !self.half_width;
                 log::debug!(target: log_target::ENGINE, "half-width punctuation={}", self.half_width);
@@ -858,6 +952,8 @@ impl Engine {
         let list = self.candidates.as_mut()?;
         let last = list.items.len().saturating_sub(1);
         let start = list.page_start();
+        let size = list.page_size();
+        let select_keys = list.select_keys;
         let action = self
             .behavior
             .keymap
@@ -870,14 +966,14 @@ impl Engine {
             Some(Action::CandidateFirst) => list.highlighted = 0,
             Some(Action::CandidateLast) => list.highlighted = last,
             Some(Action::CandidatePageNext) => {
-                let next = start + CANDIDATES_PER_PAGE;
+                let next = start + size;
                 list.highlighted = if next > last { 0 } else { next };
             }
             Some(Action::CandidatePagePrevious) => {
-                list.highlighted = if start >= CANDIDATES_PER_PAGE {
-                    start - CANDIDATES_PER_PAGE
+                list.highlighted = if start >= size {
+                    start - size
                 } else {
-                    last / CANDIDATES_PER_PAGE * CANDIDATES_PER_PAGE
+                    last / size * size
                 };
             }
             Some(Action::CandidateChoose) => {
@@ -887,16 +983,20 @@ impl Engine {
             Some(Action::CandidateClose) => self.candidates = None,
             Some(Action::CandidateForget) => self.forget_highlighted_candidate(),
             _ => {
-                // Shift, the keypad and shortcuts make a digit type rather than choose.
+                // Shift, the keypad and shortcuts make a select key type rather than choose.
                 let modifiers = event.modifiers;
                 let typed = modifiers.contains(Modifiers::KEYPAD)
                     || modifiers.contains(Modifiers::SHIFT)
                     || modifiers.has_shortcut_modifier();
-                match event.key {
-                    Key::Char(c @ '1'..='9') if !typed => {
-                        self.choose_on_page(c as usize - '1' as usize);
+                let chosen = match event.key {
+                    Key::Char(c) if !typed => select_keys.index_of(c),
+                    _ => None,
+                };
+                match chosen {
+                    Some(index) => {
+                        self.choose_on_page(index);
                     }
-                    _ => {
+                    None => {
                         if !modifiers.has_shortcut_modifier() {
                             self.candidates = None;
                         }
@@ -908,20 +1008,27 @@ impl Engine {
         Some(true)
     }
 
-    /// Lists the words that start at the syllable after the cursor, or else the words that end
-    /// at the syllable before it, longest first; the current conversion is highlighted.
+    /// Lists the words that start or end at `at`, a syllable boundary by the cursor that
+    /// [`CandidateAnchor`] picks, longest first; the current conversion is highlighted.
     fn open_candidates(&mut self) {
         let Some(dictionary) = self.dictionary.as_deref() else {
             return;
         };
         let syllable_at = |i: usize| matches!(self.units.get(i), Some(Unit::Syllable(_)));
-        let from_cursor = syllable_at(self.cursor);
-        let (run_start, run_end) = if from_cursor {
-            self.run_bounds(self.cursor)
-        } else if self.cursor > 0 && syllable_at(self.cursor - 1) {
-            self.run_bounds(self.cursor - 1)
+        let after = syllable_at(self.cursor);
+        let before = self.cursor > 0 && syllable_at(self.cursor - 1);
+        // Words from `at` onwards, or else words ending at `at`.
+        let (at, forward) = match (self.behavior.candidate_anchor, after, before) {
+            (CandidateAnchor::Auto | CandidateAnchor::After, true, _) => (self.cursor, true),
+            (CandidateAnchor::Auto | CandidateAnchor::Before, _, true) => (self.cursor, false),
+            (CandidateAnchor::After, false, true) => (self.cursor - 1, true),
+            (CandidateAnchor::Before, true, false) => (self.cursor + 1, false),
+            _ => return,
+        };
+        let (run_start, run_end) = if forward {
+            self.run_bounds(at)
         } else {
-            return;
+            self.run_bounds(at - 1)
         };
         let codes: Option<Vec<u16>> = self.units[run_start..run_end]
             .iter()
@@ -933,10 +1040,10 @@ impl Engine {
         let Some(codes) = codes else {
             return;
         };
-        let room = if from_cursor {
-            run_end - self.cursor
+        let room = if forward {
+            run_end - at
         } else {
-            self.cursor - run_start
+            at - run_start
         };
         // Compute current pieces before locking UserDictionary to avoid re-entrant RwLock borrow.
         let pieces = self.pieces();
@@ -947,11 +1054,7 @@ impl Engine {
                 .max_syllables()
                 .max(user.as_ref().map_or(0, |u| u.max_syllables()));
             for len in (1..=room.min(longest)).rev() {
-                let start = if from_cursor {
-                    self.cursor
-                } else {
-                    self.cursor - len
-                };
+                let start = if forward { at } else { at - len };
                 let reading = &codes[start - run_start..start - run_start + len];
                 let prev_word = self.left_context_word(
                     start,
@@ -1011,7 +1114,11 @@ impl Engine {
             })
             .unwrap_or(0);
         log::debug!(target: log_target::ENGINE, "candidates count={}", items.len());
-        self.candidates = Some(CandidateList { items, highlighted });
+        self.candidates = Some(CandidateList {
+            items,
+            highlighted,
+            select_keys: self.behavior.select_keys,
+        });
     }
 
     fn forget_highlighted_candidate(&mut self) {
@@ -1123,7 +1230,7 @@ impl Engine {
         let Some(list) = &self.candidates else {
             return false;
         };
-        if index >= CANDIDATES_PER_PAGE || list.page_start() + index >= list.items.len() {
+        if index >= list.page_size() || list.page_start() + index >= list.items.len() {
             return false;
         }
         let chosen = list.page_start() + index;
@@ -1147,6 +1254,9 @@ impl Engine {
             .retain(|c| c.start + c.len <= choice.start || end <= c.start);
         let at = self.choices.partition_point(|c| c.start < choice.start);
         self.choices.insert(at, choice);
+        if self.behavior.cursor_after_choose == CursorAfterChoose::AfterWord {
+            self.cursor = end;
+        }
     }
 
     /// A Zhuyin key in Smart mode. A tone key with no reading to complete is just its
@@ -1920,6 +2030,7 @@ mod tests {
             engine.candidates(),
             Some(CandidatePage {
                 texts: vec!["他", "她", "它"],
+                labels: vec!['1', '2', '3'],
                 highlighted: 0,
                 page: 0,
                 page_count: 1,

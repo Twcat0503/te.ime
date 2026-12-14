@@ -105,15 +105,21 @@ final class InputController: IMKInputController {
         let wasEnglish = engine.isEnglish
         let wasFullWidth = engine.fullWidthPunctuation
         let handled = engine.process(key)
-        if !key.released {
+        // A lone Shift or Ctrl tap acts on its release, and the switch may commit or clear the
+        // composition (`mode_switch_composition`).
+        let switched = engine.isEnglish != wasEnglish
+        if !key.released || switched {
             render(client)
         }
-        // A lone Shift or Ctrl tap acts on its release.
-        if engine.isEnglish != wasEnglish {
-            showNotice(engine.isEnglish ? "英" : "中", client)
+        if switched {
+            if engine.switchNotice {
+                showNotice(engine.isEnglish ? "英" : "中", client)
+            }
         } else if engine.fullWidthPunctuation != wasFullWidth {
             // The badge holds one character (HintLayout.badgeSize), like 中／英.
-            showNotice(engine.fullWidthPunctuation ? "全" : "半", client)
+            if engine.switchNotice {
+                showNotice(engine.fullWidthPunctuation ? "全" : "半", client)
+            }
             showPunctuationInSettings()
         }
         return handled

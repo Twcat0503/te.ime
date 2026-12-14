@@ -35,6 +35,8 @@ public:
     // The width of punctuation (`TE_PUNCTUATION_*`), shared by every input context.
     uint32_t punctuation() const;
     void setPunctuation(uint32_t width);
+    // Whether a switch of the mode or the width shows next to the cursor.
+    bool switchNotice() const;
     // Reads the settings file again if it changed and applies it.
     void applySettings();
 

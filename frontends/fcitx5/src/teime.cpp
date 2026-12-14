@@ -188,7 +188,8 @@ std::unique_ptr<fcitx::CommonCandidateList> candidatePage(State *state, TeEngine
     const size_t count = te_engine_candidate_count(engine);
     for (size_t i = 0; i < count; i++) {
         list->append<Candidate>(state, i, te_engine_candidate(engine, i));
-        keys.emplace_back(static_cast<fcitx::KeySym>(FcitxKey_1 + i));
+        // The labels are ASCII digits and letters, whose key symbols are their code points.
+        keys.emplace_back(static_cast<fcitx::KeySym>(te_engine_candidate_label(engine, i)));
     }
     list->setSelectionKey(keys);
     list->setGlobalCursorIndex(static_cast<int>(te_engine_candidate_highlighted(engine)));
@@ -207,9 +208,10 @@ void State::keyEvent(fcitx::KeyEvent &event) {
     const uint32_t before = mode();
     const uint32_t width = punctuation();
     const bool handled = te_engine_process_key(engine_, key);
-    if (!key.released)
+    // A lone Shift or Ctrl tap acts on its release, and switching the mode may commit or clear
+    // the composition (mode_switch_composition).
+    if (!key.released || mode() != before)
         sync();
-    // A lone Shift or Ctrl tap acts on its release.
     if (mode() != before)
         owner_->modeChanged(ic_);
     if (punctuation() != width)
@@ -234,6 +236,8 @@ void State::chooseCandidate(size_t index) {
 }
 
 uint32_t State::mode() const { return te_engine_mode(engine_); }
+
+bool State::switchNotice() const { return te_engine_switch_notice(engine_); }
 
 void State::setMode(uint32_t mode) { te_engine_set_mode(engine_, mode); }
 
@@ -363,7 +367,8 @@ void Engine::updateModeAction(fcitx::InputContext *ic) {
 void Engine::modeChanged(fcitx::InputContext *ic) {
     updateModeAction(ic);
     ic->updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
-    instance_->showInputMethodInformation(ic);
+    if (ic->propertyFor(&factory_)->switchNotice())
+        instance_->showInputMethodInformation(ic);
 }
 
 void Engine::toggleMode(fcitx::InputContext *ic) {
@@ -384,7 +389,7 @@ void Engine::punctuationChanged(fcitx::InputContext *ic) {
     updatePunctuationAction(ic);
     ic->updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
     auto &panel = ic->inputPanel();
-    if (!panel.auxUp().empty())
+    if (!panel.auxUp().empty() || !ic->propertyFor(&factory_)->switchNotice())
         return;
     const bool full = ic->propertyFor(&factory_)->punctuation() == TE_PUNCTUATION_FULL_WIDTH;
     panel.setAuxUp(fcitx::Text(full ? "全形標點" : "半形標點"));

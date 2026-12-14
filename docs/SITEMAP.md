@@ -40,7 +40,7 @@
 | `core/te-core/Cargo.toml` | 核心 crate 設定 |
 | `core/te-core/src/lib.rs` | 模組宣告與公開型別 |
 | `core/te-core/src/key.rs` | 平台中立按鍵：`Key`（含 `Delete`、`Home`、`End`、`PageUp`、`PageDown`（ADR-0032）、`Insert`、`Function`、左右 `Shift`／`Control`／`Alt`／`Super`、`CapsLock`、`Modifier`（ADR-0035））、`Modifiers`、`KeyEvent`；使用者設定的快捷鍵 `Hotkey`（解析、寫回、不分平台回報字元的比對；ADR-0034） |
-| `core/te-core/src/keymap.rs` | 按鍵動作對照（ADR-0035、ADR-0039）：`KeyTrigger`（按鍵寫法的解析、寫回與比對，含 F 鍵、具名鍵與 `tap:`）、各情境能用的鍵、`Action` 的表格與預設按鍵、`Keymap`（內建風格 `Preset::Default` 加上設定的按鍵）、`find`（具名鍵加 Shift 的退回與動作的順序）與 `find_tap`、設定檔一行按鍵的讀寫（`parse_list`、`list_to_text`） |
+| `core/te-core/src/keymap.rs` | 按鍵動作對照（ADR-0035、ADR-0039）：`KeyTrigger`（按鍵寫法的解析、寫回與比對，含 F 鍵、具名鍵與 `tap:`）、各情境能用的鍵、`Action` 的表格與預設按鍵、`Keymap`（內建風格 `Preset::Default` 加上設定的按鍵）、`find`（具名鍵加 Shift 的退回與動作的順序）與 `find_tap`、設定檔一行按鍵的讀寫（`parse_list`、`list_to_text`）、候選窗的選字鍵 `SelectKeys`（ADR-0035 決策 9） |
 | `core/te-core/src/punctuation.rs` | 智慧模式的 14 個標點（ADR-0034）：`MARKS`（按鍵、全形、半形、設定視窗顯示的按法）、以任一寫法認出符號的 `key_of`、設定檔用的符號集合 `MarkSet` |
 | `core/te-core/src/engine.rs` | 輸入狀態機：模式、單按 Shift 與 Ctrl 判斷、依 `Keymap` 分派按鍵（全域、候選窗、組字；ADR-0035）、CapsLock、組字單位與游標／編輯（ADR-0014、ADR-0032）、固定選字與就地加刪詞（`selection`、`Shift+←/→+Enter`、`Shift+Delete`；ADR-0033）、左文脈候選重排、掛上詞庫時的轉換顯示、`preedit_with_cursor`（ISSUE-0018）、智慧模式的注音／英文判斷與切分（ADR-0017、ADR-0019、ADR-0021）、中文標點與設定（ADR-0020、ADR-0023）、掛上使用者詞庫的轉換與學習（ADR-0025、ADR-0026、ADR-0027、ADR-0033） |
 | `core/te-core/src/zhuyin.rs` | 注音符號、聲調、標準（大千）鍵盤與其中文標點對照（ADR-0020）與半形對照（ADR-0034）、Ctrl＋符號的全形標點（ADR-0023）、音節組字、音節編碼（`u16`）與字串解析 |
@@ -49,10 +49,10 @@
 | `core/te-core/src/convert.rs` | 音節 → 詞的最佳切分（unigram 動態規劃，查不到的音節保留注音；`convert_with` 保留使用者選定的詞；`convert_with_user` 結合使用者詞庫衰減權重與上下文覆寫，ADR-0025、ADR-0033；多音節使用者詞／資料包片語以左文脈詞對路徑比較，資料包只補內建詞庫沒有的讀音，ADR-0027）；詞庫有詞對或使用者有上下文覆寫時走每段前 16 個詞的詞圖（ADR-0031） |
 | `core/te-core/src/user_dict.rs` | 使用者詞庫 `UserDictionary`（ADR-0025）：一般學習詞與上下文覆寫 `(prev, reading)`（合計上限 10,000 筆）、二次邏輯時鐘衰減權重、`add_custom`（就地加自訂詞）與 `forget_word`（`count = 0` 墓碑；ADR-0033）、兩階段無關順序合併、自訂詞檔與學習詞檔格式（向下相容 `# te.ime user dictionary 1`）、`open`／`refresh`／`compact`；資料包載入與開關（ADR-0027）；給設定程式與同步外掛的 `forget_learned`、`read_learned_state`、`import_learned`（ADR-0026、ADR-0028） |
 | `core/te-core/src/user_files.rs` | 使用者詞庫在 te.ime 資料夾裡的檔案（ADR-0025 決策 8）：各行程紀錄 `learned/journal-<行程 ID>.txt` 的附加、`append_custom` 附加 `user-phrases.txt`（ADR-0033）、`learned/lock` 檔案鎖（`hold` 也給設定檔的鎖用）、變更偵測、`words.txt` 取代與 `learned/reset` 讀寫（ADR-0026） |
-| `core/te-core/src/settings.rs` | 使用者設定（ADR-0023）：`Settings`（12 個選項，含 ADR-0027 的 `disabled_plugins`、ADR-0034 的 `half_width_punctuation` 與 `punctuation_toggle_key`；各平台預設值；ADR-0035 的 `preset` 與只記使用者設定的 `key.*`、合成 `Keymap`）、`settings.ini` 的解析（問題只記行號與 key）與保留註解的寫回、修改時間或大小變了才重讀的 `SettingsFile`（存檔後強制重讀的 `reload`）、各平台的預設路徑、以名稱讀寫單一設定與外掛開關、保留使用者的行地存檔（`save`，Windows 設定程式與 C ABI 共用；ADR-0029）、只改寫一個設定那幾行的 `save_value`（快捷鍵寫入全形／半形）與只改寫改過設定的 `save_changes`（設定視窗；ADR-0034）、存檔時拿的 `settings.lock` 檔案鎖、`Engine::apply_settings` |
+| `core/te-core/src/settings.rs` | 使用者設定（ADR-0023）：`Settings`（12 個選項，含 ADR-0027 的 `disabled_plugins`、ADR-0034 的 `half_width_punctuation` 與 `punctuation_toggle_key`；各平台預設值；ADR-0035 的 `preset` 與只記使用者設定的 `key.*`、合成 `Keymap`，以及候選窗與切換的 5 個選項）、`settings.ini` 的解析（問題只記行號與 key）與保留註解的寫回、修改時間或大小變了才重讀的 `SettingsFile`（存檔後強制重讀的 `reload`）、各平台的預設路徑、以名稱讀寫單一設定與外掛開關、保留使用者的行地存檔（`save`，Windows 設定程式與 C ABI 共用；ADR-0029）、只改寫一個設定那幾行的 `save_value`（快捷鍵寫入全形／半形）與只改寫改過設定的 `save_changes`（設定視窗；ADR-0034）、存檔時拿的 `settings.lock` 檔案鎖、`Engine::apply_settings` |
 | `core/te-core/src/plugins.rs` | 外掛（ADR-0027）：列出 te.ime 資料夾 `plugins/` 裡的外掛、解析描述檔 `plugin.ini`（id、種類、檔名與最低版本的檢查）、不能用的原因；測試也讀 repo 裡 `plugins/` 的範例 |
 | `core/te-core/src/log_target.rs` | runtime log 分類名稱 |
-| `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試（含轉換、游標、編輯鍵 `Delete`／`Home`／`End`、`PageUp`／`PageDown`／`Shift+Space` 雙向翻頁、左文脈候選排序、智慧英語切分與讀音提示、中文標點與開關、使用者詞庫學習／衰減／上下文覆寫／就地加刪詞、資料包、詞 bigram 前後文；ADR-0014～0033） |
+| `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試（含轉換、游標、編輯鍵 `Delete`／`Home`／`End`、`PageUp`／`PageDown`／`Shift+Space` 雙向翻頁、左文脈候選排序、智慧英語切分與讀音提示、中文標點與開關、使用者詞庫學習／衰減／上下文覆寫／就地加刪詞、資料包、詞 bigram 前後文、按鍵設定與候選窗／切換的選項；ADR-0014～0035、ADR-0039） |
 | `core/te-core/tests/fixtures/mini-dict.tsv` | golden 測試用的手寫小型詞庫（自編次數，不取自任何詞典或語料；含同音字與超過一頁的候選） |
 | `core/te-core/tests/fixtures/mini-context-words.tsv` | golden 測試前後文案例的手寫補充詞（過、的／得、代／帶、散／傘、再／在等，自編次數，不取自任何詞典或語料） |
 | `core/te-core/tests/fixtures/mini-pairs.txt` | golden 測試用的手寫詞對（自編次數，不取自任何語料；ADR-0031） |
@@ -72,7 +72,7 @@
 | `core/te-data/benches/typing.rs` | `cargo bench -p te-data`：release 建置的準確度、轉錯的句子、中英混打各類別的結果、每鍵延遲（一般句子、100 音節長組字、掛 10,000 個學習詞與 10,000 個資料包詞的長組字），P99 超過 5 ms 就失敗 |
 | `core/te-capi/Cargo.toml` | C ABI crate（staticlib `te_ime`） |
 | `core/te-capi/cbindgen.toml` | header 產生設定 |
-| `core/te-capi/src/lib.rs` | C ABI 實作：常數（含 `TE_KEY_DELETE`～`TE_KEY_PAGE_DOWN`）、`TeKeyEvent`、`TeEngine`（掛上內建詞庫、英文詞表與共用使用者詞庫，ADR-0025；組字區、讀音、送出文字）、使用者設定（重讀並套用 `disabled_plugins`、套用到引擎、app 身分與模式範圍、前端處理的值；ADR-0023、ADR-0027）、設定視窗用的設定編輯器 `TeSettingsEditor` 與外掛清單 `TePluginInfo`、清除記住的詞（ADR-0029）、log callback |
+| `core/te-capi/src/lib.rs` | C ABI 實作：常數（含 `TE_KEY_DELETE`～`TE_KEY_PAGE_DOWN`、ADR-0035 的 `TE_KEY_INSERT`～`TE_KEY_CAPS_LOCK`）、`TeKeyEvent`、`TeEngine`（掛上內建詞庫、英文詞表與共用使用者詞庫，ADR-0025；組字區、讀音、送出文字、候選與選字鍵標籤、切換通知的開關）、使用者設定（重讀並套用 `disabled_plugins`、套用到引擎、app 身分與模式範圍、前端處理的值；ADR-0023、ADR-0027）、設定視窗用的設定編輯器 `TeSettingsEditor` 與外掛清單 `TePluginInfo`、清除記住的詞（ADR-0029）、log callback |
 | `core/te-capi/include/te_ime.h` | cbindgen 產生的 header（不可手改） |
 
 ## 前端
@@ -108,7 +108,7 @@
 | `frontends/macos/Resources/en.lproj/InfoPlist.strings`、`frontends/macos/Resources/zh-Hant.lproj/InfoPlist.strings` | 輸入方式的顯示名稱「te.ime 注音」（沒有時系統設定與選單列顯示 input mode ID） |
 | `frontends/macos/Sources/CTeIME/module.modulemap` | 把 `te_ime.h` 匯入 Swift |
 | `frontends/macos/Sources/TeIME/main.swift` | 啟動 `IMKServer` |
-| `frontends/macos/Sources/HintLayout/HintLayout.swift` | 不依賴 AppKit 的彈出視窗幾何：候選頁的列標、UTF-8 游標換成 UTF-16、靠近文字的位置與螢幕夾限、候選清單的版面（列、強調色膠囊、分隔線、捲動指示）與點選列 |
+| `frontends/macos/Sources/HintLayout/HintLayout.swift` | 不依賴 AppKit 的彈出視窗幾何：候選頁的列標（核心給的選字鍵）、UTF-8 游標換成 UTF-16、靠近文字的位置與螢幕夾限、候選清單的版面（列、強調色膠囊、分隔線、捲動指示）與點選列 |
 | `frontends/macos/Sources/TeIME/InputController.swift` | IMK 控制器：按鍵處理、組字與游標、讀音提示框、候選窗與滑鼠點選、模式切換通知、送出、啟用時讀設定（以 bundle ID 當 app 身分，字級乘上 `font_scale`）、輸入法選單的「te.ime 設定…」 |
 | `frontends/macos/Sources/TeIME/HintPanel.swift` | 讀音提示框、候選窗、模式切換徽章的浮動面板，樣式照 macOS 的注音輸入法（系統毛玻璃材質、淡入淡出；不搶焦點、系統動態色、限制在螢幕可見範圍） |
 | `frontends/macos/Sources/TeIME/KeyMapper.swift` | `NSEvent` → `TeKeyEvent`（含所有修飾鍵與左右邊的 `flagsChanged`、F1–F20、Help 鍵當 Insert） |
@@ -138,7 +138,7 @@
 | `frontends/windows/src/compartment.rs` | 整數 compartment 的讀寫（模式、鍵盤開關、停用旗標） |
 | `frontends/windows/src/variant.rs` | `VT_I4` VARIANT 的建立與讀取 |
 | `frontends/windows/src/display.rs` | 組字底線的顯示屬性（info、列舉、atom、套用與清除） |
-| `frontends/windows/src/hint.rs` | 讀音提示框與模式切換通知的浮動視窗（字級可調、不搶焦點、依主題配色、限制在螢幕工作區） |
+| `frontends/windows/src/hint.rs` | 讀音提示框、候選窗（列前是核心給的選字鍵）與模式切換通知的浮動視窗（字級可調、不搶焦點、依主題配色、限制在螢幕工作區） |
 | `frontends/windows/src/langbar.rs` | 工作列輸入指示器的中／英按鈕（`GUID_LBI_INPUTMODE`）：左鍵切換、右鍵選單（含開啟設定程式）、輸入法關閉時的顯示、焦點變動時重新同步 |
 | `frontends/windows/src/icon.rs` | 執行時繪製的中／英圖示（依工作列深淺色與 DPI）、讀取主題設定與登錄值 |
 | `frontends/windows/src/logger.rs` | runtime log：寫到 `OutputDebugString`，等級來自目前使用者登錄值 `LogLevel`，DLL 不寫檔 |

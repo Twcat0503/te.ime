@@ -611,6 +611,57 @@ const KEYMAP_CASES: &[KeymapCase] = &[
     KeymapCase { settings: "key.global.toggle_mode = a", keys: "{shift}su3", document: "su3", preedit: "", candidates: "" },
 ];
 
+/// Options of the candidate list and the mode switch over the dictionary engine
+/// (docs/adr/0035-keymap-actions-and-presets.md decision 9).
+struct OptionCase {
+    settings: &'static str,
+    keys: &'static str,
+    document: &'static str,
+    preedit: &'static str,
+    /// Caret position in the preedit, in characters.
+    cursor: usize,
+    /// The open candidate page, each candidate after its label (`a.意`), the highlighted one in
+    /// brackets; empty when no list is open.
+    candidates: &'static str,
+}
+
+#[rustfmt::skip]
+const OPTION_CASES: &[OptionCase] = &[
+    // Select keys label the candidates and choose them, and a page holds as many
+    OptionCase { settings: "", keys: "u4{down}", document: "", preedit: "意", cursor: 1, candidates: "1.[意] 2.億 3.義 4.易 5.藝 6.議 7.異 8.益 9.亦" },
+    OptionCase { settings: "candidate_select_keys = asdf", keys: "u4{down}", document: "", preedit: "意", cursor: 1, candidates: "a.[意] s.億 d.義 f.易" },
+    OptionCase { settings: "candidate_select_keys = asdf", keys: "u4{down}s", document: "", preedit: "億", cursor: 1, candidates: "" },
+    OptionCase { settings: "candidate_select_keys = asdf", keys: "{caps}u4{down}s", document: "", preedit: "億", cursor: 1, candidates: "" },
+    OptionCase { settings: "candidate_select_keys = asdf", keys: "u4{down} ", document: "", preedit: "意", cursor: 1, candidates: "a.[藝] s.議 d.異 f.益" },
+    OptionCase { settings: "candidate_select_keys = asdf", keys: "u4{down}  s", document: "", preedit: "役", cursor: 1, candidates: "" },
+    OptionCase { settings: "candidate_select_keys = asdf", keys: "u4{down}{pgup}", document: "", preedit: "意", cursor: 1, candidates: "a.[亦] s.役 d.譯" },
+    OptionCase { settings: "candidate_select_keys = asdf", keys: "u4{down}{end}", document: "", preedit: "意", cursor: 1, candidates: "a.亦 s.役 d.[譯]" },
+    // A digit that is not a select key closes the list and types, here Zhuyin
+    OptionCase { settings: "candidate_select_keys = asdf", keys: "u4{down}2", document: "", preedit: "意2", cursor: 2, candidates: "" },
+    OptionCase { settings: "candidate_select_keys = 123", keys: "u4{down}", document: "", preedit: "意", cursor: 1, candidates: "1.[意] 2.億 3.義" },
+    // Where ↓ takes its words: after the cursor, before it, or after it when a syllable follows
+    OptionCase { settings: "", keys: "su3cl3{down}", document: "", preedit: "你好", cursor: 2, candidates: "1.[你好] 2.好" },
+    OptionCase { settings: "", keys: "su3cl3{left}{down}", document: "", preedit: "你好", cursor: 1, candidates: "1.[好]" },
+    OptionCase { settings: "candidate_anchor = after", keys: "su3cl3{down}", document: "", preedit: "你好", cursor: 2, candidates: "1.[好]" },
+    OptionCase { settings: "candidate_anchor = after", keys: "su3cl3{left}{down}", document: "", preedit: "你好", cursor: 1, candidates: "1.[好]" },
+    OptionCase { settings: "candidate_anchor = after", keys: "su3cl3{home}{down}", document: "", preedit: "你好", cursor: 0, candidates: "1.[你好] 2.你" },
+    OptionCase { settings: "candidate_anchor = before", keys: "su3cl3{down}", document: "", preedit: "你好", cursor: 2, candidates: "1.[你好] 2.好" },
+    OptionCase { settings: "candidate_anchor = before", keys: "su3cl3{left}{down}", document: "", preedit: "你好", cursor: 1, candidates: "1.[你]" },
+    OptionCase { settings: "candidate_anchor = before", keys: "su3cl3{home}{down}", document: "", preedit: "你好", cursor: 0, candidates: "1.[你]" },
+    // The cursor after a choice: where it was, or after the chosen word
+    OptionCase { settings: "", keys: "su3cl3{home}{down}2", document: "", preedit: "你好", cursor: 0, candidates: "" },
+    OptionCase { settings: "cursor_after_choose = after_word", keys: "su3cl3{home}{down}2", document: "", preedit: "你好", cursor: 1, candidates: "" },
+    OptionCase { settings: "cursor_after_choose = after_word", keys: "su3cl3{home}{down}{enter}", document: "", preedit: "你好", cursor: 2, candidates: "" },
+    // The composition when a key switches the mode: kept, committed or cleared
+    OptionCase { settings: "", keys: "su3cl3{shift}ok", document: "", preedit: "你好ok", cursor: 4, candidates: "" },
+    OptionCase { settings: "mode_switch_composition = commit", keys: "su3cl3{shift}ok", document: "你好ok", preedit: "", cursor: 0, candidates: "" },
+    OptionCase { settings: "mode_switch_composition = commit", keys: "su{shift}", document: "su", preedit: "", cursor: 0, candidates: "" },
+    OptionCase { settings: "mode_switch_composition = commit", keys: "su3{down}{shift}", document: "你", preedit: "", cursor: 0, candidates: "" },
+    OptionCase { settings: "mode_switch_composition = commit\nkey.global.toggle_mode = f5", keys: "su3{f5}ok", document: "你ok", preedit: "", cursor: 0, candidates: "" },
+    OptionCase { settings: "mode_switch_composition = clear", keys: "su3cl3{shift}ok", document: "ok", preedit: "", cursor: 0, candidates: "" },
+    OptionCase { settings: "mode_switch_composition = clear", keys: "{shift}ok{shift}su3", document: "ok", preedit: "你", cursor: 1, candidates: "" },
+];
+
 /// Learning (docs/adr/0025-user-dictionary-and-learning.md) with `tests/fixtures/mini-dict.tsv`
 /// and an empty user dictionary of the case's own: a candidate chosen before the composition
 /// commits wins its reading next time.
@@ -1249,6 +1300,47 @@ fn golden_keymap() {
                 shown_candidates(&engine).as_str()
             ),
             (case.document, case.preedit, case.candidates),
+            "settings: {:?} keys: {}",
+            case.settings,
+            case.keys
+        );
+    }
+}
+
+fn labeled_candidates(engine: &Engine) -> String {
+    let Some(page) = engine.candidates() else {
+        return String::new();
+    };
+    assert_eq!(page.labels.len(), page.texts.len());
+    page.texts
+        .iter()
+        .zip(&page.labels)
+        .enumerate()
+        .map(|(i, (text, label))| {
+            if i == page.highlighted {
+                format!("{label}.[{text}]")
+            } else {
+                format!("{label}.{text}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn golden_options() {
+    for case in OPTION_CASES {
+        let mut engine = dictionary_engine();
+        engine.apply_settings(&Settings::parse(case.settings, Platform::Linux).settings);
+        let (document, engine) = run_on(engine, case.keys);
+        assert_eq!(
+            (
+                document.as_str(),
+                engine.preedit().as_str(),
+                engine.cursor(),
+                labeled_candidates(&engine).as_str()
+            ),
+            (case.document, case.preedit, case.cursor, case.candidates),
             "settings: {:?} keys: {}",
             case.settings,
             case.keys

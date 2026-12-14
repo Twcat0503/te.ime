@@ -108,6 +108,8 @@
    | `mode_switch_composition` | `keep`、`commit`、`clear` | `keep` | 切換中英時組字保留（目前的做法，ADR-0003）、先送出或清除 |
    | `switch_notice` | `on`、`off` | `on` | 切換中英與全形／半形時游標旁的通知（工作列、選單照常顯示） |
 
+   （2026-12-14 實作時補充：`after` 在游標後沒有音節時（例如游標在最後）列出最後一個音節開始的詞，`before` 在游標前沒有音節時列出到第一個音節為止的詞，和 [ADR-0014](0014-candidates-and-correction.md)「考慮過的選項」裡新酷音、小麥注音的做法一致；`mode_switch_composition` 只用在按鍵切換，選單與工作列按鈕切換照舊保留組字；`switch_notice` 也管 Fcitx5 切換模式時顯示的輸入法名稱。）
+
 10. **C ABI 與前端**
     - 按鍵：新增 `TE_KEY_INSERT`、`TE_KEY_FUNCTION`（`codepoint` 是 1–24）、`TE_KEY_CONTROL_LEFT`／`RIGHT`、`TE_KEY_ALT_LEFT`／`RIGHT`、`TE_KEY_SUPER_LEFT`／`RIGHT`、`TE_KEY_CAPS_LOCK`。`TE_KEY_MODIFIER` 保留給 Fn 等其他修飾鍵，舊前端照送也照常運作；未知的值照舊當成 `TE_KEY_OTHER`。四個前端改成送出這些鍵（Windows `keymap.rs`、macOS `KeyMapper.swift`、IBus `engine.c`、Fcitx5 `teime.cpp`）。
     - 候選窗：`te_engine_candidate_label`（第 i 個候選的標籤），每頁的候選數改由核心決定，前端不再假設 9 個與 1–9。

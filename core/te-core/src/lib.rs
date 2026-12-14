@@ -24,8 +24,8 @@ pub use user_dict::UserDictionary;
 pub use wordlist::WordList;
 
 pub use engine::{
-    CANDIDATES_PER_PAGE, CandidatePage, CapsLockCase, DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode,
-    ShiftToggle,
+    CANDIDATES_PER_PAGE, CandidateAnchor, CandidatePage, CapsLockCase, CursorAfterChoose,
+    DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode, ModeSwitchComposition, ShiftToggle,
 };
 pub use key::{Hotkey, Key, KeyEvent, Modifiers, Side};
 pub use punctuation::MarkSet;

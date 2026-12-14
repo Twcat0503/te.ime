@@ -50,6 +50,11 @@ Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時�
 | `disabled_plugins` | 外掛 id，以逗號分隔 | （空白） | 關掉的外掛（見下方「外掛」）。外掛裝好就啟用 |
 | `preset` | `default` | `default` | 按鍵的內建風格（見下方「按鍵」）。目前只有 `default`，就是 te.ime 一直以來的按鍵 |
 | `key.<範圍>.<動作>` | 按鍵，以逗號分隔；`none` 是不用按鍵 | 依 `preset` | 改掉某個動作的按鍵，例如 `key.comp.commit = enter, ctrl+m`（見下方「按鍵」） |
+| `candidate_select_keys` | 1–9 個不重複的字母或數字，連著寫 | `123456789` | 候選窗的選字鍵，例如 `asdfghjkl`；有幾個鍵，每頁就列幾個候選（見下方「候選窗與切換」） |
+| `candidate_anchor` | `auto`、`after`、`before` | `auto` | ↓ 列出哪些詞：`auto` 是游標後是注音就從游標往後，否則到游標為止；`after` 一律從游標往後；`before` 一律到游標為止 |
+| `cursor_after_choose` | `stay`、`after_word` | `stay` | 選字後游標留在原處，或移到選中的詞後面 |
+| `mode_switch_composition` | `keep`、`commit`、`clear` | `keep` | 用按鍵切換中英時，組字保留、先送出或清除 |
+| `switch_notice` | `on`、`off` | `on` | 切換中英或全形／半形時，游標旁的「中」「英」「全」「半」（IBus、Fcitx5 是讀音提示位置的文字與 Fcitx5 的輸入法名稱） |
 
 開關類的值也可以寫 `true`／`false`、`yes`／`no`、`1`／`0`。
 
@@ -146,6 +151,16 @@ key.global.toggle_mode = tap:ctrl_l
 - 一行裡有任何一個鍵讀不懂、或不能用在這個範圍，整行略過，這個動作照舊用 `preset` 的按鍵；必要的動作寫 `none` 也一樣。被略過的行會記在 runtime log。
 - 寫了 `key.global.toggle_mode` 就取代 `shift_toggle`，寫了 `key.global.toggle_punctuation` 就取代 `punctuation_toggle_key`，和行的先後無關。這時設定視窗的「中英切換」與標點的快捷鍵下拉選單改的是舊的設定，不會生效。
 - 舊版 te.ime 不認得 `preset` 與 `key.*`，會略過這些行。
+
+### 候選窗與切換
+
+這五個選項也還沒有放進設定視窗（[ADR-0035](adr/0035-keymap-actions-and-presets.md) 決策 9）。
+
+- `candidate_select_keys`：候選窗每一列前面顯示選字鍵，按了就選那一列。寫 `asdf` 時每頁 4 個候選，標成 a s d f；字母大小寫都可以，Caps Lock 開著也能選。按著 Shift、或用數字鍵盤時照常打字，不選字；不是選字鍵的鍵會關掉候選窗、照常打字（例如選字鍵是字母時，數字鍵打注音）。選字鍵和 `key.cand.*` 用了同一個鍵時，`key.cand.*` 優先。
+- `candidate_anchor`：例如打完「你好」後游標在最後，`auto` 與 `before` 按 ↓ 列出「你好」「好」（到游標為止的詞），`after` 列出「好」（最後一個字開始的詞）；游標在「你」前面時，`auto` 與 `after` 列出「你好」「你」，`before` 列出「你」（到第一個字為止的詞）。
+- `cursor_after_choose = after_word`：從候選窗選了詞以後，游標移到那個詞後面，可以接著往後改下一個詞。
+- `mode_switch_composition`：只管按鍵（單按 Shift、`key.global.toggle_mode`）切換的時候；Windows 工作列按鈕、選單切換時組字照舊保留。`commit` 送出的就是組字區看到的文字，未完成的按鍵照原樣送出。
+- `switch_notice = off`：不顯示游標旁的通知；工作列、選單列、輸入來源選單與 Fcitx5 狀態區的中／英與全形標點照常顯示。
 
 ### 「每個程式各自記住」的「程式」
 

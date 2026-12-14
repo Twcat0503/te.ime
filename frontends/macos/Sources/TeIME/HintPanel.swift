@@ -380,7 +380,7 @@ private final class HintView: NSView {
             let textColor: NSColor = chosen ? .alternateSelectedControlTextColor : .labelColor
             let indexColor: NSColor = chosen ? .alternateSelectedControlTextColor : .secondaryLabelColor
             drawText(
-                CandidatePage.indexLabel(index), font: Self.indexFont, color: indexColor,
+                page.label(index), font: Self.indexFont, color: indexColor,
                 x: CandidateListFrame.indexX, midY: frame.contentMidY(index) + CandidateListFrame.indexDrop)
             drawText(
                 text, font: listFont, color: textColor, x: CandidateListFrame.textX,

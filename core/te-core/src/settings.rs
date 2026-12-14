@@ -10,9 +10,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use crate::engine::{CapsLockCase, DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode, ShiftToggle};
+use crate::engine::{
+    CandidateAnchor, CapsLockCase, CursorAfterChoose, DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode,
+    ModeSwitchComposition, ShiftToggle,
+};
 use crate::key::Hotkey;
-use crate::keymap::{Action, Bindings, KeyTrigger, Keymap, Preset, list_to_text, parse_list};
+use crate::keymap::{
+    Action, Bindings, KeyTrigger, Keymap, Preset, SelectKeys, list_to_text, parse_list,
+};
 use crate::log_target;
 use crate::plugins::valid_id;
 use crate::punctuation::MarkSet;
@@ -90,6 +95,12 @@ pub struct Settings {
     /// Keys written for actions (`key.*`); the other actions keep the preset's, and the global
     /// ones `shift_toggle` and `punctuation_toggle_key`.
     pub keys: Bindings,
+    pub candidate_select_keys: SelectKeys,
+    pub candidate_anchor: CandidateAnchor,
+    pub cursor_after_choose: CursorAfterChoose,
+    pub mode_switch_composition: ModeSwitchComposition,
+    /// Applied by frontends: the mode and the width shown next to the cursor when they change.
+    pub switch_notice: bool,
 }
 
 impl Settings {
@@ -112,6 +123,11 @@ impl Settings {
             disabled_plugins: Vec::new(),
             preset: Preset::Default,
             keys: Bindings::default(),
+            candidate_select_keys: SelectKeys::default(),
+            candidate_anchor: CandidateAnchor::Auto,
+            cursor_after_choose: CursorAfterChoose::Stay,
+            mode_switch_composition: ModeSwitchComposition::Keep,
+            switch_notice: true,
         }
     }
 
@@ -408,6 +424,11 @@ impl Engine {
         self.set_ctrl_punctuation(settings.ctrl_punctuation);
         self.set_learning(settings.learning);
         self.set_keymap(Arc::new(settings.keymap()));
+        self.set_candidate_select_keys(settings.candidate_select_keys);
+        self.set_candidate_anchor(settings.candidate_anchor);
+        self.set_cursor_after_choose(settings.cursor_after_choose);
+        self.set_mode_switch_composition(settings.mode_switch_composition);
+        self.set_switch_notice(settings.switch_notice);
     }
 }
 
@@ -617,12 +638,17 @@ enum Field {
     Learning,
     DisabledPlugins,
     Preset,
+    CandidateSelectKeys,
+    CandidateAnchor,
+    CursorAfterChoose,
+    ModeSwitchComposition,
+    SwitchNotice,
     Key(Action),
 }
 
 /// The settings a new file lists, each with its comment. Keys of actions are written only where
 /// the user gave an action its own (docs/adr/0035-keymap-actions-and-presets.md decision 2).
-const LISTED: [Field; 13] = [
+const LISTED: [Field; 18] = [
     Field::ShiftToggle,
     Field::ShiftTapTimeout,
     Field::CapsLock,
@@ -636,6 +662,11 @@ const LISTED: [Field; 13] = [
     Field::Learning,
     Field::DisabledPlugins,
     Field::Preset,
+    Field::CandidateSelectKeys,
+    Field::CandidateAnchor,
+    Field::CursorAfterChoose,
+    Field::ModeSwitchComposition,
+    Field::SwitchNotice,
 ];
 
 fn all_fields() -> impl Iterator<Item = Field> {
@@ -686,6 +717,11 @@ impl Field {
             Field::Learning => "learning",
             Field::DisabledPlugins => "disabled_plugins",
             Field::Preset => "preset",
+            Field::CandidateSelectKeys => "candidate_select_keys",
+            Field::CandidateAnchor => "candidate_anchor",
+            Field::CursorAfterChoose => "cursor_after_choose",
+            Field::ModeSwitchComposition => "mode_switch_composition",
+            Field::SwitchNotice => "switch_notice",
             Field::Key(action) => action.name(),
         }
     }
@@ -723,6 +759,21 @@ impl Field {
                 "# 關閉的外掛：plugins 資料夾裡的資料夾名稱，以逗號分隔；空白是全部使用"
             }
             Field::Preset => "# 按鍵的內建風格：default；key. 開頭的設定改掉其中的按鍵",
+            Field::CandidateSelectKeys => {
+                "# 候選窗的選字鍵：1–9 個不重複的字母或數字連著寫，例如 asdfghjkl；個數就是每頁的候選數"
+            }
+            Field::CandidateAnchor => {
+                "# ↓ 列出的詞：auto（游標後是注音就從游標往後，否則到游標為止）、after（從游標往後）、before（到游標為止）"
+            }
+            Field::CursorAfterChoose => {
+                "# 選字後的游標：stay（留在原處）、after_word（移到選中的詞後面）"
+            }
+            Field::ModeSwitchComposition => {
+                "# 用按鍵切換中英時的組字：keep（保留）、commit（先送出）、clear（清除）"
+            }
+            Field::SwitchNotice => {
+                "# 切換中英、全形／半形時游標旁的「中」「英」「全」「半」：on、off"
+            }
             Field::Key(action) => {
                 return Cow::Owned(format!(
                     "# {}的按鍵，以逗號分隔，例如 ctrl+m, f2；none 是不用按鍵",
@@ -777,6 +828,25 @@ impl Field {
             Field::Learning => on_off(settings.learning).to_owned(),
             Field::DisabledPlugins => settings.disabled_plugins.join(","),
             Field::Preset => settings.preset.name().to_owned(),
+            Field::CandidateSelectKeys => settings.candidate_select_keys.to_text(),
+            Field::CandidateAnchor => match settings.candidate_anchor {
+                CandidateAnchor::Auto => "auto",
+                CandidateAnchor::After => "after",
+                CandidateAnchor::Before => "before",
+            }
+            .to_owned(),
+            Field::CursorAfterChoose => match settings.cursor_after_choose {
+                CursorAfterChoose::Stay => "stay",
+                CursorAfterChoose::AfterWord => "after_word",
+            }
+            .to_owned(),
+            Field::ModeSwitchComposition => match settings.mode_switch_composition {
+                ModeSwitchComposition::Keep => "keep",
+                ModeSwitchComposition::Commit => "commit",
+                ModeSwitchComposition::Clear => "clear",
+            }
+            .to_owned(),
+            Field::SwitchNotice => on_off(settings.switch_notice).to_owned(),
             Field::Key(action) => list_to_text(settings.keymap().keys(action)),
         }
     }
@@ -847,6 +917,37 @@ impl Field {
             Field::Learning => assign(&mut settings.learning, on_off),
             Field::DisabledPlugins => assign(&mut settings.disabled_plugins, plugin_ids(value)),
             Field::Preset => assign(&mut settings.preset, Preset::named(value)),
+            Field::CandidateSelectKeys => assign(
+                &mut settings.candidate_select_keys,
+                SelectKeys::parse(value),
+            ),
+            Field::CandidateAnchor => assign(
+                &mut settings.candidate_anchor,
+                match value {
+                    "auto" => Some(CandidateAnchor::Auto),
+                    "after" => Some(CandidateAnchor::After),
+                    "before" => Some(CandidateAnchor::Before),
+                    _ => None,
+                },
+            ),
+            Field::CursorAfterChoose => assign(
+                &mut settings.cursor_after_choose,
+                match value {
+                    "stay" => Some(CursorAfterChoose::Stay),
+                    "after_word" => Some(CursorAfterChoose::AfterWord),
+                    _ => None,
+                },
+            ),
+            Field::ModeSwitchComposition => assign(
+                &mut settings.mode_switch_composition,
+                match value {
+                    "keep" => Some(ModeSwitchComposition::Keep),
+                    "commit" => Some(ModeSwitchComposition::Commit),
+                    "clear" => Some(ModeSwitchComposition::Clear),
+                    _ => None,
+                },
+            ),
+            Field::SwitchNotice => assign(&mut settings.switch_notice, on_off),
             Field::Key(action) => match parse_list(value).filter(|keys| action.takes(keys)) {
                 Some(keys) => {
                     settings.keys.set(action, keys);
@@ -907,7 +1008,10 @@ mod tests {
                     mode_scope = app\ndefault_mode = english\nchinese_punctuation = off\n\
                     half_width_punctuation = ( ) ～\npunctuation_toggle_key = Ctrl+Shift+.\n\
                     ctrl_punctuation = on\nfont_scale = 150\nlearning = off\n\
-                    disabled_plugins = sync, places,places\n";
+                    disabled_plugins = sync, places,places\n\
+                    candidate_select_keys = ASDFghjkl\ncandidate_anchor = before\n\
+                    cursor_after_choose = after_word\nmode_switch_composition = commit\n\
+                    switch_notice = off\n";
         let parsed = parse(text);
         assert_eq!(parsed.problems, []);
         assert_eq!(
@@ -927,6 +1031,11 @@ mod tests {
                 disabled_plugins: vec!["places".to_owned(), "sync".to_owned()],
                 preset: Preset::Default,
                 keys: Bindings::default(),
+                candidate_select_keys: SelectKeys::parse("asdfghjkl").unwrap(),
+                candidate_anchor: CandidateAnchor::Before,
+                cursor_after_choose: CursorAfterChoose::AfterWord,
+                mode_switch_composition: ModeSwitchComposition::Commit,
+                switch_notice: false,
             }
         );
         assert!(parse("disabled_plugins =\n").problems.is_empty());
@@ -938,6 +1047,22 @@ mod tests {
                 ProblemKind::InvalidValue
             )]
         );
+    }
+
+    #[test]
+    fn candidate_options_skip_values_they_do_not_take() {
+        let parsed = parse(
+            "candidate_select_keys = aab\ncandidate_anchor = left\ncursor_after_choose = end\n\
+             mode_switch_composition = send\nswitch_notice = maybe\n",
+        );
+        let skipped: Vec<_> = parsed.problems.iter().map(|p| p.kind).collect();
+        assert_eq!(skipped, [ProblemKind::InvalidValue; 5]);
+        assert_eq!(parsed.settings, Settings::defaults(Platform::Windows));
+        let written = parse("candidate_select_keys = JKL\n")
+            .settings
+            .write_into("", Platform::Windows);
+        assert!(written.contains("\ncandidate_select_keys = jkl\n"));
+        assert!(written.contains("\n# switch_notice = on\n"));
     }
 
     #[test]

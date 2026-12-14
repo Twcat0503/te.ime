@@ -380,6 +380,7 @@ fn utf16_range(preedit: &str, (start, end): (usize, usize)) -> Range<usize> {
 fn candidate_view(page: CandidatePage<'_>) -> CandidateView {
     CandidateView {
         texts: page.texts.into_iter().map(str::to_owned).collect(),
+        labels: page.labels,
         highlighted: page.highlighted,
         page: page.page,
         page_count: page.page_count,
@@ -666,6 +667,9 @@ impl TextService_Impl {
         let full_width = self.state.borrow().engine.full_width_punctuation();
         log::debug!(target: APP, "full-width punctuation changed by a key -> {full_width}");
         switch_punctuation(&self.state);
+        if !self.state.borrow().engine.switch_notice() {
+            return;
+        }
         let anchor = context.and_then(|context| self.caret_anchor(context));
         self.ui.notice.flash(
             punctuation_notice(full_width),
@@ -701,6 +705,9 @@ impl TextService_Impl {
         let mode = self.state.borrow().engine.mode();
         if mode != published {
             log::warn!(target: APP, "mode reverted to {mode:?} while publishing");
+        }
+        if !self.state.borrow().engine.switch_notice() {
+            return;
         }
         let anchor = context.and_then(|context| self.caret_anchor(context));
         self.ui
@@ -768,6 +775,12 @@ impl TextService_Impl {
         if gate == Gate::Open {
             let (_, changed) = self.with_engine(|engine| engine.process_key(event));
             if changed.mode {
+                // `mode_switch_composition` may have committed or cleared the composition.
+                if let Some(context) = context
+                    && let Err(error) = self.render(context)
+                {
+                    log::warn!(target: APP, "render after a mode switch failed: {error}");
+                }
                 self.mode_changed(context);
             }
             // A lone tap may be bound to switching the width as well.

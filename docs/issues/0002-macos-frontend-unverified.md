@@ -102,3 +102,10 @@
   4. 單按左 Control 切換智慧／英文並顯示「中」／「英」；右 Control、單按 Shift、Control+C、按住左 Control 超過 250 ms 都不切換。
   5. 智慧模式按 F6（依「鍵盤」設定可能要按 fn＋F6）顯示「全」／「半」並切換寬度，選單的「全形標點」跟著變；英文模式的 F6 交給 app。
   6. 刪掉這幾行、切回 app 後回到原本的按鍵。
+- 2026-12-14（候選窗與切換的選項，ADR-0035 決策 9）：`CandidatePage` 多了 `labels`（`te_engine_candidate_label`），候選列前改畫選字鍵；`switch_notice` 關掉時不顯示「中」「英」「全」「半」；放開按鍵而切換了模式時也 `render`。這台 Windows 沒辦法編譯 Swift，**未驗證**。在 Mac 上（接在上一項「自訂按鍵」之後）：
+  1. `build.sh` 沒有警告、`swift test` 通過（`HintLayoutTests` 的 `testRowsStartWithTheirSelectKey`），`build.sh --install`。
+  2. 在 `settings.ini` 寫入 `candidate_select_keys = asdf`、`cursor_after_choose = after_word`、`mode_switch_composition = commit`、`switch_notice = off`，切到別的 app 再切回來。
+  3. 「文字編輯」打 `u4` ↓：候選窗每頁 4 列、列前是 a s d f，按 `s` 選第二個。
+  4. `su3cl3` 按 Home、↓、Enter：游標在「你好」後面。
+  5. `su3cl3` 後單按 Shift：「你好」送出、切到英文，游標旁沒有「英」，選單列的輸入法圖示照常變。
+  6. 刪掉這幾行、切回 app 後回到原本的行為。

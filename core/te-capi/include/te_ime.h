@@ -124,7 +124,8 @@
 
 #define TE_LOG_TRACE 5
 
-// Most candidates on one page; the digit key `n` chooses candidate `n - 1` of the open page.
+// Most candidates on one page. The `candidate_select_keys` setting decides how many a page
+// holds and which keys choose them (`te_engine_candidate_label`).
 #define TE_CANDIDATES_PER_PAGE 9
 
 // `TePluginInfo::kind`: a data pack te.ime reads, or a program the user runs on its own
@@ -242,6 +243,14 @@ uint32_t te_engine_mode(const struct TeEngine *engine);
 // # Safety
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 bool te_engine_set_mode(struct TeEngine *engine, uint32_t mode);
+
+// Whether to show the mode or the width of punctuation next to the cursor when a key changes
+// it (the `switch_notice` setting); taskbars, menus and status areas show them regardless.
+// Returns true for NULL, the default.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+bool te_engine_switch_notice(const struct TeEngine *engine);
 
 // The width of the punctuation Smart mode types now (`TE_PUNCTUATION_*`), shared by every
 // engine in the process: the `chinese_punctuation` setting, which the user's toggle key and
@@ -400,13 +409,20 @@ bool te_engine_candidates_open(const struct TeEngine *engine);
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 size_t te_engine_candidate_count(const struct TeEngine *engine);
 
-// Candidate `index` (from 0) on the open page; label it with the digit `index + 1`, which
-// chooses it. NULL when no list is open, `index` is not below `te_engine_candidate_count`,
-// or for NULL.
+// Candidate `index` (from 0) on the open page; label it with `te_engine_candidate_label`.
+// NULL when no list is open, `index` is not below `te_engine_candidate_count`, or for NULL.
 //
 // # Safety
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 const char *te_engine_candidate(const struct TeEngine *engine, size_t index);
+
+// The key that chooses candidate `index` on the open page, as a Unicode code point (an ASCII
+// digit or lowercase letter, `1`–`9` by default), to show before the candidate. 0 when no list
+// is open, `index` is not below `te_engine_candidate_count`, or for NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+uint32_t te_engine_candidate_label(const struct TeEngine *engine, size_t index);
 
 // Index on the open page of the highlighted candidate, which Enter chooses; ↑↓←→ move it
 // across pages. 0 when no list is open or for NULL.
@@ -428,7 +444,7 @@ size_t te_engine_candidate_page(const struct TeEngine *engine);
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 size_t te_engine_candidate_page_count(const struct TeEngine *engine);
 
-// Chooses candidate `index` on the open page exactly as its digit key does, e.g. for a mouse
+// Chooses candidate `index` on the open page exactly as its select key does, e.g. for a mouse
 // click: the word stays fixed and the list closes. Render the composition again afterwards;
 // there is no commit text. Returns false and leaves the list as it was when no list is open,
 // `index` is not below `te_engine_candidate_count`, or for NULL.

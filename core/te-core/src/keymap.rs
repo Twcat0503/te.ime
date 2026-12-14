@@ -2,6 +2,7 @@
 //! (docs/adr/0035-keymap-actions-and-presets.md decision 4), and where a key may be bound
 //! (decision 5).
 
+use crate::engine::CANDIDATES_PER_PAGE;
 use crate::key::{HOTKEY_MODIFIERS, Hotkey, HotkeyKey, Key, KeyEvent, Modifiers, Side, us_key};
 
 /// A key as bindings name it: a character key by its unshifted US character, or a named key.
@@ -606,6 +607,75 @@ impl Keymap {
     }
 }
 
+/// The keys that choose the candidates of the open page, one each, so a page holds as many
+/// candidates as there are keys (docs/adr/0035-keymap-actions-and-presets.md decision 9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SelectKeys {
+    /// ASCII digits and lowercase letters, no repeats; `len` of them are used.
+    keys: [u8; CANDIDATES_PER_PAGE],
+    len: u8,
+}
+
+impl Default for SelectKeys {
+    fn default() -> Self {
+        Self {
+            keys: *b"123456789",
+            len: CANDIDATES_PER_PAGE as u8,
+        }
+    }
+}
+
+impl SelectKeys {
+    /// 1 to [`CANDIDATES_PER_PAGE`] different letters or digits written together, any case:
+    /// `asdfghjkl`. `None` for anything else.
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        if text.is_empty() || text.len() > CANDIDATES_PER_PAGE {
+            return None;
+        }
+        let mut keys = [0; CANDIDATES_PER_PAGE];
+        for (i, byte) in text.bytes().enumerate() {
+            let key = byte.to_ascii_lowercase();
+            if !key.is_ascii_alphanumeric() || keys[..i].contains(&key) {
+                return None;
+            }
+            keys[i] = key;
+        }
+        Some(Self {
+            keys,
+            len: text.len() as u8,
+        })
+    }
+
+    /// How many candidates a page holds.
+    pub fn page_size(self) -> usize {
+        usize::from(self.len)
+    }
+
+    pub fn to_text(self) -> String {
+        self.keys[..self.page_size()]
+            .iter()
+            .map(|&key| char::from(key))
+            .collect()
+    }
+
+    /// The key that chooses candidate `index` of a page.
+    pub fn label(self, index: usize) -> Option<char> {
+        self.keys[..self.page_size()]
+            .get(index)
+            .map(|&key| char::from(key))
+    }
+
+    /// Which candidate of a page `c` chooses; a letter in either case, as Caps Lock may report
+    /// it.
+    pub fn index_of(self, c: char) -> Option<usize> {
+        let c = u8::try_from(c).ok()?.to_ascii_lowercase();
+        self.keys[..self.page_size()]
+            .iter()
+            .position(|&key| key == c)
+    }
+}
+
 /// `keys` as [`parse_list`] reads them back; `none` for no key.
 pub fn list_to_text(keys: &[KeyTrigger]) -> String {
     if keys.is_empty() {
@@ -744,6 +814,21 @@ mod tests {
                 != Action::TogglePunctuation),
             None
         );
+    }
+
+    #[test]
+    fn select_keys_are_one_to_nine_letters_or_digits() {
+        assert_eq!(SelectKeys::default().to_text(), "123456789");
+        assert_eq!(SelectKeys::default().page_size(), CANDIDATES_PER_PAGE);
+        let keys = SelectKeys::parse(" ASdf ").unwrap();
+        assert_eq!((keys.to_text().as_str(), keys.page_size()), ("asdf", 4));
+        assert_eq!((keys.label(1), keys.label(4)), (Some('s'), None));
+        assert_eq!(keys.index_of('D'), Some(2));
+        assert_eq!(keys.index_of('1'), None);
+        assert_eq!(keys.index_of('意'), None);
+        for bad in ["", "aa", "aA", "1234567890", "a-b", "a b", "ㄅ"] {
+            assert_eq!(SelectKeys::parse(bad), None, "{bad}");
+        }
     }
 
     #[test]

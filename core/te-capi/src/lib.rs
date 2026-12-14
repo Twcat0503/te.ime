@@ -12,8 +12,11 @@
 //!   caret at `te_engine_cursor` and, while `te_engine_selection` reports a marked phrase, that
 //!   phrase drawn apart from the rest, show `te_engine_reading` in a hint popup (hidden when
 //!   empty), and show the candidate window while `te_engine_candidates_open`
-//!   (docs/adr/0014-candidates-and-correction.md). Returned strings are UTF-8, owned by the
-//!   engine and valid until the next call that takes a mutable engine pointer.
+//!   (docs/adr/0014-candidates-and-correction.md). A key release that switches the mode may
+//!   commit or clear the composition too (the `mode_switch_composition` setting): when
+//!   `te_engine_mode` changed, do all of this after a release as well. Returned strings are
+//!   UTF-8, owned by the engine and valid until the next call that takes a mutable engine
+//!   pointer.
 //! - Every engine converts completed readings with the built-in dictionary (`te-data`,
 //!   docs/adr/0013-builtin-dictionary.md) and the user's words in the te.ime folder
 //!   (docs/adr/0025-user-dictionary-and-learning.md); frontends load nothing themselves.
@@ -112,7 +115,8 @@ pub const TE_LOG_INFO: u32 = 3;
 pub const TE_LOG_DEBUG: u32 = 4;
 pub const TE_LOG_TRACE: u32 = 5;
 
-/// Most candidates on one page; the digit key `n` chooses candidate `n - 1` of the open page.
+/// Most candidates on one page. The `candidate_select_keys` setting decides how many a page
+/// holds and which keys choose them (`te_engine_candidate_label`).
 pub const TE_CANDIDATES_PER_PAGE: usize = 9;
 
 /// `TePluginInfo::kind`: a data pack te.ime reads, or a program the user runs on its own
@@ -374,6 +378,8 @@ pub struct TeEngine {
 #[derive(Debug)]
 struct Candidates {
     texts: Vec<CString>,
+    /// Code points of the select keys, one per text.
+    labels: Vec<u32>,
     highlighted: usize,
     page: usize,
     page_count: usize,
@@ -414,6 +420,7 @@ impl TeEngine {
         self.commit = self.engine.commit_text().map(to_c_string);
         self.candidates = self.engine.candidates().map(|page| Candidates {
             texts: page.texts.into_iter().map(to_c_string).collect(),
+            labels: page.labels.into_iter().map(u32::from).collect(),
             highlighted: page.highlighted,
             page: page.page,
             page_count: page.page_count,
@@ -544,6 +551,18 @@ pub unsafe extern "C" fn te_engine_set_mode(engine: *mut TeEngine, mode: u32) ->
     engine.engine.set_mode(mode);
     engine.store_mode();
     true
+}
+
+/// Whether to show the mode or the width of punctuation next to the cursor when a key changes
+/// it (the `switch_notice` setting); taskbars, menus and status areas show them regardless.
+/// Returns true for NULL, the default.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_switch_notice(engine: *const TeEngine) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { engine.as_ref() }.is_none_or(|engine| engine.engine.switch_notice())
 }
 
 /// The width of the punctuation Smart mode types now (`TE_PUNCTUATION_*`), shared by every
@@ -915,9 +934,8 @@ pub unsafe extern "C" fn te_engine_candidate_count(engine: *const TeEngine) -> u
         .map_or(0, |page| page.texts.len())
 }
 
-/// Candidate `index` (from 0) on the open page; label it with the digit `index + 1`, which
-/// chooses it. NULL when no list is open, `index` is not below `te_engine_candidate_count`,
-/// or for NULL.
+/// Candidate `index` (from 0) on the open page; label it with `te_engine_candidate_label`.
+/// NULL when no list is open, `index` is not below `te_engine_candidate_count`, or for NULL.
 ///
 /// # Safety
 /// `engine` must be NULL or a live pointer from `te_engine_new`.
@@ -931,6 +949,21 @@ pub unsafe extern "C" fn te_engine_candidate(
         .and_then(|engine| engine.candidates.as_ref())
         .and_then(|page| page.texts.get(index))
         .map_or(std::ptr::null(), |text| text.as_ptr())
+}
+
+/// The key that chooses candidate `index` on the open page, as a Unicode code point (an ASCII
+/// digit or lowercase letter, `1`–`9` by default), to show before the candidate. 0 when no list
+/// is open, `index` is not below `te_engine_candidate_count`, or for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_candidate_label(engine: *const TeEngine, index: usize) -> u32 {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { engine.as_ref() }
+        .and_then(|engine| engine.candidates.as_ref())
+        .and_then(|page| page.labels.get(index).copied())
+        .unwrap_or(0)
 }
 
 /// Index on the open page of the highlighted candidate, which Enter chooses; ↑↓←→ move it
@@ -971,7 +1004,7 @@ pub unsafe extern "C" fn te_engine_candidate_page_count(engine: *const TeEngine)
         .map_or(0, |page| page.page_count)
 }
 
-/// Chooses candidate `index` on the open page exactly as its digit key does, e.g. for a mouse
+/// Chooses candidate `index` on the open page exactly as its select key does, e.g. for a mouse
 /// click: the word stays fixed and the list closes. Render the composition again afterwards;
 /// there is no commit text. Returns false and leaves the list as it was when no list is open,
 /// `index` is not below `te_engine_candidate_count`, or for NULL.
@@ -1596,6 +1629,49 @@ mod tests {
             assert_eq!(te_engine_mode(engine), TE_MODE_SMART);
             te_engine_free(engine);
             assert!(!te_engine_apply_settings(std::ptr::null_mut()));
+        }
+        *SETTINGS.lock().unwrap() = None;
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+    }
+
+    /// Never the user's own file: the test points the shared settings at a file of its own.
+    #[test]
+    fn candidate_labels_and_the_switch_notice_follow_the_settings() {
+        let _mode = exclusive_smart_mode();
+        let dir = std::env::temp_dir().join(format!("te-capi-labels-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(settings::FILE_NAME);
+        std::fs::write(&path, "candidate_select_keys = asdf\nswitch_notice = off\n").unwrap();
+        let engine = te_engine_new();
+        // SAFETY: `engine` is live until te_engine_free below; NULL is allowed.
+        unsafe {
+            assert_eq!(te_engine_candidate_label(std::ptr::null(), 0), 0);
+            assert!(te_engine_switch_notice(std::ptr::null()));
+            assert!(te_engine_switch_notice(engine));
+            type_keys(engine, "u4");
+            assert!(te_engine_process_key(engine, special(TE_KEY_DOWN)));
+            assert_eq!(te_engine_candidate_label(engine, 0), u32::from('1'));
+            assert_eq!(te_engine_candidate_label(engine, 8), u32::from('9'));
+            assert!(te_engine_process_key(engine, special(TE_KEY_ESCAPE)));
+            assert_eq!(te_engine_candidate_label(engine, 0), 0);
+
+            *SETTINGS.lock().unwrap() =
+                Some(SettingsFile::new(Some(path.clone()), Platform::Linux));
+            assert!(te_settings_refresh());
+            assert!(te_engine_apply_settings(engine));
+            assert!(!te_engine_switch_notice(engine));
+            assert!(te_engine_process_key(engine, special(TE_KEY_DOWN)));
+            assert_eq!(te_engine_candidate_count(engine), 4);
+            let labels: Vec<u32> = (0..5)
+                .map(|i| te_engine_candidate_label(engine, i))
+                .collect();
+            assert_eq!(labels, ['a', 's', 'd', 'f', '\0'].map(u32::from));
+            let second = read(te_engine_candidate(engine, 1)).expect("a second candidate");
+            assert!(te_engine_process_key(engine, key('s')));
+            assert!(!te_engine_candidates_open(engine));
+            assert_eq!(read(te_engine_preedit(engine)), Some(second));
+            te_engine_free(engine);
         }
         *SETTINGS.lock().unwrap() = None;
         std::fs::remove_file(&path).unwrap();

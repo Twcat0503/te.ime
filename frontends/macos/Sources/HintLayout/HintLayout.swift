@@ -16,29 +16,34 @@ public enum Placement: Sendable {
 /// while the popup is drawn.
 public struct CandidatePage: Equatable, Sendable {
     public var texts: [String]
+    /// The key that chooses each row (the `candidate_select_keys` setting); 1–9 when not given.
+    public var labels: [String]
     public var highlighted: Int
     public var page: Int
     public var pageCount: Int
 
-    public init(texts: [String], highlighted: Int, page: Int, pageCount: Int) {
+    public init(
+        texts: [String], labels: [String]? = nil, highlighted: Int, page: Int, pageCount: Int
+    ) {
         self.texts = texts
+        self.labels = labels ?? texts.indices.map { "\($0 + 1)" }
         self.highlighted = highlighted
         self.page = page
         self.pageCount = pageCount
     }
 
-    /// The digit of the key that chooses row `index`.
-    public static func indexLabel(_ index: Int) -> String {
-        "\(index + 1)"
+    /// The key that chooses row `index`.
+    public func label(_ index: Int) -> String {
+        labels.indices.contains(index) ? labels[index] : ""
     }
 
-    /// A row as a screen reader gets it: the digit, then the text.
-    public static func rowLabel(_ index: Int, _ text: String) -> String {
-        "\(indexLabel(index)). \(text)"
+    /// A row as a screen reader gets it: the key, then the text.
+    public static func rowLabel(_ label: String, _ text: String) -> String {
+        "\(label). \(text)"
     }
 
     public var rows: [String] {
-        texts.enumerated().map { Self.rowLabel($0.offset, $0.element) }
+        texts.indices.map { Self.rowLabel(label($0), texts[$0]) }
     }
 
     /// What a screen reader gets: the rows in order.

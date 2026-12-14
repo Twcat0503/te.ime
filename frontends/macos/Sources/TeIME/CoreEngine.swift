@@ -82,6 +82,11 @@ final class CoreEngine {
         te_engine_mode(handle) == UInt32(TE_MODE_ENGLISH)
     }
 
+    /// Whether a key that switches the mode or the width shows it next to the cursor.
+    var switchNotice: Bool {
+        te_engine_switch_notice(handle)
+    }
+
     /// Shared by every engine of the process; the user's toggle key and this setter switch it
     /// and save it as the `chinese_punctuation` setting (docs/adr/0034-punctuation-width.md).
     var fullWidthPunctuation: Bool {
@@ -97,8 +102,12 @@ final class CoreEngine {
         let texts = (0..<te_engine_candidate_count(handle)).compactMap { index in
             te_engine_candidate(handle, index).map { String(cString: $0) }
         }
+        let labels = texts.indices.map { index in
+            Unicode.Scalar(te_engine_candidate_label(handle, index)).map { String(Character($0)) }
+                ?? ""
+        }
         return CandidatePage(
-            texts: texts, highlighted: te_engine_candidate_highlighted(handle),
+            texts: texts, labels: labels, highlighted: te_engine_candidate_highlighted(handle),
             page: te_engine_candidate_page(handle), pageCount: te_engine_candidate_page_count(handle))
     }
 

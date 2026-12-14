@@ -121,6 +121,8 @@ pub enum Placement {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CandidateView {
     pub texts: Vec<String>,
+    /// The select key of each candidate.
+    pub labels: Vec<char>,
     pub highlighted: usize,
     pub page: usize,
     pub page_count: usize,
@@ -129,9 +131,20 @@ pub struct CandidateView {
 /// Called with the row index on the page when a candidate is clicked.
 pub type Chooser = Rc<dyn Fn(usize)>;
 
-/// A candidate row: the digit key that chooses it, then the text.
-fn row_label(index: usize, text: &str) -> String {
-    format!("{}. {text}", index + 1)
+/// A candidate row: the key that chooses it, then the text.
+fn row_label(label: char, text: &str) -> String {
+    format!("{label}. {text}")
+}
+
+/// The rows of a page; a candidate without a label (never from the engine) gets none.
+fn rows(view: &CandidateView) -> impl Iterator<Item = String> + '_ {
+    view.texts
+        .iter()
+        .enumerate()
+        .map(|(index, text)| match view.labels.get(index) {
+            Some(&label) => row_label(label, text),
+            None => text.clone(),
+        })
 }
 
 /// The page counter below a list of several pages.
@@ -141,12 +154,7 @@ fn footer_text(page: usize, page_count: usize) -> Option<String> {
 
 /// What a screen reader gets as the popup's name: the rows in order.
 fn accessible_name(view: &CandidateView) -> String {
-    view.texts
-        .iter()
-        .enumerate()
-        .map(|(index, text)| row_label(index, text))
-        .collect::<Vec<_>>()
-        .join(" ")
+    rows(view).collect::<Vec<_>>().join(" ")
 }
 
 fn units(text: &str) -> Vec<u16> {
@@ -181,12 +189,7 @@ impl List {
             return None;
         }
         Some(Self {
-            rows: view
-                .texts
-                .iter()
-                .enumerate()
-                .map(|(index, text)| units(&row_label(index, text)))
-                .collect(),
+            rows: rows(view).map(|row| units(&row)).collect(),
             highlighted: view.highlighted,
             footer: footer_text(view.page, view.page_count).map(|text| units(&text)),
             choose,
@@ -287,7 +290,8 @@ fn high_contrast() -> bool {
 }
 
 /// High contrast uses the user's colours; otherwise the popup follows the app theme with a
-/// blue frame like the ASUS reading box, and the highlighted candidate is filled with it.
+/// blue frame that sets it apart from the text, and the highlighted candidate is filled with
+/// it.
 fn palette() -> Palette {
     if high_contrast() {
         // SAFETY: GetSysColor has no preconditions.
@@ -961,6 +965,7 @@ mod tests {
     fn view(texts: &[&str], highlighted: usize, page: usize, page_count: usize) -> CandidateView {
         CandidateView {
             texts: texts.iter().map(|&text| text.to_owned()).collect(),
+            labels: ('1'..='9').take(texts.len()).collect(),
             highlighted,
             page,
             page_count,
@@ -968,9 +973,13 @@ mod tests {
     }
 
     #[test]
-    fn rows_are_numbered_from_one() {
-        assert_eq!(row_label(0, "的"), "1. 的");
-        assert_eq!(row_label(8, "得到"), "9. 得到");
+    fn rows_start_with_their_select_key() {
+        assert_eq!(row_label('1', "的"), "1. 的");
+        assert_eq!(row_label('a', "得到"), "a. 得到");
+        let mut page = view(&["的", "得"], 0, 0, 1);
+        assert_eq!(accessible_name(&page), "1. 的 2. 得");
+        page.labels = vec!['j', 'k'];
+        assert_eq!(accessible_name(&page), "j. 的 k. 得");
     }
 
     #[test]

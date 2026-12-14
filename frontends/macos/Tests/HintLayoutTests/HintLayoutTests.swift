@@ -12,12 +12,14 @@ final class CandidatePageTests: XCTestCase {
         CandidatePage(texts: texts, highlighted: highlighted, page: page, pageCount: count)
     }
 
-    func testRowsAreNumberedFromOne() {
-        XCTAssertEqual(CandidatePage.indexLabel(0), "1")
-        XCTAssertEqual(CandidatePage.indexLabel(8), "9")
-        XCTAssertEqual(CandidatePage.rowLabel(0, "的"), "1. 的")
-        XCTAssertEqual(CandidatePage.rowLabel(8, "得到"), "9. 得到")
+    func testRowsStartWithTheirSelectKey() {
+        XCTAssertEqual(CandidatePage.rowLabel("1", "的"), "1. 的")
+        XCTAssertEqual(page(["的", "地"]).label(1), "2")
         XCTAssertEqual(page(["的", "地"]).rows, ["1. 的", "2. 地"])
+        let letters = CandidatePage(
+            texts: ["的", "地"], labels: ["a", "s"], highlighted: 0, page: 0, pageCount: 1)
+        XCTAssertEqual(letters.rows, ["a. 的", "s. 地"])
+        XCTAssertEqual(letters.label(2), "")
     }
 
     func testAccessibilityLabelListsTheRows() {

@@ -217,7 +217,9 @@ static void te_ibus_engine_update_candidates(TeIbusEngine *self) {
     for (size_t i = 0; i < count; i++) {
         ibus_lookup_table_append_candidate(
             table, ibus_text_new_from_string(te_engine_candidate(self->core, i)));
-        ibus_lookup_table_append_label(table, ibus_text_new_from_printf("%zu", i + 1));
+        gchar label[8] = {0};
+        g_unichar_to_utf8((gunichar)te_engine_candidate_label(self->core, i), label);
+        ibus_lookup_table_append_label(table, ibus_text_new_from_string(label));
     }
     ibus_lookup_table_set_cursor_pos(table, (guint)te_engine_candidate_highlighted(self->core));
     /* The table is floating, so IBus releases it after sending. */
@@ -271,7 +273,7 @@ static void te_ibus_engine_update_punctuation(TeIbusEngine *self) {
 /* IBus has no notice of its own: the new width shows in the hint popup until the next key, unless
  * it holds the reading or the marked phrase (docs/adr/0034-punctuation-width.md). */
 static void te_ibus_engine_show_punctuation(TeIbusEngine *self) {
-    if (self->hint_shown)
+    if (self->hint_shown || !te_engine_switch_notice(self->core))
         return;
     const char *text = te_engine_punctuation(self->core) == TE_PUNCTUATION_FULL_WIDTH
                            ? "全形標點"
@@ -287,10 +289,12 @@ static gboolean te_ibus_engine_process_key_event(IBusEngine *engine, guint keyva
     TeIbusEngine *self = (TeIbusEngine *)engine;
     TeKeyEvent event = to_te_key(keyval, modifiers);
     uint32_t width = te_engine_punctuation(self->core);
+    uint32_t mode = te_engine_mode(self->core);
     gboolean handled = te_engine_process_key(self->core, event);
-    if (!event.released)
+    /* A lone Shift or Ctrl tap acts on its release, and switching the mode may commit or clear
+     * the composition (mode_switch_composition). */
+    if (!event.released || te_engine_mode(self->core) != mode)
         te_ibus_engine_sync(self);
-    /* A lone Shift or Ctrl tap acts on its release. */
     te_ibus_engine_update_mode(self);
     te_ibus_engine_update_punctuation(self);
     if (te_engine_punctuation(self->core) != width)
