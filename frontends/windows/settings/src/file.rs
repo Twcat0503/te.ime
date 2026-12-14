@@ -19,8 +19,8 @@ pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
     settings::save(path, settings, Platform::Windows, share)
 }
 
-/// Writes only the settings that differ between `edited` and `base` into the file at `path`;
-/// returns the settings the file then holds.
+/// Writes only the settings that differ between `edited` and `base` into the file at `path`,
+/// leaving the other lines as they are; returns the settings the file then holds.
 pub fn save_changes(path: &Path, edited: &Settings, base: &Settings) -> io::Result<Settings> {
     settings::save_changes(path, edited, base, Platform::Windows, share)
 }

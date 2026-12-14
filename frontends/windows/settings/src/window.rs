@@ -3,7 +3,7 @@
 //! (Tab, Alt+mnemonic, Enter for 確定, Esc for 取消). The settings sit in a panel that scrolls
 //! when the window would be taller than the screen's work area; the footer buttons stay below it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 
@@ -18,8 +18,8 @@ use windows::Win32::Foundation::{
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, COLOR_3DFACE, COLOR_GRAYTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT, CreateFontIndirectW,
     DeleteObject, EndPaint, FW_BOLD, FillRect, GetMonitorInfoW, GetSysColor, GetSysColorBrush,
-    HBRUSH, HDC, HFONT, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITORINFO, MapWindowPoints,
-    MonitorFromWindow, PAINTSTRUCT, SetBkColor, SetTextColor,
+    HBRUSH, HDC, HFONT, HGDIOBJ, HMONITOR, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MapWindowPoints, MonitorFromRect, MonitorFromWindow, PAINTSTRUCT, SetBkColor, SetTextColor,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::{SS_CENTERIMAGE, SS_NOPREFIX};
@@ -50,10 +50,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SW_RESTORE, SW_SCROLLCHILDREN, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, ScrollWindowEx,
     SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, SystemParametersInfoW,
     TranslateMessage, WA_INACTIVE, WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_COMMAND,
-    WM_CTLCOLORBTN, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_MOUSEWHEEL, WM_NCDESTROY,
-    WM_PAINT, WM_SETFONT, WM_VSCROLL, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
-    WS_DISABLED, WS_EX_CONTROLPARENT, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
-    WS_VISIBLE, WS_VSCROLL,
+    WM_CTLCOLORBTN, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_KEYFIRST, WM_KEYLAST,
+    WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_SETFONT, WM_VSCROLL, WNDCLASSEXW, WS_CAPTION,
+    WS_CHILD, WS_CLIPCHILDREN, WS_DISABLED, WS_EX_CONTROLPARENT, WS_MINIMIZEBOX, WS_OVERLAPPED,
+    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -123,6 +123,36 @@ fn scale(value: i32, dpi: u32) -> i32 {
 fn client_height(content: i32, footer: i32, available: Option<i32>, minimum: i32) -> i32 {
     let wanted = content + footer;
     available.map_or(wanted, |available| wanted.min(available.max(minimum)))
+}
+
+/// `top` moved up as far as needed for a window `height` tall to end within `area`, but not
+/// above it.
+fn kept_within(top: i32, height: i32, area: Option<RECT>) -> i32 {
+    area.map_or(top, |area| top.min(area.bottom - height).max(area.top))
+}
+
+/// The work area of `monitor`.
+fn work_area(monitor: HMONITOR) -> Option<RECT> {
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: a writable structure with its size set; a monitor the system just returned.
+    let found = unsafe { GetMonitorInfoW(monitor, &mut info) };
+    found.as_bool().then_some(info.rcWork)
+}
+
+/// The pixels to scroll for `delta` more wheel rotation at `step` pixels per notch (120), and
+/// the rotation left over in 1/120 px: high-resolution wheels and touchpads report a fraction
+/// of a notch at a time. Turning the other way drops what was left.
+fn wheel_pixels(rest: i32, delta: i32, step: i32) -> (i32, i32) {
+    let rest = if rest.signum() * delta.signum() < 0 {
+        0
+    } else {
+        rest
+    };
+    let total = rest.saturating_add(delta.saturating_mul(step));
+    (total / 120, total % 120)
 }
 
 struct Field {
@@ -211,6 +241,8 @@ enum Outcome {
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    /// Wheel rotation not scrolled yet, in 1/120 px (`wheel_pixels`).
+    static WHEEL_REST: Cell<i32> = const { Cell::new(0) };
 }
 
 /// Runs `body` on the app unless it is already in use further up the stack: a message sent
@@ -541,9 +573,10 @@ impl App {
         }
     }
 
-    /// Places every control for `dpi` and sizes the window to fit, moving it to `position`
-    /// (the system's suggestion after a DPI change) or centering it on its monitor.
-    fn layout(&mut self, dpi: u32, position: Option<(i32, i32)>) {
+    /// Places every control for `dpi` and sizes the window to fit, moving it to `suggested` (the
+    /// system's rectangle after a DPI change, on the monitor it is moving to) or centering it on
+    /// its monitor.
+    fn layout(&mut self, dpi: u32, suggested: Option<RECT>) {
         let fonts = Fonts::new(dpi);
         let px = |value| scale(value, dpi);
         let set_font = |window: HWND, font: HFONT| {
@@ -678,7 +711,15 @@ impl App {
         // SAFETY: a writable rectangle.
         let _ = unsafe { AdjustWindowRectExForDpi(&mut frame, STYLE, false, EX_STYLE, dpi) };
         let (frame_width, frame_height) = (frame.right - frame.left, frame.bottom - frame.top);
-        let area = self.work_area();
+        // SAFETY: a rectangle passed by reference, or our own window; the monitor handle is only
+        // used to ask for its work area.
+        let monitor = unsafe {
+            match suggested {
+                Some(rect) => MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST),
+                None => MonitorFromWindow(self.window, MONITOR_DEFAULTTONEAREST),
+            }
+        };
+        let area = work_area(monitor);
         let height = client_height(
             content,
             footer,
@@ -727,10 +768,14 @@ impl App {
         self.fonts = Some(fonts);
 
         let (width, height) = (width + frame_width, height + frame_height);
-        let (x, y) = position.unwrap_or_else(|| self.centered(area, width, height));
-        // SAFETY: our own window.
-        let _ = unsafe {
-            SetWindowPos(
+        let (x, y) = match suggested {
+            Some(rect) => (rect.left, kept_within(rect.top, height, area)),
+            None => self.centered(area, width, height),
+        };
+        // SAFETY: our own window. Without CS_VREDRAW a new height would leave the footer's old
+        // background where the panel now ends, so the whole window is painted again.
+        unsafe {
+            let _ = SetWindowPos(
                 self.window,
                 None,
                 x,
@@ -738,24 +783,9 @@ impl App {
                 width,
                 height,
                 SWP_NOZORDER | SWP_NOACTIVATE,
-            )
-        };
-    }
-
-    /// The work area of the monitor the window is on.
-    fn work_area(&self) -> Option<RECT> {
-        let mut info = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: our own window and a writable structure with its size set.
-        let found = unsafe {
-            GetMonitorInfoW(
-                MonitorFromWindow(self.window, MONITOR_DEFAULTTONEAREST),
-                &mut info,
-            )
-        };
-        found.as_bool().then_some(info.rcWork)
+            );
+            let _ = InvalidateRect(Some(self.window), None, true);
+        }
     }
 
     fn centered(&self, area: Option<RECT>, width: i32, height: i32) -> (i32, i32) {
@@ -856,17 +886,18 @@ impl App {
     }
 
     /// Saves only what the controls changed, so a width the toggle key saved while the window
-    /// was open stays (docs/adr/0034-punctuation-width.md), then shows what the file holds.
+    /// was open stays (docs/adr/0034-punctuation-width.md), then shows what the file holds: read
+    /// again whatever its stamp, so what the window shows is what the next save starts from.
     fn save(&mut self) -> Result<(), String> {
         let settings = self.read();
         let path = self.path()?.to_path_buf();
-        let saved = file::save_changes(&path, &settings, self.file.settings())
+        file::save_changes(&path, &settings, self.file.settings())
             .map_err(|error| format!("無法儲存設定檔：\n{}\n\n{error}", path.display()))?;
         if let Some(dir) = path.parent() {
             share_folder(dir);
         }
-        self.file.refresh();
-        self.show(&saved);
+        self.file.reload();
+        self.show(&self.file.settings().clone());
         Ok(())
     }
 
@@ -1031,9 +1062,15 @@ fn scroll_by_wheel(panel: HWND, wparam: WPARAM) {
         i32::try_from(info.nPage).unwrap_or(0)
     } else {
         // SAFETY: our own panel.
-        i32::try_from(lines).unwrap_or(3) * scale(ROW_HEIGHT, unsafe { GetDpiForWindow(panel) })
+        let row = scale(ROW_HEIGHT, unsafe { GetDpiForWindow(panel) });
+        i32::try_from(lines).unwrap_or(i32::MAX).saturating_mul(row)
     };
-    scroll_panel(panel, info.nPos - notches * step / 120);
+    let pixels = WHEEL_REST.with(|rest| {
+        let (pixels, left) = wheel_pixels(rest.get(), notches, step);
+        rest.set(left);
+        pixels
+    });
+    scroll_panel(panel, info.nPos.saturating_sub(pixels));
 }
 
 /// The panel scrolls; what its controls report goes on to the window, which handles it as
@@ -1154,15 +1191,16 @@ unsafe extern "system" fn window_proc(
         }
         WM_DPICHANGED => {
             let dpi = (wparam.0 & 0xffff) as u32;
-            // SAFETY: for this message `lparam` points to the suggested window rectangle.
-            let suggested = unsafe { *(lparam.0 as *const RECT) };
-            with_app(|app| app.layout(dpi, Some((suggested.left, suggested.top))));
+            // SAFETY: for this message `lparam` is NULL or points to the suggested rectangle.
+            let suggested = unsafe { (lparam.0 as *const RECT).as_ref() }.copied();
+            with_app(|app| app.layout(dpi, suggested));
             LRESULT(0)
         }
         // Labels and check boxes sit on the window color; the note is secondary text.
         WM_CTLCOLORSTATIC => {
             let dc = HDC(wparam.0 as *mut c_void);
-            // SAFETY: the control is a child of this window.
+            // SAFETY: the control is one of the panel's, the message forwarded by `panel_proc`;
+            // its ID is only read.
             let id = unsafe { GetDlgCtrlID(HWND(lparam.0 as *mut c_void)) };
             let notes = [ID_NOTE, ID_PLUGINS_NOTE, ID_MARKS_NOTE].map(i32::from);
             let text = if notes.contains(&id) {
@@ -1179,7 +1217,8 @@ unsafe extern "system" fn window_proc(
         }
         // Push buttons sit on the footer, except those among the settings.
         WM_CTLCOLORBTN => {
-            // SAFETY: the control is a child of this window.
+            // SAFETY: a footer button of this window, or one of the panel's forwarded by
+            // `panel_proc`; its ID is only read.
             let id = unsafe { GetDlgCtrlID(HWND(lparam.0 as *mut c_void)) };
             let footer = [ID_OK, ID_CANCEL, ID_APPLY, ID_OPEN_FILE].map(i32::from);
             let color = if footer.contains(&id) {
@@ -1336,7 +1375,11 @@ pub fn run() {
             let now = GetFocus();
             if now != focus {
                 focus = now;
-                with_app(|app| app.reveal(now));
+                // A click focuses a control while the button is still down; scrolling it
+                // away then would lose the click.
+                if (WM_KEYFIRST..=WM_KEYLAST).contains(&message.message) {
+                    with_app(|app| app.reveal(now));
+                }
             }
         }
     }
@@ -1357,5 +1400,40 @@ mod tests {
         assert_eq!(client_height(818, 52, Some(875 - 31), 180), 844);
         // However short the work area, a few rows stay.
         assert_eq!(client_height(818, 52, Some(100), 180), 180);
+    }
+
+    #[test]
+    fn a_window_moved_to_another_monitor_ends_within_its_work_area() {
+        let area = RECT {
+            left: 1920,
+            top: 0,
+            right: 3840,
+            bottom: 1040,
+        };
+        assert_eq!(kept_within(100, 800, Some(area)), 100);
+        assert_eq!(kept_within(600, 800, Some(area)), 240);
+        // Taller than the area: its top stays visible
+        assert_eq!(kept_within(600, 1200, Some(area)), 0);
+        assert_eq!(kept_within(600, 800, None), 600);
+    }
+
+    #[test]
+    fn small_wheel_turns_add_up_to_a_scroll() {
+        // 96 dpi, 3 lines of 32 px a notch: 96 px per 120.
+        let (mut rest, mut scrolled) = (0, 0);
+        for _ in 0..10 {
+            let (pixels, left) = wheel_pixels(rest, 12, 96);
+            scrolled += pixels;
+            rest = left;
+        }
+        assert_eq!((scrolled, rest), (96, 0));
+        assert_eq!(wheel_pixels(0, 1, 96), (0, 96));
+        assert_eq!(wheel_pixels(0, -120, 96), (-96, 0));
+        // Turning back drops what was left the other way
+        assert_eq!(wheel_pixels(96, -1, 96), (0, -96));
+        assert_eq!(
+            wheel_pixels(0, 120, i32::MAX),
+            (i32::MAX / 120, i32::MAX % 120)
+        );
     }
 }

@@ -1447,7 +1447,7 @@ impl ITfCompartmentEventSink_Impl for TextService_Impl {
 /// TSF creates a separate instance to ask for display attributes; it is never activated.
 impl ITfDisplayAttributeProvider_Impl for TextService_Impl {
     fn EnumDisplayAttributeInfo(&self) -> Result<IEnumTfDisplayAttributeInfo> {
-        Ok(display::AttributeEnum::new().into())
+        guard(|| Ok(display::AttributeEnum::new().into()))
     }
 
     fn GetDisplayAttributeInfo(&self, guid: *const GUID) -> Result<ITfDisplayAttributeInfo> {

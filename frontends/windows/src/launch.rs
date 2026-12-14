@@ -1,6 +1,7 @@
 //! Opens te-settings.exe from the mode button's menu and from the Options button of the
-//! Windows Settings app. The DLL itself never writes the settings file
-//! (docs/adr/0023-user-settings.md).
+//! Windows Settings app, where the settings are edited (docs/adr/0023-user-settings.md); the DLL
+//! itself writes only the width of punctuation the toggle key or the menu chose
+//! (docs/adr/0034-punctuation-width.md).
 
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
