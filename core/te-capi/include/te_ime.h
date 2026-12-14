@@ -134,6 +134,39 @@
 
 #define TE_PLUGIN_PROGRAM 1
 
+// `TeAction::context`: where an action's keys are compared
+// (docs/adr/0035-keymap-actions-and-presets.md decision 3).
+#define TE_CONTEXT_GLOBAL 0
+
+#define TE_CONTEXT_COMPOSING 1
+
+#define TE_CONTEXT_CANDIDATES 2
+
+// `TeKeyFinding::level`, worst first (docs/adr/0035-keymap-actions-and-presets.md decision 6):
+// not saved; offer to take the key from `other`; warn and save once confirmed; a note.
+#define TE_FINDING_FORBIDDEN 0
+
+#define TE_FINDING_CONFLICT 1
+
+#define TE_FINDING_RESERVED 2
+
+#define TE_FINDING_SHADOWED 3
+
+// `TeSettingsProblem::kind`: a line without `=`, an unknown name, a value the setting does
+// not take, a required action left without a usable key, a file too large to read, a file that
+// could not be read.
+#define TE_PROBLEM_MALFORMED 0
+
+#define TE_PROBLEM_UNKNOWN_KEY 1
+
+#define TE_PROBLEM_INVALID_VALUE 2
+
+#define TE_PROBLEM_REQUIRED_KEYS 3
+
+#define TE_PROBLEM_TOO_LARGE 4
+
+#define TE_PROBLEM_UNREADABLE 5
+
 // Opaque engine handle.
 typedef struct TeEngine TeEngine;
 
@@ -181,6 +214,60 @@ typedef struct TePunctuationMark {
   // The keys pressed, as settings windows show them, e.g. "Shift＋,".
   const char *typed;
 } TePunctuationMark;
+
+// One action keys can be bound to, as `te_action` reports it. The strings are UTF-8 and
+// static.
+typedef struct TeAction {
+  // The setting's name, e.g. "key.cand.page_next": `te_settings_editor_get` and
+  // `te_settings_editor_set` read and write its keys as the settings file does.
+  const char *name;
+  // What it does, in the words of the settings windows (Traditional Chinese).
+  const char *label;
+  // `TE_CONTEXT_*`.
+  uint32_t context;
+  // Whether it needs at least one key (docs/adr/0035-keymap-actions-and-presets.md
+  // decision 7).
+  bool required;
+} TeAction;
+
+// One built-in set of keys, a value of the `preset` setting. The strings are UTF-8 and static.
+typedef struct TePreset {
+  const char *name;
+  const char *label;
+} TePreset;
+
+// One thing a check found about a key, as `te_settings_editor_finding` reports it. The
+// strings are UTF-8 and valid until the next check or until the editor is freed.
+typedef struct TeKeyFinding {
+  // The action's setting name (`TeAction::name`).
+  const char *action;
+  // The key as the settings file writes it; NULL when the action has no key at all.
+  const char *key;
+  // The key as settings windows show it; NULL with `key`.
+  const char *key_label;
+  // `TE_FINDING_*`.
+  uint32_t level;
+  // The setting name of the other action that has the key, e.g. the one to take it from on a
+  // conflict; NULL when there is none.
+  const char *other;
+  // What to show beside the key (Traditional Chinese).
+  const char *description;
+} TeKeyFinding;
+
+// One line of the settings file that was not used, as `te_settings_editor_problem` reports
+// it. The strings are UTF-8 and valid until the next `te_settings_editor_save` or
+// `te_settings_editor_reset_all`, or until the editor is freed; they never hold the line's
+// value (docs/architecture/logging.md).
+typedef struct TeSettingsProblem {
+  // From 1; 0 for the whole file.
+  size_t line;
+  // The setting's name as written, cut to 32 characters; empty when the line has none.
+  const char *key;
+  // `TE_PROBLEM_*`.
+  uint32_t kind;
+  // What to show for the line (Traditional Chinese).
+  const char *description;
+} TeSettingsProblem;
 
 // Receives core log records. `level` is a `TE_LOG_*` value, `target` a category such as
 // "te::engine". Messages never contain typed text. Strings are valid only during the call.
@@ -549,6 +636,114 @@ bool te_settings_editor_punctuation_half_width(const struct TeSettingsEditor *ed
 bool te_settings_editor_set_punctuation_half_width(struct TeSettingsEditor *editor,
                                                    uint32_t key,
                                                    bool half_width);
+
+// Number of actions keys can be bound to.
+size_t te_action_count(void);
+
+// Fills `action` with action `index` (from 0, in the order settings windows list them).
+// Returns false, leaving `action` as it was, when `index` is not below `te_action_count` or
+// for NULL.
+//
+// # Safety
+// `action` must be NULL or writable.
+bool te_action(size_t index, struct TeAction *action);
+
+// Number of built-in sets of keys.
+size_t te_preset_count(void);
+
+// Fills `preset` with preset `index` (from 0, the default first). Returns false, leaving
+// `preset` as it was, when `index` is not below `te_preset_count` or for NULL.
+//
+// # Safety
+// `preset` must be NULL or writable.
+bool te_preset(size_t index, struct TePreset *preset);
+
+// Checks the keys of every action in the edited settings for conflicts, keys the system takes
+// first and keys taken from elsewhere (docs/adr/0035-keymap-actions-and-presets.md decision 6),
+// worst first; read them with `te_settings_editor_finding`. Returns how many there are; 0 for
+// NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+size_t te_settings_editor_check_all(struct TeSettingsEditor *editor);
+
+// Checks what action `name` (a `TeAction::name`) would have with `keys` in place of its own,
+// written as the settings file writes them ("ctrl+m, f2"; "none" or "" for no key), as when
+// the user records or removes a key; nothing is changed. Read the findings with
+// `te_settings_editor_finding`. Returns how many there are, or -1, leaving the last findings,
+// for an unknown name, keys that cannot be read, text that is not UTF-8, or NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` and `keys`
+// NULL or NUL-terminated strings.
+ptrdiff_t te_settings_editor_check_keys(struct TeSettingsEditor *editor,
+                                        const char *name,
+                                        const char *keys);
+
+// Fills `finding` with finding `index` of the last check. Returns false, leaving `finding` as
+// it was, when `index` is not below the count the check returned or for NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `finding` NULL or
+// writable.
+bool te_settings_editor_finding(const struct TeSettingsEditor *editor,
+                                size_t index,
+                                struct TeKeyFinding *finding);
+
+// `keys`, written as the settings file writes them ("ctrl+shift+period, f2"), as this
+// platform's settings window shows them: "Ctrl＋Shift＋.、F2" on Windows, "⌃⇧.、F2" on
+// macOS, "不使用" for no key. NULL for keys that cannot be read, text that is not UTF-8, or
+// NULL. Valid until the next call with this editor.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `keys` NULL or a
+// NUL-terminated string.
+const char *te_settings_editor_key_label(struct TeSettingsEditor *editor, const char *keys);
+
+// Number of lines the settings file had that were not used, as the editor read it, last
+// saved it or reset it all; 0 for NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+size_t te_settings_editor_problem_count(const struct TeSettingsEditor *editor);
+
+// Fills `problem` with problem `index` (from 0, in line order). Returns false, leaving
+// `problem` as it was, when `index` is not below `te_settings_editor_problem_count` or for
+// NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `problem` NULL or
+// writable.
+bool te_settings_editor_problem(const struct TeSettingsEditor *editor,
+                                size_t index,
+                                struct TeSettingsProblem *problem);
+
+// Puts setting `name` back to its default in the edited settings, and the keys of an action
+// back to the preset's (docs/adr/0035-keymap-actions-and-presets.md decision 8); saving then
+// leaves the action's line as a comment. Returns false, changing nothing, for an unknown name,
+// text that is not UTF-8, or NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` NULL or a
+// NUL-terminated string.
+bool te_settings_editor_reset(struct TeSettingsEditor *editor, const char *name);
+
+// Puts the keys of every action and `candidate_select_keys` back to the preset's in the edited
+// settings; the other settings stay. Returns false for NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+bool te_settings_editor_reset_keys(struct TeSettingsEditor *editor);
+
+// Replaces the settings file at once with one of every default, after copying it to
+// `settings.ini.bak` beside it; custom and learned words stay. The editor then holds the
+// defaults, edits not saved included. Input contexts apply it at their next
+// `te_settings_refresh`. Returns false when there is no settings folder, the file could not be
+// written (the reason goes to the log), or for NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+bool te_settings_editor_reset_all(struct TeSettingsEditor *editor);
 
 // Forgets every learned word in the te.ime folder; custom words and settings stay
 // (docs/adr/0026-forgetting-and-the-shared-folder.md). Other processes drop the words at

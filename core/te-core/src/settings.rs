@@ -28,6 +28,8 @@ pub const DIR_NAME: &str = "te.ime";
 pub const FILE_NAME: &str = "settings.ini";
 /// `settings.lock`: an empty file whose lock every save of the settings file holds.
 const LOCK_EXTENSION: &str = "lock";
+/// `settings.ini.bak`: the file as it was before the last [`reset_all`].
+pub const BACKUP_EXTENSION: &str = "ini.bak";
 /// Larger files are not settings anyone wrote by hand; they are ignored whole.
 pub const MAX_FILE_BYTES: u64 = 64 * 1024;
 pub const SHIFT_TAP_TIMEOUT_RANGE_MS: RangeInclusive<u32> = 0..=5000;
@@ -192,7 +194,13 @@ impl Settings {
                 && let Some(field) = Field::named(key)
                 && fields.contains(&field)
             {
-                out.push(field.line(self, comment_of(line)));
+                let line = field.line(self, comment_of(line));
+                // An action back on its preset's keys keeps no line pinning them.
+                out.push(if field.listed(self) {
+                    line
+                } else {
+                    format!("# {line}")
+                });
                 written.push(field);
                 continue;
             }
@@ -272,6 +280,29 @@ impl Settings {
             }
         }
         keymap
+    }
+
+    /// Puts setting `key` back to its default, and the keys of an action back to the preset's
+    /// (docs/adr/0035-keymap-actions-and-presets.md decision 8): saving then turns the action's
+    /// line into a comment. False, changing nothing, for an unknown key.
+    pub fn reset_value(&mut self, key: &str, platform: Platform) -> bool {
+        let Some(field) = Field::named(key) else {
+            return false;
+        };
+        match field {
+            Field::Key(action) => self.keys.clear(action),
+            _ => {
+                let reset = field.set(self, &field.value(&Settings::defaults(platform)));
+                debug_assert!(reset, "{} takes its default", field.key());
+            }
+        }
+        true
+    }
+
+    /// Puts the keys of every action and the candidate select keys back to the preset's.
+    pub fn reset_keys(&mut self) {
+        self.keys = Bindings::default();
+        self.candidate_select_keys = SelectKeys::default();
     }
 
     /// Turns plugin `id` on or off. IDs of plugins not installed keep their place, so a plugin
@@ -358,6 +389,12 @@ pub fn save_changes(
     let original = read_original(path)?;
     let mut settings = Settings::parse(&original, platform).settings;
     for field in &changed {
+        if let Field::Key(action) = field
+            && edited.keys.get(*action).is_none()
+        {
+            settings.keys.clear(*action);
+            continue;
+        }
         if !field.set(&mut settings, &field.value(edited)) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -371,6 +408,25 @@ pub fn save_changes(
         before_replace,
     )?;
     Ok(settings)
+}
+
+/// Replaces the file at `path` with one of every default, as a new file lists them, after
+/// copying it to `settings.ini.bak` beside it (docs/adr/0035-keymap-actions-and-presets.md
+/// decision 8); custom and learned words are other files and stay. Returns the defaults.
+pub fn reset_all(
+    path: &Path,
+    platform: Platform,
+    before_replace: impl FnOnce(&Path),
+) -> io::Result<Settings> {
+    let _lock = lock(path)?;
+    match fs::copy(path, path.with_extension(BACKUP_EXTENSION)) {
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let defaults = Settings::defaults(platform);
+    replace(path, &defaults.write_into("", platform), before_replace)?;
+    Ok(defaults)
 }
 
 /// The lock beside the settings file at `path`, made with its folder if needed.
@@ -448,7 +504,8 @@ pub struct Problem {
 
 impl Problem {
     fn new(line: usize, key: &str, kind: ProblemKind) -> Self {
-        // Keys go to the log: anything longer than a real key is cut, as it is not one.
+        // Keys go to the log and settings windows: anything longer than a real key is cut, as
+        // it is not one.
         let key = key.chars().take(32).collect();
         Self { line, key, kind }
     }
@@ -462,6 +519,25 @@ pub enum ProblemKind {
     /// A required action without a key it can take: it keeps the preset's keys
     /// (docs/adr/0035-keymap-actions-and-presets.md decision 7).
     RequiredKeys,
+    /// The file is over [`MAX_FILE_BYTES`] and was not read; line 0.
+    TooLarge,
+    /// The file could not be read; line 0.
+    Unreadable,
+}
+
+impl ProblemKind {
+    /// What settings windows show for the line, without its text
+    /// (docs/architecture/logging.md).
+    pub fn describe(self) -> &'static str {
+        match self {
+            ProblemKind::Malformed => "這一行沒有「=」，沒有使用",
+            ProblemKind::UnknownKey => "不認得的設定名稱，沒有使用",
+            ProblemKind::InvalidValue => "這個設定不接受這個值，沒有使用",
+            ProblemKind::RequiredKeys => "這個動作至少要有一個能用的按鍵，改用預設的按鍵",
+            ProblemKind::TooLarge => "設定檔超過 64 KiB，整份沒有讀，全部用預設值",
+            ProblemKind::Unreadable => "讀不到設定檔，全部用預設值",
+        }
+    }
 }
 
 /// The settings file at `path`, read again only when it appears, disappears or changes size
@@ -471,6 +547,8 @@ pub struct SettingsFile {
     path: Option<PathBuf>,
     platform: Platform,
     settings: Settings,
+    /// The lines of the last read that were not used.
+    problems: Vec<Problem>,
     /// `None` until the first refresh; then `Some(None)` while there is no file.
     stamp: Option<Option<Stamp>>,
 }
@@ -488,6 +566,7 @@ impl SettingsFile {
             path,
             platform,
             settings: Settings::defaults(platform),
+            problems: Vec::new(),
             stamp: None,
         }
     }
@@ -502,6 +581,11 @@ impl SettingsFile {
 
     pub fn settings(&self) -> &Settings {
         &self.settings
+    }
+
+    /// What the last read of the file could not use, by line.
+    pub fn problems(&self) -> &[Problem] {
+        &self.problems
     }
 
     /// Reads the file even if its size and modification time look the same, as right after
@@ -528,15 +612,19 @@ impl SettingsFile {
             return false;
         }
         self.stamp = Some(stamp);
-        let settings = match stamp {
-            None => Settings::defaults(self.platform),
+        let whole_file = |kind| vec![Problem::new(0, "", kind)];
+        let (settings, problems) = match stamp {
+            None => (Settings::defaults(self.platform), Vec::new()),
             Some(stamp) if stamp.len > MAX_FILE_BYTES => {
                 log::warn!(
                     target: log_target::CONFIG,
                     "settings file ignored: {} bytes is over {MAX_FILE_BYTES}",
                     stamp.len
                 );
-                Settings::defaults(self.platform)
+                (
+                    Settings::defaults(self.platform),
+                    whole_file(ProblemKind::TooLarge),
+                )
             }
             Some(_) => match fs::read(path) {
                 Ok(bytes) => {
@@ -550,14 +638,18 @@ impl SettingsFile {
                             problem.key
                         );
                     }
-                    parsed.settings
+                    (parsed.settings, parsed.problems)
                 }
                 Err(error) => {
                     log::warn!(target: log_target::CONFIG, "settings file unreadable: {}", error.kind());
-                    Settings::defaults(self.platform)
+                    (
+                        Settings::defaults(self.platform),
+                        whole_file(ProblemKind::Unreadable),
+                    )
                 }
             },
         };
+        self.problems = problems;
         let changed = settings != self.settings;
         if changed {
             log::info!(target: log_target::CONFIG, "settings loaded");
@@ -691,15 +783,14 @@ impl Field {
         }
     }
 
-    /// Whether `a` and `b` write this setting differently. Keys count only where either gave
-    /// the action its own, so changing `shift_toggle` does not also write
-    /// `key.global.toggle_mode`.
+    /// Whether `a` and `b` write this setting differently. Keys count by what each gave the
+    /// action itself, so changing `shift_toggle` does not also write `key.global.toggle_mode`,
+    /// while going back to the preset's keys does.
     fn differs(self, a: &Settings, b: &Settings) -> bool {
-        let own = match self {
-            Field::Key(action) => a.keys.get(action).is_some() || b.keys.get(action).is_some(),
-            _ => true,
-        };
-        own && self.value(a) != self.value(b)
+        match self {
+            Field::Key(action) => a.keys.get(action) != b.keys.get(action),
+            _ => self.value(a) != self.value(b),
+        }
     }
 
     fn key(self) -> &'static str {
@@ -1639,6 +1730,134 @@ mod tests {
             save_value(&path, "key.comp.commit", "none", Platform::Linux, |_| {}).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         assert!(read().contains("\nkey.comp.commit = ctrl+m\n"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn settings_go_back_to_their_defaults_one_by_one_or_all_keys() {
+        let text = "shift_toggle = right\nshift_tap_timeout_ms = 400\ncaps_lock = lower\n\
+             mode_scope = app\ndefault_mode = english\nchinese_punctuation = off\n\
+             half_width_punctuation = ，\npunctuation_toggle_key = ctrl+.\nctrl_punctuation = on\n\
+             font_scale = 150\nlearning = off\ndisabled_plugins = a\n\
+             candidate_select_keys = asdf\ncandidate_anchor = before\n\
+             cursor_after_choose = after_word\nmode_switch_composition = clear\n\
+             switch_notice = off\nkey.cand.page_next = minus\nkey.comp.commit = ctrl+m\n";
+        let parsed = parse(text);
+        assert_eq!(parsed.problems, []);
+        let mut settings = parsed.settings;
+        for field in LISTED {
+            assert!(
+                field.differs(&settings, &Settings::defaults(Platform::Windows))
+                    || field == Field::Preset
+            );
+            assert!(settings.reset_value(field.key(), Platform::Windows));
+        }
+        assert!(settings.reset_value("Key.Cand.Page_Next", Platform::Windows));
+        assert!(!settings.reset_value("nope", Platform::Windows));
+        let mut expected = Settings::defaults(Platform::Windows);
+        expected
+            .keys
+            .set(Action::Commit, parse_list("ctrl+m").unwrap());
+        assert_eq!(settings, expected);
+        settings.candidate_select_keys = SelectKeys::parse("jkl").unwrap();
+        settings.reset_keys();
+        assert_eq!(settings, Settings::defaults(Platform::Windows));
+    }
+
+    #[test]
+    fn keys_put_back_to_the_preset_leave_their_line_as_a_comment() {
+        let dir =
+            std::env::temp_dir().join(format!("te-ime-settings-reset-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        fs::write(
+            &path,
+            "key.cand.page_next = minus # mine\nfont_scale = 150\nkey.comp.home = home\n",
+        )
+        .unwrap();
+        let read = || fs::read_to_string(&path).unwrap();
+        let base = Settings::parse(&read(), Platform::Linux).settings;
+        let mut edited = base.clone();
+        assert!(edited.reset_value("key.cand.page_next", Platform::Linux));
+        assert!(edited.reset_value("font_scale", Platform::Linux));
+        let saved = save_changes(&path, &edited, &base, Platform::Linux, |_| {}).unwrap();
+        assert_eq!(saved, edited);
+        assert!(read().starts_with(
+            "# key.cand.page_next = space, pagedown # mine\nfont_scale = 100\n\
+             key.comp.home = home\n"
+        ));
+        // The keys the preset gives anyway count as the user's own until reset
+        let mut edited = saved.clone();
+        edited.reset_keys();
+        save_changes(&path, &edited, &saved, Platform::Linux, |_| {}).unwrap();
+        assert!(read().contains("\n# key.comp.home = home\n"));
+        assert_eq!(
+            Settings::parse(&read(), Platform::Linux).settings,
+            Settings::defaults(Platform::Linux)
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn resetting_everything_keeps_the_old_file_as_a_backup() {
+        let dir = std::env::temp_dir().join(format!("te-ime-settings-all-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join(FILE_NAME);
+        let backup = path.with_extension(BACKUP_EXTENSION);
+        // No file yet: nothing to keep
+        let reset = reset_all(&path, Platform::MacOs, |_| {}).unwrap();
+        assert_eq!(reset, Settings::defaults(Platform::MacOs));
+        assert!(!backup.exists());
+        fs::write(&path, "# mine\nfont_scale = 150\nzoom = 2\n").unwrap();
+        reset_all(&path, Platform::MacOs, |_| {}).unwrap();
+        assert_eq!(
+            fs::read_to_string(&backup).unwrap(),
+            "# mine\nfont_scale = 150\nzoom = 2\n"
+        );
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# te.ime 設定"));
+        assert!(!text.contains("zoom"));
+        assert_eq!(
+            Settings::parse(&text, Platform::MacOs).settings,
+            Settings::defaults(Platform::MacOs)
+        );
+        assert_eq!(backup.file_name().unwrap(), "settings.ini.bak");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_file_keeps_the_problems_of_its_last_read() {
+        let dir =
+            std::env::temp_dir().join(format!("te-ime-settings-problems-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        let mut file = SettingsFile::new(Some(path.clone()), Platform::Windows);
+        file.refresh();
+        assert_eq!(file.problems(), []);
+        fs::write(&path, "font_scale = 1000\n\nkey.comp.cancel = none\n").unwrap();
+        file.refresh();
+        assert_eq!(
+            file.problems(),
+            [
+                Problem::new(1, "font_scale", ProblemKind::InvalidValue),
+                Problem::new(3, "key.comp.cancel", ProblemKind::RequiredKeys),
+            ]
+        );
+        assert_eq!(
+            file.problems()[1].kind.describe(),
+            "這個動作至少要有一個能用的按鍵，改用預設的按鍵"
+        );
+        fs::write(&path, vec![b'#'; MAX_FILE_BYTES as usize + 1]).unwrap();
+        file.refresh();
+        assert_eq!(
+            file.problems(),
+            [Problem::new(0, "", ProblemKind::TooLarge)]
+        );
+        fs::remove_file(&path).unwrap();
+        file.refresh();
+        assert_eq!(file.problems(), []);
         fs::remove_dir_all(&dir).unwrap();
     }
 

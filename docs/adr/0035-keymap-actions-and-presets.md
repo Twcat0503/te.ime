@@ -88,6 +88,8 @@
 
    保留鍵清單依 `Platform` 與 Linux 的框架（IBus 或 Fcitx5）分開，寫在核心，標明來源；清單是提示用的，不阻擋使用者。
 
+   （2026-12-14 實作時補充，`core/te-core/src/keycheck.rs`：Linux 的設定程式不知道正在用哪個框架，所以 Linux 列出所有框架的鍵，說明文字寫出是哪個框架。2026-12-14 讀過來源後多列了 Windows 的 `super+shift+space`、`ctrl+super+space`（切換輸入法）與 `super+period`、`super+semicolon`（表情符號面板），macOS 的 `ctrl+super+space`（表情與符號），Linux 的 `super+space` 也是 Fcitx5 切換輸入法群組的鍵。來源：Microsoft Support〈Keyboard shortcuts in Windows〉、Apple Support〈Mac keyboard shortcuts〉（102650）、fcitx5 `src/lib/fcitx/globalconfig.cpp` 的 `TriggerKeys` 與 `AltTriggerKeys`。GNOME 的 `switch-input-source` 預設值沒有抓到原始檔，沿用[研究 02](../research/02-linux-ime-frameworks.md)。「遮蔽」包含：全域的鍵擋住其他情境的同一個鍵（含 ADR-0039 決策 2 的 Shift 退回）、候選窗的字母、數字、符號鍵不再打字，以及常見的 app 快捷鍵（Ctrl，macOS 是 ⌘，加 A C F N O P S T V W X Z，Windows 與 Linux 另加 Y，以及加 Shift＋Z）。）
+
 7. **防呆**
    - 必要動作：`key.comp.commit`、`key.comp.cancel`、`key.comp.backspace`、`key.cand.commit`、`key.cand.cancel` 至少要有一個按鍵。設定檔把它們清空或寫成不能用的值時，核心改用目前風格的按鍵，並記成設定問題（行號、key、種類「改用預設」）。
    - 單一設定寫錯時只略過那一行（照 [ADR-0023](0023-user-settings.md) 決策 2），其他設定照常生效。
@@ -96,6 +98,8 @@
 8. **重設與錯誤回報**（設定視窗的介面在 ADR-0036）
    - 核心提供：單一設定還原成風格的值、只重設按鍵（所有 `key.*` 與 `candidate_select_keys`）、全部重設（先在 `settings.lock` 內把原檔複製成 `settings.ini.bak`，`user-phrases.txt` 與 `learned/` 不動）。
    - 設定問題交給設定視窗：行號、截斷的 key、種類與說明文字，不含整行內容（照 [logging](../architecture/logging.md) 的隱私規則）。
+
+   （2026-12-14 實作時補充：按鍵還原成風格的值後，存檔把那一行改成註解，不留下和風格相同的按鍵；其他設定還原後照舊寫成預設值。設定問題另外加上「檔案超過 64 KiB」與「讀不到檔案」兩種，行號是 0。）
 
 9. **候選窗與切換的選項**
 

@@ -151,8 +151,8 @@
   - [ ] 第一期：按鍵動作對照、`KeyTrigger`、內建風格 `default`（[ADR-0039](docs/adr/0039-keymap-default-preset-and-shift.md) 提議中）、衝突與系統保留鍵的檢查、防呆與重設、選字鍵與候選窗選項、新按鍵的 C ABI 與四個前端（ADR-0035）
     - [ ] `keymap.rs`、引擎依 `Keymap` 分派、設定檔的 `preset` 與 `key.*`（必要動作的防呆）、新按鍵（Insert、F1–F24、左右 Ctrl／Alt／Super、Caps Lock、單按 Ctrl）的 C ABI 與四個前端、`docs/settings.md`（2026-12-14，`feat/keymap-actions` 未 commit；Rust 測試、Windows 建置與容器驗證通過，macOS 未編譯，各平台實機未驗證：ISSUE-0002／0010／0015 的「自訂按鍵」）
     - [ ] 候選窗選項：`candidate_select_keys`、`candidate_anchor`、`cursor_after_choose`、`mode_switch_composition`、`switch_notice`，C ABI `te_engine_candidate_label`（2026-12-14 已實作，`feat/keymap-actions`；Rust 測試、Windows 建置與容器驗證通過，macOS 未編譯，各平台實機未驗證：ISSUE-0002／0010／0015 的「候選窗與切換的選項」）
-    - [ ] 衝突與系統保留鍵的檢查（決策 6）、重設（決策 8）、設定編輯器的按鍵 C ABI、把設定問題交給設定視窗
-    - [ ] `cargo bench -p te-data` 確認按鍵分派沒有拖慢每鍵處理（決策 11）
+    - [ ] 衝突與系統保留鍵的檢查（決策 6）、重設（決策 8）、設定編輯器的按鍵 C ABI、把設定問題交給設定視窗（核心 `keycheck.rs`、`settings.rs` 的重設與設定問題、C ABI 已實作，單元與 C ABI 測試通過；三個設定視窗還沒有用到，介面在第二期；系統保留鍵清單實機未確認）
+    - [x] `cargo bench -p te-data` 確認按鍵分派沒有拖慢每鍵處理（決策 11）（Windows release：最重的情境 P99 2026-12-14 1.49 ms、加入候選窗選項後 1.59 ms，2026-12-15 加入按鍵檢查後 1.20 ms，都在 5 ms 內；轉換 127／140 不變）
   - [ ] 第二期：三個設定視窗分頁、Windows 的快捷鍵錄製、設定問題的提示列、匯出匯入（ADR-0036）
   - [ ] 第三期：macOS、Linux 的錄製；倚天 41、IBM 與自訂鍵盤檔（先整理對照表並重算碰撞率）；自訂標點與修飾鍵標點（ADR-0036、ADR-0037）
   - [ ] 第四期：英文段的候選與自動完成、英文學習詞與 `user-english.txt`、`smart_english`（先查證小麥注音與新酷音怎麼處理打不成讀音的鍵）（ADR-0038，可與第二、三期平行）

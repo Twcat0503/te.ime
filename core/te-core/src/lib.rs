@@ -9,6 +9,7 @@ pub mod convert;
 pub mod dict;
 mod engine;
 mod key;
+pub mod keycheck;
 pub mod keymap;
 pub mod log_target;
 pub mod plugins;

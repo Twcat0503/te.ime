@@ -152,6 +152,20 @@ key.global.toggle_mode = tap:ctrl_l
 - 寫了 `key.global.toggle_mode` 就取代 `shift_toggle`，寫了 `key.global.toggle_punctuation` 就取代 `punctuation_toggle_key`，和行的先後無關。這時設定視窗的「中英切換」與標點的快捷鍵下拉選單改的是舊的設定，不會生效。
 - 舊版 te.ime 不認得 `preset` 與 `key.*`，會略過這些行。
 
+作業系統或輸入法框架通常會先拿走下面這些鍵，設給 te.ime 的動作多半沒有反應。設定視窗加入按鍵的分頁後會提醒（[ADR-0036](adr/0036-settings-tabs-and-shortcut-recording.md)）。清單照各平台的預設快捷鍵（2026-12-14 查閱），系統設定改過時不一定準。
+
+| 平台 | 鍵 | 系統拿來 |
+| --- | --- | --- |
+| Windows | `super+space`、`super+shift+space`、`ctrl+super+space` | 切換輸入法與鍵盤配置 |
+| Windows | `ctrl+space` | 開關中文輸入法 |
+| Windows | `super+period`、`super+semicolon` | 表情符號面板 |
+| macOS | `ctrl+space`、`ctrl+alt+space` | 切換輸入來源 |
+| macOS | `super+space` | Spotlight |
+| macOS | `ctrl+super+space` | 表情與符號 |
+| Linux | `super+space` | GNOME 與 IBus 切換輸入法，Fcitx5 切換輸入法群組 |
+| Linux（Fcitx5） | `ctrl+space` | 開關輸入法 |
+| Linux（Fcitx5） | `tap:shift_l`，`tap:shift` 的左 Shift | 有兩個以上的輸入法時暫時切換輸入法（[ISSUE-0004](issues/0004-fcitx5-shift-trigger-conflict.md)） |
+
 ### 候選窗與切換
 
 這五個選項也還沒有放進設定視窗（[ADR-0035](adr/0035-keymap-actions-and-presets.md) 決策 9）。

@@ -35,8 +35,11 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
+use te_core::keycheck::{self, Finding, Issue};
+use te_core::keymap::{self, Action, Context, Preset};
 use te_core::plugins::{self, Kind, Listed};
 use te_core::punctuation::MARKS;
+use te_core::settings::{Problem, ProblemKind};
 use te_core::{
     CapsLockCase, Engine, Key, KeyEvent, Mode, ModeScope, Modifiers, Platform, Settings,
     SettingsFile, ShiftToggle, Side, UserDictionary,
@@ -123,6 +126,29 @@ pub const TE_CANDIDATES_PER_PAGE: usize = 9;
 /// (docs/adr/0027-plugin-descriptor-and-data-packs.md).
 pub const TE_PLUGIN_DATA: u32 = 0;
 pub const TE_PLUGIN_PROGRAM: u32 = 1;
+
+/// `TeAction::context`: where an action's keys are compared
+/// (docs/adr/0035-keymap-actions-and-presets.md decision 3).
+pub const TE_CONTEXT_GLOBAL: u32 = 0;
+pub const TE_CONTEXT_COMPOSING: u32 = 1;
+pub const TE_CONTEXT_CANDIDATES: u32 = 2;
+
+/// `TeKeyFinding::level`, worst first (docs/adr/0035-keymap-actions-and-presets.md decision 6):
+/// not saved; offer to take the key from `other`; warn and save once confirmed; a note.
+pub const TE_FINDING_FORBIDDEN: u32 = 0;
+pub const TE_FINDING_CONFLICT: u32 = 1;
+pub const TE_FINDING_RESERVED: u32 = 2;
+pub const TE_FINDING_SHADOWED: u32 = 3;
+
+/// `TeSettingsProblem::kind`: a line without `=`, an unknown name, a value the setting does
+/// not take, a required action left without a usable key, a file too large to read, a file that
+/// could not be read.
+pub const TE_PROBLEM_MALFORMED: u32 = 0;
+pub const TE_PROBLEM_UNKNOWN_KEY: u32 = 1;
+pub const TE_PROBLEM_INVALID_VALUE: u32 = 2;
+pub const TE_PROBLEM_REQUIRED_KEYS: u32 = 3;
+pub const TE_PROBLEM_TOO_LARGE: u32 = 4;
+pub const TE_PROBLEM_UNREADABLE: u32 = 5;
 
 /// A key event in US-QWERTY terms. `kind` is a `TE_KEY_*` value; `codepoint` is the Unicode
 /// scalar the key produces when `kind == TE_KEY_CHAR`; `modifiers` is a set of `TE_MOD_*` bits.
@@ -1032,7 +1058,75 @@ pub struct TeSettingsEditor {
     /// The settings as read or last saved; only what differs from them is saved.
     base: Settings,
     plugins: Vec<EditorPlugin>,
+    /// The lines the file had that were not used, as read or last saved.
+    problems: Vec<EditorProblem>,
+    /// What the last check found.
+    findings: Vec<EditorFinding>,
     value: CString,
+}
+
+#[derive(Debug)]
+struct EditorProblem {
+    line: usize,
+    key: CString,
+    kind: u32,
+    description: CString,
+}
+
+impl EditorProblem {
+    fn new(problem: &Problem) -> Self {
+        Self {
+            line: problem.line,
+            key: to_c_string(&problem.key),
+            kind: match problem.kind {
+                ProblemKind::Malformed => TE_PROBLEM_MALFORMED,
+                ProblemKind::UnknownKey => TE_PROBLEM_UNKNOWN_KEY,
+                ProblemKind::InvalidValue => TE_PROBLEM_INVALID_VALUE,
+                ProblemKind::RequiredKeys => TE_PROBLEM_REQUIRED_KEYS,
+                ProblemKind::TooLarge => TE_PROBLEM_TOO_LARGE,
+                ProblemKind::Unreadable => TE_PROBLEM_UNREADABLE,
+            },
+            description: to_c_string(problem.kind.describe()),
+        }
+    }
+
+    /// The problems of the file at `path` as it is now.
+    fn read(path: Option<&Path>, platform: Platform) -> Vec<Self> {
+        let mut file = SettingsFile::new(path.map(Path::to_path_buf), platform);
+        file.refresh();
+        file.problems().iter().map(Self::new).collect()
+    }
+}
+
+#[derive(Debug)]
+struct EditorFinding {
+    action: Action,
+    key: Option<CString>,
+    label: Option<CString>,
+    level: u32,
+    other: Option<Action>,
+    description: CString,
+}
+
+impl EditorFinding {
+    fn new(finding: &Finding, platform: Platform) -> Self {
+        Self {
+            action: finding.action,
+            key: finding.key.map(|key| to_c_string(&key.to_text())),
+            label: finding.key.map(|key| to_c_string(&key.label(platform))),
+            level: match finding.level() {
+                keycheck::Level::Forbidden => TE_FINDING_FORBIDDEN,
+                keycheck::Level::Conflict => TE_FINDING_CONFLICT,
+                keycheck::Level::Reserved => TE_FINDING_RESERVED,
+                keycheck::Level::Shadowed => TE_FINDING_SHADOWED,
+            },
+            other: match finding.issue {
+                Issue::SameKey(other) | Issue::Hides(other) | Issue::HiddenBy(other) => Some(other),
+                _ => None,
+            },
+            description: to_c_string(&finding.describe()),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -1130,6 +1224,8 @@ pub extern "C" fn te_settings_editor_new() -> *mut TeSettingsEditor {
         settings: file.settings().clone(),
         base: file.settings().clone(),
         plugins,
+        problems: file.problems().iter().map(EditorProblem::new).collect(),
+        findings: Vec::new(),
         value: CString::default(),
     }))
 }
@@ -1224,6 +1320,7 @@ pub unsafe extern "C" fn te_settings_editor_save(editor: *mut TeSettingsEditor) 
         Ok(saved) => {
             editor.settings = saved.clone();
             editor.base = saved;
+            editor.problems = EditorProblem::read(Some(path), editor.platform);
             true
         }
         Err(error) => {
@@ -1398,6 +1495,371 @@ pub unsafe extern "C" fn te_settings_editor_set_punctuation_half_width(
     let marks = &mut editor.settings.half_width_punctuation;
     *marks = marks.with(key, half_width);
     true
+}
+
+/// One action keys can be bound to, as `te_action` reports it. The strings are UTF-8 and
+/// static.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct TeAction {
+    /// The setting's name, e.g. "key.cand.page_next": `te_settings_editor_get` and
+    /// `te_settings_editor_set` read and write its keys as the settings file does.
+    pub name: *const c_char,
+    /// What it does, in the words of the settings windows (Traditional Chinese).
+    pub label: *const c_char,
+    /// `TE_CONTEXT_*`.
+    pub context: u32,
+    /// Whether it needs at least one key (docs/adr/0035-keymap-actions-and-presets.md
+    /// decision 7).
+    pub required: bool,
+}
+
+/// One built-in set of keys, a value of the `preset` setting. The strings are UTF-8 and static.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct TePreset {
+    pub name: *const c_char,
+    pub label: *const c_char,
+}
+
+/// `name` and `label` of each action, in table order.
+static ACTION_TEXTS: OnceLock<Vec<[CString; 2]>> = OnceLock::new();
+/// `name` and `label` of each preset.
+static PRESET_TEXTS: OnceLock<Vec<[CString; 2]>> = OnceLock::new();
+
+fn action_texts() -> &'static [[CString; 2]] {
+    ACTION_TEXTS.get_or_init(|| {
+        Action::ALL
+            .iter()
+            .map(|action| [to_c_string(action.name()), to_c_string(action.label())])
+            .collect()
+    })
+}
+
+fn action_name(action: Action) -> *const c_char {
+    action_texts()[action as usize][0].as_ptr()
+}
+
+/// Number of actions keys can be bound to.
+#[unsafe(no_mangle)]
+pub extern "C" fn te_action_count() -> usize {
+    Action::ALL.len()
+}
+
+/// Fills `action` with action `index` (from 0, in the order settings windows list them).
+/// Returns false, leaving `action` as it was, when `index` is not below `te_action_count` or
+/// for NULL.
+///
+/// # Safety
+/// `action` must be NULL or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_action(index: usize, action: *mut TeAction) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(out), Some(found), Some(texts)) = (
+        unsafe { action.as_mut() },
+        Action::ALL.get(index),
+        action_texts().get(index),
+    ) else {
+        return false;
+    };
+    *out = TeAction {
+        name: texts[0].as_ptr(),
+        label: texts[1].as_ptr(),
+        context: match found.context() {
+            Context::Global => TE_CONTEXT_GLOBAL,
+            Context::Composing => TE_CONTEXT_COMPOSING,
+            Context::Candidates => TE_CONTEXT_CANDIDATES,
+        },
+        required: found.required(),
+    };
+    true
+}
+
+/// Number of built-in sets of keys.
+#[unsafe(no_mangle)]
+pub extern "C" fn te_preset_count() -> usize {
+    Preset::ALL.len()
+}
+
+/// Fills `preset` with preset `index` (from 0, the default first). Returns false, leaving
+/// `preset` as it was, when `index` is not below `te_preset_count` or for NULL.
+///
+/// # Safety
+/// `preset` must be NULL or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_preset(index: usize, preset: *mut TePreset) -> bool {
+    let texts = PRESET_TEXTS.get_or_init(|| {
+        Preset::ALL
+            .iter()
+            .map(|preset| [to_c_string(preset.name()), to_c_string(preset.label())])
+            .collect()
+    });
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(out), Some(texts)) = (unsafe { preset.as_mut() }, texts.get(index)) else {
+        return false;
+    };
+    *out = TePreset {
+        name: texts[0].as_ptr(),
+        label: texts[1].as_ptr(),
+    };
+    true
+}
+
+/// One thing a check found about a key, as `te_settings_editor_finding` reports it. The
+/// strings are UTF-8 and valid until the next check or until the editor is freed.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct TeKeyFinding {
+    /// The action's setting name (`TeAction::name`).
+    pub action: *const c_char,
+    /// The key as the settings file writes it; NULL when the action has no key at all.
+    pub key: *const c_char,
+    /// The key as settings windows show it; NULL with `key`.
+    pub key_label: *const c_char,
+    /// `TE_FINDING_*`.
+    pub level: u32,
+    /// The setting name of the other action that has the key, e.g. the one to take it from on a
+    /// conflict; NULL when there is none.
+    pub other: *const c_char,
+    /// What to show beside the key (Traditional Chinese).
+    pub description: *const c_char,
+}
+
+/// One line of the settings file that was not used, as `te_settings_editor_problem` reports
+/// it. The strings are UTF-8 and valid until the next `te_settings_editor_save` or
+/// `te_settings_editor_reset_all`, or until the editor is freed; they never hold the line's
+/// value (docs/architecture/logging.md).
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct TeSettingsProblem {
+    /// From 1; 0 for the whole file.
+    pub line: usize,
+    /// The setting's name as written, cut to 32 characters; empty when the line has none.
+    pub key: *const c_char,
+    /// `TE_PROBLEM_*`.
+    pub kind: u32,
+    /// What to show for the line (Traditional Chinese).
+    pub description: *const c_char,
+}
+
+/// Checks the keys of every action in the edited settings for conflicts, keys the system takes
+/// first and keys taken from elsewhere (docs/adr/0035-keymap-actions-and-presets.md decision 6),
+/// worst first; read them with `te_settings_editor_finding`. Returns how many there are; 0 for
+/// NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_check_all(editor: *mut TeSettingsEditor) -> usize {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(editor) = (unsafe { editor.as_mut() }) else {
+        return 0;
+    };
+    let findings = editor.settings.key_findings(editor.platform);
+    editor.findings = findings
+        .iter()
+        .map(|finding| EditorFinding::new(finding, editor.platform))
+        .collect();
+    editor.findings.len()
+}
+
+/// Checks what action `name` (a `TeAction::name`) would have with `keys` in place of its own,
+/// written as the settings file writes them ("ctrl+m, f2"; "none" or "" for no key), as when
+/// the user records or removes a key; nothing is changed. Read the findings with
+/// `te_settings_editor_finding`. Returns how many there are, or -1, leaving the last findings,
+/// for an unknown name, keys that cannot be read, text that is not UTF-8, or NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` and `keys`
+/// NULL or NUL-terminated strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_check_keys(
+    editor: *mut TeSettingsEditor,
+    name: *const c_char,
+    keys: *const c_char,
+) -> isize {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(editor), Some(name), Some(keys)) = (
+        unsafe { editor.as_mut() },
+        unsafe { c_text(name) },
+        unsafe { c_text(keys) },
+    ) else {
+        return -1;
+    };
+    let (Some(action), Some(keys)) = (Action::named(name), keymap::parse_list(keys)) else {
+        return -1;
+    };
+    let findings = editor.settings.check_keys(action, &keys, editor.platform);
+    editor.findings = findings
+        .iter()
+        .map(|finding| EditorFinding::new(finding, editor.platform))
+        .collect();
+    editor.findings.len() as isize
+}
+
+/// Fills `finding` with finding `index` of the last check. Returns false, leaving `finding` as
+/// it was, when `index` is not below the count the check returned or for NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `finding` NULL or
+/// writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_finding(
+    editor: *const TeSettingsEditor,
+    index: usize,
+    finding: *mut TeKeyFinding,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(editor), Some(out)) = (unsafe { editor.as_ref() }, unsafe { finding.as_mut() })
+    else {
+        return false;
+    };
+    let Some(found) = editor.findings.get(index) else {
+        return false;
+    };
+    let text = |text: &Option<CString>| text.as_ref().map_or(std::ptr::null(), |t| t.as_ptr());
+    *out = TeKeyFinding {
+        action: action_name(found.action),
+        key: text(&found.key),
+        key_label: text(&found.label),
+        level: found.level,
+        other: found.other.map_or(std::ptr::null(), action_name),
+        description: found.description.as_ptr(),
+    };
+    true
+}
+
+/// `keys`, written as the settings file writes them ("ctrl+shift+period, f2"), as this
+/// platform's settings window shows them: "Ctrl＋Shift＋.、F2" on Windows, "⌃⇧.、F2" on
+/// macOS, "不使用" for no key. NULL for keys that cannot be read, text that is not UTF-8, or
+/// NULL. Valid until the next call with this editor.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `keys` NULL or a
+/// NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_key_label(
+    editor: *mut TeSettingsEditor,
+    keys: *const c_char,
+) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(editor), Some(keys)) = (unsafe { editor.as_mut() }, unsafe { c_text(keys) }) else {
+        return std::ptr::null();
+    };
+    let Some(keys) = keymap::parse_list(keys) else {
+        return std::ptr::null();
+    };
+    editor.value = to_c_string(&keymap::list_label(&keys, editor.platform));
+    editor.value.as_ptr()
+}
+
+/// Number of lines the settings file had that were not used, as the editor read it, last
+/// saved it or reset it all; 0 for NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_problem_count(
+    editor: *const TeSettingsEditor,
+) -> usize {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { editor.as_ref() }.map_or(0, |editor| editor.problems.len())
+}
+
+/// Fills `problem` with problem `index` (from 0, in line order). Returns false, leaving
+/// `problem` as it was, when `index` is not below `te_settings_editor_problem_count` or for
+/// NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `problem` NULL or
+/// writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_problem(
+    editor: *const TeSettingsEditor,
+    index: usize,
+    problem: *mut TeSettingsProblem,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(editor), Some(out)) = (unsafe { editor.as_ref() }, unsafe { problem.as_mut() })
+    else {
+        return false;
+    };
+    let Some(found) = editor.problems.get(index) else {
+        return false;
+    };
+    *out = TeSettingsProblem {
+        line: found.line,
+        key: found.key.as_ptr(),
+        kind: found.kind,
+        description: found.description.as_ptr(),
+    };
+    true
+}
+
+/// Puts setting `name` back to its default in the edited settings, and the keys of an action
+/// back to the preset's (docs/adr/0035-keymap-actions-and-presets.md decision 8); saving then
+/// leaves the action's line as a comment. Returns false, changing nothing, for an unknown name,
+/// text that is not UTF-8, or NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` NULL or a
+/// NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_reset(
+    editor: *mut TeSettingsEditor,
+    name: *const c_char,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(editor), Some(name)) = (unsafe { editor.as_mut() }, unsafe { c_text(name) }) else {
+        return false;
+    };
+    editor.settings.reset_value(name, editor.platform)
+}
+
+/// Puts the keys of every action and `candidate_select_keys` back to the preset's in the edited
+/// settings; the other settings stay. Returns false for NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_reset_keys(editor: *mut TeSettingsEditor) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(editor) = (unsafe { editor.as_mut() }) else {
+        return false;
+    };
+    editor.settings.reset_keys();
+    true
+}
+
+/// Replaces the settings file at once with one of every default, after copying it to
+/// `settings.ini.bak` beside it; custom and learned words stay. The editor then holds the
+/// defaults, edits not saved included. Input contexts apply it at their next
+/// `te_settings_refresh`. Returns false when there is no settings folder, the file could not be
+/// written (the reason goes to the log), or for NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_reset_all(editor: *mut TeSettingsEditor) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(editor) = (unsafe { editor.as_mut() }) else {
+        return false;
+    };
+    let Some(path) = &editor.path else {
+        return false;
+    };
+    match settings::reset_all(path, editor.platform, |_| {}) {
+        Ok(defaults) => {
+            editor.settings = defaults.clone();
+            editor.base = defaults;
+            editor.problems.clear();
+            true
+        }
+        Err(error) => {
+            log::warn!(target: log_target::CONFIG, "settings file not reset: {}", error.kind());
+            false
+        }
+    }
 }
 
 /// Forgets every learned word in the te.ime folder; custom words and settings stay
@@ -1821,6 +2283,8 @@ mod tests {
             settings: Settings::defaults(Platform::Linux),
             base: Settings::defaults(Platform::Linux),
             plugins: Vec::new(),
+            problems: Vec::new(),
+            findings: Vec::new(),
             value: CString::default(),
         };
         let editor: *mut TeSettingsEditor = &mut editor;
@@ -2097,6 +2561,167 @@ mod tests {
             te_settings_editor_free(editor);
         }
         assert_eq!(te_user_words_forget(), -1);
+        *SETTINGS.lock().unwrap() = None;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_settings_editor_lists_checks_labels_and_resets_keys() {
+        let null = std::ptr::null();
+        let mut action = TeAction {
+            name: null,
+            label: null,
+            context: 99,
+            required: false,
+        };
+        // SAFETY: `action` and `preset` are writable; NULL is allowed.
+        unsafe {
+            assert_eq!(te_action_count(), Action::ALL.len());
+            assert!(te_action(0, &mut action));
+            assert_eq!(read(action.name).as_deref(), Some("key.global.toggle_mode"));
+            assert_eq!(action.context, TE_CONTEXT_GLOBAL);
+            assert!(!action.required);
+            let last = te_action_count() - 1;
+            assert!(te_action(last, &mut action));
+            assert_eq!(read(action.name).as_deref(), Some("key.cand.forget"));
+            assert_eq!(read(action.label).as_deref(), Some("忘掉高亮的學習詞"));
+            assert_eq!(action.context, TE_CONTEXT_CANDIDATES);
+            assert!(!te_action(last + 1, &mut action));
+            assert!(!te_action(0, std::ptr::null_mut()));
+            let mut preset = TePreset {
+                name: null,
+                label: null,
+            };
+            assert_eq!(te_preset_count(), 1);
+            assert!(te_preset(0, &mut preset));
+            assert_eq!(read(preset.name).as_deref(), Some("default"));
+            assert_eq!(read(preset.label).as_deref(), Some("預設"));
+            assert!(!te_preset(1, &mut preset));
+        }
+
+        let _mode = exclusive_smart_mode();
+        let dir = std::env::temp_dir().join(format!("te-capi-keys-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(settings::FILE_NAME);
+        let original = "key.cand.page_next = minus\nfont_scale = 1000\nkey.comp.cancel = none\n";
+        std::fs::write(&path, original).unwrap();
+        *SETTINGS.lock().unwrap() = Some(SettingsFile::new(Some(path.clone()), Platform::Windows));
+        let mut finding = TeKeyFinding {
+            action: null,
+            key: null,
+            key_label: null,
+            level: 99,
+            other: null,
+            description: null,
+        };
+        let mut problem = TeSettingsProblem {
+            line: 99,
+            key: null,
+            kind: 99,
+            description: null,
+        };
+        // SAFETY: the editor is live until te_settings_editor_free; names are C strings.
+        unsafe {
+            let editor = te_settings_editor_new();
+            assert_eq!(te_settings_editor_problem_count(editor), 2);
+            assert!(te_settings_editor_problem(editor, 0, &mut problem));
+            assert_eq!(problem.line, 2);
+            assert_eq!(read(problem.key).as_deref(), Some("font_scale"));
+            assert_eq!(problem.kind, TE_PROBLEM_INVALID_VALUE);
+            assert!(te_settings_editor_problem(editor, 1, &mut problem));
+            assert_eq!(problem.line, 3);
+            assert_eq!(problem.kind, TE_PROBLEM_REQUIRED_KEYS);
+            assert_eq!(
+                read(problem.description).as_deref(),
+                Some("這個動作至少要有一個能用的按鍵，改用預設的按鍵")
+            );
+            assert!(!te_settings_editor_problem(editor, 2, &mut problem));
+
+            let label = |keys: &CStr| read(te_settings_editor_key_label(editor, keys.as_ptr()));
+            assert_eq!(
+                label(c"ctrl+shift+period, f2").as_deref(),
+                Some("Ctrl＋Shift＋.、F2")
+            );
+            assert_eq!(label(c"none").as_deref(), Some("不使用"));
+            assert_eq!(label(c"ctrl+nope"), None);
+
+            assert_eq!(te_settings_editor_check_all(editor), 1);
+            assert!(te_settings_editor_finding(editor, 0, &mut finding));
+            assert_eq!(read(finding.action).as_deref(), Some("key.cand.page_next"));
+            assert_eq!(read(finding.key).as_deref(), Some("minus"));
+            assert_eq!(read(finding.key_label).as_deref(), Some("-"));
+            assert_eq!(finding.level, TE_FINDING_SHADOWED);
+            assert!(finding.other.is_null());
+            assert!(!te_settings_editor_finding(editor, 1, &mut finding));
+            let check = |name: &CStr, keys: &CStr| {
+                te_settings_editor_check_keys(editor, name.as_ptr(), keys.as_ptr())
+            };
+            assert_eq!(check(c"key.cand.cancel", c"escape, minus"), 2);
+            assert!(te_settings_editor_finding(editor, 0, &mut finding));
+            assert_eq!(read(finding.key).as_deref(), Some("minus"));
+            assert_eq!(finding.level, TE_FINDING_CONFLICT);
+            assert_eq!(read(finding.other).as_deref(), Some("key.cand.page_next"));
+            assert_eq!(check(c"key.comp.commit", c"none"), 1);
+            assert!(te_settings_editor_finding(editor, 0, &mut finding));
+            assert!(finding.key.is_null() && finding.key_label.is_null());
+            assert_eq!(finding.level, TE_FINDING_FORBIDDEN);
+            assert_eq!(check(c"nope", c"f2"), -1);
+            assert_eq!(check(c"key.comp.commit", c"ctrl+nope"), -1);
+            assert_eq!(te_settings_editor_check_all(editor), 1);
+
+            let get = |name: &CStr| read(te_settings_editor_get(editor, name.as_ptr()));
+            assert!(te_settings_editor_reset(
+                editor,
+                c"key.cand.page_next".as_ptr()
+            ));
+            assert!(!te_settings_editor_reset(editor, c"nope".as_ptr()));
+            assert_eq!(
+                get(c"key.cand.page_next").as_deref(),
+                Some("space, pagedown")
+            );
+            assert!(te_settings_editor_set(
+                editor,
+                c"candidate_select_keys".as_ptr(),
+                c"asdf".as_ptr()
+            ));
+            assert!(te_settings_editor_reset_keys(editor));
+            assert_eq!(get(c"candidate_select_keys").as_deref(), Some("123456789"));
+            assert!(te_settings_editor_save(editor));
+            // The lines nobody changed are still not used
+            assert_eq!(te_settings_editor_problem_count(editor), 2);
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(text.starts_with("# key.cand.page_next = space, pagedown\n"));
+
+            assert!(te_settings_editor_reset_all(editor));
+            assert_eq!(te_settings_editor_problem_count(editor), 0);
+            assert_eq!(get(c"font_scale").as_deref(), Some("100"));
+            te_settings_editor_free(editor);
+            let backup = path.with_extension(settings::BACKUP_EXTENSION);
+            assert_eq!(std::fs::read_to_string(backup).unwrap(), text);
+        }
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .starts_with("# te.ime 設定")
+        );
+
+        // SAFETY: NULL is allowed everywhere.
+        unsafe {
+            let editor = std::ptr::null_mut();
+            assert_eq!(te_settings_editor_check_all(editor), 0);
+            assert_eq!(
+                te_settings_editor_check_keys(editor, c"key.comp.commit".as_ptr(), c"f2".as_ptr()),
+                -1
+            );
+            assert!(!te_settings_editor_finding(editor, 0, &mut finding));
+            assert!(te_settings_editor_key_label(editor, c"f2".as_ptr()).is_null());
+            assert_eq!(te_settings_editor_problem_count(editor), 0);
+            assert!(!te_settings_editor_problem(editor, 0, &mut problem));
+            assert!(!te_settings_editor_reset(editor, c"font_scale".as_ptr()));
+            assert!(!te_settings_editor_reset_keys(editor));
+            assert!(!te_settings_editor_reset_all(editor));
+        }
         *SETTINGS.lock().unwrap() = None;
         std::fs::remove_dir_all(&dir).unwrap();
     }

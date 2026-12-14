@@ -4,6 +4,7 @@
 
 use crate::engine::CANDIDATES_PER_PAGE;
 use crate::key::{HOTKEY_MODIFIERS, Hotkey, HotkeyKey, Key, KeyEvent, Modifiers, Side, us_key};
+use crate::settings::Platform;
 
 /// A key as bindings name it: a character key by its unshifted US character, or a named key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,6 +144,28 @@ impl BindKey {
                 .find(|(key, _)| *key == named)
                 .map(|(_, name)| (*name).to_owned())
                 .unwrap_or_default(),
+        }
+    }
+
+    fn key(self) -> Key {
+        match self {
+            BindKey::Char(c) => Key::Char(c),
+            BindKey::Space => Key::Space,
+            BindKey::Enter => Key::Enter,
+            BindKey::Tab => Key::Tab,
+            BindKey::Escape => Key::Escape,
+            BindKey::Backspace => Key::Backspace,
+            BindKey::Delete => Key::Delete,
+            BindKey::Insert => Key::Insert,
+            BindKey::Home => Key::Home,
+            BindKey::End => Key::End,
+            BindKey::PageUp => Key::PageUp,
+            BindKey::PageDown => Key::PageDown,
+            BindKey::Left => Key::Left,
+            BindKey::Right => Key::Right,
+            BindKey::Up => Key::Up,
+            BindKey::Down => Key::Down,
+            BindKey::Function(n) => Key::Function(n),
         }
     }
 
@@ -298,6 +321,78 @@ impl KeyTrigger {
     /// Whether a lone tap of `key` (pressed and released with nothing in between) is this.
     pub fn tapped_by(self, key: Key) -> bool {
         matches!(self, KeyTrigger::Tap(tap) if tap.accepts(key))
+    }
+
+    /// A press of this key as a frontend reports it; `None` for a tap.
+    pub fn event(self) -> Option<KeyEvent> {
+        match self {
+            KeyTrigger::Press { key, modifiers } => {
+                Some(KeyEvent::press(key.key()).with_modifiers(modifiers))
+            }
+            KeyTrigger::Tap(_) => None,
+        }
+    }
+
+    /// Whether one key press or tap is both: equal, or a tap of either Shift and of one side.
+    pub fn overlaps(self, other: KeyTrigger) -> bool {
+        let one_side = |tap: TapKey| matches!(tap, TapKey::ShiftLeft | TapKey::ShiftRight);
+        self == other
+            || matches!(
+                (self, other),
+                (KeyTrigger::Tap(TapKey::Shift), KeyTrigger::Tap(side))
+                    | (KeyTrigger::Tap(side), KeyTrigger::Tap(TapKey::Shift)) if one_side(side)
+            )
+    }
+
+    /// How settings windows show the key: `Ctrl＋Shift＋.` on Windows (`Win` for Super) and
+    /// Linux (`Super`), `⌃⇧.` on macOS, a tap as `單按左 Shift`
+    /// (docs/adr/0036-settings-tabs-and-shortcut-recording.md decision 2).
+    pub fn label(self, platform: Platform) -> String {
+        let mac = platform == Platform::MacOs;
+        let (key, modifiers) = match self {
+            KeyTrigger::Tap(tap) => {
+                let control = if mac { "Control" } else { "Ctrl" };
+                return match tap {
+                    TapKey::Shift => "單按 Shift".to_owned(),
+                    TapKey::ShiftLeft => "單按左 Shift".to_owned(),
+                    TapKey::ShiftRight => "單按右 Shift".to_owned(),
+                    TapKey::ControlLeft => format!("單按左 {control}"),
+                    TapKey::ControlRight => format!("單按右 {control}"),
+                };
+            }
+            KeyTrigger::Press { key, modifiers } => (key, modifiers),
+        };
+        let names: [&str; 4] = match platform {
+            Platform::MacOs => ["⌃", "⌥", "⇧", "⌘"],
+            Platform::Windows => ["Ctrl", "Alt", "Shift", "Win"],
+            Platform::Linux => ["Ctrl", "Alt", "Shift", "Super"],
+        };
+        let mut parts: Vec<String> = MODIFIER_ORDER
+            .iter()
+            .zip(names)
+            .filter(|((modifier, _), _)| modifiers.contains(*modifier))
+            .map(|(_, name)| name.to_owned())
+            .collect();
+        parts.push(match key {
+            BindKey::Char(c) => c.to_ascii_uppercase().to_string(),
+            BindKey::Function(n) => format!("F{n}"),
+            BindKey::Space => "Space".to_owned(),
+            BindKey::Enter => if mac { "↩" } else { "Enter" }.to_owned(),
+            BindKey::Tab => if mac { "⇥" } else { "Tab" }.to_owned(),
+            BindKey::Escape => if mac { "⎋" } else { "Esc" }.to_owned(),
+            BindKey::Backspace => if mac { "⌫" } else { "Backspace" }.to_owned(),
+            BindKey::Delete => if mac { "⌦" } else { "Delete" }.to_owned(),
+            BindKey::Insert => "Insert".to_owned(),
+            BindKey::Home => if mac { "↖" } else { "Home" }.to_owned(),
+            BindKey::End => if mac { "↘" } else { "End" }.to_owned(),
+            BindKey::PageUp => if mac { "⇞" } else { "PageUp" }.to_owned(),
+            BindKey::PageDown => if mac { "⇟" } else { "PageDown" }.to_owned(),
+            BindKey::Left => "←".to_owned(),
+            BindKey::Right => "→".to_owned(),
+            BindKey::Up => "↑".to_owned(),
+            BindKey::Down => "↓".to_owned(),
+        });
+        parts.join(if mac { "" } else { "＋" })
     }
 
     /// Whether this key may be bound to an action of `context` (decision 5): global keys never
@@ -505,6 +600,13 @@ impl Preset {
             .find(|preset| preset.name().eq_ignore_ascii_case(name.trim()))
     }
 
+    /// What settings windows call it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Preset::Default => "預設",
+        }
+    }
+
     fn keys(self, action: Action) -> Vec<KeyTrigger> {
         match self {
             Preset::Default => action
@@ -574,15 +676,28 @@ impl Keymap {
         event: KeyEvent,
         usable: impl Fn(Action) -> bool,
     ) -> Option<Action> {
+        self.find_key(context, event, usable)
+            .map(|(action, _)| action)
+    }
+
+    /// [`Keymap::find`] with the key of the action that `event` pressed.
+    pub fn find_key(
+        &self,
+        context: Context,
+        event: KeyEvent,
+        usable: impl Fn(Action) -> bool,
+    ) -> Option<(Action, KeyTrigger)> {
         let in_context = |event: KeyEvent| {
-            Action::ALL.into_iter().find(|&action| {
-                action.context() == context
-                    && self.keys(action).iter().any(|key| key.matches(event))
-                    && usable(action)
-            })
+            Action::ALL
+                .into_iter()
+                .filter(|action| action.context() == context)
+                .find_map(|action| {
+                    let key = *self.keys(action).iter().find(|key| key.matches(event))?;
+                    usable(action).then_some((action, key))
+                })
         };
-        if let Some(action) = in_context(event) {
-            return Some(action);
+        if let Some(found) = in_context(event) {
+            return Some(found);
         }
         let held = event.modifiers.bits() & HOTKEY_MODIFIERS;
         let named = !matches!(event.key, Key::Char(_));
@@ -674,6 +789,17 @@ impl SelectKeys {
             .iter()
             .position(|&key| key == c)
     }
+}
+
+/// `keys` as settings windows show them, joined by `、`; `不使用` for no key.
+pub fn list_label(keys: &[KeyTrigger], platform: Platform) -> String {
+    if keys.is_empty() {
+        return "不使用".to_owned();
+    }
+    keys.iter()
+        .map(|key| key.label(platform))
+        .collect::<Vec<_>>()
+        .join("、")
 }
 
 /// `keys` as [`parse_list`] reads them back; `none` for no key.
@@ -1022,5 +1148,34 @@ mod tests {
             assert!(allowed(key, Context::Candidates), "{key}");
         }
         assert!(!allowed("tap:ctrl_l", Context::Candidates));
+    }
+
+    #[test]
+    fn keys_are_labelled_as_each_platform_shows_shortcuts() {
+        let label = |text: &str, platform| KeyTrigger::parse(text).unwrap().label(platform);
+        assert_eq!(
+            label("ctrl+shift+period", Platform::Windows),
+            "Ctrl＋Shift＋."
+        );
+        assert_eq!(label("ctrl+shift+period", Platform::MacOs), "⌃⇧.");
+        assert_eq!(label("super+alt+a", Platform::Windows), "Alt＋Win＋A");
+        assert_eq!(label("super+alt+a", Platform::Linux), "Alt＋Super＋A");
+        assert_eq!(label("super+alt+a", Platform::MacOs), "⌥⌘A");
+        assert_eq!(
+            label("shift+pagedown", Platform::Windows),
+            "Shift＋PageDown"
+        );
+        assert_eq!(label("shift+pagedown", Platform::MacOs), "⇧⇟");
+        assert_eq!(label("escape", Platform::Linux), "Esc");
+        assert_eq!(label("ctrl+f12", Platform::MacOs), "⌃F12");
+        assert_eq!(label("down", Platform::Windows), "↓");
+        assert_eq!(label("tap:shift_r", Platform::MacOs), "單按右 Shift");
+        assert_eq!(label("tap:ctrl_l", Platform::MacOs), "單按左 Control");
+        assert_eq!(label("tap:ctrl_l", Platform::Windows), "單按左 Ctrl");
+        assert_eq!(
+            list_label(&parse_list("space, pagedown").unwrap(), Platform::Windows),
+            "Space、PageDown"
+        );
+        assert_eq!(list_label(&[], Platform::Windows), "不使用");
     }
 }
