@@ -38,5 +38,5 @@
 - 改了 ADR／issue 的狀態後，執行 `uv run scripts/logtool.py index`。
 - commit 前執行 `uv run scripts/logtool.py check`（或啟用 `.githooks/pre-commit`）；CI 也會跑。
 - 驗證狀態只能寫：**已驗證**、**未驗證**、**失敗**、**不適用**。
-- issue scope：`core`、`dict`、`macos`、`ibus`、`fcitx5`、`infra`、`docs`，可用「、」或逗號列多個。
+- issue scope：`core`、`dict`、`macos`、`ibus`、`fcitx5`、`windows`、`infra`、`docs`，可用「、」或逗號列多個。
 - runtime log（程式執行時的 log）是另一回事，見 [logging.md](architecture/logging.md)。

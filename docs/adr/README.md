@@ -49,4 +49,5 @@
 | [ADR-0036](0036-settings-tabs-and-shortcut-recording.md) | 設定視窗分頁、快捷鍵錄製與設定的匯出匯入 | 已接受 | 2026-12-14 |
 | [ADR-0037](0037-zhuyin-layouts-and-punctuation-maps.md) | 注音鍵盤配置與自訂標點對照 | 已接受 | 2026-12-14 |
 | [ADR-0038](0038-english-word-selection.md) | 英文單字選詞與自動完成 | 已接受 | 2026-12-14 |
+| [ADR-0039](0039-keymap-default-preset-and-shift.md) | 按鍵對照的補充：預設風格的名稱、Shift 的比對與動作的順序 | 提議中 | 2026-12-14 |
 <!-- logtool:index:end -->

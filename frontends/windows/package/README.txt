@@ -1,6 +1,7 @@
 te.ime @VERSION@（Windows 測試版）
 
-注音＋英文輸入法，照華碩智慧輸入法的打字方式：預設智慧注音，單按 Shift 切換英文。
+中英智慧輸入法（注音＋英文）：預設的智慧模式不用切換就能中英混打，
+單按 Shift 切換英文。跨裝置同步外掛不在這個安裝檔裡。
 這是測試版，還不建議日常使用。已知限制見發佈頁面：
 https://github.com/Twcat0503/te.ime/releases
 
@@ -29,4 +30,5 @@ te-settings.exe 是設定視窗）
 授權：Apache-2.0（LICENSE）。內建詞庫由小麥注音的資料轉成（MIT，見 NOTICE 與
 data/mcbopomofo/LICENSE.txt），前後文詞對以 CC BY 4.0 釋出（見 NOTICE 與
 data/bigram/LICENSE.txt），英文詞表取自 SCOWLv2（見 NOTICE 與
-data/scowl/Copyright）。te.ime 與華碩電腦（ASUS）無關。
+data/scowl/Copyright）。te.ime 是獨立的開源專案，
+與其他輸入法的所有者沒有關係。

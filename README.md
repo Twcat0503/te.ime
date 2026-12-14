@@ -3,11 +3,11 @@
 [![CI](https://github.com/Twcat0503/te.ime/actions/workflows/ci.yml/badge.svg)](https://github.com/Twcat0503/te.ime/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-*Zhuyin + English smart input method for Windows, macOS and Linux, modeled on the typing experience of ASUS Smart Input on Windows. In beta and not ready for daily use; documentation is in Traditional Chinese.*
+*Chinese/English smart input method (Zhuyin + English) for Windows, macOS and Linux: Smart mode types mixed Chinese and English without switching. Syncing learned words and dictionaries across devices is an optional plugin that is not in the installers yet, and deeper customization (key bindings, Zhuyin layouts, punctuation, English word selection) is decided but not implemented. In beta and not ready for daily use; documentation is in Traditional Chinese.*
 
-在 Windows、macOS 與 Linux 上提供一致的「華碩智慧輸入法」式注音＋英文體驗：預設的智慧模式不用切換就能中英混打，單按 Shift 切換純英文。
+在 Windows、macOS 與 Linux 上行為一致的中英智慧輸入法：預設的智慧模式不用切換就能中英混打，單按 Shift 切換純英文；記住的詞與詞典可以跨裝置同步，按鍵、注音鍵盤配置與標點可以照自己的習慣自訂。同步與進階的自訂還在進行中，現況見下方。
 
-> **狀態：第五個測試版 [v0.1.0-beta.5](https://github.com/Twcat0503/te.ime/releases)，還不建議日常使用。** 內建小麥注音資料建成的詞庫，打完聲調連前後文轉成中文，可以選字與逐字修正；智慧模式會自己判斷注音或英文，也能打中文標點，標點可以切換全形或半形。會記住在候選窗選過的詞、可以在組字區直接加自訂詞，也能用資料包，三個平台都有設定畫面。Windows 已在記事本實機打字；macOS 用從原始碼建置的開發版在一台 Apple Silicon Mac 上打過字，但發佈的 `.pkg` 還沒在 Mac 上裝過；Linux 的 IBus 與 Fcitx5 還沒在桌面上實機打過字。
+> **狀態：第五個測試版 [v0.1.0-beta.5](https://github.com/Twcat0503/te.ime/releases)，還不建議日常使用。** 內建小麥注音資料建成的詞庫，打完聲調連前後文轉成中文，可以選字與逐字修正；智慧模式會自己判斷注音或英文，也能打中文標點，標點可以切換全形或半形。會記住在候選窗選過的詞、可以在組字區直接加自訂詞，也能用資料包，三個平台都有設定畫面。Windows 已在記事本實機打字；macOS 用從原始碼建置的開發版在一台 Apple Silicon Mac 上打過字，但發佈的 `.pkg` 還沒在 Mac 上裝過；Linux 的 IBus 與 Fcitx5 還沒在桌面上實機打過字。跨裝置同步的 `te-sync` 外掛（[ADR-0028](docs/adr/0028-sync-plugin.md)，提議中）目前是命令列程式，還沒放進安裝檔；每個動作的按鍵、快捷鍵錄製、注音鍵盤配置、自訂標點與英文單字選詞（[ADR-0035](docs/adr/0035-keymap-actions-and-presets.md)～[ADR-0038](docs/adr/0038-english-word-selection.md)）已決定、尚未實作，現在能調整的是[設定說明](docs/settings.md)列的 12 個設定。
 
 ## 下載與平台
 
@@ -22,11 +22,13 @@
 
 ## 設計
 
-- **和華碩相同的打字方式**：未完成的讀音先顯示原始按鍵（`5k`），旁邊提示讀音（ㄓㄜ），加上聲調才轉成中文；CapsLock 只讓英文變大寫，注音照樣可打。
+- **不用切換的中英混打**：智慧模式自己判斷注音或英文；未完成的讀音先顯示原始按鍵（`5k`），旁邊提示讀音（ㄓㄜ），加上聲調才轉成中文。Windows、Linux 預設 CapsLock 只讓英文變大寫、注音照樣可打，macOS 預設依 Mac 的慣例一律打英文（`caps_lock` 可以改）。
+- **跨裝置同步**：同步外掛 `te-sync` 在多台裝置之間同步設定、自訂詞與記住的詞（包括清除），經由你自己的雲端硬碟資料夾或自架的 hub，上傳前加密，不需要帳號（[ADR-0028](docs/adr/0028-sync-plugin.md)，提議中；命令列程式，還沒放進安裝檔）。
+- **可以自訂**：目前有 12 個設定（中英切換用哪個 Shift、CapsLock、全形／半形標點與切換快捷鍵、字級等）；每個動作的按鍵與快捷鍵錄製、注音鍵盤配置、自訂標點與英文單字選詞已決定、尚未實作（ADR-0035～0038）。預設行為不因此改變。
 - **共用核心**：所有輸入行為寫在 Rust（`core/`），三個平台跑同一套 golden 測試。
 - **原生薄殼**：各平台只用官方輸入法框架，不常駐額外 daemon。
-- **不連網、log 不記錄輸入內容**；記住的詞只存在本機的 te.ime 資料夾；詞庫只用授權清楚的資料。
-- **本體維持基礎**：額外的詞與功能做成使用者自己選擇安裝的外掛（資料包、獨立程式），例如跨裝置同步。
+- **輸入法本體不連網、log 不記錄輸入內容**；記住的詞存在本機的 te.ime 資料夾，只有自己裝了同步外掛時才會加密後傳到其他裝置；詞庫只用授權清楚的資料。
+- **本體維持基礎**：額外的詞與功能做成使用者自己選擇安裝的外掛（資料包、獨立程式）。
 
 細節見 [架構總覽](docs/architecture/overview.md)、[需求規格](docs/planning/requirements.md)、[里程碑](docs/planning/roadmap.md)。
 
@@ -85,4 +87,4 @@ te.ime 用到、也參考了許多專案與社群的成果，謝謝這些作者�
 
 ## 聲明
 
-te.ime 是獨立的開源專案，與華碩電腦（ASUS）無關，也未獲其授權或背書。「華碩」與「ASUS」是其所有者的商標，本專案提及只為說明想重現的打字體驗；程式碼與資料不含華碩的任何內容。
+te.ime 是獨立的開源專案。文件與研究紀錄提到的其他輸入法與商標屬於其所有者，te.ime 與它們沒有關係，也未獲授權或背書；除了上方「致謝」列出、依授權使用的資料，程式碼與資料不含它們的內容。

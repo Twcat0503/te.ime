@@ -119,7 +119,7 @@ Enter → 送出看到的內容（或於 `Shift+←/→` 標記片段時將詞�
 
 | 平台 | 建置方式 | 產物 | 本機驗證 |
 | --- | --- | --- | --- |
-| 核心（任何 OS） | `cargo test --workspace` | — | Docker 容器（Windows）／Ubuntu |
+| 核心（任何 OS） | `cargo test --workspace` | — | rustup（Windows 需要 MSVC）或 Docker 容器／Ubuntu |
 | Linux | 根目錄 `CMakeLists.txt` + Corrosion v0.6.1 | `ibus-engine-teime`、`libteime.so`、GTK 4 設定程式、SVG 圖示、`.deb` | `docker compose run --rm linux`（桌面實機未驗證） |
 | macOS | `frontends/macos/build.sh`（cargo → SwiftPM → .app → ad-hoc 簽章）、`package.sh` | `dist/macos/TeIME.app`、`.pkg` | `swift test` 與一台 Mac 開發版部分實機；`.pkg` 僅 CI |
 | Windows | `frontends/windows/build.ps1`（cargo，MSVC，`release-windows` profile，x64 與 x86）、`package.ps1` | `dist/windows/<arch>/teime.dll`、`te-settings.exe`、發佈 zip | Windows（`install.ps1` 註冊＋記事本部分實機）或 CI |
@@ -136,9 +136,9 @@ Enter → 送出看到的內容（或於 `Shift+←/→` 標記片段時將詞�
 | 內建詞庫與評測 | 抽查轉換、轉換評測集（`sentences.tsv`）與混打評測集（`mixed.tsv`）準確度下限 | `core/te-data/src/lib.rs`、`core/te-data/tests/eval.rs` |
 | 延遲基準 | Release 建置 `cargo bench -p te-data --bench typing`（標準函式庫 `Instant`，P99 < 5 ms） | `core/te-data/benches/typing.rs` |
 | 前端單元／設定測試 | `swift test`（macOS `HintLayout`、`SettingsModel`）、`ctest`（Linux 設定選項表與 Fcitx5 設定描述）、Windows `choices` 與 `keymap` | `frontends/*/Tests`、`frontends/linux/settings/`、`frontends/windows/` |
-| 同步外掛 | Rust 單元測試（26 個）＋ Cloudflare Worker `node --test` | `plugins/sync/` |
+| 同步外掛 | Rust 單元測試＋ Cloudflare Worker `node --test` | `plugins/sync/` |
 | 前端建置與煙霧 | 編譯、安裝檔案清單、執行 `--version`、設定描述與符號匯出檢查 | `scripts/linux-check.sh` |
-| Windows 註冊 | 建置、安裝、`regsvr32` 註冊與移除 | CI 的 `windows / TSF DLL` job |
+| Windows 註冊 | 建置、安裝、`regsvr32` 註冊與移除 | CI 的 `windows / TSF DLL and settings` job |
 | 實機 | 各平台手動檢查清單 | M1 建立（[ISSUE-0008](../issues/0008-macos-keys-shortcuts-mode.md)、[ISSUE-0010](../issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](../issues/0015-linux-frontends-hands-on.md)） |
 
 之後加入：proptest（不變式）、cargo-fuzz（Linux）、擴充評測集（500+ 句）。

@@ -30,7 +30,7 @@ Store app（例如 Microsoft Store 的搜尋框）用的 te.ime 只能讀到允�
 - 同一個名稱寫兩次，以後面的為準。
 - 超過 64 KiB 的檔案整個不讀。
 
-Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時，只改有變的設定那幾行；你自己寫的註解、其他行與寫法（例如 `yes`）都會留著。同一個資料夾的 `settings.lock` 是空檔案，用來避免兩個程式同時存檔，刪掉也會再建立。
+Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時，只改有變的設定那幾行（v0.1.0-beta.5 之後的版本；beta.5 的快捷鍵會把其他設定改寫成標準寫法）；你自己寫的註解、其他行與寫法（例如 `yes`）都會留著。同一個資料夾的 `settings.lock` 是空檔案，用來避免兩個程式同時存檔，刪掉也會再建立。
 
 ## 選項
 
@@ -38,7 +38,7 @@ Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時�
 | --- | --- | --- | --- |
 | `shift_toggle` | `both`、`left`、`right`、`off` | `both` | 單按哪一個 Shift 切換智慧注音／英文。`off` 是不用 Shift 切換（Windows 還可以按工作列按鈕） |
 | `shift_tap_timeout_ms` | 0–5000 | 250 | Shift 按住多久（毫秒）以內放開才算「單按」。0 是不限時間 |
-| `caps_lock` | `upper`、`lower` | Windows、Linux `upper`；macOS `lower` | `upper`：只鎖定大寫，智慧模式照樣打注音（華碩智慧輸入法的做法）。`lower`：一律打英文，按住 Shift 打大寫（Mac 注音的慣例） |
+| `caps_lock` | `upper`、`lower` | Windows、Linux `upper`；macOS `lower` | `upper`：只鎖定大寫，智慧模式照樣打注音（Windows、Linux 的預設）。`lower`：一律打英文，按住 Shift 打大寫（Mac 注音的慣例） |
 | `mode_scope` | `global`、`app` | `global` | `global`：所有程式共用一個中英模式。`app`：每個程式各自記住（見下方） |
 | `default_mode` | `smart`、`english` | `smart` | te.ime 啟動時的模式；`mode_scope = app` 時是每個程式第一次打字時的模式 |
 | `chinese_punctuation` | `on`、`off` | `on` | 智慧注音模式下，Shift＋符號鍵與 `'` `[` `]` 打全形中文標點（，。？「」等）。`off` 時打半形（見下方「全形與半形標點」） |

@@ -17,7 +17,7 @@
 - [x] `.githooks/pre-commit`（以 `sh` 執行通過）
 - [x] 開發準則 `CONTRIBUTING.md`、通用的 `AGENTS.md`；本機筆記改放不進 git 的 `AGENTS.local.md`
 - [x] 第一次 commit 與 push（腳本以 100755 記錄）
-- [x] 華碩式組字顯示（原始按鍵＋讀音提示）、CapsLock 只鎖定大寫且照樣組注音、快捷鍵交給 app（核心與 Linux 前端）
+- [x] 組字顯示原始按鍵＋讀音提示、CapsLock 只鎖定大寫且照樣組注音、快捷鍵交給 app（核心與 Linux 前端）
 - [x] 模式全域共用（`te-capi`）、數字鍵盤只輸出數字（核心與 Linux 前端；macOS 已寫未驗證）
 - [x] 研究 07：熱門輸入法行為對照（差異見 ADR-0003 對照表）
 - [x] 決定研究 07 的待定項目（ADR-0003 對照表）
@@ -33,7 +33,7 @@
 - [ ] Windows 讀音提示框、模式指示（`GUID_LBI_INPUTMODE`）、組字底線、圖示、按鍵過濾、自動加入鍵盤清單、輸入法關閉時的切換（[ADR-0009](docs/adr/0009-windows-closed-keyboard.md)）（2026-12-05、12-06 實測失敗；12-07 記事本重測：讀音提示框、模式指示的左鍵與單按 Shift、中／英圖示通過；右鍵選單、輸入法關閉、按鍵過濾未測）
 - [ ] Windows 設定裡的 profile 圖示（建置時內嵌的圖示資源，不用 `.rc`）（程式已完成；2026-12-07 工作列的鍵盤清單顯示內嵌圖示，設定畫面未看）
 - [x] CI 的 Windows 前端 job 第一次執行（2026-12-06，run 47665499756，7 個 job 全部通過）
-- [ ] 華碩實機確認：智慧判斷規則、候選窗細節（[ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md)），可在 Windows 上與 te.ime 並排比對
+- [ ] 選用：和其他注音輸入法並排對照智慧判斷規則、候選窗細節（[ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md)），不是 M1 的完成條件
 - [ ] macOS 鍵位、快捷鍵與模式檢查清單，在 Apple Silicon Mac（台灣注音鍵盤）上執行（[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)）
 - [ ] 記錄 Apple 內建注音的全形標點按鍵，作為 Mac 規格
 - [x] macOS 讀音提示框（自繪浮動視窗）（2026-12-10：`HintPanel`，同日改成原生樣式；版面計算的 28 個測試通過；維護者實機確認）
@@ -72,7 +72,7 @@
 - [x] C ABI 候選清單與游標位置（`te_engine_candidate*`、`te_engine_cursor`，ADR-0014 決策 5）
 - [ ] 四個前端的候選窗與組字游標（含 Mac 筆電的翻頁鍵）；完成前前端按 ↓ 會打開看不見的清單（IBus、Fcitx5 已寫，容器建置與煙霧測試通過、實機未確認；Windows 已在記事本實機確認（2026-12-07；翻頁、縮放、高對比未測）；macOS 已於 2026-12-10／12-11 在 Mac 實機確認候選窗與滑鼠點選，翻頁、多 app 與多螢幕未測）
   - [x] Windows 候選窗的滑鼠點選（同一列按下並放開才選字；2026-12-07 記事本實機確認）
-- [ ] 華碩候選窗實測後確認或修改 ADR-0014（[ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md) 第 6 項）；Space 打開候選、Delete／Home／End／PageUp／PageDown
+- [ ] 維護者決定是否修改 ADR-0014（可參考 [ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md) 第 6 項的對照）；Space 打開候選可以用 ADR-0035 的 `key.comp.open_candidates` 自訂，Delete／Home／End／PageUp／PageDown 已由 ADR-0032 完成
 - [x] 轉換評測集與每鍵延遲量測（[ADR-0015](docs/adr/0015-conversion-evaluation-and-latency.md) 已接受；改用標準函式庫、不加 criterion）：140 行評測集整句 85.0%、字錯誤率 2.6%；每鍵 P99 一般句子約 25 µs、100 音節長組字約 0.3 ms（Windows 與 Linux 容器，P99 < 5 ms 達標）
   - [x] CI 加上 `cargo bench -p te-data`（獨立 job、不擋 PR；研究 05；[ADR-0016](docs/adr/0016-beta-release-packaging.md) 決策 8）：三個 runner 一般句子 P99 約 27–29 µs、100 音節長組字 P99 0.18–0.54 ms（2026-12-08，數字記在 ADR-0015）
   - [x] 在實體 Mac（Apple Silicon）跑 `cargo bench -p te-data`，記下數字（2026-12-10：一般句子 P99 11.3 µs、100 音節長組字 P99 79 µs，記在 ADR-0015）
@@ -83,7 +83,7 @@
   - [x] 核心實作、中英混打評測集加上 `punctuation` 類別（2026-12-09，14／14）
   - [x] 實機打字：Windows 記事本（2026-12-09，ISSUE-0010 的「中文標點」；`3:30` 打成「3：30」維護者可以接受）
   - [ ] 實機打字：IBus、Fcitx5、macOS（macOS 2026-12-10 確認了 Shift+`,` 與 Shift+`1`，ISSUE-0008）
-  - [ ] 華碩與微軟注音實測（ISSUE-0003 第 10 項），不同時以新 ADR 取代
+  - [ ] 選用：和微軟注音等輸入法對照（ISSUE-0003 第 10 項），不同時以新 ADR 取代
 - [ ] 前後文（bigram）：評測集轉錯的 21 句多半要靠前後文（的／得／地、他／她、同音詞）；需要授權清楚的語料，先登記 data-sources，再以評測集比較
   - [x] 語料研究（2026-12-13，[研究 15](docs/research/15-bigram-corpus.md)）：沒有一份授權乾淨又夠大的台灣華語語料；建議先在本機實驗
   - [x] 本機實驗（2026-12-13，[研究 16](docs/research/16-bigram-experiment.md)）：Tatoeba、Common Voice zh-TW、中文維基新聞、行政院即時新聞約 323 萬字；評測 119 → 129／140、保留句 63.2% → 81.6%；立法院公報自動下載被擋，沒有取得
@@ -106,7 +106,7 @@
   - [x] 維護者決定：ADR-0017 的三個待決定項照提議、SCOWL 核准並採用形式 B（2026-12-08）
   - [x] 以上游 `scowl` 工具產生 size 35／50／60 的美式詞表放進 `data/scowl/`，data-sources 移到「已採用」、`NOTICE` 加主聲明（2026-12-08）
   - [x] 英文詞表嵌入二進位時，安裝與發佈一併附上 `data/scowl/Copyright`（同 `data/mcbopomofo/LICENSE.txt` 的做法；2026-12-08，`build.ps1`、`package.ps1`、CMake install 本機已驗證，`install.ps1`、`build.sh` 2026-12-09 CI 通過，release workflow 的檢查 2026-12-10 在 `v0.1.0-beta.2` 通過）
-  - [ ] 華碩實測 ISSUE-0003 第 4 項的按鍵
+  - [ ] 選用：對照 ISSUE-0003 第 4 項的按鍵
   - [x] golden 測試與核心實作（讀音前綴判斷、英文段、Backspace 重新判斷；2026-12-08，實機未驗證）
   - [x] 實機打字：Windows 記事本（ISSUE-0010 的「中英混打」，2026-12-08）
   - [ ] 實機打字：IBus、Fcitx5、macOS（macOS 2026-12-10 確認了 `hello` 加 Space 與 `Hi` 加 Enter，ISSUE-0008）
@@ -116,9 +116,9 @@
   - [x] 英文或數字後面沒有空白就接注音時切開（`iPhone拍照`、`2026年`；[ADR-0019](docs/adr/0019-split-english-before-zhuyin.md)，[研究 14](docs/research/14-english-zhuyin-split.md)）：golden 測試、嵌入詞表、改核心、評測集加上沒有空白的句子與容易誤切的字（2026-12-08，實機未驗證）
   - [ ] 實機打字：ADR-0019 的切分，以及 ADR-0021（2026-12-10）的 Shift 開頭的字接注音、切分後 Backspace 刪掉中文字、英文段的讀音提示（IBus、Fcitx5 未驗證。macOS 已確認：2026-12-10，ISSUE-0008；Windows 記事本已確認：2026-12-10，ISSUE-0010 的「中英混打」與「英文後接注音」）
   - [x] 維護者決定：ADR-0019 決策 7 採 V7、決策 8 等華碩實測（2026-12-08）
-  - [ ] 單一字母加 Space 是英文還是注音符號（ADR-0019 決策 8）：華碩實測後決定
+  - [ ] 單一字母加 Space 是英文還是注音符號（ADR-0019 決策 8）：維護者決定（不再等其他輸入法的實測）
 - [ ] 數字／時間／版號混打保護（`1945`、`3:30`、`v1.2`）、bigram `<NUM>`／`<ENG>` 虛擬前詞，與猜錯時一鍵強制轉英反悔機制（[ISSUE-0017](docs/issues/0017-mixed-number-misconversion-and-escape.md)，待開 ADR）
-- [ ] 下一字建議（灰框，→／Tab 接受）與利用既有 SCOWLv2 詞表的英文灰框自動完成（M3）
+- [ ] 下一字建議（灰框，→／Tab 接受）（M3）；英文的自動完成與選詞照 ADR-0038（客製化第四期）
 - [ ] 聯想詞：送出後列出以該字開頭的詞，從內建詞庫推導（不需新資料來源）、預設關閉，與下一字建議／英文補全一起設計（M3；[研究 12](docs/research/12-advanced-features-reference.md)、[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
 - [ ] 中英自動加空格（盤古之白，預設關閉；待開 ADR，[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
 - [ ] 使用者詞庫與自動學習（M4；[ADR-0025](docs/adr/0025-user-dictionary-and-learning.md) 已接受，維護者 2026-12-11 決定放在本體、預設開啟）
@@ -145,10 +145,10 @@
   - [x] 維護者接受 ADR-0026、ADR-0027、ADR-0029（2026-12-12；三份都已實作，macOS 實機確認了清除、外掛開關與設定視窗）
   - [ ] 維護者接受 ADR-0028（te-sync 先在實際的雲端資料夾跑過一次再決定）
 - [ ] 上下文改選記憶、邏輯時鐘衰減權重（UOM／POM）與就地加詞（`Shift+←/→`＋`Enter`）／刪詞（`Shift+Delete`）快捷鍵（[ADR-0033](docs/adr/0033-context-override-and-decay-learning.md) 已接受；核心、golden、單元與同步測試通過；2026-12-14 四個前端畫出標記段（`te_engine_selection`），建置與測試通過；標記段的顯示 macOS 與 Windows 記事本已確認，IBus、Fcitx5 實機未驗證）
-- [ ] 符號選單、全形標點（Mac 依 Apple 內建注音）、快捷文字與日期／數字金額巨集、其他注音鍵盤（倚天 41／26 鍵、許氏、漢語拼音）、設定介面（M4）
+- [ ] 符號選單、全形標點（Mac 依 Apple 內建注音）、快捷文字與日期／數字金額巨集、倚天 26 鍵、許氏、漢語拼音（M4；倚天 41、IBM 與設定介面的分頁見下方客製化的第二、三期）
 - [ ] 極致客製化與英文單字選詞（2026-12-14 維護者決定，[研究 18](docs/research/18-customization-and-english-word-selection.md)；ADR-0035～0038 已接受）
   - [x] 維護者審閱並接受 [ADR-0035](docs/adr/0035-keymap-actions-and-presets.md)～[ADR-0038](docs/adr/0038-english-word-selection.md)（2026-12-14 全部接受；需求規格的 Windows 鍵位、F-05、F-06、F-13、F-15、「沒有純注音模式」已加註）
-  - [ ] 第一期：按鍵動作對照、`KeyTrigger`、內建風格 `asus`、衝突與系統保留鍵的檢查、防呆與重設、選字鍵與候選窗選項、新按鍵的 C ABI 與四個前端（ADR-0035）
+  - [ ] 第一期：按鍵動作對照、`KeyTrigger`、內建風格 `default`（[ADR-0039](docs/adr/0039-keymap-default-preset-and-shift.md) 提議中）、衝突與系統保留鍵的檢查、防呆與重設、選字鍵與候選窗選項、新按鍵的 C ABI 與四個前端（ADR-0035）
   - [ ] 第二期：三個設定視窗分頁、Windows 的快捷鍵錄製、設定問題的提示列、匯出匯入（ADR-0036）
   - [ ] 第三期：macOS、Linux 的錄製；倚天 41、IBM 與自訂鍵盤檔（先整理對照表並重算碰撞率）；自訂標點與修飾鍵標點（ADR-0036、ADR-0037）
   - [ ] 第四期：英文段的候選與自動完成、英文學習詞與 `user-english.txt`、`smart_english`（先查證小麥注音與新酷音怎麼處理打不成讀音的鍵）（ADR-0038，可與第二、三期平行）

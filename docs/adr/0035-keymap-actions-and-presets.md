@@ -69,7 +69,7 @@
      - 具名鍵：`space` `enter` `tab` `escape` `backspace` `delete` `insert` `home` `end` `pageup` `pagedown` `left` `right` `up` `down` `f1`–`f24`。
    - 單按：`tap:shift`（任一側）、`tap:shift_l`、`tap:shift_r`、`tap:ctrl_l`、`tap:ctrl_r`。判斷照目前的單按 Shift（`shift_tap_timeout_ms`、中間按過其他鍵或同時按著其他修飾鍵就不算）。單按 Alt 與 Caps Lock 第一期不開放：Windows 放開 Alt 會讓 app 進入選單列、Caps Lock 會同時改變系統的大小寫鎖定，要先在三個平台實機確認輸入法能不能完全攔下，另外決定。
    - 比對：字元換回美式鍵盤不按 Shift 的鍵再比修飾鍵（沿用 ADR-0034 決策 4）；Caps Lock 不影響；數字鍵盤的鍵不算。
-   - 寫回檔案時修飾鍵依 `ctrl`、`alt`、`shift`、`super` 排序，全部小寫。
+   - 寫回檔案時修飾鍵依 `ctrl`、`alt`、`shift`、`super` 排序，全部小寫。（2026-12-14 起，具名鍵只多按了 Shift 時，同一情境沒有綁定 Shift 版本就當成沒按 Shift；同一個鍵對到多個動作時依決策 3 表格的順序，見 [ADR-0039](0039-keymap-default-preset-and-shift.md) 決策 2、3。）
 
 5. **各情境能用的按鍵**
    - 全域：要有 `ctrl`、`alt` 或 `super`，或是 `shift+` 具名鍵（例如 `shift+space`），或 F 鍵，或單按；不能是單獨的字母、數字、符號、方向鍵或 Enter 這類 app 要用的鍵（全域動作在沒有組字時也會攔下按鍵）。
@@ -101,7 +101,7 @@
 
    | 設定 | 值 | 預設 | 說明 |
    | --- | --- | --- | --- |
-   | `preset` | `asus` | `asus` | 內建風格。第一期只有 `asus`；微軟注音、小麥注音、Mac 筆電等風格要先查證按鍵的來源（研究 07、10，[ISSUE-0003](../issues/0003-asus-ux-hands-on-check.md)）再逐一加入，不憑記憶定義 |
+   | `preset` | `asus` | `asus` | （2026-12-14 起預設風格改名為 `default`，見 [ADR-0039](0039-keymap-default-preset-and-shift.md) 決策 1。）內建風格。第一期只有 `asus`；微軟注音、小麥注音、Mac 筆電等風格要先查證按鍵的來源（研究 07、10，[ISSUE-0003](../issues/0003-asus-ux-hands-on-check.md)）再逐一加入，不憑記憶定義 |
    | `candidate_select_keys` | 1–9 個不重複的字母或數字，例如 `asdfghjkl` | `123456789` | 選字鍵，個數就是每頁的候選數；按 Shift 時照舊不選字 |
    | `candidate_anchor` | `auto`、`after`、`before` | `auto` | 候選從哪裡取詞：`auto` 是目前的做法（游標後是音節就從游標往後，否則取游標前的詞）；`after` 只取游標後、`before` 只取游標前 |
    | `cursor_after_choose` | `stay`、`after_word` | `stay` | 選字後游標留在原處（目前的做法）或移到選中的詞後面 |

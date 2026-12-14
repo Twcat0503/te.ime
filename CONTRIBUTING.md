@@ -42,7 +42,7 @@ cargo install cbindgen --locked --version 0.29.4
 sh scripts/linux-check.sh                          # 與容器相同的驗證，輸出在 build/linux
 ```
 
-實機打字測試要把前端安裝到系統（IBus component、Fcitx5 addon），步驟會隨 M1 補上。
+實機打字測試要把前端安裝到系統（IBus component、Fcitx5 addon）：用 `sh scripts/linux-package.sh` 建出 `.deb` 再以 `sudo apt install ./dist/linux/<檔名>.deb` 安裝；實測的檢查清單在 [ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)。
 
 ### macOS
 
@@ -52,7 +52,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --defaul
 rustup toolchain install                # 依 rust-toolchain.toml
 sh frontends/macos/build.sh             # cargo → swift build → dist/macos/TeIME.app
 sh frontends/macos/build.sh --install   # 安裝到 ~/Library/Input Methods
-swift test --package-path frontends/macos -Xlinker -L"$PWD/target/release"   # 彈出視窗幾何的測試（先跑過 build.sh）
+swift test --package-path frontends/macos -Xlinker -L"$PWD/target/release"   # HintLayout 與 SettingsModel 的測試（先跑過 build.sh）
 ```
 
 已經用 Homebrew 裝了 `rust` 的話，`/opt/homebrew/bin/cargo` 通常排在 rustup 的 `~/.cargo/bin` 前面，不會讀 `rust-toolchain.toml`，版本不夠時被 `rust-version` 擋下；先 `brew uninstall rust`，或把 `~/.cargo/bin` 排到前面（`which cargo` 確認）。
@@ -92,7 +92,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-內建詞庫在建置 `te-data` 時自動從 `data/mcbopomofo/` 產生並嵌入，不用另外準備檔案（[ADR-0013](docs/adr/0013-builtin-dictionary.md)）。要單獨檢查詞庫時用詞庫工具（來源格式見 [ADR-0011](docs/adr/0011-dictionary-format-and-conversion.md)）：
+內建詞庫在建置 `te-data` 時自動從 `data/mcbopomofo/`、前後文詞對 `data/bigram/pairs.txt` 與英文詞表 `data/scowl/en_US-50.txt` 產生並嵌入，不用另外準備檔案（[ADR-0013](docs/adr/0013-builtin-dictionary.md)）。要單獨檢查詞庫時用詞庫工具（來源格式見 [ADR-0011](docs/adr/0011-dictionary-format-and-conversion.md)）：
 
 ```sh
 cargo run -p te-dict -- build -o target/mini.dict core/te-core/tests/fixtures/mini-dict.tsv
@@ -149,7 +149,7 @@ uv run scripts/logtool.py check                                      # 檢查索
 
 1. 只用 C 型別；未知的整數值要回傳 false 或當作 `TE_KEY_OTHER`。
 2. 重新產生 `core/te-capi/include/te_ime.h`（上面的 cbindgen 指令），跟程式一起提交；不要手改 header。
-3. 使用 C ABI 的三個前端都要跟著改（`frontends/ibus`、`frontends/fcitx5`、`frontends/macos`），再跑完整驗證。Windows 前端直接使用 `te-core`，`te-core` 的公開 API 改了才需要跟著改。
+3. 使用 C ABI 的前端都要跟著改（`frontends/ibus`、`frontends/fcitx5`、`frontends/macos`，以及 Linux 的設定程式 `frontends/linux/settings`），再跑完整驗證。Windows 前端直接使用 `te-core`，`te-core` 的公開 API 改了才需要跟著改。
 
 ### 改前端
 

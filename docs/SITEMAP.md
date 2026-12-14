@@ -17,7 +17,7 @@
 | `CHANGELOG.md` | 變更紀錄（Keep a Changelog） |
 | `LICENSE` | Apache-2.0 原文（未修改） |
 | `NOTICE` | 版權聲明與第三方資料的標示義務 |
-| `REUSE.toml` | 逐檔授權標示（REUSE）：預設 Apache-2.0，小麥注音與 SCOWL 的資料檔各自的授權（ADR-0022） |
+| `REUSE.toml` | 逐檔授權標示（REUSE）：預設 Apache-2.0，小麥注音、SCOWL 的資料檔與詞對檔 `data/bigram/pairs.txt`（CC BY 4.0）各自的授權（ADR-0022、ADR-0031） |
 | `LICENSES/` | REUSE 用的授權全文：`Apache-2.0.txt`（同 `LICENSE`）、`CC-BY-4.0.txt`、`MIT.txt`、`LicenseRef-SCOWL.txt`（ADR-0022、ADR-0031） |
 | `deny.toml` | cargo-deny 的依賴政策：允許的授權、重複版本、來源（ADR-0022） |
 | `TODO.md` | 依里程碑排列的待辦 |
@@ -237,6 +237,7 @@
 | `docs/adr/0017-smart-english-detection.md` | ADR-0017（已接受）：智慧注音／英文判斷的讀音前綴規則、英文段、智慧模式取消同格取代、碰撞時取注音、只有英文的組字在 Space 時送出 |
 | `docs/adr/0018-space-after-chinese.md` | ADR-0018（已接受）：智慧模式組字中、沒有未完成的按鍵時，Space 在游標處加入空白到組字區 |
 | `docs/adr/0019-split-english-before-zhuyin.md` | ADR-0019（已接受）：以 SCOWL size 50 詞表，在英文或數字後直接接注音時切開；排除只有數字鍵、裸聲母、Space 結束的單鍵音節；Backspace 還原（決策 4，已由 ADR-0021 取代） |
+| `docs/adr/0020-chinese-punctuation.md` | ADR-0020（已接受）：智慧模式的 Shift＋符號與 `'` `[` `]` 打中文標點，對照同小麥注音、新酷音的標準鍵盤；英文模式照舊半形（全形／半形的設定由 ADR-0034 補上） |
 | `docs/adr/0021-zhuyin-after-english.md` | ADR-0021（已接受）：智慧模式的 Shift+字母一律加入組字區的英文段（大寫開頭的字後面可以接注音）、切分後的 Backspace 刪掉切下來的中文字、英文段結尾像音節時顯示讀音提示；部分取代 ADR-0003、ADR-0017、ADR-0019 |
 | `docs/adr/0022-license-compliance-checks.md` | ADR-0022（已接受）：以 `REUSE.toml` 標示逐檔授權（不加檔頭）、cargo-deny 的允許授權與重複版本政策、CI 的兩個授權 job（advisories 不擋合併） |
 | `docs/adr/0023-user-settings.md` | ADR-0023（已接受）：四個平台共用的 `settings.ini`、第一批 8 個選項、取得焦點時重讀、模式範圍與標點的規格、Windows 設定程式（啟動方式、app container 的讀取權限） |
@@ -255,6 +256,7 @@
 | `docs/adr/0036-settings-tabs-and-shortcut-recording.md` | ADR-0036（已接受）：三個設定視窗改成五個分頁、各平台的快捷鍵錄製（不用文字輸入框）、設定問題的提示列、重設、匯出匯入 |
 | `docs/adr/0037-zhuyin-layouts-and-punctuation-maps.md` | ADR-0037（已接受）：注音鍵盤配置（大千、倚天 41、IBM、`keymaps/` 自訂表與完整性檢查）、自訂標點 `punct.*` 與修飾鍵標點 `mod_punct.*` |
 | `docs/adr/0038-english-word-selection.md` | ADR-0038（已接受）：英文段按 ↓ 的英文候選、Tab／→ 接受的自動完成、SCOWLv2 分級詞頻、英文學習詞與 `user-english.txt`、關閉智慧轉英 `smart_english` |
+| `docs/adr/0039-keymap-default-preset-and-shift.md` | ADR-0039（提議中）：補充 ADR-0035：預設風格改名為 `default`、具名鍵只多按 Shift 時沒有 Shift 版本的綁定就當成沒按、同一個鍵對到多個動作時依表格順序（`add_phrase` 先於 `commit`） |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |

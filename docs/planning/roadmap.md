@@ -13,7 +13,7 @@
 
 ## M1 實機打字（Windows、Linux、macOS）
 
-- Windows TSF 實機（2026-12-05 加入，[ADR-0008](../adr/0008-windows-tsf-frontend.md)）：能打注音、Enter 送出、單按 Shift 切英文，x64 與 x86 app 都能用，並跑完 [ISSUE-0010](../issues/0010-windows-frontend-hands-on.md) 的檢查清單；同一台電腦和華碩智慧輸入法並排比對（[ISSUE-0003](../issues/0003-asus-ux-hands-on-check.md)）
+- Windows TSF 實機（2026-12-05 加入，[ADR-0008](../adr/0008-windows-tsf-frontend.md)）：能打注音、Enter 送出、單按 Shift 切英文，x64 與 x86 app 都能用，並跑完 [ISSUE-0010](../issues/0010-windows-frontend-hands-on.md) 的檢查清單（和其他注音輸入法並排對照是選用的參考，[ISSUE-0003](../issues/0003-asus-ux-hands-on-check.md)，不是完成條件）
 - Ubuntu（GNOME Wayland）IBus 實機：能打注音、Enter 送出、單按 Shift 切英文
 - KDE Plasma + Fcitx5 實機：同上，並處理 [ISSUE-0004](../issues/0004-fcitx5-shift-trigger-conflict.md)
 - macOS 實機：同上，並跑完 [ISSUE-0008](../issues/0008-macos-keys-shortcuts-mode.md) 的鍵位與快捷鍵檢查清單（需取得 Mac 或可用的遠端 Mac）
@@ -21,7 +21,7 @@
 - 模式指示：每個前端都能看到目前模式
 - 讀音提示框：Windows 與 macOS 自繪浮動視窗
 - 確認失焦／切換輸入法時不遺失、不重複（[ISSUE-0005](../issues/0005-focus-out-commit-policy.md)）
-- 清償 beta.1–beta.4 實機下載安裝檢查，並將主流應用程式（Electron／VS Code、Chrome／Edge、Office、終端機）的基礎組字與送出相容性驗證前移至 M1 收斂
+- 清償 beta.1–beta.5 實機下載安裝檢查，並將主流應用程式（Electron／VS Code、Chrome／Edge、Office、終端機）的基礎組字與送出相容性驗證前移至 M1 收斂
 
 完成條件：四個前端（Windows、IBus、Fcitx5、macOS）各有一份完整實機驗證紀錄（devlog），golden 測試對應的行為在實機上一致。
 
@@ -31,7 +31,7 @@
 - 轉換：音節 → 詞圖（DAG）→ 最佳路徑（unigram／詞 bigram，[ADR-0031](../adr/0031-word-bigram.md) 程式與 `data/bigram/` 已完成、評測 127／140）；逐字修正
 - 基礎編輯鍵（`Delete`／`Home`／`End`）、候選雙向翻頁（`PageUp`／`PageDown`／`Shift+Space`）與左文脈候選排序（[ADR-0032](../adr/0032-editing-keys-and-candidate-navigation.md) 已接受與實作、[ISSUE-0016](../issues/0016-editing-keys-and-candidate-paging.md) 已解決；macOS 2026-12-14 已編譯並實測部分按鍵，其他按鍵與 Windows、Linux 的實機待測）
 - C ABI 與 `te-core` API 擴充：候選清單、游標、選字
-- 四個前端的候選窗（Windows／macOS 已實作；IBus／Fcitx5 待實機確認）
+- 四個前端的候選窗（四個前端都已實作；Windows、macOS 已實機確認，IBus／Fcitx5 待實機確認）
 - 以標準函式庫實作 `cargo bench -p te-data` 校正延遲目標（[ADR-0015](../adr/0015-conversion-evaluation-and-latency.md)，不加 criterion）；每鍵效能優化（[ISSUE-0018](../issues/0018-per-key-double-render-and-wants-key-clone.md) `preedit_with_cursor`、內部渲染快取、`wants_key` 免深拷貝）
 - 擴充轉換與混打評測集至 500+ 句，並加入 `proptest` 不變式測試與 `cargo-fuzz`
 
@@ -41,8 +41,8 @@
 
 - 按鍵序列同時以注音與英文解析並評分（讀音前綴判斷、中文後空白、英文／數字接注音切分、英文段提示已實作，[ADR-0017](../adr/0017-smart-english-detection.md)、[ADR-0018](../adr/0018-space-after-chinese.md)、[ADR-0019](../adr/0019-split-english-before-zhuyin.md)、[ADR-0021](../adr/0021-zhuyin-after-english.md)）
 - 英文詞表（SCOWLv2 size 50 已內嵌）
-- 善用既有 SCOWLv2 詞表實作英文灰框自動完成（→／Tab 接受），並與中文下一字建議、聯想詞統一介面與設定（F-06）
-- 避開華碩已知問題：數字／時間／版號誤轉保護（`1945`、`3:30`、`v1.2`）、bigram `<NUM>`／`<ENG>` 虛擬前詞，以及智慧猜錯時的一鍵反悔轉英機制（[ISSUE-0017](../issues/0017-mixed-number-misconversion-and-escape.md)）
+- 英文單字選詞與自動完成（[ADR-0038](../adr/0038-english-word-selection.md) 已接受）：英文段按 ↓ 開英文候選，補全先顯示在讀音提示框、Tab 或組字結尾的 → 接受，詞頻先用 SCOWLv2 分級；之後與中文的下一字建議、聯想詞統一介面（F-06）
+- 避開智慧輸入法常見的問題：數字／時間／版號誤轉保護（`1945`、`3:30`、`v1.2`）、bigram `<NUM>`／`<ENG>` 虛擬前詞，以及智慧猜錯時的一鍵反悔轉英機制（[ISSUE-0017](../issues/0017-mixed-number-misconversion-and-escape.md)）
 - 可選「中英自動加空格（盤古之白）」設定（預設關閉，F-22）
 
 完成條件：中英混打評測集達到設定的準確率（包含顯著提升 `number` 類別準確度）；混打 golden 測試覆蓋主要情境。
@@ -53,7 +53,7 @@
 - 上下文改選記憶、邏輯時鐘衰減權重（參考 UOM／POM）與 `Shift+←/→`＋`Enter` 就地加詞、`Shift+Delete` 候選窗刪詞鍵（[ADR-0033](../adr/0033-context-override-and-decay-learning.md) 已接受並完成核心／同步實作與測試，實機待驗證）
 - 匯入微軟注音／小麥注音／新酷音使用者詞庫、詞庫編輯器：做成獨立程式外掛（ADR-0024）
 - `` ` `` 符號選單、Emoji 候選、Ctrl+符號全形標點（已完成）、快捷文字與日期／數字金額巨集
-- 其他注音鍵盤配置（倚天 41／26 鍵、許氏、漢語拼音；行為寫在 `te-core`）與全半形切換、簡繁輸出切換
+- 其他注音鍵盤配置：倚天 41、IBM 與自訂鍵盤檔照 [ADR-0037](../adr/0037-zhuyin-layouts-and-punctuation-maps.md)（客製化第三期），倚天 26、許氏、漢語拼音延後另開 ADR；全形／半形切換已實作（[ADR-0034](../adr/0034-punctuation-width.md)，beta.5）；簡繁輸出切換
 - 設定機制（核心設定 API + 各平台設定介面）：共用設定檔、核心與 C ABI、Windows 設定視窗已完成（2026-12-10，[ADR-0023](../adr/0023-user-settings.md)）；macOS 設定視窗（2026-12-11，[ADR-0029](../adr/0029-macos-settings-window.md)，實機確認）；Linux 的 GTK 4 設定程式（2026-12-12，[ADR-0030](../adr/0030-linux-settings-window.md)，容器建置、虛擬螢幕操作與 Fcitx5 設定工具入口通過，桌面未確認）
 
 ## M5 發佈
@@ -76,6 +76,16 @@
 
 完成條件：每種外掛至少一個在三個平台實際安裝、移除後本體行為不變；同步外掛在兩台不同平台的裝置之間，經由兩類後端各同步過一次設定與使用者詞庫。
 
+## 客製化（[ADR-0035](../adr/0035-keymap-actions-and-presets.md)～[ADR-0038](../adr/0038-english-word-selection.md)，2026-12-14 加入）
+
+維護者 2026-12-14 決定：所有功能都要有進階選項，讓使用者自訂輸入方式與按鍵對應、自行錄製快捷鍵，並加入英文單字選詞（[研究 18](../research/18-customization-and-english-word-selection.md)）。預設行為不變。分四期，第四期可以和第二、三期平行：
+
+1. 按鍵動作對照、內建風格、衝突與系統保留鍵的檢查、防呆與重設、選字鍵與候選窗選項、新按鍵的 C ABI 與四個前端（ADR-0035）。
+2. 三個設定視窗改成分頁、Windows 的快捷鍵錄製、設定問題的提示列、匯出匯入（[ADR-0036](../adr/0036-settings-tabs-and-shortcut-recording.md)）。
+3. macOS、Linux 的快捷鍵錄製；倚天 41、IBM 與自訂鍵盤檔；自訂標點與修飾鍵標點（ADR-0036、ADR-0037）。
+4. 英文單字選詞、自動完成、英文學習詞、關閉智慧轉英（ADR-0038）。
+
+完成條件：預設設定下所有 golden 測試與評測結果不變；每一期的設定能在設定視窗與設定檔改，改了之後在 Windows 實機打字確認；macOS、Linux 的錄製與按鍵在實機確認，做不到的標「未驗證」。
 ## M6 打磨
 
 - 自動刪除贅字、修正替換選單
