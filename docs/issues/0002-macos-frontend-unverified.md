@@ -69,3 +69,18 @@
   - 步驟 6 **已驗證**：選回「不使用（預設）」後寫入 `punctuation_toggle_key = `（原本那一行是註解），Control+`.` 不再切換。
   - 步驟 7 已在檔案手寫 `punctuation_toggle_key = option+control+p`，步驟 8 與標記段（ISSUE-0008）等維護者確認。
   - 維護者之後把「： （ ） ～」設成半形，是個人偏好，不是測試步驟。
+- 2026-12-14（實測之後）：Mac 的 clone 撤掉本機的通知改動、pull 到 `ee7ebfc`（安裝的 TeIME 是 `30e4f40` 加上同一行改動建置的，macOS 程式和 `ee7ebfc` 相同，沒有重裝）。維護者回報「以上測試都過」，對照 `settings.ini` 的變更紀錄：
+  - 「全」「半」通知**已驗證**（維護者回報）：Control+Option+`p` 顯示「半」、沒有被切掉，再按一次顯示「全」。
+  - 步驟 5 的 Control＋Shift＋. 與 Shift＋Space **已驗證**（檔案紀錄與維護者回報）：11:37:45 寫入 `ctrl+shift+.`、11:37:58 寫入 `shift+space`、11:38:03 選回不使用後變成空白。選單的勾選與點選單切換只包含在「測試皆可」裡，沒有逐項回報。
+  - 步驟 7 **已驗證**（維護者回報）：重開設定視窗後選單最後一項「Control＋Option＋P」被選取，Control+Option+`p` 能切換。「之後再寫入時存成 `ctrl+alt+p`」**未驗證**：下一次寫入就是改選 Control＋Shift＋.，整行被換掉。
+  - 標記段**已驗證**（維護者回報，包含在「以上測試都過」裡；ISSUE-0008）。
+  - 步驟 3 **未驗證**：從 11:11 開始記錄，`chinese_punctuation` 那一行一直是 `# chinese_punctuation = on`，截圖裡的半形 `,.(` 是用 Control+`.` 切出來的。
+  - 步驟 8：維護者不接受，要求「快捷鍵切換 設定也變」，選了把快捷鍵與選單的切換寫進設定檔（[ADR-0034](../adr/0034-punctuation-width.md) 決策 5 改寫）。步驟 3 留到新版本一起測。
+- 2026-12-14（快捷鍵寫入設定）：快捷鍵與選單切換全形／半形時由 C ABI 寫入 `chinese_punctuation`（`te_engine_process_key`、`te_engine_set_punctuation`），macOS 前端不用自己寫檔；設定視窗存檔只寫入改過的設定（`te_settings_editor_save`）；`SettingsWindowController` 成為視窗的 delegate，視窗取得焦點時重讀，快捷鍵或選單切換時若視窗開著也重讀。C ABI 的測試在 Windows 通過；Swift 的部分在這台 Windows 沒辦法編譯，**未驗證**。在 Mac 上的實測步驟（取代上面的步驟 3、8）：
+  1. `build.sh` 沒有警告、`swift test --package-path frontends/macos -Xlinker -L"$PWD/target/release"` 通過，再 `build.sh --install`。
+  2. 快捷鍵選「Control＋.」。設定視窗開著放在旁邊，在「文字編輯」按 Control+`.`：閃出「半」，`settings.ini` 寫入 `chinese_punctuation = off`，設定視窗的全形標點開關**不用點它**就變成關。再按一次：閃出「全」、寫入 `on`、開關變成開。手寫的註解與其他行都還在。
+  3. 輸入法選單點「全形標點」：同樣寫入檔案、開關跟著變。
+  4. 關掉設定視窗的全形標點開關：寫入 `chinese_punctuation = off`；切回「文字編輯」，Shift+`,` `.` `'` 打 `,` `.` `;`，輸入法選單的「全形標點」沒有勾。再打開、切回，Shift+`,` 是 `，`、選單有勾（原本的步驟 3）。
+  5. 用快捷鍵切成半形後，在設定視窗改另一個選項（例如取消勾選「～」）：`chinese_punctuation = off` 沒有被改回 `on`。
+  6. 在「文字編輯」手寫改 `chinese_punctuation`，存檔後點設定視窗：開關顯示檔案裡的值。
+  7. 結束 TeIME 或登出再登入：寬度和設定檔一致（之前會回到設定的值，現在設定就是切換後的值）。

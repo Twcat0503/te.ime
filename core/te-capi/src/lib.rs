@@ -20,8 +20,9 @@
 //! - Settings windows edit the settings file through `te_settings_editor_*` and forget learned
 //!   words with `te_user_words_forget`, so every platform writes the same file the same way.
 //! - The width of punctuation (`te_engine_punctuation`) is shared by every engine in the
-//!   process, whatever the mode scope; query it after every key event to show a change made by
-//!   the user's toggle key (docs/adr/0034-punctuation-width.md).
+//!   process, whatever the mode scope, and saved as the `chinese_punctuation` setting when the
+//!   user's toggle key or `te_engine_set_punctuation` switches it; query it after every key
+//!   event to show a change (docs/adr/0034-punctuation-width.md).
 //! - Only C types cross this boundary.
 
 use std::collections::BTreeMap;
@@ -167,8 +168,9 @@ static APP_MODES: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new());
 /// The width of punctuation, shared by every engine in the process: the toggle key in one
 /// window switches all of them.
 static PUNCTUATION: AtomicU32 = AtomicU32::new(TE_PUNCTUATION_FULL_WIDTH);
-/// The width the `chinese_punctuation` setting gave at the last `te_settings_refresh`;
-/// `PUNCTUATION` follows the setting only when it changes. `u32::MAX` before the first read.
+/// The width the `chinese_punctuation` setting gave at the last `te_settings_refresh`, or that
+/// this process last saved as the setting; `PUNCTUATION` follows the setting only when it
+/// changes. `u32::MAX` before the first read.
 static PUNCTUATION_SETTING: AtomicU32 = AtomicU32::new(u32::MAX);
 static SETTINGS_PATH: OnceLock<Option<CString>> = OnceLock::new();
 /// The user's words (docs/adr/0025-user-dictionary-and-learning.md) and the data packs they
@@ -264,9 +266,40 @@ impl TeEngine {
         self.engine.set_full_width_punctuation(full_width);
     }
 
+    /// Shares the engine's width with every engine and, when it changed, saves it as the
+    /// setting.
     fn store_punctuation(&self) {
         let width = punctuation_to_c(self.engine.full_width_punctuation());
-        PUNCTUATION.store(width, Ordering::Relaxed);
+        if PUNCTUATION.swap(width, Ordering::Relaxed) != width {
+            save_punctuation(width);
+        }
+    }
+}
+
+/// Saves `width` as the `chinese_punctuation` setting, so settings windows show the width the
+/// toggle key or a menu chose and it outlasts a restart (docs/adr/0034-punctuation-width.md).
+/// When the file cannot be written the width still holds in this process: the setting it was
+/// stored under stays, so `te_settings_refresh` keeps the width until the setting changes.
+fn save_punctuation(width: u32) {
+    // Tests never touch the user's own file; the ones that save set a file of their own.
+    if cfg!(test) && SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+        return;
+    }
+    let (path, platform) =
+        with_settings(|file| (file.path().map(Path::to_path_buf), file.platform()));
+    let Some(path) = path else {
+        return;
+    };
+    let value = if width == TE_PUNCTUATION_FULL_WIDTH {
+        "on"
+    } else {
+        "off"
+    };
+    match settings::save_value(&path, "chinese_punctuation", value, platform, |_| {}) {
+        Ok(_) => PUNCTUATION_SETTING.store(width, Ordering::Relaxed),
+        Err(error) => {
+            log::warn!(target: log_target::CONFIG, "punctuation width not saved: {}", error.kind());
+        }
     }
 }
 
@@ -488,8 +521,8 @@ pub unsafe extern "C" fn te_engine_set_mode(engine: *mut TeEngine, mode: u32) ->
 }
 
 /// The width of the punctuation Smart mode types now (`TE_PUNCTUATION_*`), shared by every
-/// engine in the process: the `chinese_punctuation` setting, until the user's toggle key or
-/// `te_engine_set_punctuation` switches it. Query after every key event to show a change.
+/// engine in the process: the `chinese_punctuation` setting, which the user's toggle key and
+/// `te_engine_set_punctuation` switch and save. Query after every key event to show a change.
 /// Returns `TE_PUNCTUATION_FULL_WIDTH` for NULL.
 ///
 /// # Safety
@@ -503,8 +536,10 @@ pub unsafe extern "C" fn te_engine_punctuation(engine: *const TeEngine) -> u32 {
     }
 }
 
-/// Sets the shared width of punctuation (`TE_PUNCTUATION_*`), e.g. from a menu; the
-/// composition is kept. Returns false and changes nothing for NULL or an unknown value.
+/// Sets the shared width of punctuation (`TE_PUNCTUATION_*`), e.g. from a menu, and saves a
+/// changed width as the `chinese_punctuation` setting; the composition is kept. When the file
+/// cannot be written (the reason goes to the log) the width holds in this process only. Returns
+/// false and changes nothing for NULL or an unknown value.
 ///
 /// # Safety
 /// `engine` must be NULL or a live pointer from `te_engine_new`.
@@ -554,8 +589,8 @@ pub unsafe extern "C" fn te_engine_set_app(engine: *mut TeEngine, app: *const c_
 /// the data packs (docs/adr/0027-plugin-descriptor-and-data-packs.md); a few stats when nothing
 /// changed. Call it when an input context gets focus, then `te_engine_apply_settings`. The
 /// first call also starts the shared mode at the `default_mode` setting, and the shared width
-/// of punctuation follows the `chinese_punctuation` setting whenever that changes. Returns true
-/// when the settings changed.
+/// of punctuation follows the `chinese_punctuation` setting whenever that changes from what was
+/// read or saved last. Returns true when the settings changed.
 #[unsafe(no_mangle)]
 pub extern "C" fn te_settings_refresh() -> bool {
     let (changed, disabled) = with_settings(|file| {
@@ -935,6 +970,8 @@ pub struct TeSettingsEditor {
     path: Option<PathBuf>,
     platform: Platform,
     settings: Settings,
+    /// The settings as read or last saved; only what differs from them is saved.
+    base: Settings,
     plugins: Vec<EditorPlugin>,
     value: CString,
 }
@@ -1032,6 +1069,7 @@ pub extern "C" fn te_settings_editor_new() -> *mut TeSettingsEditor {
         path,
         platform,
         settings: file.settings().clone(),
+        base: file.settings().clone(),
         plugins,
         value: CString::default(),
     }))
@@ -1098,25 +1136,37 @@ pub unsafe extern "C" fn te_settings_editor_set(
     editor.settings.set_value(name, value)
 }
 
-/// Writes the edited settings into the settings file, creating it and its folder if needed.
-/// Lines the user wrote (comments, names this version does not know) stay, and the file is
-/// replaced whole, so no reader sees half of it. Input contexts apply it at their next
-/// `te_settings_refresh`. Returns false when there is no settings folder, the file could not
-/// be written (the reason goes to the log), or for NULL.
+/// Writes the settings changed since the editor read or last saved the file into it, creating
+/// it and its folder if needed; the other settings stay as the file has them now, e.g. the
+/// width of punctuation the toggle key saved meanwhile (docs/adr/0034-punctuation-width.md).
+/// The editor then holds what the file holds. Lines the user wrote (comments, names this
+/// version does not know) stay, and the file is replaced whole, so no reader sees half of it.
+/// Input contexts apply it at their next `te_settings_refresh`. Returns false when there is no
+/// settings folder, the file could not be written (the reason goes to the log), or for NULL.
 ///
 /// # Safety
 /// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn te_settings_editor_save(editor: *mut TeSettingsEditor) -> bool {
     // SAFETY: guaranteed by the caller contract above.
-    let Some(editor) = (unsafe { editor.as_ref() }) else {
+    let Some(editor) = (unsafe { editor.as_mut() }) else {
         return false;
     };
     let Some(path) = &editor.path else {
         return false;
     };
-    match settings::save(path, &editor.settings, editor.platform, |_| {}) {
-        Ok(()) => true,
+    match settings::save_changes(
+        path,
+        &editor.settings,
+        &editor.base,
+        editor.platform,
+        |_| {},
+    ) {
+        Ok(saved) => {
+            editor.settings = saved.clone();
+            editor.base = saved;
+            true
+        }
         Err(error) => {
             log::warn!(target: log_target::CONFIG, "settings file not saved: {}", error.kind());
             false
@@ -1528,9 +1578,10 @@ mod tests {
 
     /// Never the user's own file: the test points the shared settings at a file of its own.
     #[test]
-    fn the_punctuation_width_is_shared_and_follows_setting_changes() {
+    fn the_punctuation_width_is_shared_and_saved_as_the_setting() {
         let _mode = exclusive_smart_mode();
         let dir = std::env::temp_dir().join(format!("te-capi-width-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(settings::FILE_NAME);
         std::fs::write(&path, "punctuation_toggle_key = ctrl+.\n").unwrap();
@@ -1538,6 +1589,12 @@ mod tests {
         let shifted = |c| TeKeyEvent {
             modifiers: TE_MOD_SHIFT,
             ..key(c)
+        };
+        let full_width_setting = || {
+            let text = std::fs::read_to_string(&path).unwrap();
+            Settings::parse(&text, Platform::Linux)
+                .settings
+                .chinese_punctuation
         };
         // SAFETY: both engines are live until te_engine_free below.
         unsafe {
@@ -1547,23 +1604,38 @@ mod tests {
             assert_eq!(te_engine_punctuation(one), TE_PUNCTUATION_FULL_WIDTH);
             assert!(te_engine_process_key(one, ctrl('.')));
             assert_eq!(te_engine_punctuation(two), TE_PUNCTUATION_HALF_WIDTH);
+            assert!(!full_width_setting());
             assert!(te_engine_process_key(two, shifted('<')));
             assert_eq!(read(te_engine_commit_text(two)).as_deref(), Some(","));
-            // Focus elsewhere with the file unchanged keeps the width
-            assert!(!te_settings_refresh());
+            // Focus elsewhere reads the file the key wrote
+            assert!(te_settings_refresh());
             assert!(te_engine_apply_settings(two));
             assert_eq!(te_engine_punctuation(two), TE_PUNCTUATION_HALF_WIDTH);
-            // A changed setting sets it
+            // A menu saves it too
+            assert!(te_engine_set_punctuation(one, TE_PUNCTUATION_FULL_WIDTH));
+            assert!(full_width_setting());
+            assert!(te_engine_process_key(two, shifted('<')));
+            assert_eq!(read(te_engine_commit_text(two)).as_deref(), Some("，"));
+            // A setting changed elsewhere, e.g. in a settings window, sets the width
             std::fs::write(
                 &path,
                 "chinese_punctuation = off\npunctuation_toggle_key = ctrl+.\n",
             )
             .unwrap();
-            assert!(te_settings_refresh());
+            te_settings_refresh();
             assert_eq!(te_engine_punctuation(one), TE_PUNCTUATION_HALF_WIDTH);
-            assert!(te_engine_set_punctuation(one, TE_PUNCTUATION_FULL_WIDTH));
-            assert!(te_engine_process_key(two, shifted('<')));
-            assert_eq!(read(te_engine_commit_text(two)).as_deref(), Some("，"));
+            // A file that cannot be written leaves the switch in memory only
+            let blocked = dir.join("blocked");
+            std::fs::write(&blocked, "").unwrap();
+            *SETTINGS.lock().unwrap() = Some(SettingsFile::new(
+                Some(blocked.join(settings::FILE_NAME)),
+                Platform::Linux,
+            ));
+            te_settings_refresh();
+            assert_eq!(te_engine_punctuation(one), TE_PUNCTUATION_FULL_WIDTH);
+            assert!(te_engine_set_punctuation(one, TE_PUNCTUATION_HALF_WIDTH));
+            te_settings_refresh();
+            assert_eq!(te_engine_punctuation(two), TE_PUNCTUATION_HALF_WIDTH);
             assert!(!te_engine_set_punctuation(one, 7));
             assert!(!te_engine_set_punctuation(std::ptr::null_mut(), 0));
             assert_eq!(
@@ -1574,8 +1646,51 @@ mod tests {
             te_engine_free(two);
         }
         *SETTINGS.lock().unwrap() = None;
-        std::fs::remove_file(&path).unwrap();
-        std::fs::remove_dir(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A settings window open while the toggle key saves the width must not put the old width
+    /// back (docs/adr/0034-punctuation-width.md).
+    #[test]
+    fn settings_windows_save_only_what_they_changed() {
+        let _mode = exclusive_smart_mode();
+        let dir = std::env::temp_dir().join(format!("te-capi-editor-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(settings::FILE_NAME);
+        std::fs::write(&path, "font_scale = 125\n").unwrap();
+        *SETTINGS.lock().unwrap() = Some(SettingsFile::new(Some(path.clone()), Platform::Linux));
+        // SAFETY: the editor and the engine are live until they are freed below.
+        unsafe {
+            let editor = te_settings_editor_new();
+            let engine = te_engine_new();
+            assert!(te_engine_set_punctuation(engine, TE_PUNCTUATION_HALF_WIDTH));
+            let width = c"chinese_punctuation".as_ptr();
+            assert_eq!(
+                read(te_settings_editor_get(editor, width)).as_deref(),
+                Some("on")
+            );
+            assert!(te_settings_editor_set(
+                editor,
+                c"learning".as_ptr(),
+                c"off".as_ptr()
+            ));
+            assert!(te_settings_editor_save(editor));
+            let text = std::fs::read_to_string(&path).unwrap();
+            let saved = Settings::parse(&text, Platform::Linux).settings;
+            assert!(!saved.chinese_punctuation);
+            assert!(!saved.learning);
+            assert_eq!(saved.font_scale, 125);
+            // The editor then holds what the file holds
+            assert_eq!(
+                read(te_settings_editor_get(editor, width)).as_deref(),
+                Some("off")
+            );
+            te_engine_free(engine);
+            te_settings_editor_free(editor);
+        }
+        *SETTINGS.lock().unwrap() = None;
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -1602,6 +1717,7 @@ mod tests {
             path: None,
             platform: Platform::Linux,
             settings: Settings::defaults(Platform::Linux),
+            base: Settings::defaults(Platform::Linux),
             plugins: Vec::new(),
             value: CString::default(),
         };

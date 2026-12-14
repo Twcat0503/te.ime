@@ -25,7 +25,9 @@
 //! it changed (docs/adr/0023-user-settings.md).
 //!
 //! The width of punctuation lives in another global compartment whatever the mode scope, so
-//! the user's toggle key switches every application (docs/adr/0034-punctuation-width.md).
+//! the user's toggle key switches every application, and is saved as the
+//! `chinese_punctuation` setting unless the application runs in an app container
+//! (docs/adr/0034-punctuation-width.md).
 //!
 //! Applications such as Notepad end an open composition themselves when a shortcut arrives and
 //! drop the key, so the engine commits the composition before a shortcut goes through and
@@ -333,6 +335,17 @@ fn publish_punctuation(state: &RefCell<State>) {
     }
 }
 
+/// The toggle key or the menu switched the width of punctuation: saved as the setting unless
+/// the application may not write the file, then shared with every application under the
+/// setting the file now holds.
+fn switch_punctuation(state: &RefCell<State>) {
+    let full_width = state.borrow().engine.full_width_punctuation();
+    if settings::save_punctuation(full_width) {
+        state.borrow_mut().half_width_setting = !full_width;
+    }
+    publish_punctuation(state);
+}
+
 /// What a key event changed besides the composition.
 #[derive(Debug, Clone, Copy, Default)]
 struct Changes {
@@ -439,7 +452,7 @@ fn run_command(state: &Weak<RefCell<State>>, command: Command) {
             log::debug!(target: APP, "command full-width punctuation -> {full_width}");
             state.engine.set_full_width_punctuation(full_width);
         }
-        publish_punctuation(&state);
+        switch_punctuation(&state);
         return;
     }
     let (shared, open, client_id, mode, scope) = {
@@ -646,7 +659,7 @@ impl TextService_Impl {
     fn punctuation_changed(&self, context: Option<&ITfContext>) {
         let full_width = self.state.borrow().engine.full_width_punctuation();
         log::debug!(target: APP, "full-width punctuation changed by a key -> {full_width}");
-        publish_punctuation(&self.state);
+        switch_punctuation(&self.state);
         let anchor = context.and_then(|context| self.caret_anchor(context));
         self.ui.notice.flash(
             punctuation_notice(full_width),

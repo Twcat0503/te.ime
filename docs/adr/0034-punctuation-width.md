@@ -56,13 +56,15 @@
    - 在快捷鍵、候選窗之前處理：組字與開著的候選窗都保留；Shift＋Space 設成快捷鍵時，候選窗的 Shift＋Space 上一頁改用 PageUp。和 Ctrl＋符號（`ctrl_punctuation`）用同一個鍵時，快捷鍵優先。
    - 不算單按 Shift：快捷鍵裡的 Shift 和其他組合鍵一樣，不切換中英。
 
-5. **目前的寬度**：快捷鍵切換的是「目前打全形還是半形」，不改設定檔（輸入法照舊只讀設定，ADR-0023 決策 8）。
-   - 開始時是 `chinese_punctuation` 的值；之後只有這個設定**改變**時才跟著它，沒變時重讀設定不會把快捷鍵切的狀態改回去。
+5. **目前的寬度就是設定**：快捷鍵與選單切換「目前打全形還是半形」，同時把新的寬度寫進設定檔的 `chinese_punctuation`，所以設定視窗的全形標點開關顯示的就是目前的寬度，重新開機後也保留（維護者 2026-12-14 在 Mac 實測後決定，原本的做法是不寫檔，見「考慮過的選項」）。
+   - 只寫 `chinese_punctuation` 這一行（核心 `settings::save_value`），其他行照設定檔現在的內容保留。
+   - 寫不了設定檔時只改目前的寬度：Windows 的 DLL 在 app container（Store app、開始功能表的搜尋框）裡不寫檔；其他原因寫入失敗時記 warn。寬度照樣所有 app 共用，直到設定改變或重新開機。
+   - 輸入法每次取得焦點都會重讀設定，只有設定**改變**時才把目前寬度改成設定的值；「改變」是和上次讀到或自己寫入的值比，所以寫不了檔時切的寬度不會被重讀蓋回去。
    - 個別設成半形的符號，無論目前是全形或半形都打半形；快捷鍵只切換其他符號。
-   - 所有 app 共用一個寬度，不分 `mode_scope`：在一個視窗按快捷鍵，所有視窗一起變。`te-capi` 存在行程裡（macOS、IBus、Fcitx5 一個行程服務所有 app）；Windows 的 DLL 在每個 app 的行程裡，存在 TSF 的全域 compartment（第 0 位元是目前半形、第 1 位元是存入時設定是否為半形）：之後才啟動的 app 照著用；讀到的設定和存入時不同，表示設定檔改了，就把新設定的寬度存回去。
-   - 重新開機或重新啟動輸入法行程後回到設定的值。
+   - 所有 app 共用一個寬度，不分 `mode_scope`：在一個視窗按快捷鍵，所有視窗一起變。`te-capi` 存在行程裡（macOS、IBus、Fcitx5 一個行程服務所有 app）；Windows 的 DLL 在每個 app 的行程裡，存在 TSF 的全域 compartment（第 0 位元是目前半形、第 1 位元是存入時設定是否為半形，寫檔成功時就是剛寫入的值）：之後才啟動的 app 照著用；讀到的設定和存入時不同，表示設定檔改了，就把新設定的寬度存回去。
+   - 設定視窗只寫入使用者在視窗裡改過的設定（核心 `settings::save_changes`、`te_settings_editor_save`），開著的視窗不會把快捷鍵剛寫的寬度蓋回去；視窗取得焦點時重讀設定檔顯示目前的值（Windows 的設定程式只在沒有未套用的改動時重讀），macOS 的設定視窗和輸入法在同一個行程，快捷鍵或選單切換時就重讀。
 
-6. **C ABI**：`TE_PUNCTUATION_FULL_WIDTH`／`TE_PUNCTUATION_HALF_WIDTH`；`te_engine_punctuation`（每個按鍵後查詢，變了就顯示）、`te_engine_set_punctuation`（選單切換）；設定視窗用 `te_punctuation_mark_count`／`te_punctuation_mark`（全形、半形、按鍵的字串）列出符號，`te_settings_editor_punctuation_half_width`／`te_settings_editor_set_punctuation_half_width` 讀寫個別符號；快捷鍵照舊經 `te_settings_editor_get`／`set` 以文字讀寫。
+6. **C ABI**：`TE_PUNCTUATION_FULL_WIDTH`／`TE_PUNCTUATION_HALF_WIDTH`；`te_engine_punctuation`（每個按鍵後查詢，變了就顯示）、`te_engine_set_punctuation`（選單切換）；`te_engine_process_key` 與 `te_engine_set_punctuation` 改變寬度時寫入設定檔；設定視窗用 `te_punctuation_mark_count`／`te_punctuation_mark`（全形、半形、按鍵的字串）列出符號，`te_settings_editor_punctuation_half_width`／`te_settings_editor_set_punctuation_half_width` 讀寫個別符號；快捷鍵照舊經 `te_settings_editor_get`／`set` 以文字讀寫。
 
 7. **前端**：只做顯示與選單，判斷都在核心。
    - 切換後在游標旁顯示新的寬度：Windows、macOS 用切換中英的通知，和「中」「英」一樣是一個字「全」或「半」（macOS 的通知徽章只放得下一個字，原本的「全形標點」左右被切掉；維護者 2026-12-14 在 Mac 實測後決定，Windows 一起改）；IBus、Fcitx5 沒有自己的通知（Fcitx5 5.1 只有顯示輸入法名稱的 `showInputMethodInformation`），在讀音提示的位置顯示「全形標點」或「半形標點」直到下一個按鍵，那裡正在顯示讀音或標記的片語時不顯示。
@@ -76,12 +78,13 @@
 - **快捷鍵錄製元件**：三個平台各要寫一個錄製元件，macOS、Linux 在 Windows 開發機上無法實際操作驗證；清單加上手寫設定檔已涵蓋需求。
 - **開關與快捷鍵分成兩個設定**：保留按鍵但關掉開關的用途不大，多一個設定。
 - **寬度跟著 `mode_scope`**：每個 app 各自的全形／半形不常見，且要在四個前端各存一份。
-- **快捷鍵改設定檔**：每個 app 的行程都要能寫設定檔（app container 寫不了），也會和設定視窗同時寫入。
+- **快捷鍵不改設定檔**（一開始的決策 5）：輸入法照舊只讀設定，不必處理 app container 寫不了檔、和設定視窗同時寫入的問題；但設定視窗的開關是設定值、不是目前的寬度，用快捷鍵切成半形後開關仍顯示「開」，重新開機後也回到設定。維護者 2026-12-14 在 Mac 實測時不接受，要求「快捷鍵切換，設定也變」。
+- **設定視窗的開關只顯示目前的寬度、不寫檔**：macOS 的設定視窗和輸入法同一個行程，容易做；Windows、Linux 的設定程式是獨立行程，要另外做跨行程查詢，重新開機後也回到設定。維護者選了寫入設定檔。
 - **微軟注音的 Shift＋Space 當預設**：維護者要求預設沒有；Shift＋Space 也常在英文混打時誤按。列在清單裡讓使用者自己選。
 
 ## 後果
 
 - 智慧模式能打半形的 `, . ;`，也能把個別符號固定成半形（例如括號）；`chinese_punctuation = off` 時 Shift＋, Shift＋. Shift＋' 從 `< > "` 變成 `, . ;`，智慧模式不再打得出 `< > "`，要在英文模式打。golden 測試 `NO_CHINESE_PUNCTUATION_CASES` 因此改寫，並加上個別符號與三種快捷鍵的案例。
-- ADR-0020「後果」的「智慧模式打不出半形的 …」與 ADR-0023 決策 5 的 `off` 行為由本 ADR 取代對應的部分。
+- ADR-0020「後果」的「智慧模式打不出半形的 …」與 ADR-0023 決策 5 的 `off` 行為由本 ADR 取代對應的部分；ADR-0023 決策 8 的「輸入法只讀設定檔」多了一個例外：快捷鍵與選單寫入 `chinese_punctuation`。
 - 需求 F-14 改成本 ADR 的做法（預設沒有快捷鍵）；華碩的做法仍待 [ISSUE-0003](../issues/0003-asus-ux-hands-on-check.md) 實測。
-- 未驗證、要實機確認的：四個前端實際按快捷鍵（含 Windows 的 Ctrl＋Shift 與鍵盤配置切換熱鍵、macOS 的 Control 組合）、通知與選單的顯示、Windows 全域 compartment 在多個 app 間同步、macOS 與 GTK 設定視窗的版面（macOS 在這台 Windows 開發機無法編譯）。
+- 未驗證、要實機確認的：四個前端實際按快捷鍵（含 Windows 的 Ctrl＋Shift 與鍵盤配置切換熱鍵、macOS 的 Control 組合）、通知與選單的顯示、Windows 全域 compartment 在多個 app 間同步、macOS 與 GTK 設定視窗的版面（macOS 在這台 Windows 開發機無法編譯）、快捷鍵寫入設定檔後三個設定視窗的顯示、Windows 在 app container 裡按快捷鍵（不寫檔）。

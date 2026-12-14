@@ -81,8 +81,10 @@ Windows、macOS、Linux 的設定視窗存檔時只改有變的值，你自己�
 - 修飾鍵 `ctrl`、`alt`（macOS 的 Option）、`shift`、`super`（Windows 鍵、macOS 的 Command），以 `+` 接一個按鍵：`space` 或一個英數符號，例如 `ctrl+alt+p`。至少要有一個修飾鍵。
 - 要按 Shift 才打得出的符號會自動加上 Shift：`ctrl+>` 就是 `ctrl+shift+.`。`#` 是設定檔的註解，要寫成 `shift+3`。
 - 只在智慧注音模式有作用；英文模式下照樣交給程式。和 `ctrl_punctuation` 用同一個鍵時，快捷鍵優先。
-- 快捷鍵切換的狀態所有程式共用，不寫進設定檔：重新開機後回到 `chinese_punctuation` 的設定。設定檔裡的 `chinese_punctuation` 改了之後，所有程式改用新的設定。
-- 不設快捷鍵也能用選單切換：Windows 工作列「中／英」按鈕的右鍵選單、macOS 的輸入法選單、IBus 的輸入來源選單、Fcitx5 選單裡的「全形標點」。
+- 快捷鍵切換的狀態所有程式共用，並寫進設定檔的 `chinese_punctuation`：設定視窗的「全形標點」開關跟著變，重新開機後也保留。設定視窗開著時，切回它就會顯示新的狀態（macOS 立刻顯示）。
+- Windows 的 Store app 與開始功能表的搜尋框不能寫設定檔：在那裡按快捷鍵只切換目前的狀態（所有程式照樣一起變），設定檔不變，重新開機後回到設定。
+- 設定檔裡的 `chinese_punctuation` 改了之後，所有程式改用新的設定。
+- 不設快捷鍵也能用選單切換：Windows 工作列「中／英」按鈕的右鍵選單、macOS 的輸入法選單、IBus 的輸入來源選單、Fcitx5 選單裡的「全形標點」。選單的切換和快捷鍵一樣寫進設定檔。
 
 ### 「每個程式各自記住」的「程式」
 

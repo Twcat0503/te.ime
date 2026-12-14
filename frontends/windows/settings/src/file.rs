@@ -16,9 +16,17 @@ pub fn path() -> Option<PathBuf> {
 
 /// Writes `settings` into the file at `path` whole, keeping the user's own lines.
 pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
-    settings::save(path, settings, Platform::Windows, |new| {
-        // Applications outside app containers read the file either way, so a failure here
-        // still saves the settings for them.
-        let _ = allow_app_containers(new, false);
-    })
+    settings::save(path, settings, Platform::Windows, share)
+}
+
+/// Writes only the settings that differ between `edited` and `base` into the file at `path`;
+/// returns the settings the file then holds.
+pub fn save_changes(path: &Path, edited: &Settings, base: &Settings) -> io::Result<Settings> {
+    settings::save_changes(path, edited, base, Platform::Windows, share)
+}
+
+/// Applications outside app containers read the file either way, so a failure here still
+/// saves the settings for them.
+fn share(new: &Path) {
+    let _ = allow_app_containers(new, false);
 }

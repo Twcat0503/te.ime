@@ -235,16 +235,86 @@ pub fn save(
     platform: Platform,
     before_replace: impl FnOnce(&Path),
 ) -> io::Result<()> {
-    let original = match fs::metadata(path) {
+    let original = read_original(path)?;
+    replace(
+        path,
+        &settings.write_into(&original, platform),
+        before_replace,
+    )
+}
+
+/// Sets one setting in the file at `path` as [`save`] writes it, leaving every other line as
+/// the file has it now, e.g. the width of punctuation the toggle key switched
+/// (docs/adr/0034-punctuation-width.md). Returns the settings the file then holds; an unknown
+/// key or a value it does not take is `InvalidInput`, and the file is not touched.
+pub fn save_value(
+    path: &Path,
+    key: &str,
+    value: &str,
+    platform: Platform,
+    before_replace: impl FnOnce(&Path),
+) -> io::Result<Settings> {
+    let original = read_original(path)?;
+    let mut settings = Settings::parse(&original, platform).settings;
+    if !settings.set_value(key, value) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a setting and value of the settings file",
+        ));
+    }
+    replace(
+        path,
+        &settings.write_into(&original, platform),
+        before_replace,
+    )?;
+    Ok(settings)
+}
+
+/// Writes the settings that differ between `edited` and `base`, the settings a window started
+/// from, into the file at `path` as [`save`] does; the rest stay as the file has them now, so a
+/// window open meanwhile does not put back what the toggle key or another window saved.
+/// Returns the settings the file then holds.
+pub fn save_changes(
+    path: &Path,
+    edited: &Settings,
+    base: &Settings,
+    platform: Platform,
+    before_replace: impl FnOnce(&Path),
+) -> io::Result<Settings> {
+    let original = read_original(path)?;
+    let mut settings = Settings::parse(&original, platform).settings;
+    for field in FIELDS {
+        let value = field.value(edited);
+        if value != field.value(base) && !field.set(&mut settings, &value) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "a setting does not read back as written",
+            ));
+        }
+    }
+    replace(
+        path,
+        &settings.write_into(&original, platform),
+        before_replace,
+    )?;
+    Ok(settings)
+}
+
+/// The text of the file at `path`, or "" when there is none.
+fn read_original(path: &Path) -> io::Result<String> {
+    match fs::metadata(path) {
         Ok(metadata) if metadata.len() <= MAX_FILE_BYTES => {
-            String::from_utf8_lossy(&fs::read(path)?).into_owned()
+            Ok(String::from_utf8_lossy(&fs::read(path)?).into_owned())
         }
         // Readers ignore a file this large; a fresh one is read again.
-        Ok(_) => String::new(),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error),
-    };
-    let text = settings.write_into(&original, platform);
+        Ok(_) => Ok(String::new()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Writes `text` beside `path` and moves it over the file, so no reader sees half of it.
+fn replace(path: &Path, text: &str, before_replace: impl FnOnce(&Path)) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
@@ -1020,6 +1090,47 @@ mod tests {
         save(&path, &settings, Platform::MacOs, |_| {}).unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.starts_with("# mine\r\nfont_scale = 125 # small\r\nzoom = 2\r\n"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The toggle key and a settings window opened before it both write the file
+    /// (docs/adr/0034-punctuation-width.md): each writes only what it changed.
+    #[test]
+    fn saving_changes_keeps_what_others_wrote_meanwhile() {
+        let dir =
+            std::env::temp_dir().join(format!("te-ime-settings-changes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        fs::write(&path, "# mine\nfont_scale = 125\n").unwrap();
+        let read = || Settings::parse(&fs::read_to_string(&path).unwrap(), Platform::Linux);
+        let base = read().settings;
+        let written = save_value(&path, "chinese_punctuation", "off", Platform::Linux, |_| {});
+        assert!(!written.unwrap().chinese_punctuation);
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# mine\nfont_scale = 125\n"));
+        assert!(text.contains("\nchinese_punctuation = off\n"));
+        let mut edited = base.clone();
+        edited.learning = false;
+        let saved = save_changes(&path, &edited, &base, Platform::Linux, |_| {}).unwrap();
+        assert!(!saved.chinese_punctuation);
+        assert!(!saved.learning);
+        assert_eq!(saved.font_scale, 125);
+        assert_eq!(read().settings, saved);
+        // Nothing changed still writes a missing file, with every option listed
+        fs::remove_file(&path).unwrap();
+        let saved = save_changes(&path, &base, &base, Platform::Linux, |_| {}).unwrap();
+        assert_eq!(saved, Settings::defaults(Platform::Linux));
+        assert!(
+            fs::read_to_string(&path)
+                .unwrap()
+                .contains("\n# chinese_punctuation = on\n")
+        );
+        for (key, value) in [("zoom", "2"), ("chinese_punctuation", "maybe")] {
+            let error = save_value(&path, key, value, Platform::Linux, |_| {}).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        }
+        assert_eq!(read().settings, saved);
         fs::remove_dir_all(&dir).unwrap();
     }
 

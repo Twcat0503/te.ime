@@ -65,6 +65,14 @@ final class InputController: IMKInputController {
 
     @objc func togglePunctuation(_ sender: Any?) {
         engine.fullWidthPunctuation.toggle()
+        showPunctuationInSettings()
+    }
+
+    /// The core saved the new width as the setting; an open settings window shows it.
+    private func showPunctuationInSettings() {
+        Task { @MainActor in
+            SettingsWindowController.shared.reloadIfShown()
+        }
     }
 
     @objc func showSettings(_ sender: Any?) {
@@ -106,6 +114,7 @@ final class InputController: IMKInputController {
         } else if engine.fullWidthPunctuation != wasFullWidth {
             // The badge holds one character (HintLayout.badgeSize), like 中／英.
             showNotice(engine.fullWidthPunctuation ? "全" : "半", client)
+            showPunctuationInSettings()
         }
         return handled
     }

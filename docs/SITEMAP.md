@@ -48,7 +48,7 @@
 | `core/te-core/src/convert.rs` | 音節 → 詞的最佳切分（unigram 動態規劃，查不到的音節保留注音；`convert_with` 保留使用者選定的詞；`convert_with_user` 結合使用者詞庫衰減權重與上下文覆寫，ADR-0025、ADR-0033；多音節使用者詞／資料包片語以左文脈詞對路徑比較，資料包只補內建詞庫沒有的讀音，ADR-0027）；詞庫有詞對或使用者有上下文覆寫時走每段前 16 個詞的詞圖（ADR-0031） |
 | `core/te-core/src/user_dict.rs` | 使用者詞庫 `UserDictionary`（ADR-0025）：一般學習詞與上下文覆寫 `(prev, reading)`（合計上限 10,000 筆）、二次邏輯時鐘衰減權重、`add_custom`（就地加自訂詞）與 `forget_word`（`count = 0` 墓碑；ADR-0033）、兩階段無關順序合併、自訂詞檔與學習詞檔格式（向下相容 `# te.ime user dictionary 1`）、`open`／`refresh`／`compact`；資料包載入與開關（ADR-0027）；給設定程式與同步外掛的 `forget_learned`、`read_learned_state`、`import_learned`（ADR-0026、ADR-0028） |
 | `core/te-core/src/user_files.rs` | 使用者詞庫在 te.ime 資料夾裡的檔案（ADR-0025 決策 8）：各行程紀錄 `learned/journal-<行程 ID>.txt` 的附加、`append_custom` 附加 `user-phrases.txt`（ADR-0033）、`learned/lock` 檔案鎖、變更偵測、`words.txt` 取代與 `learned/reset` 讀寫（ADR-0026） |
-| `core/te-core/src/settings.rs` | 使用者設定（ADR-0023）：`Settings`（12 個選項，含 ADR-0027 的 `disabled_plugins`、ADR-0034 的 `half_width_punctuation` 與 `punctuation_toggle_key`；各平台預設值）、`settings.ini` 的解析（問題只記行號與 key）與保留註解的寫回、修改時間或大小變了才重讀的 `SettingsFile`、各平台的預設路徑、以名稱讀寫單一設定與外掛開關、保留使用者的行地存檔（`save`，Windows 設定程式與 C ABI 共用；ADR-0029）、`Engine::apply_settings` |
+| `core/te-core/src/settings.rs` | 使用者設定（ADR-0023）：`Settings`（12 個選項，含 ADR-0027 的 `disabled_plugins`、ADR-0034 的 `half_width_punctuation` 與 `punctuation_toggle_key`；各平台預設值）、`settings.ini` 的解析（問題只記行號與 key）與保留註解的寫回、修改時間或大小變了才重讀的 `SettingsFile`、各平台的預設路徑、以名稱讀寫單一設定與外掛開關、保留使用者的行地存檔（`save`，Windows 設定程式與 C ABI 共用；ADR-0029）、只寫一個設定的 `save_value`（快捷鍵寫入全形／半形）與只寫改過設定的 `save_changes`（設定視窗；ADR-0034）、`Engine::apply_settings` |
 | `core/te-core/src/plugins.rs` | 外掛（ADR-0027）：列出 te.ime 資料夾 `plugins/` 裡的外掛、解析描述檔 `plugin.ini`（id、種類、檔名與最低版本的檢查）、不能用的原因；測試也讀 repo 裡 `plugins/` 的範例 |
 | `core/te-core/src/log_target.rs` | runtime log 分類名稱 |
 | `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試（含轉換、游標、編輯鍵 `Delete`／`Home`／`End`、`PageUp`／`PageDown`／`Shift+Space` 雙向翻頁、左文脈候選排序、智慧英語切分與讀音提示、中文標點與開關、使用者詞庫學習／衰減／上下文覆寫／就地加刪詞、資料包、詞 bigram 前後文；ADR-0014～0033） |
@@ -96,7 +96,7 @@
 | `frontends/linux/settings/choices.c` | 選項表（同 Windows、macOS，沒有字級；IBus 的「每個輸入框各自記住」）、自訂的毫秒數插在正確位置、外掛標題；不依賴 GTK 與 GLib |
 | `frontends/linux/settings/choices_test.c` | 選項表的測試：每個值核心都接受、自訂數字的位置、IBus 的說法、外掛標題（暫存的 `XDG_CONFIG_HOME`） |
 | `frontends/linux/settings/window.h` | 設定視窗的介面：`te_settings_window_present` |
-| `frontends/linux/settings/window.c` | GTK 4 設定視窗：分組的列、下拉選單與開關（改了就經 `te_settings_editor_*` 存檔）、清除記住的詞的確認、外掛開關、以預設程式打開設定檔與外掛資料夾 |
+| `frontends/linux/settings/window.c` | GTK 4 設定視窗：分組的列、下拉選單與開關（改了就經 `te_settings_editor_*` 存檔）、清除記住的詞的確認、外掛開關、以預設程式打開設定檔與外掛資料夾；視窗變成作用中時重讀設定檔、就地更新控制項（ADR-0034） |
 | `frontends/linux/settings/main.c` | 進入點：`--version`（不需要畫面）、核心 log 轉到 GLib、單一執行個體的 `GtkApplication`、依程式名稱分辨 IBus 或 Fcitx5 |
 | `frontends/linux/settings/ibus-setup-teime.desktop.in` | GNOME 設定打開 IBus 輸入來源設定時找的 desktop 檔（`NoDisplay`） |
 | `frontends/macos/Package.swift` | SwiftPM 設定（不使用 `.xcodeproj`）：`CTeIME`、`HintLayout`、`SettingsModel`、`TeIME`、`HintLayoutTests`、`SettingsModelTests` |
@@ -117,7 +117,7 @@
 | `frontends/macos/Sources/SettingsModel/SettingsChoices.swift` | 不依賴 AppKit 的設定視窗選項：設定檔的名稱、每個清單的文字與值、設定檔寫了不在清單裡的數字時插入清單（ADR-0029） |
 | `frontends/macos/Sources/TeIME/SettingsStore.swift` | 設定視窗的資料：經 C ABI 的 `te_settings_editor_*` 讀寫設定（改了就存）、外掛清單與開關、清除記住的詞、用「文字編輯」開設定檔、打開外掛資料夾 |
 | `frontends/macos/Sources/TeIME/SettingsView.swift` | SwiftUI 分組表單的設定畫面（項目同 Windows 設定程式）、清除記住的詞的確認、錯誤訊息 |
-| `frontends/macos/Sources/TeIME/SettingsWindowController.swift` | 輸入法行程裡唯一的設定視窗：每次打開重讀設定檔、移到最前面 |
+| `frontends/macos/Sources/TeIME/SettingsWindowController.swift` | 輸入法行程裡唯一的設定視窗：每次打開、取得焦點時，以及快捷鍵或選單切換全形／半形時重讀設定檔，移到最前面 |
 | `frontends/macos/Tests/SettingsModelTests/SettingsChoicesTests.swift` | `SettingsModel` 的 XCTest（`swift test`） |
 | `frontends/windows/Cargo.toml` | Windows TSF 前端 crate（cdylib `teime.dll`；windows-rs 只在 Windows 啟用） |
 | `frontends/windows/build.rs` | MSVC 連結時套用 `teime.def`，並把建置時畫出的 profile 圖示資源（`.res`）交給連結器內嵌進 DLL；非 MSVC 目標略過 |
@@ -141,7 +141,7 @@
 | `frontends/windows/src/langbar.rs` | 工作列輸入指示器的中／英按鈕（`GUID_LBI_INPUTMODE`）：左鍵切換、右鍵選單（含開啟設定程式）、輸入法關閉時的顯示、焦點變動時重新同步 |
 | `frontends/windows/src/icon.rs` | 執行時繪製的中／英圖示（依工作列深淺色與 DPI）、讀取主題設定與登錄值 |
 | `frontends/windows/src/logger.rs` | runtime log：寫到 `OutputDebugString`，等級來自目前使用者登錄值 `LogLevel`，DLL 不寫檔 |
-| `frontends/windows/src/settings.rs` | 行程共用的 `SettingsFile` 與使用者詞庫：以 `KF_FLAG_NO_PACKAGE_REDIRECTION` 找 `%APPDATA%\te.ime\settings.ini`（app container 裡也是使用者的資料夾）；使用者詞庫從同一個資料夾開啟（app container 裡不存檔、套用 `disabled_plugins`），第一次建立 `learned` 資料夾時替整個 te.ime 資料夾加上可繼承的 app container 讀取權限（ADR-0026），取得焦點時一併重讀（ADR-0025） |
+| `frontends/windows/src/settings.rs` | 行程共用的 `SettingsFile` 與使用者詞庫：以 `KF_FLAG_NO_PACKAGE_REDIRECTION` 找 `%APPDATA%\te.ime\settings.ini`（app container 裡也是使用者的資料夾）；使用者詞庫從同一個資料夾開啟（app container 裡不存檔、套用 `disabled_plugins`），第一次建立 `learned` 資料夾時替整個 te.ime 資料夾加上可繼承的 app container 讀取權限（ADR-0026），取得焦點時一併重讀（ADR-0025）；快捷鍵與選單切換全形／半形時寫入 `chinese_punctuation`（app container 裡不寫，ADR-0034） |
 | `frontends/windows/src/acl.rs` | 替檔案或資料夾加上 ALL APPLICATION PACKAGES／ALL RESTRICTED APPLICATION PACKAGES 的讀取權限（資料夾可設為繼承）；DLL 與設定程式共用（設定程式以 `#[path]` 引用） |
 | `frontends/windows/src/launch.rs` | 開啟設定程式：DLL 上一層資料夾有 `te-settings.exe`、不在 app container 裡才可用；交給 `explorer.exe` 啟動，不繼承所在 app 的 MSIX 封裝與權限；`ITfFnConfigure` 的實作與 class factory 用的小物件 `Configure`（ADR-0023） |
 | `frontends/windows/settings/Cargo.toml` | 設定程式 crate `te-windows-settings`（bin `te-settings`；只用 windows-rs，ADR-0023） |
@@ -149,7 +149,7 @@
 | `frontends/windows/settings/te-settings.manifest` | common controls 6、Windows 10 相容性、per-monitor DPI v2 |
 | `frontends/windows/settings/src/main.rs` | 程式進入點（不開主控台視窗） |
 | `frontends/windows/settings/src/choices.rs` | 設定視窗的文字、每一列的選項與值、選項和 `Settings` 的對應、按鈕列（清除記住的詞）、外掛勾選框和 `disabled_plugins` 的對應與測試（不依賴 Win32） |
-| `frontends/windows/settings/src/file.rs` | 存檔：用核心的 `settings::save`（保留註解、先寫暫存檔再取代），取代前替設定檔加上 app container 的讀取權限（`src/acl.rs`） |
+| `frontends/windows/settings/src/file.rs` | 存檔：用核心的 `settings::save` 與只寫改過設定的 `settings::save_changes`（保留註解、先寫暫存檔再取代），取代前替設定檔加上 app container 的讀取權限（`src/acl.rs`） |
 | `frontends/windows/settings/src/window.rs` | Win32 設定視窗：標準控制項、系統訊息字型與 DPI、單一執行個體、套用／確定／取消、開啟設定檔、切回視窗時重新載入；清除記住的詞（先確認）、外掛清單與開啟外掛資料夾、開啟與存檔時替 te.ime 資料夾加上 app container 的讀取權限（ADR-0026、ADR-0027） |
 
 ## 外掛

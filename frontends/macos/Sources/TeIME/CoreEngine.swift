@@ -82,8 +82,8 @@ final class CoreEngine {
         te_engine_mode(handle) == UInt32(TE_MODE_ENGLISH)
     }
 
-    /// Shared by every engine of the process; the user's toggle key switches it
-    /// (docs/adr/0034-punctuation-width.md).
+    /// Shared by every engine of the process; the user's toggle key and this setter switch it
+    /// and save it as the `chinese_punctuation` setting (docs/adr/0034-punctuation-width.md).
     var fullWidthPunctuation: Bool {
         get { te_engine_punctuation(handle) == UInt32(TE_PUNCTUATION_FULL_WIDTH) }
         set {

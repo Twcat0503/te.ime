@@ -221,16 +221,18 @@ uint32_t te_engine_mode(const struct TeEngine *engine);
 bool te_engine_set_mode(struct TeEngine *engine, uint32_t mode);
 
 // The width of the punctuation Smart mode types now (`TE_PUNCTUATION_*`), shared by every
-// engine in the process: the `chinese_punctuation` setting, until the user's toggle key or
-// `te_engine_set_punctuation` switches it. Query after every key event to show a change.
+// engine in the process: the `chinese_punctuation` setting, which the user's toggle key and
+// `te_engine_set_punctuation` switch and save. Query after every key event to show a change.
 // Returns `TE_PUNCTUATION_FULL_WIDTH` for NULL.
 //
 // # Safety
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 uint32_t te_engine_punctuation(const struct TeEngine *engine);
 
-// Sets the shared width of punctuation (`TE_PUNCTUATION_*`), e.g. from a menu; the
-// composition is kept. Returns false and changes nothing for NULL or an unknown value.
+// Sets the shared width of punctuation (`TE_PUNCTUATION_*`), e.g. from a menu, and saves a
+// changed width as the `chinese_punctuation` setting; the composition is kept. When the file
+// cannot be written (the reason goes to the log) the width holds in this process only. Returns
+// false and changes nothing for NULL or an unknown value.
 //
 // # Safety
 // `engine` must be NULL or a live pointer from `te_engine_new`.
@@ -251,8 +253,8 @@ bool te_engine_set_app(struct TeEngine *engine, const char *app);
 // the data packs (docs/adr/0027-plugin-descriptor-and-data-packs.md); a few stats when nothing
 // changed. Call it when an input context gets focus, then `te_engine_apply_settings`. The
 // first call also starts the shared mode at the `default_mode` setting, and the shared width
-// of punctuation follows the `chinese_punctuation` setting whenever that changes. Returns true
-// when the settings changed.
+// of punctuation follows the `chinese_punctuation` setting whenever that changes from what was
+// read or saved last. Returns true when the settings changed.
 bool te_settings_refresh(void);
 
 // Applies the settings read by `te_settings_refresh` that the engine handles (Shift, Caps
@@ -442,11 +444,13 @@ const char *te_settings_editor_get(struct TeSettingsEditor *editor, const char *
 // NULL or NUL-terminated strings.
 bool te_settings_editor_set(struct TeSettingsEditor *editor, const char *name, const char *value);
 
-// Writes the edited settings into the settings file, creating it and its folder if needed.
-// Lines the user wrote (comments, names this version does not know) stay, and the file is
-// replaced whole, so no reader sees half of it. Input contexts apply it at their next
-// `te_settings_refresh`. Returns false when there is no settings folder, the file could not
-// be written (the reason goes to the log), or for NULL.
+// Writes the settings changed since the editor read or last saved the file into it, creating
+// it and its folder if needed; the other settings stay as the file has them now, e.g. the
+// width of punctuation the toggle key saved meanwhile (docs/adr/0034-punctuation-width.md).
+// The editor then holds what the file holds. Lines the user wrote (comments, names this
+// version does not know) stay, and the file is replaced whole, so no reader sees half of it.
+// Input contexts apply it at their next `te_settings_refresh`. Returns false when there is no
+// settings folder, the file could not be written (the reason goes to the log), or for NULL.
 //
 // # Safety
 // `editor` must be NULL or a live pointer from `te_settings_editor_new`.

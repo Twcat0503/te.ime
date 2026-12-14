@@ -736,16 +736,18 @@ impl App {
             .ok_or_else(|| "找不到存放設定的資料夾（%APPDATA%）。".to_owned())
     }
 
+    /// Saves only what the controls changed, so a width the toggle key saved while the window
+    /// was open stays (docs/adr/0034-punctuation-width.md), then shows what the file holds.
     fn save(&mut self) -> Result<(), String> {
         let settings = self.read();
         let path = self.path()?.to_path_buf();
-        file::save(&path, &settings)
+        let saved = file::save_changes(&path, &settings, self.file.settings())
             .map_err(|error| format!("無法儲存設定檔：\n{}\n\n{error}", path.display()))?;
         if let Some(dir) = path.parent() {
             share_folder(dir);
         }
         self.file.refresh();
-        self.set_dirty(false);
+        self.show(&saved);
         Ok(())
     }
 

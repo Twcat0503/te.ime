@@ -62,7 +62,7 @@
    - DLL 以 `SHGetKnownFolderPath(FOLDERID_RoamingAppData, KF_FLAG_NO_PACKAGE_REDIRECTION)` 找設定檔：在 app container 裡不加這個旗標，拿到的是封裝自己的資料夾。
    - 在 app container 裡的 app（Store app 等）不能啟動一般行程，選單的「設定…」在那裡停用；DLL 上一層資料夾沒有 `te-settings.exe`（例如從建置資料夾註冊的 DLL）時也停用。
    - DLL 實作 `ITfFnConfigure`（2026-12-10 補上），讓控制台類的程式能開啟同一個設定程式：class factory 收到 `IID_ITfFnConfigure` 或 `IID_ITfFunction` 時給一個只有這個介面的小物件，不建立輸入引擎；text service 本身也實作它，給先建立物件再查詢介面的呼叫端。`Show` 照選單的方式交給 `explorer.exe` 啟動、不等設定程式關閉就回傳，設定程式不可用（app container、找不到 `te-settings.exe`）時回 `E_FAIL`。2026-12-10 在 Windows 11（組建 26300）實機看過：「設定」app 的鍵盤清單裡 te.ime 的「⋯」只有「移除」，沒有微軟注音那樣的「鍵盤選項」，而且「設定」顯示這個選單時沒有載入 te.ime 的 DLL，所以它不是靠建立 `ITfFnConfigure` 判斷；舊的「文字服務和輸入語言」對話方塊在 Windows 11 會直接轉到「設定」。設定說明因此不寫這條路徑，條件另外查（[ISSUE-0010](../issues/0010-windows-frontend-hands-on.md)）。
-   - DLL 照舊不寫設定檔，只讀。（2026-12-11 起 DLL 會寫使用者詞庫的學習紀錄，見 [ADR-0025](0025-user-dictionary-and-learning.md) 決策 8。）
+   - DLL 照舊不寫設定檔，只讀。（2026-12-11 起 DLL 會寫使用者詞庫的學習紀錄，見 [ADR-0025](0025-user-dictionary-and-learning.md) 決策 8。2026-12-14 起全形／半形的快捷鍵與選單會寫入設定檔的 `chinese_punctuation`，app container 裡不寫；設定程式只寫入視窗裡改過的設定，見 [ADR-0034](0034-punctuation-width.md) 決策 5。）
 
 ## 考慮過的選項
 

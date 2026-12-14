@@ -8,6 +8,8 @@
 typedef struct {
     TeSettingsEditor *editor;
     TeFramework framework;
+    /* The controls are being set to the file's values, which need no saving. */
+    gboolean showing;
 } Page;
 
 static void page_free(gpointer data) {
@@ -22,6 +24,13 @@ static GtkWindow *window_of(GtkWidget *widget) {
 
 static Page *page_of(GtkWidget *widget) {
     return g_object_get_data(G_OBJECT(window_of(widget)), PAGE_KEY);
+}
+
+/* The page whose editor a change of `widget` goes into; NULL while the controls are being set
+ * to the file's values. */
+static Page *edited_page(GtkWidget *widget) {
+    Page *page = page_of(widget);
+    return page != NULL && !page->showing ? page : NULL;
 }
 
 static void show_message(GtkWindow *window, const char *title, const char *detail) {
@@ -53,13 +62,16 @@ static gboolean save(GtkWidget *widget) {
 
 /* Saved at once, as the macOS window does (docs/adr/0029-macos-settings-window.md). */
 static void set_value(GtkWidget *widget, const char *name, const char *value) {
-    if (te_settings_editor_set(page_of(widget)->editor, name, value))
+    Page *page = edited_page(widget);
+    if (page != NULL && te_settings_editor_set(page->editor, name, value))
         save(widget);
 }
 
 static void on_list_changed(GObject *object, GParamSpec *pspec, gpointer user_data) {
     (void)pspec;
     (void)user_data;
+    if (edited_page(GTK_WIDGET(object)) == NULL)
+        return;
     const TeEntries *entries = g_object_get_data(object, "te-entries");
     guint selected = gtk_drop_down_get_selected(GTK_DROP_DOWN(object));
     if (selected >= entries->count)
@@ -78,18 +90,20 @@ static void on_switch_changed(GObject *object, GParamSpec *pspec, gpointer user_
 static void on_mark_toggled(GtkCheckButton *button, gpointer user_data) {
     (void)user_data;
     GtkWidget *widget = GTK_WIDGET(button);
+    Page *page = edited_page(widget);
     uint32_t key = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(button), "te-mark"));
-    if (te_settings_editor_set_punctuation_half_width(page_of(widget)->editor, key,
-                                                      !gtk_check_button_get_active(button)))
+    if (page != NULL && te_settings_editor_set_punctuation_half_width(
+                            page->editor, key, !gtk_check_button_get_active(button)))
         save(widget);
 }
 
 static void on_plugin_changed(GObject *object, GParamSpec *pspec, gpointer user_data) {
     (void)pspec;
     (void)user_data;
+    Page *page = edited_page(GTK_WIDGET(object));
     const char *id = g_object_get_data(object, "te-plugin");
     gboolean on = gtk_switch_get_active(GTK_SWITCH(object));
-    if (te_settings_editor_set_plugin_enabled(page_of(GTK_WIDGET(object))->editor, id, on))
+    if (page != NULL && te_settings_editor_set_plugin_enabled(page->editor, id, on))
         save(GTK_WIDGET(object));
 }
 
@@ -256,18 +270,28 @@ static GtkWidget *button_new(const char *label, GCallback clicked) {
     return button;
 }
 
-static GtkWidget *list_new(Page *page, const TeRow *row) {
+/* The entries of `row` for `current`, the value in the file, with the current one selected. A
+ * key typed into the file may need an entry of its own, so the entries are made again. */
+static void show_entries(GtkDropDown *dropdown, const TeRow *row, const char *current) {
     TeEntries *entries = g_new(TeEntries, 1);
-    te_row_entries(row, te_settings_editor_get(page->editor, row->name), entries);
+    te_row_entries(row, current, entries);
     const char *labels[TE_ENTRIES_MAX + 1];
     for (size_t i = 0; i < entries->count; i++)
         labels[i] = entries->entries[i].label;
     labels[entries->count] = NULL;
-    GtkWidget *dropdown = gtk_drop_down_new_from_strings(labels);
-    gtk_drop_down_set_selected(GTK_DROP_DOWN(dropdown), entries->selected < entries->count
-                                                            ? (guint)entries->selected
-                                                            : GTK_INVALID_LIST_POSITION);
+    GtkStringList *model = gtk_string_list_new(labels);
+    gtk_drop_down_set_model(dropdown, G_LIST_MODEL(model));
+    g_object_unref(model);
     g_object_set_data_full(G_OBJECT(dropdown), "te-entries", entries, g_free);
+    gtk_drop_down_set_selected(dropdown, entries->selected < entries->count
+                                             ? (guint)entries->selected
+                                             : GTK_INVALID_LIST_POSITION);
+}
+
+static GtkWidget *list_new(Page *page, const TeRow *row) {
+    GtkWidget *dropdown = gtk_drop_down_new(NULL, NULL);
+    show_entries(GTK_DROP_DOWN(dropdown), row, te_settings_editor_get(page->editor, row->name));
+    g_object_set_data(G_OBJECT(dropdown), "te-row", (gpointer)row);
     g_object_set_data(G_OBJECT(dropdown), "te-name", (gpointer)row->name);
     g_signal_connect(dropdown, "notify::selected", G_CALLBACK(on_list_changed), NULL);
     return dropdown;
@@ -377,6 +401,63 @@ static GtkWidget *page_content(Page *page) {
     return content;
 }
 
+static gboolean plugin_enabled(TeSettingsEditor *editor, const char *id, gboolean *enabled) {
+    size_t count = te_settings_editor_plugin_count(editor);
+    for (size_t i = 0; i < count; i++) {
+        TePluginInfo info;
+        if (te_settings_editor_plugin(editor, i, &info) && g_strcmp0(info.id, id) == 0) {
+            *enabled = info.enabled;
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+/* Sets the controls under `widget` to the values of `editor`. */
+static void show_values(GtkWidget *widget, TeSettingsEditor *editor) {
+    GObject *object = G_OBJECT(widget);
+    const TeRow *row = g_object_get_data(object, "te-row");
+    const char *name = g_object_get_data(object, "te-name");
+    const char *plugin = g_object_get_data(object, "te-plugin");
+    gpointer mark = g_object_get_data(object, "te-mark");
+    gboolean enabled = FALSE;
+    if (GTK_IS_DROP_DOWN(widget) && row != NULL) {
+        show_entries(GTK_DROP_DOWN(widget), row, te_settings_editor_get(editor, row->name));
+    } else if (GTK_IS_SWITCH(widget) && name != NULL) {
+        gtk_switch_set_active(GTK_SWITCH(widget),
+                              g_strcmp0(te_settings_editor_get(editor, name), "on") == 0);
+    } else if (GTK_IS_SWITCH(widget) && plugin != NULL) {
+        if (plugin_enabled(editor, plugin, &enabled))
+            gtk_switch_set_active(GTK_SWITCH(widget), enabled);
+    } else if (GTK_IS_CHECK_BUTTON(widget) && mark != NULL) {
+        gtk_check_button_set_active(
+            GTK_CHECK_BUTTON(widget),
+            !te_settings_editor_punctuation_half_width(editor, GPOINTER_TO_UINT(mark)));
+    } else {
+        for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
+             child = gtk_widget_get_next_sibling(child))
+            show_values(child, editor);
+    }
+}
+
+/* Every change is saved at once, so reading the file again loses nothing: the input method's
+ * toggle key or menu may have saved the width of punctuation, or the file been edited by hand,
+ * while another window had the focus (docs/adr/0034-punctuation-width.md). */
+static void on_active_changed(GObject *object, GParamSpec *pspec, gpointer user_data) {
+    (void)pspec;
+    (void)user_data;
+    GtkWindow *window = GTK_WINDOW(object);
+    Page *page = g_object_get_data(object, PAGE_KEY);
+    GtkWidget *content = gtk_window_get_child(window);
+    if (page == NULL || content == NULL || !gtk_window_is_active(window))
+        return;
+    te_settings_editor_free(page->editor);
+    page->editor = te_settings_editor_new();
+    page->showing = TRUE;
+    show_values(content, page->editor);
+    page->showing = FALSE;
+}
+
 void te_settings_window_present(GtkApplication *app, TeFramework framework) {
     GtkWindow *window = gtk_application_get_active_window(app);
     if (window == NULL) {
@@ -385,6 +466,7 @@ void te_settings_window_present(GtkApplication *app, TeFramework framework) {
         gtk_window_set_default_size(window, 560, 680);
         gtk_window_set_icon_name(window,
                                  framework == TE_FRAMEWORK_IBUS ? "ibus-teime" : "fcitx-teime");
+        g_signal_connect(window, "notify::is-active", G_CALLBACK(on_active_changed), NULL);
     }
     Page *page = g_new0(Page, 1);
     page->editor = te_settings_editor_new();

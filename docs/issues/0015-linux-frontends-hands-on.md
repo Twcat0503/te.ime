@@ -39,7 +39,7 @@ IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙�
 | 組字中的快捷鍵 | Ctrl+C 等交給程式。組字中按一次 Ctrl+A 再按 Backspace，記下結果：Windows 與 macOS 都改成在快捷鍵前先送出組字（[ISSUE-0012](0012-ctrl-a-backspace-in-composition.md)），Linux 前端沒有 |
 | 中英混打（[ADR-0017](../adr/0017-smart-english-detection.md)） ★ | `hello` 加 Space 送出 `hello` 與空白；`su3cl3ok` 加 Space 後組字是「你好ok 」；`iphoneq9 5l4` 是「iphone拍照」、`2026su06` 是「2026年」；Shift 開頭的 `Session1u/4` 是「Session並」，Backspace 刪掉「並」 |
 | 中文標點（[ADR-0020](../adr/0020-chinese-punctuation.md)） | `su3cl3`、Shift+`,`、`g4ru,4`、Shift+`.`，Enter 後是「你好，世界。」；`[` `]` 是「」；英文模式的 Shift+`,` 是 `<` |
-| 全形／半形標點（[ADR-0034](../adr/0034-punctuation-width.md)） | 設定視窗的「標點」區有 14 個符號的核取方塊與快捷鍵下拉選單（預設「不使用」）；取消勾選（ ）後 Shift+`9` `0` 打 `()`。快捷鍵選 Ctrl＋. 後，智慧模式按 Ctrl+`.`：讀音提示的位置顯示「半形標點」到下一個按鍵為止，Shift+`,` `.` `'` 打 `, . ;`；再按一次是「全形標點」。英文模式下 Ctrl+`.` 交給程式；另一個程式也是同一個寬度。IBus 輸入來源選單、Fcitx5 選單的「全形標點」勾選跟著變，點它也能切換 |
+| 全形／半形標點（[ADR-0034](../adr/0034-punctuation-width.md)） | 設定視窗的「標點」區有 14 個符號的核取方塊與快捷鍵下拉選單（預設「不使用」）；取消勾選（ ）後 Shift+`9` `0` 打 `()`。快捷鍵選 Ctrl＋. 後，智慧模式按 Ctrl+`.`：讀音提示的位置顯示「半形標點」到下一個按鍵為止，Shift+`,` `.` `'` 打 `, . ;`；再按一次是「全形標點」。英文模式下 Ctrl+`.` 交給程式；另一個程式也是同一個寬度。IBus 輸入來源選單、Fcitx5 選單的「全形標點」勾選跟著變，點它也能切換。快捷鍵與選單切換後 `~/.config/te.ime/settings.ini` 的 `chinese_punctuation` 跟著變成 `off`／`on`；設定視窗開著時切回它，全形標點開關跟著變、捲動位置不變；用快捷鍵切成半形後在設定視窗改另一個選項，`chinese_punctuation` 不被改回；登出再登入後寬度和設定檔一致 |
 | 失焦、點擊、切換輸入法 ★ | 組字中點別的視窗、點文字的別處、切換輸入法：看到什麼送什麼、只送一次（[ISSUE-0005](0005-focus-out-commit-policy.md)） |
 | 密碼框 | 記下實際行為：瀏覽器與 GTK 的密碼框裡按鍵是否直接進程式、單按 Shift 是否仍切換 |
 
@@ -55,3 +55,4 @@ IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙�
 - 2026-12-14：檢查清單加上「全形／半形標點」（[ADR-0034](../adr/0034-punctuation-width.md)）。容器裡建置、ctest（`settings-choices` 含快捷鍵清單與符號）、安裝與煙霧測試通過，設定視窗在 Xvfb 下截圖確認「標點」區的版面（**已驗證**）；桌面上的按鍵與選單**未驗證**。
 - 2026-12-14：檢查清單加上「就地加詞的標記段」（[ADR-0033](../adr/0033-context-override-and-decay-learning.md) 決策 3）。容器裡建置、ctest、安裝與煙霧測試通過（**已驗證**）；桌面上的顯示**未驗證**。
 - 2026-12-14（合併）：把 `main` 合併進 `feat/punctuation-width` 後，IBus 的標點通知改用 `hint_shown`（原本的 `reading_shown` 已被改名），提示框正在顯示讀音或「標記：<詞>」時不顯示通知。Windows 的 Docker 起不來，改在 Mac 的 `3e880fb` worktree 跑 `docker compose run --rm linux`：`==> OK`，`engine.c`、`teime.cpp` 等重新編譯沒有警告，`cbindgen --verify`、ctest 2 個、煙霧測試 5 個通過（**已驗證**）；桌面上的顯示**未驗證**。
+- 2026-12-14（快捷鍵寫入設定）：快捷鍵與選單切換全形／半形時由 C ABI 寫入設定檔的 `chinese_punctuation`，IBus、Fcitx5 的程式沒有改；GTK 設定視窗在視窗變成作用中時重讀設定檔，就地更新開關、下拉選單與勾選框（不重建頁面，捲動位置不變），更新時不再存檔。檢查清單的「全形／半形標點」加上寫入設定的項目。這台 Windows 的 Docker 無法啟動新容器，容器裡的建置與測試**未驗證**（交給 Mac 的容器）；桌面上**未驗證**。

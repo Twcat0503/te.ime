@@ -41,6 +41,37 @@ fn with_file<T>(body: impl FnOnce(&mut SettingsFile) -> T) -> T {
     body(file.get_or_insert_with(|| SettingsFile::new(path(), Platform::Windows)))
 }
 
+/// Saves the width of punctuation the toggle key or the menu chose as the
+/// `chinese_punctuation` setting, so te-settings.exe shows it and it outlasts a restart
+/// (docs/adr/0034-punctuation-width.md). False when it was not saved: an app container may not
+/// write the user's folder, and the width then stays in the shared compartment only.
+pub fn save_punctuation(full_width: bool) -> bool {
+    if in_app_container() {
+        return false;
+    }
+    let Some(path) = with_file(|file| file.path().map(Path::to_path_buf)) else {
+        return false;
+    };
+    let value = if full_width { "on" } else { "off" };
+    let saved = settings::save_value(
+        &path,
+        "chinese_punctuation",
+        value,
+        Platform::Windows,
+        |new| {
+            // Applications outside app containers read the file either way.
+            let _ = allow_app_containers(new, false);
+        },
+    );
+    match saved {
+        Ok(_) => true,
+        Err(error) => {
+            log::warn!(target: APP, "punctuation width not saved: {}", error.kind());
+            false
+        }
+    }
+}
+
 /// The user's words, opened by the first text service of the process from the folder of the
 /// settings file.
 pub fn user_dictionary() -> Arc<UserDictionary> {
