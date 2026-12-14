@@ -95,7 +95,7 @@ Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時�
 
 ### 按鍵
 
-`key.` 開頭的設定改掉某個動作的按鍵（[ADR-0035](adr/0035-keymap-actions-and-presets.md)；預設風格的名稱與 Shift 的比對見 [ADR-0039](adr/0039-keymap-default-preset-and-shift.md)，提議中）。沒寫的動作用 `preset` 的按鍵。設定視窗還沒有這些項目，要在設定檔裡寫；設定視窗存檔時不會動到這些行，也不會替你加上沒寫的動作。
+`key.` 開頭的設定改掉某個動作的按鍵（[ADR-0035](adr/0035-keymap-actions-and-presets.md)；預設風格的名稱與 Shift 的比對見 [ADR-0039](adr/0039-keymap-default-preset-and-shift.md)）。沒寫的動作用 `preset` 的按鍵。設定視窗還沒有這些項目，要在設定檔裡寫；設定視窗存檔時不會動到這些行，也不會替你加上沒寫的動作。
 
 ```ini
 # Ctrl＋M 也能送出組字

@@ -43,8 +43,8 @@ fn accuracy_does_not_regress() {
 /// edits at most. Raise them when detection improves, and record the numbers in ADR-0015.
 /// `number` lost `3:30`: Shift+; is the Chinese colon in Smart mode (ADR-0020).
 const MIXED_AT_LEAST: &[(&str, usize, usize)] = &[
-    ("english", 24, 9),
-    ("mixed", 23, 5),
+    ("english", 26, 5),
+    ("mixed", 24, 4),
     ("number", 11, 11),
     ("punctuation", 14, 0),
 ];

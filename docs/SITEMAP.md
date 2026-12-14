@@ -43,17 +43,17 @@
 | `core/te-core/src/keymap.rs` | 按鍵動作對照（ADR-0035、ADR-0039）：`KeyTrigger`（按鍵寫法的解析、寫回與比對，含 F 鍵、具名鍵與 `tap:`）、各情境能用的鍵、`Action` 的表格與預設按鍵、`Keymap`（內建風格 `Preset::Default` 加上設定的按鍵）、`find`（具名鍵加 Shift 的退回與動作的順序）與 `find_tap`、設定檔一行按鍵的讀寫（`parse_list`、`list_to_text`）、設定視窗顯示的標籤（`KeyTrigger::label`、`list_label`，Windows「Ctrl＋Shift＋.」、macOS「⌃⇧.」；`Preset::label`）、候選窗的選字鍵 `SelectKeys`（ADR-0035 決策 9） |
 | `core/te-core/src/keycheck.rs` | 按鍵設定的檢查（ADR-0035 決策 6），給設定視窗與錄製用、不阻擋設定檔：四個等級（禁止、衝突、系統保留、遮蔽）、各平台的系統保留鍵清單與來源、常見的 app 快捷鍵、`Settings::key_findings`（全部動作）與 `check_keys`（換掉一個動作的按鍵後的結果）、說明文字 |
 | `core/te-core/src/punctuation.rs` | 智慧模式的 14 個標點（ADR-0034）：`MARKS`（按鍵、全形、半形、設定視窗顯示的按法）、以任一寫法認出符號的 `key_of`、設定檔用的符號集合 `MarkSet` |
-| `core/te-core/src/engine.rs` | 輸入狀態機：模式、單按 Shift 與 Ctrl 判斷、依 `Keymap` 分派按鍵（全域、候選窗、組字；ADR-0035）、CapsLock、組字單位與游標／編輯（ADR-0014、ADR-0032）、固定選字與就地加刪詞（`selection`、`Shift+←/→+Enter`、`Shift+Delete`；ADR-0033）、左文脈候選重排、掛上詞庫時的轉換顯示、`preedit_with_cursor`（ISSUE-0018）、智慧模式的注音／英文判斷與切分（ADR-0017、ADR-0019、ADR-0021）、中文標點與設定（ADR-0020、ADR-0023）、掛上使用者詞庫的轉換與學習（ADR-0025、ADR-0026、ADR-0027、ADR-0033） |
+| `core/te-core/src/engine.rs` | 輸入狀態機：模式、單按 Shift 與 Ctrl 判斷、依 `Keymap` 分派按鍵（全域、候選窗、組字；ADR-0035）、CapsLock、組字單位與游標／編輯（ADR-0014、ADR-0032）、固定選字與就地加刪詞（`selection`、`Shift+←/→+Enter`、`Shift+Delete`；ADR-0033）、左文脈候選重排、掛上詞庫時的轉換顯示、`preedit_with_cursor`（ISSUE-0018）、智慧模式的注音／英文判斷與切分（ADR-0017、ADR-0019、ADR-0021；裸聲母加 Space 是英文，另一種做法留在 `BareInitial`）、中文標點與設定（ADR-0020、ADR-0023）、掛上使用者詞庫的轉換與學習（ADR-0025、ADR-0026、ADR-0027、ADR-0033） |
 | `core/te-core/src/zhuyin.rs` | 注音符號、聲調、標準（大千）鍵盤與其中文標點對照（ADR-0020）與半形對照（ADR-0034）、Ctrl＋符號的全形標點（ADR-0023）、音節組字、音節編碼（`u16`）與字串解析 |
 | `core/te-core/src/dict.rs` | 唯讀二進位詞庫：載入時驗證、依讀音查詞、分數；`Builder` 把來源文字與詞對建成詞庫（ADR-0011）。格式第 2 版（相同文字共用詞編號、詞對區段、代名詞併計；格式說明在檔頭）與詞對分數，第 1 版的檔案當成沒有詞對（ADR-0031） |
 | `core/te-core/src/wordlist.rs` | 英文詞表 `WordList`：小寫、排序、每行一字的文字，原地二分搜尋、查詢不分大小寫；`from_text` 整理任意文字，`from_static` 驗證建置時產生的詞表（ADR-0019） |
 | `core/te-core/src/convert.rs` | 音節 → 詞的最佳切分（unigram 動態規劃，查不到的音節保留注音；`convert_with` 保留使用者選定的詞；`convert_with_user` 結合使用者詞庫衰減權重與上下文覆寫，ADR-0025、ADR-0033；多音節使用者詞／資料包片語以左文脈詞對路徑比較，資料包只補內建詞庫沒有的讀音，ADR-0027）；詞庫有詞對或使用者有上下文覆寫時走每段前 16 個詞的詞圖（ADR-0031） |
 | `core/te-core/src/user_dict.rs` | 使用者詞庫 `UserDictionary`（ADR-0025）：一般學習詞與上下文覆寫 `(prev, reading)`（合計上限 10,000 筆）、二次邏輯時鐘衰減權重、`add_custom`（就地加自訂詞）與 `forget_word`（`count = 0` 墓碑；ADR-0033）、兩階段無關順序合併、自訂詞檔與學習詞檔格式（向下相容 `# te.ime user dictionary 1`）、`open`／`refresh`／`compact`；資料包載入與開關（ADR-0027）；給設定程式與同步外掛的 `forget_learned`、`read_learned_state`、`import_learned`（ADR-0026、ADR-0028） |
 | `core/te-core/src/user_files.rs` | 使用者詞庫在 te.ime 資料夾裡的檔案（ADR-0025 決策 8）：各行程紀錄 `learned/journal-<行程 ID>.txt` 的附加、`append_custom` 附加 `user-phrases.txt`（ADR-0033）、`learned/lock` 檔案鎖（`hold` 也給設定檔的鎖用）、變更偵測、`words.txt` 取代與 `learned/reset` 讀寫（ADR-0026） |
-| `core/te-core/src/settings.rs` | 使用者設定（ADR-0023）：`Settings`（12 個選項，含 ADR-0027 的 `disabled_plugins`、ADR-0034 的 `half_width_punctuation` 與 `punctuation_toggle_key`；各平台預設值；ADR-0035 的 `preset` 與只記使用者設定的 `key.*`、合成 `Keymap`，以及候選窗與切換的 5 個選項）、`settings.ini` 的解析（問題只記行號與 key）與保留註解的寫回、修改時間或大小變了才重讀的 `SettingsFile`（存檔後強制重讀的 `reload`）、各平台的預設路徑、以名稱讀寫單一設定與外掛開關、保留使用者的行地存檔（`save`，Windows 設定程式與 C ABI 共用；ADR-0029）、只改寫一個設定那幾行的 `save_value`（快捷鍵寫入全形／半形）與只改寫改過設定的 `save_changes`（設定視窗；ADR-0034）、存檔時拿的 `settings.lock` 檔案鎖、重設（ADR-0035 決策 8：單一設定的 `reset_value`、只重設按鍵的 `reset_keys`、原檔先複製成 `settings.ini.bak` 的 `reset_all`）、上次讀檔的設定問題 `SettingsFile::problems` 與說明文字、`Engine::apply_settings` |
+| `core/te-core/src/settings.rs` | 使用者設定（ADR-0023）：`Settings`（12 個選項，含 ADR-0027 的 `disabled_plugins`、ADR-0034 的 `half_width_punctuation` 與 `punctuation_toggle_key`；各平台預設值；ADR-0035 的 `preset` 與只記使用者設定的 `key.*`、合成 `Keymap`，以及候選窗與切換的 5 個選項）、`settings.ini` 的解析（問題只記行號與 key）與保留註解的寫回、修改時間或大小變了才重讀的 `SettingsFile`（存檔後強制重讀的 `reload`）、各平台的預設路徑、以名稱讀寫單一設定與外掛開關、保留使用者的行地存檔（`save`，Windows 設定程式與 C ABI 共用；ADR-0029）、只改寫一個設定那幾行的 `save_value`（快捷鍵寫入全形／半形）與只改寫改過設定的 `save_changes`（設定視窗；ADR-0034）、存檔時拿的 `settings.lock` 檔案鎖、重設（ADR-0035 決策 8：單一設定的 `reset_value`、只重設按鍵的 `reset_keys`、原檔先複製成 `settings.ini.bak` 的 `reset_all`）、上次讀檔的設定問題 `SettingsFile::problems` 與說明文字、給整份取代設定檔的程式（te-sync）用的 `hold_lock`、`Engine::apply_settings` |
 | `core/te-core/src/plugins.rs` | 外掛（ADR-0027）：列出 te.ime 資料夾 `plugins/` 裡的外掛、解析描述檔 `plugin.ini`（id、種類、檔名與最低版本的檢查）、不能用的原因；測試也讀 repo 裡 `plugins/` 的範例 |
 | `core/te-core/src/log_target.rs` | runtime log 分類名稱 |
-| `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試（含轉換、游標、編輯鍵 `Delete`／`Home`／`End`、`PageUp`／`PageDown`／`Shift+Space` 雙向翻頁、左文脈候選排序、智慧英語切分與讀音提示、中文標點與開關、使用者詞庫學習／衰減／上下文覆寫／就地加刪詞、資料包、詞 bigram 前後文、按鍵設定與候選窗／切換的選項；ADR-0014～0035、ADR-0039） |
+| `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試（含轉換、游標、編輯鍵 `Delete`／`Home`／`End`、`PageUp`／`PageDown`／`Shift+Space` 雙向翻頁、左文脈候選排序、智慧英語切分與讀音提示、裸聲母加 Space（多列注音符號的測試詞庫）、中文標點與開關、使用者詞庫學習／衰減／上下文覆寫／就地加刪詞、資料包、詞 bigram 前後文、按鍵設定與候選窗／切換的選項；ADR-0014～0035、ADR-0039） |
 | `core/te-core/tests/fixtures/mini-dict.tsv` | golden 測試用的手寫小型詞庫（自編次數，不取自任何詞典或語料；含同音字與超過一頁的候選） |
 | `core/te-core/tests/fixtures/mini-context-words.tsv` | golden 測試前後文案例的手寫補充詞（過、的／得、代／帶、散／傘、再／在等，自編次數，不取自任何詞典或語料） |
 | `core/te-core/tests/fixtures/mini-pairs.txt` | golden 測試用的手寫詞對（自編次數，不取自任何語料；ADR-0031） |
@@ -164,7 +164,7 @@
 | `plugins/sync/README.md` | 同步外掛給使用者的說明：安裝、雲端硬碟資料夾與自建 hub 的設定、停止同步、檔案位置 |
 | `plugins/sync/Cargo.toml` | 同步外掛 crate `te-sync`（bin；`argon2`、`chacha20poly1305`，Windows 上 windows-rs；ADR-0028） |
 | `plugins/sync/src/main.rs` | `te-sync` 指令：`setup`、`now`、`watch`、`status`、`forget`、`hub serve`／`hub secret`，`disabled_plugins` 有 `sync` 時停止 |
-| `plugins/sync/src/sync.rs` | 加入或建立同步群組（`group.txt`、檢查密碼）與一輪同步：偵測本機的修改、讀其他裝置的快照、清除、匯入學習詞、檔案的合併（保留本機的 `disabled_plugins`）、內容有變才上傳 |
+| `plugins/sync/src/sync.rs` | 加入或建立同步群組（`group.txt`、檢查密碼）與一輪同步：偵測本機的修改、讀其他裝置的快照、清除、匯入學習詞、檔案的合併（保留本機的 `disabled_plugins`；取代 `settings.ini` 時拿 te.ime 存檔用的 `settings.lock`）、內容有變才上傳 |
 | `plugins/sync/src/crypto.rs` | Argon2id 導出群組金鑰、XChaCha20-Poly1305 加解密與容器格式、作業系統的隨機數、十六進位 |
 | `plugins/sync/src/snapshot.rs` | 快照的文字格式（裝置、時間、清除紀錄、同步的檔案與版本、學習詞）與大小上限、最後寫入者勝出的比較 |
 | `plugins/sync/src/state.rs` | 這台裝置的同步設定 `sync.ini`（裝置 ID、後端、金鑰、檔案版本、上次上傳的雜湊）、只有使用者能讀的寫入、各平台的預設資料夾 |
@@ -247,18 +247,18 @@
 | `docs/adr/0025-user-dictionary-and-learning.md` | ADR-0025（已接受）：使用者詞庫放在本體、預設開啟；只學候選窗選過的詞、最近選的勝出、只在自己的讀音勝出；自訂詞與學習詞的檔案格式；各行程各寫一份紀錄、檔案鎖、整理與 Store app 只留在記憶體（決策 8，維護者選 A） |
 | `docs/adr/0026-forgetting-and-the-shared-folder.md` | ADR-0026（已接受）：清除記住的詞的重設標記與其他行程的偵測、設定程式的按鈕、整個 te.ime 資料夾共用給 Store app、讀音判斷看使用者詞庫、bench 掛使用者詞庫 |
 | `docs/adr/0027-plugin-descriptor-and-data-packs.md` | ADR-0027（已接受）：外掛描述檔 `plugin.ini` 的欄位、`disabled_plugins`、資料包的詞的優先順序與上限、安裝方式、repo 裡的範例 |
-| `docs/adr/0028-sync-plugin.md` | ADR-0028（提議中）：同步外掛 `te-sync` 的指令、同步的內容、群組與快照、Argon2id＋XChaCha20-Poly1305、合併規則（最後寫入者勝出、清除、學習詞與邏輯時鐘）、hub API 與 curl、依賴 |
+| `docs/adr/0028-sync-plugin.md` | ADR-0028（已接受）：同步外掛 `te-sync` 的指令、同步的內容、群組與快照、Argon2id＋XChaCha20-Poly1305、合併規則（最後寫入者勝出、清除、學習詞與邏輯時鐘）、hub API 與 curl、依賴 |
 | `docs/adr/0029-macos-settings-window.md` | ADR-0029（已接受）：設定檔的編輯放在核心、經 C ABI `te_settings_editor_*` 給前端；macOS 的設定視窗在輸入法行程裡（SwiftUI 分組表單），從輸入法選單開啟、改了就存，項目同 Windows |
 | `docs/adr/0030-linux-settings-window.md` | ADR-0030（已接受）：IBus 與 Fcitx5 共用一個 GTK 4 設定程式（經 `te_settings_editor_*`）、各套件以不同檔名安裝、GNOME 設定以 `ibus-setup-teime.desktop` 開啟、Fcitx5 從狀態區選單與設定工具（`ExternalOption`）開啟 |
 | `docs/adr/0031-word-bigram.md` | ADR-0031（已接受）：詞 bigram（內插 λ 0.4、句首、代名詞併計、以文字為準）、四個語料來源與衍生詞對檔（CC BY 4.0）、授權標示、`te-dict count-pairs`、加權差剪枝、詞庫格式第 2 版、完成的條件 |
 | `docs/adr/0032-editing-keys-and-candidate-navigation.md` | ADR-0032（已接受）：基礎編輯鍵（`Delete`／`Home`／`End`／`PageUp`／`PageDown`）、候選雙向翻頁（`Shift+Space`）與左文脈候選排序 |
 | `docs/adr/0033-context-override-and-decay-learning.md` | ADR-0033（已接受）：上下文改選記憶（UOM）、邏輯時鐘時間衰減權重（POM）與就地加刪詞快捷鍵（`Shift+←/→+Enter`、`Shift+Delete`） |
-| `docs/adr/0034-punctuation-width.md` | ADR-0034（提議中）：智慧模式標點的全形／半形、個別符號固定半形、切換快捷鍵（預設沒有）、所有程式共用的目前寬度與各前端的通知、選單與設定視窗 |
+| `docs/adr/0034-punctuation-width.md` | ADR-0034（已接受）：智慧模式標點的全形／半形、個別符號固定半形、切換快捷鍵（預設沒有）、所有程式共用的目前寬度與各前端的通知、選單與設定視窗 |
 | `docs/adr/0035-keymap-actions-and-presets.md` | ADR-0035（已接受）：按鍵動作對照（全域、組字區、候選窗）、`KeyTrigger` 的寫法、內建風格與 `settings.ini` 只記差異、衝突與系統保留鍵的檢查、防呆與重設、選字鍵與候選窗選項、新增的 C ABI 按鍵 |
 | `docs/adr/0036-settings-tabs-and-shortcut-recording.md` | ADR-0036（已接受）：三個設定視窗改成五個分頁、各平台的快捷鍵錄製（不用文字輸入框）、設定問題的提示列、重設、匯出匯入 |
 | `docs/adr/0037-zhuyin-layouts-and-punctuation-maps.md` | ADR-0037（已接受）：注音鍵盤配置（大千、倚天 41、IBM、`keymaps/` 自訂表與完整性檢查）、自訂標點 `punct.*` 與修飾鍵標點 `mod_punct.*` |
 | `docs/adr/0038-english-word-selection.md` | ADR-0038（已接受）：英文段按 ↓ 的英文候選、Tab／→ 接受的自動完成、SCOWLv2 分級詞頻、英文學習詞與 `user-english.txt`、關閉智慧轉英 `smart_english` |
-| `docs/adr/0039-keymap-default-preset-and-shift.md` | ADR-0039（提議中）：補充 ADR-0035：預設風格改名為 `default`、具名鍵只多按 Shift 時沒有 Shift 版本的綁定就當成沒按、同一個鍵對到多個動作時依表格順序（`add_phrase` 先於 `commit`） |
+| `docs/adr/0039-keymap-default-preset-and-shift.md` | ADR-0039（已接受）：補充 ADR-0035：預設風格改名為 `default`、具名鍵只多按 Shift 時沒有 Shift 版本的綁定就當成沒按、同一個鍵對到多個動作時依表格順序（`add_phrase` 先於 `commit`） |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |

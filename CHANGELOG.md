@@ -6,7 +6,7 @@
 
 ### Added
 
-- 自訂按鍵（ADR-0035 第一期；預設風格的名稱與 Shift 的比對見 ADR-0039，提議中）：設定檔新增 `preset`（按鍵的內建風格，目前只有 `default`，就是之前的按鍵）與 23 個 `key.<範圍>.<動作>`，例如 `key.comp.commit = enter, ctrl+m`、`key.cand.next = j`、`key.global.toggle_mode = tap:ctrl_l`，可以改組字時的送出、清除、刪除、游標移動、標記、加入自訂詞、開候選窗，候選窗的移動、翻頁、選擇、關閉、遺忘，以及切換中英、切換全形／半形標點的按鍵。按鍵可以用 F1–F24、Insert、單按左右 Ctrl；寫了 `key.global.*` 就取代 `shift_toggle`、`punctuation_toggle_key`。沒寫的動作照舊，設定檔只記你自己設的 `key.*`，設定視窗存檔時不會加上。送出、清除、刪除、候選窗的選擇與關閉至少要留一個鍵，否則那一行略過、照舊用預設的鍵並記在 runtime log。設定視窗還沒有這些項目（ADR-0036 第二期）；寫法見 `docs/settings.md` 的「按鍵」。各平台實機未確認。
+- 自訂按鍵（ADR-0035 第一期；預設風格的名稱與 Shift 的比對見 ADR-0039）：設定檔新增 `preset`（按鍵的內建風格，目前只有 `default`，就是之前的按鍵）與 23 個 `key.<範圍>.<動作>`，例如 `key.comp.commit = enter, ctrl+m`、`key.cand.next = j`、`key.global.toggle_mode = tap:ctrl_l`，可以改組字時的送出、清除、刪除、游標移動、標記、加入自訂詞、開候選窗，候選窗的移動、翻頁、選擇、關閉、遺忘，以及切換中英、切換全形／半形標點的按鍵。按鍵可以用 F1–F24、Insert、單按左右 Ctrl；寫了 `key.global.*` 就取代 `shift_toggle`、`punctuation_toggle_key`。沒寫的動作照舊，設定檔只記你自己設的 `key.*`，設定視窗存檔時不會加上。送出、清除、刪除、候選窗的選擇與關閉至少要留一個鍵，否則那一行略過、照舊用預設的鍵並記在 runtime log。設定視窗還沒有這些項目（ADR-0036 第二期）；寫法見 `docs/settings.md` 的「按鍵」。各平台實機未確認。
 - 候選窗與切換的選項（ADR-0035 決策 9）：設定檔新增 `candidate_select_keys`（選字鍵，例如 `asdfghjkl`，個數就是每頁的候選數；預設 `123456789`）、`candidate_anchor`（↓ 列出游標後或到游標為止的詞；預設 `auto` 照舊）、`cursor_after_choose`（選字後游標移到詞後面；預設 `stay` 照舊）、`mode_switch_composition`（用按鍵切換中英時組字保留、先送出或清除；預設 `keep` 照舊）、`switch_notice`（游標旁的中／英、全／半通知；預設 `on`）。四個前端的候選窗改顯示核心給的選字鍵，放開單按的 Shift 或 Ctrl 而切換了模式時也重畫組字。C ABI 新增 `te_engine_candidate_label`（第 i 個候選的選字鍵）與 `te_engine_switch_notice`；`te-core` 新增 `keymap::SelectKeys`、`CandidateAnchor`、`CursorAfterChoose`、`ModeSwitchComposition`，`CandidatePage` 多了 `labels`。設定視窗還沒有這些項目；各平台實機未確認。
 - 給設定視窗用的按鍵檢查、重設與設定問題（ADR-0035 決策 6、8、10；設定視窗的介面在 ADR-0036 第二期，目前還沒有用到）：
   - `te-core` 新增 `keycheck` 模組：按鍵設定分成禁止（情境不能用的鍵、必要動作沒有鍵）、衝突（同一情境的兩個動作用同一個鍵、候選窗的鍵和選字鍵重複）、系統保留（Windows、macOS、GNOME／IBus、Fcitx5 預設會先拿走的鍵，清單見 `docs/settings.md` 的「按鍵」）與遮蔽（全域的鍵擋住其他情境、候選窗的鍵不再打字、常見的 app 快捷鍵）四級；`KeyTrigger::label` 產生各平台的顯示文字（Windows「Ctrl＋Shift＋.」、macOS「⌃⇧.」）。
@@ -17,10 +17,12 @@
 
 ### Changed
 
+- 智慧模式：只有一個裸聲母（`a`、`c`、`s` 等單獨不成音節的聲母鍵，以及 `1`、`2`）就按 Space 時是英文，不再打出注音符號本身：`this is a book` 不會變成 `this is ㄇbook`（ADR-0019 決策 8，維護者決定）。`t`、`g` 這類本身是音節的鍵（吃、詩）與聲母後面還有韻母的讀音照舊；「ㄏㄏ」這類用法暫時打不出來。打出注音符號的做法留在 `te-core` 的 `BareInitial::Zhuyin`（`Engine::set_bare_initial`），還沒有設定可以選。各平台實機未確認。
 - `te-core` 的 `ShiftSide` 改名 `Side`（左右 Ctrl、Alt、Super 共用）；`Engine::set_shift_toggle`、`Engine::set_punctuation_toggle_key` 改成設定 `key.global.toggle_mode`、`key.global.toggle_punctuation` 這兩個動作的按鍵。
 
 ### Fixed
 
+- `te-sync` 把其他裝置的設定整份取代 `settings.ini` 時沒有拿 `settings.lock`，可能和同時存檔的設定視窗或快捷鍵互相蓋掉。現在在鎖內讀本機的外掛開關、寫入並改名；te.ime 正在存檔時這一輪同步回報錯誤，下一輪再同步設定檔。`te-core` 新增 `settings::hold_lock`。
 - 用快捷鍵或選單切換全形／半形標點時，設定檔裡其他設定的行會被改寫成標準寫法（`yes` 變成 `on`，不合法的值變成預設值）。現在快捷鍵、選單與三個設定視窗存檔時只改有變的設定那幾行（ADR-0034 決策 5）。
 - 兩個程式幾乎同時存檔時（例如設定視窗與另一個 app 的快捷鍵），可能共用同一個暫存檔，或把對方剛寫的值蓋回去。現在存檔前先拿 te.ime 資料夾裡 `settings.lock` 的鎖，輪流寫入；`te-core` 新增 `SettingsFile::reload`。
 - Windows 設定視窗：

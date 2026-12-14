@@ -4,7 +4,7 @@
 
 ## 專案概要
 
-在 Windows、macOS 與 Linux（Ubuntu 等）提供行為一致的中英智慧輸入法：智慧模式不用切換就能中英混打；記住的詞與詞典可經外掛跨裝置同步（`te-sync`，[ADR-0028](docs/adr/0028-sync-plugin.md) 提議中，未放進安裝檔）；按鍵、注音鍵盤配置、標點與英文選詞可以自訂（[ADR-0035](docs/adr/0035-keymap-actions-and-presets.md)～[ADR-0038](docs/adr/0038-english-word-selection.md) 已接受，實作中）。
+在 Windows、macOS 與 Linux（Ubuntu 等）提供行為一致的中英智慧輸入法：智慧模式不用切換就能中英混打；記住的詞與詞典可經外掛跨裝置同步（`te-sync`，[ADR-0028](docs/adr/0028-sync-plugin.md)，未放進安裝檔）；按鍵、注音鍵盤配置、標點與英文選詞可以自訂（[ADR-0035](docs/adr/0035-keymap-actions-and-presets.md)～[ADR-0038](docs/adr/0038-english-word-selection.md) 已接受，實作中）。
 
 - 目前階段：測試版 v0.1.0-beta.5；M1 實機打字（Windows、Linux、macOS）尚未全部完成，同時進行客製化的第一期（[roadmap](docs/planning/roadmap.md)）
 - 需求：[docs/planning/requirements.md](docs/planning/requirements.md)；模式規格：[ADR-0003](docs/adr/0003-smart-and-english-modes.md)
@@ -27,7 +27,7 @@ Rust 共用核心 + C ABI + 各平台原生薄殼前端；Windows 前端是 Rust
 | `frontends/fcitx5/` | Fcitx5 addon（C++17） |
 | `frontends/linux/` | IBus 與 Fcitx5 共用：輸入法圖示、GTK 4 設定程式（`settings/`，[ADR-0030](docs/adr/0030-linux-settings-window.md)） |
 | `frontends/windows/` | Windows TSF 輸入法（Rust + windows-rs 的行程內 DLL；`build.ps1`、`install.ps1`）與設定程式 `te-settings.exe`（`settings/`，[ADR-0023](docs/adr/0023-user-settings.md)） |
-| `plugins/` | 外掛：資料包範例 `example-pack/`（[ADR-0027](docs/adr/0027-plugin-descriptor-and-data-packs.md)）、跨裝置同步的 `sync/`（`te-sync`，[ADR-0028](docs/adr/0028-sync-plugin.md) 提議中，未放進安裝檔） |
+| `plugins/` | 外掛：資料包範例 `example-pack/`（[ADR-0027](docs/adr/0027-plugin-descriptor-and-data-packs.md)）、跨裝置同步的 `sync/`（`te-sync`，[ADR-0028](docs/adr/0028-sync-plugin.md)，未放進安裝檔） |
 | `CMakeLists.txt` | Linux 前端建置入口（Corrosion 匯入 Rust） |
 | `docker/`、`compose.yaml` | Linux 開發容器（Ubuntu 24.04） |
 | `scripts/` | `linux-check.sh`（一鍵驗證）、`linux-deps.sh`（apt 依賴）、`linux-package.sh`（`.deb`）、`logtool.py`（Log 工具）、`bigram-corpus.py`（詞對語料的前處理） |

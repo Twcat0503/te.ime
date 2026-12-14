@@ -89,6 +89,17 @@ pub enum ModeSwitchComposition {
     Clear,
 }
 
+/// What Space does after a key that is a bare initial, one that is no syllable on its own
+/// (docs/adr/0019-split-english-before-zhuyin.md decision 8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BareInitial {
+    /// The key is English: `a book`, not `ㄇbook`.
+    #[default]
+    English,
+    /// The Zhuyin symbol, which McBopomofo's dictionary lists as a character read as itself.
+    Zhuyin,
+}
+
 /// Longest Shift hold that still counts as a tap, as in Fcitx5 (vChewing uses 200 ms). Holding
 /// Shift while hesitating or while clicking the mouse must not switch the mode.
 pub const DEFAULT_SHIFT_TAP_TIMEOUT_MS: u32 = 250;
@@ -112,6 +123,7 @@ struct Behavior {
     candidate_anchor: CandidateAnchor,
     cursor_after_choose: CursorAfterChoose,
     mode_switch_composition: ModeSwitchComposition,
+    bare_initial: BareInitial,
     /// Applied by frontends: whether they show the mode and the width next to the cursor when
     /// they change.
     switch_notice: bool,
@@ -138,6 +150,7 @@ impl Default for Behavior {
             candidate_anchor: CandidateAnchor::default(),
             cursor_after_choose: CursorAfterChoose::default(),
             mode_switch_composition: ModeSwitchComposition::default(),
+            bare_initial: BareInitial::default(),
             switch_notice: true,
         }
     }
@@ -397,6 +410,11 @@ impl Engine {
     /// touches it.
     pub fn set_mode_switch_composition(&mut self, composition: ModeSwitchComposition) {
         self.behavior.mode_switch_composition = composition;
+    }
+
+    /// No setting chooses it yet; one may later.
+    pub fn set_bare_initial(&mut self, bare_initial: BareInitial) {
+        self.behavior.bare_initial = bare_initial;
     }
 
     /// Frontends show the mode and the punctuation width next to the cursor when a key changes
@@ -1288,12 +1306,14 @@ impl Engine {
         true
     }
 
-    /// Space completes a first-tone reading. Otherwise it is a space: with no Chinese in the
-    /// composition, everything is committed and the application types the space; otherwise
-    /// the space joins the composition at the cursor.
+    /// Space completes a first-tone reading, unless it is a bare initial that is English.
+    /// Otherwise it is a space: with no Chinese in the composition, everything is committed and
+    /// the application types the space; otherwise the space joins the composition at the cursor.
     fn input_space(&mut self) -> bool {
         if !self.keys.is_empty() && !self.english {
-            if self.completes(Tone::First) {
+            let english_initial = self.behavior.bare_initial == BareInitial::English
+                && self.reading.is_bare_initial();
+            if !english_initial && self.completes(Tone::First) {
                 self.complete_reading(Tone::First);
                 return true;
             }

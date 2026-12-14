@@ -38,16 +38,16 @@
 | [ADR-0025](0025-user-dictionary-and-learning.md) | 使用者詞庫與自動學習 | 已接受 | 2026-12-11 |
 | [ADR-0026](0026-forgetting-and-the-shared-folder.md) | 清除記住的詞、te.ime 資料夾共用給 Store app、讀音判斷看使用者詞庫 | 已接受 | 2026-12-11 |
 | [ADR-0027](0027-plugin-descriptor-and-data-packs.md) | 外掛描述檔與資料包 | 已接受 | 2026-12-11 |
-| [ADR-0028](0028-sync-plugin.md) | 跨裝置同步外掛 te-sync：快照、合併、加密與傳輸 | 提議中 | 2026-12-11 |
+| [ADR-0028](0028-sync-plugin.md) | 跨裝置同步外掛 te-sync：快照、合併、加密與傳輸 | 已接受 | 2026-12-11 |
 | [ADR-0029](0029-macos-settings-window.md) | macOS 設定視窗與共用的設定編輯介面 | 已接受 | 2026-12-11 |
 | [ADR-0030](0030-linux-settings-window.md) | Linux 設定程式：IBus 與 Fcitx5 共用一個 GTK 4 視窗 | 已接受 | 2026-12-12 |
 | [ADR-0031](0031-word-bigram.md) | 詞 bigram：以前後文選詞、內建詞對資料與來源 | 已接受 | 2026-12-13 |
 | [ADR-0032](0032-editing-keys-and-candidate-navigation.md) | 基礎編輯鍵、候選雙向翻頁與左文脈候選排序 | 已接受 | 2026-12-13 |
 | [ADR-0033](0033-context-override-and-decay-learning.md) | 上下文改選記憶、時間衰減權重與就地加刪詞 | 已接受 | 2026-12-13 |
-| [ADR-0034](0034-punctuation-width.md) | 智慧模式標點的全形／半形、個別符號與切換快捷鍵 | 提議中 | 2026-12-14 |
+| [ADR-0034](0034-punctuation-width.md) | 智慧模式標點的全形／半形、個別符號與切換快捷鍵 | 已接受 | 2026-12-14 |
 | [ADR-0035](0035-keymap-actions-and-presets.md) | 按鍵動作對照、內建風格與防呆 | 已接受 | 2026-12-14 |
 | [ADR-0036](0036-settings-tabs-and-shortcut-recording.md) | 設定視窗分頁、快捷鍵錄製與設定的匯出匯入 | 已接受 | 2026-12-14 |
 | [ADR-0037](0037-zhuyin-layouts-and-punctuation-maps.md) | 注音鍵盤配置與自訂標點對照 | 已接受 | 2026-12-14 |
 | [ADR-0038](0038-english-word-selection.md) | 英文單字選詞與自動完成 | 已接受 | 2026-12-14 |
-| [ADR-0039](0039-keymap-default-preset-and-shift.md) | 按鍵對照的補充：預設風格的名稱、Shift 的比對與動作的順序 | 提議中 | 2026-12-14 |
+| [ADR-0039](0039-keymap-default-preset-and-shift.md) | 按鍵對照的補充：預設風格的名稱、Shift 的比對與動作的順序 | 已接受 | 2026-12-14 |
 <!-- logtool:index:end -->

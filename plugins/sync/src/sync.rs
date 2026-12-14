@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use te_core::settings::FILE_NAME as SETTINGS_FILE;
+use te_core::settings::{self, FILE_NAME as SETTINGS_FILE};
 use te_core::user_dict::{forget_learned, import_learned, read_learned_state};
 use te_core::{Platform, Settings};
 
@@ -226,6 +226,16 @@ pub fn sync_once(paths: &Paths, state: &mut State) -> Result<Report, String> {
             .get(name)
             .is_none_or(|t| best.beats(t.version, &t.author));
         if wins {
+            // Under the lock te.ime's saves take, so a settings window or a shortcut saving at
+            // the same moment is neither undone halfway nor read half written
+            // (docs/adr/0034-punctuation-width.md decision 5).
+            let _lock = match name {
+                SETTINGS_FILE => Some(
+                    settings::hold_lock(&paths.ime.join(name))
+                        .map_err(|e| fail(&format!("無法更新 {name}"), e))?,
+                ),
+                _ => None,
+            };
             let content = match name {
                 SETTINGS_FILE => keep_local_plugins(&paths.ime, best.content.as_deref()),
                 _ => best.content.clone(),
@@ -518,6 +528,29 @@ mod tests {
         );
         fs::remove_file(root.join("drive").join(own)).unwrap();
         assert!(a.sync().uploaded);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn settings_wait_for_te_ime_to_finish_saving() {
+        let root = root("lock");
+        let backend = Backend::Folder(root.join("drive"));
+        let a = Device::new(&root, "a");
+        let b = Device::new(&root, "b");
+        a.write("settings.ini", "font_scale = 150\n");
+        a.setup(&backend).unwrap();
+        a.sync();
+        b.setup(&backend).unwrap();
+        let saving = settings::hold_lock(&b.paths.ime.join(SETTINGS_FILE)).unwrap();
+        let mut state = State::load(&b.paths.state).unwrap().unwrap();
+        assert!(sync_once(&b.paths, &mut state).is_err());
+        assert_eq!(b.read("settings.ini"), None);
+        drop(saving);
+        assert_eq!(b.sync().files, ["settings.ini"]);
+        assert_eq!(
+            b.read("settings.ini").as_deref(),
+            Some("font_scale = 150\n")
+        );
         fs::remove_dir_all(&root).unwrap();
     }
 

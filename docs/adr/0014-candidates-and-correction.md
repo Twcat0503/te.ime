@@ -32,6 +32,13 @@
    - C ABI（2026-12-06 補上）：`te_engine_cursor`（游標在 `te_engine_preedit` 裡的 UTF-8 位元組位置，一定落在字元邊界）、`te_engine_candidates_open`、`te_engine_candidate_count`、`te_engine_candidate(index)`、`te_engine_candidate_highlighted`、`te_engine_candidate_page`、`te_engine_candidate_page_count`、`te_engine_choose_candidate(index)`（呼叫 `Engine::choose_candidate`）、`TE_CANDIDATES_PER_PAGE`。清單關閉、索引越界或 NULL 時回傳 0／NULL／false；字串照 `te_engine_preedit` 的規則，有效到下一次可變呼叫。游標用位元組而不是字元，是因為 C ABI 的字串都是 UTF-8，各前端再換成自己的單位（Fcitx5 位元組、IBus 字元、macOS UTF-16）。Windows 前端直接用核心的 API。
 6. **這次不做**：四個前端的候選窗、游標顯示（下一步）；Space 打開候選；Delete、Home、End、PageUp／PageDown（要先擴充 `Key` 與 C ABI）；每頁數量與選字鍵的設定（M4）；選完自動移動游標；bigram 與記住使用者的選擇。
 
+（2026-12-15 維護者決定：不再等華碩或其他輸入法的實測，以上決策就是 te.ime 的規格，行為不變。之後的 ADR 補上或讓它們可以自訂：
+
+- 決策 2 的取詞位置是 `candidate_anchor = auto`，另可選 `after`、`before`（[ADR-0035](0035-keymap-actions-and-presets.md) 決策 9）。
+- 決策 3 的按鍵是 `key.cand.*` 的預設（ADR-0035 決策 3），每頁數量與選字鍵是 `candidate_select_keys`（決策 9）。
+- 決策 4 的「選完游標不動」是 `cursor_after_choose = stay`，另可選 `after_word`（決策 9）。
+- 決策 6：Delete、Home、End、PageUp／PageDown 由 [ADR-0032](0032-editing-keys-and-candidate-navigation.md) 補上；bigram 是 [ADR-0031](0031-word-bigram.md)，記住使用者的選擇是 [ADR-0025](0025-user-dictionary-and-learning.md)、[ADR-0033](0033-context-override-and-decay-learning.md)；四個前端的候選窗與游標已完成。Space 打開候選不做：組字中的 Space 照 [ADR-0018](0018-space-after-chinese.md) 是空白，ADR-0035 決策 5 也不讓組字區的動作用單獨的 Space 或 Shift＋Space；`key.comp.open_candidates` 可以改成 Tab 或含 Ctrl、Alt 的組合鍵。）
+
 ## 考慮過的選項
 
 - **永遠列從游標後開始的詞**（新酷音預設、F-08 的描述）：游標在最後時只能換最後一個字，要換剛打完的兩字詞得先按兩次 ←。
@@ -45,7 +52,7 @@
 
 - 核心可以換字與在中間插字，golden 測試涵蓋游標、候選、翻頁與固定選字；行為規格寫進 requirements 的 F-04、F-05 與 B-06。
 - 前端還不會顯示候選窗與游標：各前端（含 Windows）更新之前，按 ↓ 會打開看不見的清單（之後的數字鍵會選字，Esc 關閉），←→ 移動了游標但組字區的游標看起來還在最後。C ABI 已經提供候選與游標（決策 5），下一步是各前端的候選窗，實機測試前要先完成。
-- 華碩實測（ISSUE-0003）若和這裡不同，以新的 ADR 取代對應的決策。
+- 華碩實測（ISSUE-0003）若和這裡不同，以新的 ADR 取代對應的決策。（2026-12-15 起不再等實測，見決策 6 之後的註記。）
 - 固定選字的詞庫查詢只在打開清單時做一次，轉換每次都重算整段，組字長度在十幾個音節內，不影響延遲（benchmark 仍是 M2 的待辦）。
 
 ## 相關文件

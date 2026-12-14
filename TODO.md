@@ -72,7 +72,7 @@
 - [x] C ABI 候選清單與游標位置（`te_engine_candidate*`、`te_engine_cursor`，ADR-0014 決策 5）
 - [ ] 四個前端的候選窗與組字游標（含 Mac 筆電的翻頁鍵）；完成前前端按 ↓ 會打開看不見的清單（IBus、Fcitx5 已寫，容器建置與煙霧測試通過、實機未確認；Windows 已在記事本實機確認（2026-12-07；翻頁、縮放、高對比未測）；macOS 已於 2026-12-10／12-11 在 Mac 實機確認候選窗與滑鼠點選，翻頁、多 app 與多螢幕未測）
   - [x] Windows 候選窗的滑鼠點選（同一列按下並放開才選字；2026-12-07 記事本實機確認）
-- [ ] 維護者決定是否修改 ADR-0014（可參考 [ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md) 第 6 項的對照）；Space 打開候選可以用 ADR-0035 的 `key.comp.open_candidates` 自訂，Delete／Home／End／PageUp／PageDown 已由 ADR-0032 完成
+- [x] 維護者決定 ADR-0014 照現行為、不再等實測（2026-12-15）：決策 6 之後加註各決策由哪份 ADR 補上或改成可自訂；Space 打開候選不做（組字中的 Space 是空白，ADR-0035 決策 5 也不讓組字區的動作用單獨的 Space）
 - [x] 轉換評測集與每鍵延遲量測（[ADR-0015](docs/adr/0015-conversion-evaluation-and-latency.md) 已接受；改用標準函式庫、不加 criterion）：140 行評測集整句 85.0%、字錯誤率 2.6%；每鍵 P99 一般句子約 25 µs、100 音節長組字約 0.3 ms（Windows 與 Linux 容器，P99 < 5 ms 達標）
   - [x] CI 加上 `cargo bench -p te-data`（獨立 job、不擋 PR；研究 05；[ADR-0016](docs/adr/0016-beta-release-packaging.md) 決策 8）：三個 runner 一般句子 P99 約 27–29 µs、100 音節長組字 P99 0.18–0.54 ms（2026-12-08，數字記在 ADR-0015）
   - [x] 在實體 Mac（Apple Silicon）跑 `cargo bench -p te-data`，記下數字（2026-12-10：一般句子 P99 11.3 µs、100 音節長組字 P99 79 µs，記在 ADR-0015）
@@ -116,7 +116,7 @@
   - [x] 英文或數字後面沒有空白就接注音時切開（`iPhone拍照`、`2026年`；[ADR-0019](docs/adr/0019-split-english-before-zhuyin.md)，[研究 14](docs/research/14-english-zhuyin-split.md)）：golden 測試、嵌入詞表、改核心、評測集加上沒有空白的句子與容易誤切的字（2026-12-08，實機未驗證）
   - [ ] 實機打字：ADR-0019 的切分，以及 ADR-0021（2026-12-10）的 Shift 開頭的字接注音、切分後 Backspace 刪掉中文字、英文段的讀音提示（IBus、Fcitx5 未驗證。macOS 已確認：2026-12-10，ISSUE-0008；Windows 記事本已確認：2026-12-10，ISSUE-0010 的「中英混打」與「英文後接注音」）
   - [x] 維護者決定：ADR-0019 決策 7 採 V7、決策 8 等華碩實測（2026-12-08）
-  - [ ] 單一字母加 Space 是英文還是注音符號（ADR-0019 決策 8）：維護者決定（不再等其他輸入法的實測）
+  - [x] 單一字母加 Space 是英文還是注音符號（ADR-0019 決策 8）：維護者 2026-12-15 決定英文，保留之後做成設定的空間（核心的 `BareInitial::Zhuyin`）；golden 測試與核心，混打評測的英文從 24／28 到 26／28（實機未驗證，ISSUE-0002／0010／0015 的「中英混打」）
 - [ ] 數字／時間／版號混打保護（`1945`、`3:30`、`v1.2`）、bigram `<NUM>`／`<ENG>` 虛擬前詞，與猜錯時一鍵強制轉英反悔機制（[ISSUE-0017](docs/issues/0017-mixed-number-misconversion-and-escape.md)，待開 ADR）
 - [ ] 下一字建議（灰框，→／Tab 接受）（M3）；英文的自動完成與選詞照 ADR-0038（客製化第四期）
 - [ ] 聯想詞：送出後列出以該字開頭的詞，從內建詞庫推導（不需新資料來源）、預設關閉，與下一字建議／英文補全一起設計（M3；[研究 12](docs/research/12-advanced-features-reference.md)、[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
@@ -135,7 +135,7 @@
 - [ ] 外掛架構（[ADR-0024](docs/adr/0024-extensions-and-sync.md) 已接受，維護者 2026-12-11 決定方向：本體維持基礎，外掛只有資料包與獨立程式）
   - [x] 維護者接受 ADR-0024（2026-12-11）
   - [x] 描述檔 `plugin.ini`、`disabled_plugins`、資料包的載入與優先順序、範例資料包（[ADR-0027](docs/adr/0027-plugin-descriptor-and-data-packs.md) 2026-12-12 已接受；2026-12-11 單元、golden、C ABI 測試；實機未驗證）
-  - [x] 跨裝置同步外掛的 ADR 與命令列 `te-sync`：雲端資料夾、自建 hub（`te-sync hub serve`）、Cloudflare Worker，Argon2id＋XChaCha20-Poly1305，`https://` 經系統 curl（[ADR-0028](docs/adr/0028-sync-plugin.md) 提議中；2026-12-11 單元測試 26 個、Worker 測試 3 個，Windows 上以執行檔手動跑過資料夾與 hub）
+  - [x] 跨裝置同步外掛的 ADR 與命令列 `te-sync`：雲端資料夾、自建 hub（`te-sync hub serve`）、Cloudflare Worker，Argon2id＋XChaCha20-Poly1305，`https://` 經系統 curl（[ADR-0028](docs/adr/0028-sync-plugin.md) 2026-12-15 已接受；2026-12-11 單元測試 26 個、Worker 測試 3 個，Windows 上以執行檔手動跑過資料夾與 hub）
   - [ ] te-sync 在實際的雲端資料夾（OneDrive、iCloud Drive、Google Drive 等）、部署後的 Cloudflare Worker、macOS 與 Linux 上執行，以及同步來的詞在執行中的 te.ime 生效
   - [ ] te-sync 放進 release：Ubuntu `.deb` 依賴 `curl`、Windows 版 `plugin.ini` 的 `program` 改成 `te-sync.exe`、安裝到 te.ime 資料夾的 `plugins/sync/` 的方式
   - [ ] te-sync 金鑰改存作業系統安全憑證庫（Windows DPAPI／macOS Keychain／Linux Secret Service）與圖形介面（設定程式裡的同步分頁、登入時背景同步）
@@ -143,23 +143,23 @@
   - [ ] 官方科技開發者詞表資料包；評估破音字注音變體（IVS）資料包（[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
   - [ ] 設定程式的外掛管理：清單、開關、開啟外掛資料夾已寫（Windows 2026-12-11，單元測試，實機未驗證；macOS 同日寫在設定視窗，Swift 在 Mac 上編譯通過，2026-12-12 維護者實機確認開關與「打開外掛資料夾」）；顯示授權與說明（ADR-0024 的後果）、安裝與移除還沒做
   - [x] 維護者接受 ADR-0026、ADR-0027、ADR-0029（2026-12-12；三份都已實作，macOS 實機確認了清除、外掛開關與設定視窗）
-  - [ ] 維護者接受 ADR-0028（te-sync 先在實際的雲端資料夾跑過一次再決定）
+  - [x] 維護者接受 ADR-0028（2026-12-15；實際的雲端資料夾與部署後的 Worker 還沒跑過，見上面 te-sync 實機的那一項）
 - [ ] 上下文改選記憶、邏輯時鐘衰減權重（UOM／POM）與就地加詞（`Shift+←/→`＋`Enter`）／刪詞（`Shift+Delete`）快捷鍵（[ADR-0033](docs/adr/0033-context-override-and-decay-learning.md) 已接受；核心、golden、單元與同步測試通過；2026-12-14 四個前端畫出標記段（`te_engine_selection`），建置與測試通過；標記段的顯示 macOS 與 Windows 記事本已確認，IBus、Fcitx5 實機未驗證）
 - [ ] 符號選單、全形標點（Mac 依 Apple 內建注音）、快捷文字與日期／數字金額巨集、倚天 26 鍵、許氏、漢語拼音（M4；倚天 41、IBM 與設定介面的分頁見下方客製化的第二、三期）
 - [ ] 極致客製化與英文單字選詞（2026-12-14 維護者決定，[研究 18](docs/research/18-customization-and-english-word-selection.md)；ADR-0035～0038 已接受）
   - [x] 維護者審閱並接受 [ADR-0035](docs/adr/0035-keymap-actions-and-presets.md)～[ADR-0038](docs/adr/0038-english-word-selection.md)（2026-12-14 全部接受；需求規格的 Windows 鍵位、F-05、F-06、F-13、F-15、「沒有純注音模式」已加註）
-  - [ ] 第一期：按鍵動作對照、`KeyTrigger`、內建風格 `default`（[ADR-0039](docs/adr/0039-keymap-default-preset-and-shift.md) 提議中）、衝突與系統保留鍵的檢查、防呆與重設、選字鍵與候選窗選項、新按鍵的 C ABI 與四個前端（ADR-0035）
+  - [ ] 第一期：按鍵動作對照、`KeyTrigger`、內建風格 `default`（[ADR-0039](docs/adr/0039-keymap-default-preset-and-shift.md) 2026-12-15 已接受）、衝突與系統保留鍵的檢查、防呆與重設、選字鍵與候選窗選項、新按鍵的 C ABI 與四個前端（ADR-0035）
     - [ ] `keymap.rs`、引擎依 `Keymap` 分派、設定檔的 `preset` 與 `key.*`（必要動作的防呆）、新按鍵（Insert、F1–F24、左右 Ctrl／Alt／Super、Caps Lock、單按 Ctrl）的 C ABI 與四個前端、`docs/settings.md`（2026-12-14，`feat/keymap-actions` 未 commit；Rust 測試、Windows 建置與容器驗證通過，macOS 未編譯，各平台實機未驗證：ISSUE-0002／0010／0015 的「自訂按鍵」）
     - [ ] 候選窗選項：`candidate_select_keys`、`candidate_anchor`、`cursor_after_choose`、`mode_switch_composition`、`switch_notice`，C ABI `te_engine_candidate_label`（2026-12-14 已實作，`feat/keymap-actions`；Rust 測試、Windows 建置與容器驗證通過，macOS 未編譯，各平台實機未驗證：ISSUE-0002／0010／0015 的「候選窗與切換的選項」）
     - [ ] 衝突與系統保留鍵的檢查（決策 6）、重設（決策 8）、設定編輯器的按鍵 C ABI、把設定問題交給設定視窗（核心 `keycheck.rs`、`settings.rs` 的重設與設定問題、C ABI 已實作，單元與 C ABI 測試通過；三個設定視窗還沒有用到，介面在第二期；系統保留鍵清單實機未確認）
     - [x] `cargo bench -p te-data` 確認按鍵分派沒有拖慢每鍵處理（決策 11）（Windows release：最重的情境 P99 2026-12-14 1.49 ms、加入候選窗選項後 1.59 ms，2026-12-15 加入按鍵檢查後 1.20 ms，都在 5 ms 內；轉換 127／140 不變）
   - [ ] 第二期：三個設定視窗分頁、Windows 的快捷鍵錄製、設定問題的提示列、匯出匯入（ADR-0036）
   - [ ] 第三期：macOS、Linux 的錄製；倚天 41、IBM 與自訂鍵盤檔（先整理對照表並重算碰撞率）；自訂標點與修飾鍵標點（ADR-0036、ADR-0037）
-  - [ ] 第四期：英文段的候選與自動完成、英文學習詞與 `user-english.txt`、`smart_english`（先查證小麥注音與新酷音怎麼處理打不成讀音的鍵）（ADR-0038，可與第二、三期平行）
+  - [ ] 第四期：英文段的候選與自動完成、英文學習詞與 `user-english.txt`、`smart_english`（先查證小麥注音與新酷音怎麼處理打不成讀音的鍵）、裸聲母加 Space 改成打注音符號的選項（ADR-0019 決策 8 預留的 `BareInitial`）（ADR-0038，可與第二、三期平行）
   - [ ] 現有問題：正在打的英文段按 ↓ 會被切斷且不開候選（ADR-0038 決策 1 修正）
-- [ ] 智慧模式標點的全形／半形、個別符號與切換快捷鍵（預設沒有）：核心、C ABI、四個前端與三個設定視窗已實作，Rust 測試、Windows 建置與容器驗證通過；macOS 已在 Mac 建置並實測大部分步驟。快捷鍵與選單寫入設定檔、設定視窗只存改過的設定：Rust 測試與 Windows 建置通過，Swift、GTK 的編譯已在 Mac 與容器確認，Windows 實機（記事本、Microsoft Store）與 macOS 的 7 個步驟已確認，Ubuntu 實機未驗證；Windows 設定視窗在矮螢幕被工作列蓋住按鈕，已改成可捲動（畫面在 200% 縮放確認；2026-12-14 以 beta.5 的 zip 安裝，裝上後還沒看過）（2026-12-14，[ADR-0034](docs/adr/0034-punctuation-width.md) 提議中）
+- [ ] 智慧模式標點的全形／半形、個別符號與切換快捷鍵（預設沒有）：核心、C ABI、四個前端與三個設定視窗已實作，Rust 測試、Windows 建置與容器驗證通過；macOS 已在 Mac 建置並實測大部分步驟。快捷鍵與選單寫入設定檔、設定視窗只存改過的設定：Rust 測試與 Windows 建置通過，Swift、GTK 的編譯已在 Mac 與容器確認，Windows 實機（記事本、Microsoft Store）與 macOS 的 7 個步驟已確認，Ubuntu 實機未驗證；Windows 設定視窗在矮螢幕被工作列蓋住按鈕，已改成可捲動（畫面在 200% 縮放確認；2026-12-14 以 beta.5 的 zip 安裝，裝上後還沒看過）（2026-12-14，[ADR-0034](docs/adr/0034-punctuation-width.md) 2026-12-15 已接受）
   - [ ] 存檔只改有變的設定行、`settings.lock` 讓同時存檔的程式輪流寫入、Windows 設定視窗的點擊／滾輪／換 DPI 螢幕／套用後重讀、GTK 下拉選單不重建（2026-12-14，agy 評估後修正；Rust 測試、Windows 建置通過，各平台實機未驗證）
-  - [ ] `te-sync` 同步時整份取代 `settings.ini` 沒有拿 `settings.lock`（採用 ADR-0028 前補上）
+  - [x] `te-sync` 同步時整份取代 `settings.ini` 沒有拿 `settings.lock`（採用 ADR-0028 前補上；2026-12-15 改成在鎖內讀本機的外掛開關、寫入與改名，te-sync 單元測試通過）
 - [x] 設定：Ctrl＋符號全形標點（預設關閉）、模式「每個 app 各自」、Shift 門檻、左右 Shift、Caps Lock、預設模式、中文標點開關、字級；四個平台共用的設定檔與 Windows 設定視窗（2026-12-10，[ADR-0023](docs/adr/0023-user-settings.md) 已接受）
   - [x] 維護者接受 ADR-0023（2026-12-11）
   - [ ] 實機：Windows 安裝後的「設定…」選單與開始功能表捷徑、改設定後切回 app 生效、`mode_scope = app`、Ctrl＋符號、字級、Store app 讀得到設定（ISSUE-0010 的「設定」；開始功能表捷徑在英文系統存不了，2026-12-12 改成先存 ASCII 檔名再改名，CI 的安裝測試通過）

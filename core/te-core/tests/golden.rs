@@ -20,8 +20,8 @@ use std::sync::{Arc, OnceLock};
 
 use te_core::dict::{Builder, Dictionary};
 use te_core::{
-    CANDIDATES_PER_PAGE, CapsLockCase, Engine, Hotkey, Key, KeyEvent, MarkSet, Modifiers, Platform,
-    Settings, Side, UserDictionary, WordList,
+    BareInitial, CANDIDATES_PER_PAGE, CapsLockCase, Engine, Hotkey, Key, KeyEvent, MarkSet,
+    Modifiers, Platform, Settings, Side, UserDictionary, WordList,
 };
 
 struct Case {
@@ -54,6 +54,10 @@ const CASES: &[Case] = &[
     Case { keys: "1q", document: "", preedit: "1q" },
     Case { keys: "1q8 ", document: "1q8 ", preedit: "" },
     Case { keys: "1q{bs}8 ", document: "", preedit: "ㄅㄚ" },
+    // ... except a bare initial ended by Space, which is English
+    // (docs/adr/0019-split-english-before-zhuyin.md decision 8)
+    Case { keys: "a ", document: "a ", preedit: "" },
+    Case { keys: "t ", document: "", preedit: "ㄔ" },
     Case { keys: "hello", document: "", preedit: "hello" },
     Case { keys: "hello{enter}", document: "hello", preedit: "" },
     Case { keys: "hello world ", document: "hello world ", preedit: "" },
@@ -1264,6 +1268,60 @@ fn golden_word_list() {
     check(WORD_LIST_CASES, word_list_engine);
     // The word list only adds splits: everything else stays as without it
     check(DICTIONARY_CASES, word_list_engine);
+}
+
+/// `tests/fixtures/mini-dict.tsv` plus Zhuyin symbols read as themselves, as McBopomofo lists
+/// them, which the built-in dictionary therefore knows.
+fn symbol_dictionary_engine() -> Engine {
+    static DICTIONARY: OnceLock<Arc<Dictionary>> = OnceLock::new();
+    let dictionary = DICTIONARY.get_or_init(|| {
+        let mut builder = Builder::new();
+        builder
+            .add_source(include_str!("fixtures/mini-dict.tsv"))
+            .expect("fixture parses");
+        builder
+            .add_source("ㄅ\tㄅ\t1\nㄇ\tㄇ\t1\nㄈ\tㄈ\t1\nㄏ\tㄏ\t1\n")
+            .expect("symbols parse");
+        let bytes = builder.build().expect("fixture builds");
+        Arc::new(Dictionary::from_bytes(bytes).expect("fixture loads"))
+    });
+    let mut engine = Engine::new();
+    engine.set_dictionary(Some(Arc::clone(dictionary)));
+    engine
+}
+
+/// A key that is a bare initial, then Space, is English
+/// (docs/adr/0019-split-english-before-zhuyin.md decision 8).
+#[rustfmt::skip]
+const BARE_INITIAL_CASES: &[Case] = &[
+    Case { keys: "a ", document: "a ", preedit: "" },
+    Case { keys: "c c ", document: "c c ", preedit: "" },
+    Case { keys: "1 ", document: "1 ", preedit: "" },
+    Case { keys: "a book ", document: "a book ", preedit: "" },
+    Case { keys: "su3a cl3{enter}", document: "你a 好", preedit: "" },
+    // Initials that are syllables on their own, and an initial with a rime, stay Zhuyin
+    Case { keys: "t ", document: "", preedit: "吃" },
+    Case { keys: "g ", document: "", preedit: "詩" },
+    Case { keys: "z8 ", document: "", preedit: "發" },
+];
+
+/// The other choice, kept for a setting: a bare initial and Space type the symbol.
+#[rustfmt::skip]
+const BARE_INITIAL_ZHUYIN_CASES: &[Case] = &[
+    Case { keys: "a ", document: "", preedit: "ㄇ" },
+    Case { keys: "c c ", document: "", preedit: "ㄏㄏ" },
+    Case { keys: "1 {enter}", document: "ㄅ", preedit: "" },
+    Case { keys: "z8 ", document: "", preedit: "發" },
+];
+
+#[test]
+fn golden_bare_initials() {
+    check(BARE_INITIAL_CASES, symbol_dictionary_engine);
+    check(BARE_INITIAL_ZHUYIN_CASES, || {
+        let mut engine = symbol_dictionary_engine();
+        engine.set_bare_initial(BareInitial::Zhuyin);
+        engine
+    });
 }
 
 /// The open page as `CandidateCase::candidates` writes it.

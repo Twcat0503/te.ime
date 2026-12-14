@@ -443,6 +443,13 @@ fn lock(path: &Path) -> io::Result<Lock> {
     hold(file)
 }
 
+/// Holds the lock every save of the settings file at `path` takes, until the value is dropped,
+/// for programs that replace the file whole, as te-sync does. Waits as saves do, then fails
+/// with `WouldBlock`.
+pub fn hold_lock(path: &Path) -> io::Result<impl Sized + use<>> {
+    lock(path)
+}
+
 /// The text of the file at `path`, or "" when there is none.
 fn read_original(path: &Path) -> io::Result<String> {
     match fs::metadata(path) {

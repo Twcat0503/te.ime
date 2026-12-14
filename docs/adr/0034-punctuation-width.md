@@ -1,6 +1,6 @@
 # ADR-0034: 智慧模式標點的全形／半形、個別符號與切換快捷鍵
 
-- 狀態：提議中
+- 狀態：已接受
 - 日期：2026-12-14
 - 範圍：core
 - 取代：—
@@ -22,6 +22,8 @@
 1. 半形是「半形標點」：Shift＋, Shift＋. Shift＋' 打 `,` `.` `;`，其他鍵是按鍵本身的字元。
 2. 「整體開關＋個別例外」：一個全形標點開關（快捷鍵切換的就是它）；開著時每個符號可以各自是全形或半形；關掉時全部半形。
 3. 快捷鍵從清單選，「不使用」是預設，也就是關閉；設定檔可以手寫其他組合。
+
+維護者 2026-12-15 接受（決策 5 是 Windows 與 Mac 實測後改寫的版本）。
 
 ## 決策
 
@@ -88,5 +90,5 @@
 - 智慧模式能打半形的 `, . ;`，也能把個別符號固定成半形（例如括號）；`chinese_punctuation = off` 時 Shift＋, Shift＋. Shift＋' 從 `< > "` 變成 `, . ;`，智慧模式不再打得出 `< > "`，要在英文模式打。golden 測試 `NO_CHINESE_PUNCTUATION_CASES` 因此改寫，並加上個別符號與三種快捷鍵的案例。
 - ADR-0020「後果」的「智慧模式打不出半形的 …」與 ADR-0023 決策 5 的 `off` 行為由本 ADR 取代對應的部分；ADR-0023 決策 8 的「輸入法只讀設定檔」多了一個例外：快捷鍵與選單寫入 `chinese_punctuation`。
 - 需求 F-14 改成本 ADR 的做法（預設沒有快捷鍵）；華碩的做法仍待 [ISSUE-0003](../issues/0003-asus-ux-hands-on-check.md) 實測。
-- 同步外掛 `te-sync`（[ADR-0028](0028-sync-plugin.md)，提議中）帶來其他裝置的設定時整份取代設定檔（暫存檔是 `settings.ini.sync`），沒有拿 `settings.lock`；採用 ADR-0028 前要補上。
+- 同步外掛 `te-sync`（[ADR-0028](0028-sync-plugin.md)）帶來其他裝置的設定時整份取代設定檔（暫存檔是 `settings.ini.sync`）。2026-12-15 接受 ADR-0028 時補上：在 `settings.lock` 內讀本機的外掛開關、寫暫存檔並改名（`settings::hold_lock`）。
 - 未驗證、要實機確認的：四個前端實際按快捷鍵（含 Windows 的 Ctrl＋Shift 與鍵盤配置切換熱鍵、macOS 的 Control 組合）、通知與選單的顯示、Windows 全域 compartment 在多個 app 間同步、macOS 與 GTK 設定視窗的版面（macOS 在這台 Windows 開發機無法編譯）、快捷鍵寫入設定檔後三個設定視窗的顯示、Windows 在 app container 裡按快捷鍵（不寫檔）。

@@ -70,7 +70,7 @@
 
 1. 使用者詞庫能存檔（M4，ADR-0025）：同步與編輯器都要先有固定的檔案格式。2026-12-11 完成（測試涵蓋）
 2. 資料包的描述檔、資料夾與載入：原本等第一個需要資料包的功能（M4），維護者 2026-12-11 要求實作 ADR-0024 時一起做（[ADR-0027](../adr/0027-plugin-descriptor-and-data-packs.md)，測試涵蓋、macOS 設定開關已確認）
-3. 跨裝置同步外掛：同步設定與使用者詞庫；後端是使用者自建的 hub（在一台常開的電腦上代管、獨立執行、或部署到使用者自己的 Cloudflare Worker，參考 Token Monitor）與使用者自己的雲端資料夾（OneDrive、iCloud Drive、Dropbox、Google Drive、Syncthing）；使用者詞庫上傳前在裝置上加密。2026-12-11 做了命令列的 `te-sync`（[ADR-0028](../adr/0028-sync-plugin.md) 提議中，測試涵蓋、Windows 上手動跑過資料夾與 hub）；後續改以作業系統憑證庫（Windows DPAPI／macOS Keychain／Linux Secret Service）保護導出金鑰、納入各平台安裝檔，並在三平台設定視窗加入同步分頁與背景排程
+3. 跨裝置同步外掛：同步設定與使用者詞庫；後端是使用者自建的 hub（在一台常開的電腦上代管、獨立執行、或部署到使用者自己的 Cloudflare Worker，參考 Token Monitor）與使用者自己的雲端資料夾（OneDrive、iCloud Drive、Dropbox、Google Drive、Syncthing）；使用者詞庫上傳前在裝置上加密。2026-12-11 做了命令列的 `te-sync`（[ADR-0028](../adr/0028-sync-plugin.md) 已接受，測試涵蓋、Windows 上手動跑過資料夾與 hub）；後續改以作業系統憑證庫（Windows DPAPI／macOS Keychain／Linux Secret Service）保護導出金鑰、納入各平台安裝檔，並在三平台設定視窗加入同步分頁與背景排程
 4. 獨立程式外掛與官方資料包：詞庫編輯器、匯入微軟注音／小麥注音／新酷音使用者片語、更新提醒（研究 12）；官方科技開發者詞表資料包、簡繁對照資料包、評估破音字注音變體（IVS）資料包
 5. 設定程式裡的外掛管理（列出、啟用、移除，顯示授權）：三平台已寫清單、開關與開啟外掛資料夾；顯示授權、說明與一鍵安裝／移除待補
 
