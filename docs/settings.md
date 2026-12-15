@@ -55,6 +55,8 @@ Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時�
 | `cursor_after_choose` | `stay`、`after_word` | `stay` | 選字後游標留在原處，或移到選中的詞後面 |
 | `mode_switch_composition` | `keep`、`commit`、`clear` | `keep` | 用按鍵切換中英時，組字保留、先送出或清除 |
 | `switch_notice` | `on`、`off` | `on` | 切換中英或全形／半形時，游標旁的「中」「英」「全」「半」（IBus、Fcitx5 是讀音提示位置的文字與 Fcitx5 的輸入法名稱） |
+| `english_candidates` | `on`、`off` | `on` | 在組字中的英文按 ↓ 列出英文單字（見下方「英文候選」）。`off` 時不列出，英文照樣保留 |
+| `english_case_variants` | `canonical`、`all`、`off` | `canonical` | 英文候選的大小寫：`canonical` 是詞表的寫法（`iphone` 列出 `iPhone`）；`all` 再加開頭大寫與全大寫（本來就有大寫的詞只加全大寫）；`off` 每個打過的字母照打的大小寫（`iPhone` 照樣是 `iPhone`） |
 
 開關類的值也可以寫 `true`／`false`、`yes`／`no`、`1`／`0`。
 
@@ -186,6 +188,16 @@ Windows 的設定視窗「按鍵與快捷鍵」分頁，每個動作一列，列
 - `cursor_after_choose = after_word`：從候選窗選了詞以後，游標移到那個詞後面，可以接著往後改下一個詞。
 - `mode_switch_composition`：只管按鍵（單按 Shift、`key.global.toggle_mode`）切換的時候；Windows 工作列按鈕、選單切換時組字照舊保留。`commit` 送出的就是組字區看到的文字，未完成的按鍵照原樣送出。
 - `switch_notice = off`：不顯示游標旁的通知；工作列、選單列、輸入來源選單與 Fcitx5 狀態區的中／英與全形標點照常顯示。
+
+### 英文候選
+
+智慧注音模式打英文時，按 ↓ 列出英文單字（[ADR-0038](adr/0038-english-word-selection.md)）。設定視窗還沒有這兩個選項，要在設定檔裡改。
+
+- 游標在正在打的英文後面，或在組字區裡的一段英文之中或後面時，↓ 列出英文單字；選中的詞取代整段英文。游標後面緊接著注音時，照舊列出中文（`candidate_anchor = before` 時先看游標前的英文）。
+- 列出的順序：詞表裡和打的字相同的寫法（`iphone` → `iPhone`、`cia` → `CIA`、`dont` → `don't`），再來是以它開頭、比較長的字，依常用程度、長短、字母排列，最多 45 個（5 頁）。比較長的字跟著打的大小寫：全小寫給詞表的寫法，開頭大寫給開頭大寫（`App` → `Apple`），兩個字以上全大寫給全大寫。所有格（`apple's`）只在打完整個字（`apples`）時列出。
+- 選字鍵、翻頁、Enter、Esc 和中文的候選窗相同。沒有可以列出的字時，↓ 不做事，英文也不會被切斷。
+- 選了英文以後，那段英文就定案：後面接著打的注音從頭判斷；組字只有英文時按 Space，連同空白送出。
+- 詞表是內建的 SCOWLv2 美式 size 35／50／60（[data-sources](data-sources.md)），size 越小越常用。還沒有記住選過的英文詞與自訂英文詞，`Shift+Delete` 在英文候選上不做事。
 
 ### 「每個程式各自記住」的「程式」
 

@@ -8,6 +8,7 @@
 pub mod convert;
 pub mod dict;
 mod engine;
+pub mod english;
 mod key;
 pub mod keycheck;
 pub mod keymap;
@@ -21,6 +22,7 @@ pub mod wordlist;
 pub mod zhuyin;
 
 pub use dict::Dictionary;
+pub use english::{CaseVariants, EnglishWords};
 pub use user_dict::UserDictionary;
 pub use wordlist::WordList;
 

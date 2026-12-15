@@ -1,6 +1,6 @@
 # SCOWLv2 英文詞表
 
-te.ime 中英判斷與英文接注音切分用的英文詞表（英文單字選詞與自動完成也會用到，[ADR-0038](../../docs/adr/0038-english-word-selection.md)，未實作）（[ADR-0017](../../docs/adr/0017-smart-english-detection.md) 的第二版）。三個檔案是上游 `scowl` 工具的輸出，原樣保存，沒有修改；授權與適用範圍見 [研究 13](../../docs/research/13-english-wordlist-and-detection.md) 與 [data-sources](../../docs/data-sources.md)。`en_US-50.txt` 由 `core/te-data/build.rs` 在建置時轉成小寫、排序的詞表嵌入二進位（[ADR-0019](../../docs/adr/0019-split-english-before-zhuyin.md)）；另外兩個目前沒有程式使用。
+te.ime 中英判斷、英文接注音切分與英文候選用的英文詞表（[ADR-0017](../../docs/adr/0017-smart-english-detection.md) 的第二版、[ADR-0038](../../docs/adr/0038-english-word-selection.md)）。三個檔案是上游 `scowl` 工具的輸出，原樣保存，沒有修改；授權與適用範圍見 [研究 13](../../docs/research/13-english-wordlist-and-detection.md) 與 [data-sources](../../docs/data-sources.md)。`core/te-data/build.rs` 在建置時把 `en_US-50.txt` 轉成小寫、排序的詞表（中英判斷與切分，[ADR-0019](../../docs/adr/0019-split-english-before-zhuyin.md)），並把三個檔案合成保留大小寫與撇號、以 size 當常用程度的候選詞表（英文候選，ADR-0038），兩者都嵌入二進位。
 
 - 來源：<https://github.com/en-wl/wordlist>（SCOWLv2，English Speller Database）
 - tag：`rel-2026.02.25`，commit `7e99edab8e32f9f9ea2b15f249ca8d4d67237410`（2026-02-25）

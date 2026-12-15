@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use crate::convert::{Fixed, convert_with_user};
 use crate::dict::{Before, Dictionary, START_TEXT};
+use crate::english::{CaseVariants, EnglishWords, MAX_ENGLISH_CANDIDATES};
 use crate::key::{HOTKEY_MODIFIERS, Hotkey, Key, KeyEvent, Modifiers};
 use crate::keymap::{Action, Context, KeyTrigger, Keymap, Preset, SelectKeys, TapKey};
 use crate::log_target;
@@ -127,6 +128,8 @@ struct Behavior {
     /// Applied by frontends: whether they show the mode and the width next to the cursor when
     /// they change.
     switch_notice: bool,
+    english_candidates: bool,
+    english_case_variants: CaseVariants,
 }
 
 impl Default for Behavior {
@@ -152,6 +155,8 @@ impl Default for Behavior {
             mode_switch_composition: ModeSwitchComposition::default(),
             bare_initial: BareInitial::default(),
             switch_notice: true,
+            english_candidates: true,
+            english_case_variants: CaseVariants::default(),
         }
     }
 }
@@ -184,12 +189,25 @@ struct Candidate {
     prev: Option<String>,
 }
 
+/// What a chosen candidate replaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Target {
+    /// The units of the candidate's [`Choice`], fixed as a phrase.
+    Chinese,
+    /// The unfinished English keys at the cursor.
+    EnglishKeys,
+    /// English letters already in the composition: `len` units from `start`
+    /// (docs/adr/0038-english-word-selection.md decision 1).
+    EnglishUnits { start: usize, len: usize },
+}
+
 #[derive(Debug, Clone)]
 struct CandidateList {
     items: Vec<Candidate>,
     highlighted: usize,
     /// As when the list opened: they decide the pages.
     select_keys: SelectKeys,
+    target: Target,
 }
 
 impl CandidateList {
@@ -250,6 +268,7 @@ pub struct Engine {
     dictionary: Option<Arc<Dictionary>>,
     user_dictionary: Option<Arc<UserDictionary>>,
     word_list: Option<Arc<WordList>>,
+    english_words: Option<Arc<EnglishWords>>,
     /// A copy that only answers [`Engine::wants_key`]: it must not learn.
     probe: bool,
     /// Shift or Control pressed on its own so far, and when: a lone tap of it may be bound.
@@ -432,6 +451,21 @@ impl Engine {
     /// Engines can share one list.
     pub fn set_word_list(&mut self, word_list: Option<Arc<WordList>>) {
         self.word_list = word_list;
+    }
+
+    /// Attaches the English words ↓ lists for English in the composition
+    /// (docs/adr/0038-english-word-selection.md); `None` lists none. Engines can share one.
+    pub fn set_english_words(&mut self, english_words: Option<Arc<EnglishWords>>) {
+        self.english_words = english_words;
+    }
+
+    /// Off, ↓ lists nothing for English, and still leaves it as it is.
+    pub fn set_english_candidates(&mut self, on: bool) {
+        self.behavior.english_candidates = on;
+    }
+
+    pub fn set_english_case_variants(&mut self, variants: CaseVariants) {
+        self.behavior.english_case_variants = variants;
     }
 
     pub fn is_composing(&self) -> bool {
@@ -905,7 +939,9 @@ impl Engine {
     fn run_composing(&mut self, action: Action) {
         // A shortcut bound here ends the list as any key the list does not take.
         self.candidates = None;
-        // English is settled, so unlike an unfinished reading it does not hold the cursor back.
+        // English is settled, so unlike an unfinished reading it does not hold the cursor back;
+        // ↓ lists candidates for the English as typed, so it keeps the keys
+        // (docs/adr/0038-english-word-selection.md decision 1).
         if self.english
             && matches!(
                 action,
@@ -913,7 +949,6 @@ impl Engine {
                     | Action::Right
                     | Action::MarkLeft
                     | Action::MarkRight
-                    | Action::OpenCandidates
                     | Action::Delete
                     | Action::Home
                     | Action::End
@@ -950,7 +985,7 @@ impl Engine {
             Action::Right if editable => self.cursor = (self.cursor + 1).min(last),
             Action::MarkLeft if editable => self.extend_mark(self.cursor.saturating_sub(1)),
             Action::MarkRight if editable => self.extend_mark((self.cursor + 1).min(last)),
-            Action::OpenCandidates if editable => self.open_candidates(),
+            Action::OpenCandidates => self.open_candidates(),
             _ => {}
         }
     }
@@ -1026,9 +1061,100 @@ impl Engine {
         Some(true)
     }
 
+    /// Lists candidates for the cursor: for English being typed, or English the cursor is in or
+    /// right after, English words (docs/adr/0038-english-word-selection.md); otherwise the
+    /// Chinese words of [`Engine::open_chinese_candidates`]. A syllable after the cursor comes
+    /// first unless [`CandidateAnchor::Before`], as it does for Chinese. Unfinished Zhuyin keys
+    /// list nothing.
+    fn open_candidates(&mut self) {
+        if !self.keys.is_empty() {
+            if self.english && self.behavior.english_candidates {
+                let keys = self.keys.clone();
+                self.open_english_candidates(&keys, Target::EnglishKeys);
+            }
+            return;
+        }
+        let syllable_after = matches!(self.units.get(self.cursor), Some(Unit::Syllable(_)));
+        let english_first =
+            self.behavior.candidate_anchor == CandidateAnchor::Before || !syllable_after;
+        if english_first
+            && self.behavior.english_candidates
+            && let Some((start, end)) = self.english_run()
+        {
+            let text: String = self.units[start..end]
+                .iter()
+                .filter_map(|unit| match unit {
+                    Unit::Char(c) => Some(*c),
+                    Unit::Syllable(_) => None,
+                })
+                .collect();
+            let target = Target::EnglishUnits {
+                start,
+                len: end - start,
+            };
+            self.open_english_candidates(&text, target);
+            return;
+        }
+        self.open_chinese_candidates();
+    }
+
+    /// The letters and apostrophes in the composition around the cursor, as `start..end`, when
+    /// the unit before the cursor is one: the cursor is in or right after English.
+    fn english_run(&self) -> Option<(usize, usize)> {
+        let is_english = |i: usize| match self.units.get(i) {
+            Some(Unit::Char(c)) => c.is_ascii_alphabetic() || *c == '\'',
+            _ => false,
+        };
+        let before = self.cursor.checked_sub(1).filter(|&i| is_english(i))?;
+        let start = (0..=before)
+            .rev()
+            .take_while(|&i| is_english(i))
+            .last()
+            .unwrap_or(before);
+        let end = (self.cursor..self.units.len())
+            .take_while(|&i| is_english(i))
+            .last()
+            .map_or(self.cursor, |i| i + 1);
+        Some((start, end))
+    }
+
+    /// Lists the English words for `text`; with none, nothing changes.
+    fn open_english_candidates(&mut self, text: &str, target: Target) {
+        let Some(words) = self.english_words.as_deref() else {
+            return;
+        };
+        let texts = words.candidates(
+            text,
+            self.behavior.english_case_variants,
+            MAX_ENGLISH_CANDIDATES,
+        );
+        if texts.is_empty() {
+            return;
+        }
+        let highlighted = texts.iter().position(|t| t == text).unwrap_or(0);
+        let (start, len) = match target {
+            Target::EnglishUnits { start, len } => (start, len),
+            Target::Chinese | Target::EnglishKeys => (self.cursor, 0),
+        };
+        let items = texts
+            .into_iter()
+            .map(|text| Candidate {
+                choice: Choice { start, len, text },
+                prev: None,
+            })
+            .collect::<Vec<_>>();
+        log::debug!(target: log_target::ENGINE, "English candidates count={}", items.len());
+        self.candidates = Some(CandidateList {
+            items,
+            highlighted,
+            select_keys: self.behavior.select_keys,
+            target,
+        });
+    }
+
     /// Lists the words that start or end at `at`, a syllable boundary by the cursor that
     /// [`CandidateAnchor`] picks, longest first; the current conversion is highlighted.
-    fn open_candidates(&mut self) {
+    fn open_chinese_candidates(&mut self) {
         let Some(dictionary) = self.dictionary.as_deref() else {
             return;
         };
@@ -1136,6 +1262,7 @@ impl Engine {
             items,
             highlighted,
             select_keys: self.behavior.select_keys,
+            target: Target::Chinese,
         });
     }
 
@@ -1146,7 +1273,8 @@ impl Engine {
         let Some(candidate) = list.items.get(list.highlighted) else {
             return;
         };
-        if self.probe {
+        // English words are not learned yet (docs/adr/0038-english-word-selection.md decision 6).
+        if self.probe || list.target != Target::Chinese {
             self.candidates = Some(list);
             return;
         }
@@ -1163,7 +1291,7 @@ impl Engine {
             self.choices.retain(|c| {
                 !(c.start == choice.start && c.len == choice.len && c.text == choice.text)
             });
-            self.open_candidates();
+            self.open_chinese_candidates();
         } else {
             self.candidates = Some(list);
         }
@@ -1259,14 +1387,29 @@ impl Engine {
     /// Fixes candidate `index` of the open list in place of the choices it overlaps and closes
     /// the list.
     fn choose(&mut self, index: usize) {
-        let Some(candidate) = self
+        let Some((target, candidate)) = self
             .candidates
             .take()
-            .and_then(|list| list.items.into_iter().nth(index))
+            .and_then(|list| Some((list.target, list.items.into_iter().nth(index)?)))
         else {
             return;
         };
         let choice = candidate.choice;
+        match target {
+            Target::Chinese => {}
+            Target::EnglishKeys => {
+                self.keys.clear();
+                self.reading = Syllable::default();
+                self.english = false;
+                self.shifted.clear();
+                self.push_latin(&choice.text);
+                return;
+            }
+            Target::EnglishUnits { start, len } => {
+                self.replace_english(start, len, &choice.text);
+                return;
+            }
+        }
         let end = choice.start + choice.len;
         self.choices
             .retain(|c| c.start + c.len <= choice.start || end <= c.start);
@@ -1274,6 +1417,24 @@ impl Engine {
         self.choices.insert(at, choice);
         if self.behavior.cursor_after_choose == CursorAfterChoose::AfterWord {
             self.cursor = end;
+        }
+    }
+
+    /// Puts `text` in place of `len` English units from `start`. Like a chosen Chinese word, the
+    /// cursor stays where it was in the stretch, or goes after the word.
+    fn replace_english(&mut self, start: usize, len: usize, text: &str) {
+        let end = start + len;
+        if end > self.units.len() {
+            return;
+        }
+        let offset = self.cursor.saturating_sub(start);
+        for _ in 0..len {
+            self.delete_unit(start);
+        }
+        self.cursor = start;
+        self.push_latin(text);
+        if offset < len && self.behavior.cursor_after_choose == CursorAfterChoose::Stay {
+            self.cursor = start + offset.min(text.chars().count());
         }
     }
 

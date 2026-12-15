@@ -1,16 +1,18 @@
 //! te.ime's built-in dictionary: McBopomofo's data (`data/mcbopomofo`) converted when the
-//! crate is built and embedded in the binary (docs/adr/0013-builtin-dictionary.md); and the
+//! crate is built and embedded in the binary (docs/adr/0013-builtin-dictionary.md); the
 //! English word list, SCOWLv2's size 50 American list (`data/scowl`) in lowercase
-//! (docs/adr/0019-split-english-before-zhuyin.md).
+//! (docs/adr/0019-split-english-before-zhuyin.md); and the English candidates, its sizes 35, 50
+//! and 60 with their case and apostrophes (docs/adr/0038-english-word-selection.md).
 
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use te_core::dict::Dictionary;
-use te_core::{WordList, log_target};
+use te_core::{EnglishWords, WordList, log_target};
 
 static BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/builtin.dict"));
 static WORDS: &str = include_str!(concat!(env!("OUT_DIR"), "/words.txt"));
+static ENGLISH: &str = include_str!(concat!(env!("OUT_DIR"), "/english.txt"));
 
 /// The built-in dictionary, shared by every engine in the process. The first call validates
 /// it; if that fails, the error is logged and every call returns `None`, so engines show
@@ -69,11 +71,39 @@ fn load_word_list() -> Option<Arc<WordList>> {
     }
 }
 
+/// The built-in English candidates, shared like [`dictionary`]: validated on the first call;
+/// if that fails, the error is logged and every call returns `None`, so ↓ lists nothing for
+/// English.
+pub fn english_words() -> Option<Arc<EnglishWords>> {
+    static ENGLISH_WORDS: OnceLock<Option<Arc<EnglishWords>>> = OnceLock::new();
+    ENGLISH_WORDS.get_or_init(load_english_words).clone()
+}
+
+fn load_english_words() -> Option<Arc<EnglishWords>> {
+    let start = Instant::now();
+    match EnglishWords::from_stored(ENGLISH) {
+        Ok(words) => {
+            log::info!(
+                target: log_target::DICT,
+                "built-in English words: {} words, {} bytes, validated in {} ms",
+                words.len(),
+                ENGLISH.len(),
+                start.elapsed().as_millis()
+            );
+            Some(Arc::new(words))
+        }
+        Err(e) => {
+            log::error!(target: log_target::DICT, "built-in English words rejected: {e}");
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use te_core::convert::convert;
     use te_core::zhuyin::Syllable;
-    use te_core::{Key, KeyEvent};
+    use te_core::{CaseVariants, Key, KeyEvent};
 
     use super::*;
 
@@ -173,6 +203,47 @@ mod tests {
             }
         }
         (document, engine.preedit())
+    }
+
+    /// SCOWL's sizes as English candidates, and ↓ on English typed with the built-in data
+    /// (docs/adr/0038-english-word-selection.md).
+    #[test]
+    fn lists_english_words() {
+        let words = english_words().expect("the built-in English words load");
+        assert!(Arc::ptr_eq(&words, &english_words().unwrap()));
+        assert_eq!(words.len(), 109_646);
+        let canonical =
+            |input: &str, max: usize| words.candidates(input, CaseVariants::Canonical, max);
+        for (input, first) in [
+            ("iphone", "iPhone"),
+            ("cia", "CIA"),
+            ("dont", "don't"),
+            ("youre", "you're"),
+            ("lets", "lets"),
+            ("github", "GitHub"),
+            ("App", "App"),
+        ] {
+            assert_eq!(canonical(input, 1), [first], "{input}");
+        }
+        assert_eq!(canonical("app", 3), ["app", "apple", "apply"]);
+        assert_eq!(canonical("lets", 2), ["lets", "let's"]);
+        assert_eq!(canonical("app", 99).len(), 99);
+        assert!(canonical("jpg", 45).is_empty());
+
+        let mut engine = te_core::Engine::new();
+        engine.set_dictionary(dictionary());
+        engine.set_word_list(word_list());
+        engine.set_english_words(english_words());
+        for c in "iphone".chars() {
+            engine.process_key(KeyEvent::press(Key::Char(c)));
+        }
+        engine.process_key(KeyEvent::press(Key::Down));
+        assert_eq!(
+            engine.candidates().expect("iphone has candidates").texts,
+            ["iPhone"]
+        );
+        assert!(engine.choose_candidate(0));
+        assert_eq!(engine.preedit(), "iPhone");
     }
 
     /// The repository's McBopomofo data, end to end: import, build, embed, load, convert.

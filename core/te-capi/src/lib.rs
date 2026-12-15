@@ -416,6 +416,7 @@ impl TeEngine {
         let mut engine = Engine::new();
         engine.set_dictionary(te_data::dictionary());
         engine.set_word_list(te_data::word_list());
+        engine.set_english_words(te_data::english_words());
         engine.set_user_dictionary(user_dictionary());
         Self {
             engine,

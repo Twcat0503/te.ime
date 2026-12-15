@@ -6,6 +6,7 @@
 
 ### Added
 
+- 英文候選（ADR-0038 第一部分）：智慧模式打英文時按 ↓ 列出英文單字，選中的詞取代那段英文。先列詞表裡同一個字的正確寫法（`iphone` → `iPhone`、`cia` → `CIA`、`dont` → `don't`），再列以它開頭、比較長的字，跟著打的大小寫（`App` → `Apple`、`APP` → `APPLE`），依常用程度排序，最多 45 個。游標在組字區裡的一段英文之中或後面時也可以按 ↓。詞表是內建 SCOWLv2 的 size 35／50／60，安裝檔約大 1.1 MB。設定檔新增 `english_candidates`（預設 `on`）與 `english_case_variants`（`canonical`、`all`、`off`；預設 `canonical`），設定視窗還沒有這兩個選項。英文候選用現有的候選窗與 `te_engine_candidate*`，C ABI 介面不變；`te-core` 新增 `english` 模組（`EnglishWords`、`CaseVariants`）與 `Engine::set_english_words`、`set_english_candidates`、`set_english_case_variants`，`te-data` 新增 `english_words`。還沒有補全（Tab）、記住選過的英文詞與自訂英文詞。各平台實機未確認。
 - 自訂按鍵（ADR-0035 第一期；預設風格的名稱與 Shift 的比對見 ADR-0039）：設定檔新增 `preset`（按鍵的內建風格，目前只有 `default`，就是之前的按鍵）與 23 個 `key.<範圍>.<動作>`，例如 `key.comp.commit = enter, ctrl+m`、`key.cand.next = j`、`key.global.toggle_mode = tap:ctrl_l`，可以改組字時的送出、清除、刪除、游標移動、標記、加入自訂詞、開候選窗，候選窗的移動、翻頁、選擇、關閉、遺忘，以及切換中英、切換全形／半形標點的按鍵。按鍵可以用 F1–F24、Insert、單按左右 Ctrl；寫了 `key.global.*` 就取代 `shift_toggle`、`punctuation_toggle_key`。沒寫的動作照舊，設定檔只記你自己設的 `key.*`，設定視窗存檔時不會加上。送出、清除、刪除、候選窗的選擇與關閉至少要留一個鍵，否則那一行略過、照舊用預設的鍵並記在 runtime log。Windows 的設定視窗可以設定（見下方「Windows 設定視窗」）；macOS 與 Linux 的設定視窗列出每個動作的鍵，還不能改。寫法見 `docs/settings.md` 的「按鍵」。各平台實機未確認。
 - 候選窗與切換的選項（ADR-0035 決策 9）：設定檔新增 `candidate_select_keys`（選字鍵，例如 `asdfghjkl`，個數就是每頁的候選數；預設 `123456789`）、`candidate_anchor`（↓ 列出游標後或到游標為止的詞；預設 `auto` 照舊）、`cursor_after_choose`（選字後游標移到詞後面；預設 `stay` 照舊）、`mode_switch_composition`（用按鍵切換中英時組字保留、先送出或清除；預設 `keep` 照舊）、`switch_notice`（游標旁的中／英、全／半通知；預設 `on`）。四個前端的候選窗改顯示核心給的選字鍵，放開單按的 Shift 或 Ctrl 而切換了模式時也重畫組字。C ABI 新增 `te_engine_candidate_label`（第 i 個候選的選字鍵）與 `te_engine_switch_notice`；`te-core` 新增 `keymap::SelectKeys`、`CandidateAnchor`、`CursorAfterChoose`、`ModeSwitchComposition`，`CandidatePage` 多了 `labels`。三個設定視窗都有這些項目；各平台實機未確認。
 - Windows 設定視窗（ADR-0036 第二期）：
@@ -35,6 +36,7 @@
 
 ### Fixed
 
+- 智慧模式正在打的英文按 ↓ 時，畫面沒有變化，英文卻被切斷：後面接著打的字母變成新的一段，注音也會分開判斷。現在 ↓ 列出英文候選；沒有候選時不做事，英文保持原樣（ADR-0038 決策 1）。
 - `te-sync` 把其他裝置的設定整份取代 `settings.ini` 時沒有拿 `settings.lock`，可能和同時存檔的設定視窗或快捷鍵互相蓋掉。現在在鎖內讀本機的外掛開關、寫入並改名；te.ime 正在存檔時這一輪同步回報錯誤，下一輪再同步設定檔。`te-core` 新增 `settings::hold_lock`。
 - 用快捷鍵或選單切換全形／半形標點時，設定檔裡其他設定的行會被改寫成標準寫法（`yes` 變成 `on`，不合法的值變成預設值）。現在快捷鍵、選單與三個設定視窗存檔時只改有變的設定那幾行（ADR-0034 決策 5）。
 - 兩個程式幾乎同時存檔時（例如設定視窗與另一個 app 的快捷鍵），可能共用同一個暫存檔，或把對方剛寫的值蓋回去。現在存檔前先拿 te.ime 資料夾裡 `settings.lock` 的鎖，輪流寫入；`te-core` 新增 `SettingsFile::reload`。

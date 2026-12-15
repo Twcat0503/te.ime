@@ -14,6 +14,7 @@ use crate::engine::{
     CandidateAnchor, CapsLockCase, CursorAfterChoose, DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode,
     ModeSwitchComposition, ShiftToggle,
 };
+use crate::english::CaseVariants;
 use crate::key::Hotkey;
 use crate::keymap::{
     Action, Bindings, KeyTrigger, Keymap, Preset, SelectKeys, list_to_text, parse_list,
@@ -188,6 +189,10 @@ pub struct Settings {
     pub mode_switch_composition: ModeSwitchComposition,
     /// Applied by frontends: the mode and the width shown next to the cursor when they change.
     pub switch_notice: bool,
+    /// ↓ lists English words for English in the composition
+    /// (docs/adr/0038-english-word-selection.md).
+    pub english_candidates: bool,
+    pub english_case_variants: CaseVariants,
 }
 
 impl Settings {
@@ -215,6 +220,8 @@ impl Settings {
             cursor_after_choose: CursorAfterChoose::Stay,
             mode_switch_composition: ModeSwitchComposition::Keep,
             switch_notice: true,
+            english_candidates: true,
+            english_case_variants: CaseVariants::Canonical,
         }
     }
 
@@ -583,6 +590,8 @@ impl Engine {
         self.set_cursor_after_choose(settings.cursor_after_choose);
         self.set_mode_switch_composition(settings.mode_switch_composition);
         self.set_switch_notice(settings.switch_notice);
+        self.set_english_candidates(settings.english_candidates);
+        self.set_english_case_variants(settings.english_case_variants);
     }
 }
 
@@ -833,12 +842,14 @@ enum Field {
     CursorAfterChoose,
     ModeSwitchComposition,
     SwitchNotice,
+    EnglishCandidates,
+    EnglishCaseVariants,
     Key(Action),
 }
 
 /// The settings a new file lists, each with its comment. Keys of actions are written only where
 /// the user gave an action its own (docs/adr/0035-keymap-actions-and-presets.md decision 2).
-const LISTED: [Field; 18] = [
+const LISTED: [Field; 20] = [
     Field::ShiftToggle,
     Field::ShiftTapTimeout,
     Field::CapsLock,
@@ -857,6 +868,8 @@ const LISTED: [Field; 18] = [
     Field::CursorAfterChoose,
     Field::ModeSwitchComposition,
     Field::SwitchNotice,
+    Field::EnglishCandidates,
+    Field::EnglishCaseVariants,
 ];
 
 fn all_fields() -> impl Iterator<Item = Field> {
@@ -892,7 +905,9 @@ impl Field {
             | Field::HalfWidthPunctuation
             | Field::PunctuationToggleKey
             | Field::CtrlPunctuation => Section::Punctuation,
-            Field::Learning => Section::Dictionary,
+            Field::Learning | Field::EnglishCandidates | Field::EnglishCaseVariants => {
+                Section::Dictionary
+            }
             Field::DisabledPlugins => Section::Plugins,
         }
     }
@@ -935,6 +950,8 @@ impl Field {
             Field::CursorAfterChoose => "cursor_after_choose",
             Field::ModeSwitchComposition => "mode_switch_composition",
             Field::SwitchNotice => "switch_notice",
+            Field::EnglishCandidates => "english_candidates",
+            Field::EnglishCaseVariants => "english_case_variants",
             Field::Key(action) => action.name(),
         }
     }
@@ -986,6 +1003,12 @@ impl Field {
             }
             Field::SwitchNotice => {
                 "# 切換中英、全形／半形時游標旁的「中」「英」「全」「半」：on、off"
+            }
+            Field::EnglishCandidates => {
+                "# 在組字中的英文按 ↓ 列出英文單字：on、off（不列出，英文照樣保留）"
+            }
+            Field::EnglishCaseVariants => {
+                "# 英文候選的大小寫：canonical（詞表的寫法，如 iPhone）、all（再加開頭大寫與全大寫）、off（照打的大小寫）"
             }
             Field::Key(action) => {
                 return Cow::Owned(format!(
@@ -1060,6 +1083,13 @@ impl Field {
             }
             .to_owned(),
             Field::SwitchNotice => on_off(settings.switch_notice).to_owned(),
+            Field::EnglishCandidates => on_off(settings.english_candidates).to_owned(),
+            Field::EnglishCaseVariants => match settings.english_case_variants {
+                CaseVariants::Canonical => "canonical",
+                CaseVariants::All => "all",
+                CaseVariants::Off => "off",
+            }
+            .to_owned(),
             Field::Key(action) => list_to_text(settings.keymap().keys(action)),
         }
     }
@@ -1161,6 +1191,16 @@ impl Field {
                 },
             ),
             Field::SwitchNotice => assign(&mut settings.switch_notice, on_off),
+            Field::EnglishCandidates => assign(&mut settings.english_candidates, on_off),
+            Field::EnglishCaseVariants => assign(
+                &mut settings.english_case_variants,
+                match value {
+                    "canonical" => Some(CaseVariants::Canonical),
+                    "all" => Some(CaseVariants::All),
+                    "off" => Some(CaseVariants::Off),
+                    _ => None,
+                },
+            ),
             Field::Key(action) => match parse_list(value).filter(|keys| action.takes(keys)) {
                 Some(keys) => {
                     settings.keys.set(action, keys);
@@ -1224,7 +1264,7 @@ mod tests {
                     disabled_plugins = sync, places,places\n\
                     candidate_select_keys = ASDFghjkl\ncandidate_anchor = before\n\
                     cursor_after_choose = after_word\nmode_switch_composition = commit\n\
-                    switch_notice = off\n";
+                    switch_notice = off\nenglish_candidates = off\nenglish_case_variants = all\n";
         let parsed = parse(text);
         assert_eq!(parsed.problems, []);
         assert_eq!(
@@ -1249,6 +1289,8 @@ mod tests {
                 cursor_after_choose: CursorAfterChoose::AfterWord,
                 mode_switch_composition: ModeSwitchComposition::Commit,
                 switch_notice: false,
+                english_candidates: false,
+                english_case_variants: CaseVariants::All,
             }
         );
         assert!(parse("disabled_plugins =\n").problems.is_empty());
@@ -1266,10 +1308,11 @@ mod tests {
     fn candidate_options_skip_values_they_do_not_take() {
         let parsed = parse(
             "candidate_select_keys = aab\ncandidate_anchor = left\ncursor_after_choose = end\n\
-             mode_switch_composition = send\nswitch_notice = maybe\n",
+             mode_switch_composition = send\nswitch_notice = maybe\nenglish_candidates = maybe\n\
+             english_case_variants = upper\n",
         );
         let skipped: Vec<_> = parsed.problems.iter().map(|p| p.kind).collect();
-        assert_eq!(skipped, [ProblemKind::InvalidValue; 5]);
+        assert_eq!(skipped, [ProblemKind::InvalidValue; 7]);
         assert_eq!(parsed.settings, Settings::defaults(Platform::Windows));
         let written = parse("candidate_select_keys = JKL\n")
             .settings
@@ -1863,7 +1906,8 @@ mod tests {
              font_scale = 150\nlearning = off\ndisabled_plugins = a\n\
              candidate_select_keys = asdf\ncandidate_anchor = before\n\
              cursor_after_choose = after_word\nmode_switch_composition = clear\n\
-             switch_notice = off\nkey.cand.page_next = minus\nkey.comp.commit = ctrl+m\n";
+             switch_notice = off\nenglish_candidates = off\nenglish_case_variants = off\n\
+             key.cand.page_next = minus\nkey.comp.commit = ctrl+m\n";
         let parsed = parse(text);
         assert_eq!(parsed.problems, []);
         let mut settings = parsed.settings;

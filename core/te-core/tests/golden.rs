@@ -20,8 +20,8 @@ use std::sync::{Arc, OnceLock};
 
 use te_core::dict::{Builder, Dictionary};
 use te_core::{
-    BareInitial, CANDIDATES_PER_PAGE, CapsLockCase, Engine, Hotkey, Key, KeyEvent, MarkSet,
-    Modifiers, Platform, Settings, Side, UserDictionary, WordList,
+    BareInitial, CANDIDATES_PER_PAGE, CapsLockCase, Engine, EnglishWords, Hotkey, Key, KeyEvent,
+    MarkSet, Modifiers, Platform, Settings, Side, UserDictionary, WordList,
 };
 
 struct Case {
@@ -559,6 +559,77 @@ const CANDIDATE_CASES: &[CandidateCase] = &[
     // The keypad's Enter is Enter: macOS, IBus and Fcitx5 report it with the keypad flag
     CandidateCase { keys: "w8 {K-enter}", document: "他", preedit: "", cursor: 0, candidates: "" },
     CandidateCase { keys: "w8 {down}{right}{K-enter}", document: "", preedit: "她", cursor: 1, candidates: "" },
+];
+
+/// A typed English stretch and its candidates (docs/adr/0038-english-word-selection.md), with
+/// `tests/fixtures/mini-dict.tsv`, `tests/fixtures/mini-words.txt` and [`ENGLISH_TIERS`].
+struct EnglishCase {
+    settings: &'static str,
+    keys: &'static str,
+    document: &'static str,
+    preedit: &'static str,
+    /// Caret position in the preedit, in characters.
+    cursor: usize,
+    /// The open candidate page, space-separated, with the highlighted one in brackets; empty
+    /// when no list is open.
+    candidates: &'static str,
+}
+
+/// Hand-written English words for the golden tests, most common first; not taken from any word
+/// list. A word keeps the first tier it appears in.
+const ENGLISH_TIERS: [&str; 2] = [
+    "a\napp\napple\napply\ncat\ncats\ncat's\nCIA\ndon't\nhello\niPhone\niPhone's\nit's\nits\n",
+    "app\napples\napplication\nhellos\nwindow\nwindows\nWindows\n",
+];
+
+#[rustfmt::skip]
+const ENGLISH_CASES: &[EnglishCase] = &[
+    // ↓ on English being typed lists the word list's spellings of it, then longer words it
+    // starts, in the case typed; the one as typed is highlighted
+    EnglishCase { settings: "", keys: "app{down}", document: "", preedit: "app", cursor: 3, candidates: "[app] apple apply apples application" },
+    EnglishCase { settings: "", keys: "iphone{down}", document: "", preedit: "iphone", cursor: 6, candidates: "[iPhone]" },
+    EnglishCase { settings: "", keys: "iphones{down}", document: "", preedit: "iphones", cursor: 7, candidates: "[iPhone's]" },
+    EnglishCase { settings: "", keys: "cia{down}", document: "", preedit: "cia", cursor: 3, candidates: "[CIA]" },
+    EnglishCase { settings: "", keys: "dont{down}", document: "", preedit: "dont", cursor: 4, candidates: "[don't]" },
+    EnglishCase { settings: "", keys: "its{down}", document: "", preedit: "its", cursor: 3, candidates: "[its] it's" },
+    EnglishCase { settings: "", keys: "{S-A}pp{down}", document: "", preedit: "App", cursor: 3, candidates: "[App] Apple Apply Apples Application" },
+    EnglishCase { settings: "", keys: "{S-A}{S-P}{S-P}{down}", document: "", preedit: "APP", cursor: 3, candidates: "[APP] APPLE APPLY APPLES APPLICATION" },
+    // The list works as for Chinese: select keys, the highlight, Enter, Esc
+    EnglishCase { settings: "", keys: "app{down}{down}{down}", document: "", preedit: "app", cursor: 3, candidates: "app apple [apply] apples application" },
+    EnglishCase { settings: "", keys: "app{down}{down}{down}{enter}", document: "", preedit: "apply", cursor: 5, candidates: "" },
+    EnglishCase { settings: "candidate_select_keys = asdf", keys: "app{down}s", document: "", preedit: "apple", cursor: 5, candidates: "" },
+    EnglishCase { settings: "", keys: "app{down}{esc}", document: "", preedit: "app", cursor: 3, candidates: "" },
+    // A chosen word replaces the English and is settled: Zhuyin after it is read afresh,
+    // Backspace deletes its last letter, and with no Chinese composed Space commits it with the
+    // space
+    EnglishCase { settings: "", keys: "app{down}2", document: "", preedit: "apple", cursor: 5, candidates: "" },
+    EnglishCase { settings: "", keys: "iphone{down}{enter}", document: "", preedit: "iPhone", cursor: 6, candidates: "" },
+    EnglishCase { settings: "", keys: "app{down}2{enter}", document: "apple", preedit: "", cursor: 0, candidates: "" },
+    EnglishCase { settings: "", keys: "app{down}2 ", document: "apple ", preedit: "", cursor: 0, candidates: "" },
+    EnglishCase { settings: "", keys: "su3app{down}2cl3", document: "", preedit: "你apple好", cursor: 7, candidates: "" },
+    EnglishCase { settings: "", keys: "su3app{down}2{bs}", document: "", preedit: "你appl", cursor: 5, candidates: "" },
+    // ↓ no longer ends the English: with nothing to list it does nothing, and the keys after it
+    // continue the same English
+    EnglishCase { settings: "", keys: "jpg{down}", document: "", preedit: "jpg", cursor: 3, candidates: "" },
+    EnglishCase { settings: "", keys: "jpg{down}g4", document: "", preedit: "jpgg4", cursor: 5, candidates: "" },
+    EnglishCase { settings: "", keys: "app{down}{esc}le ", document: "apple ", preedit: "", cursor: 0, candidates: "" },
+    // English already in the composition: the stretch the cursor is in or right after, whole
+    EnglishCase { settings: "", keys: "su3app cl3{left}{left}{down}", document: "", preedit: "你app 好", cursor: 4, candidates: "[app] apple apply apples application" },
+    EnglishCase { settings: "", keys: "su3app cl3{left}{left}{left}{left}{down}", document: "", preedit: "你app 好", cursor: 2, candidates: "[app] apple apply apples application" },
+    EnglishCase { settings: "", keys: "su3app cl3{left}{left}{down}2", document: "", preedit: "你apple 好", cursor: 6, candidates: "" },
+    EnglishCase { settings: "", keys: "su3app cl3{left}{left}{left}{down}2", document: "", preedit: "你apple 好", cursor: 3, candidates: "" },
+    EnglishCase { settings: "cursor_after_choose = after_word", keys: "su3app cl3{left}{left}{left}{down}2", document: "", preedit: "你apple 好", cursor: 6, candidates: "" },
+    // Next to a syllable the Chinese candidates open as before
+    EnglishCase { settings: "", keys: "su3app cl3{left}{down}", document: "", preedit: "你app 好", cursor: 5, candidates: "[好]" },
+    EnglishCase { settings: "", keys: "su3app{left}{left}{left}{down}", document: "", preedit: "你app", cursor: 1, candidates: "[你]" },
+    // Settings
+    EnglishCase { settings: "english_candidates = off", keys: "app{down}", document: "", preedit: "app", cursor: 3, candidates: "" },
+    EnglishCase { settings: "english_candidates = off", keys: "app{down}le ", document: "apple ", preedit: "", cursor: 0, candidates: "" },
+    EnglishCase { settings: "english_case_variants = all", keys: "hello{down}", document: "", preedit: "hello", cursor: 5, candidates: "[hello] hellos Hello HELLO" },
+    EnglishCase { settings: "english_case_variants = off", keys: "iphone{down}", document: "", preedit: "iphone", cursor: 6, candidates: "[iphone]" },
+    EnglishCase { settings: "english_case_variants = off", keys: "dont{down}", document: "", preedit: "dont", cursor: 4, candidates: "[don't]" },
+    EnglishCase { settings: "english_case_variants = off", keys: "i{S-P}hone{down}{enter}", document: "", preedit: "iPhone", cursor: 6, candidates: "" },
+    EnglishCase { settings: "english_case_variants = all", keys: "iphone{down}", document: "", preedit: "iphone", cursor: 6, candidates: "[iPhone] IPHONE" },
 ];
 
 /// Keys bound in the settings file over the default preset: an action answers to its own keys
@@ -1268,6 +1339,57 @@ fn golden_word_list() {
     check(WORD_LIST_CASES, word_list_engine);
     // The word list only adds splits: everything else stays as without it
     check(DICTIONARY_CASES, word_list_engine);
+}
+
+fn english_engine() -> Engine {
+    static WORDS: OnceLock<Arc<EnglishWords>> = OnceLock::new();
+    let words = WORDS.get_or_init(|| Arc::new(EnglishWords::from_tiers(&ENGLISH_TIERS)));
+    let mut engine = word_list_engine();
+    engine.set_english_words(Some(Arc::clone(words)));
+    engine
+}
+
+#[test]
+fn golden_english_candidates() {
+    for case in ENGLISH_CASES {
+        let mut engine = english_engine();
+        engine.apply_settings(&Settings::parse(case.settings, Platform::Linux).settings);
+        let (document, engine) = run_on(engine, case.keys);
+        assert_eq!(
+            (
+                document.as_str(),
+                engine.preedit().as_str(),
+                engine.cursor(),
+                shown_candidates(&engine).as_str()
+            ),
+            (case.document, case.preedit, case.cursor, case.candidates),
+            "settings: {:?} keys: {}",
+            case.settings,
+            case.keys
+        );
+    }
+    // English words only add candidates: everything else stays as without them
+    check(DICTIONARY_CASES, english_engine);
+    check(WORD_LIST_CASES, english_engine);
+}
+
+/// Asking about a key changes nothing, and Shift+Delete forgets no English word yet.
+#[test]
+fn golden_english_candidates_are_never_probed() {
+    let (_, mut engine) = run_on(english_engine(), "app{down}");
+    assert!(engine.wants_key(KeyEvent::press(Key::Char('2'))));
+    assert!(engine.wants_key(KeyEvent::press(Key::Down)));
+    assert_eq!(
+        shown_candidates(&engine),
+        "[app] apple apply apples application"
+    );
+    assert!(engine.process_key(KeyEvent::press(Key::Delete).with_modifiers(Modifiers::SHIFT)));
+    assert_eq!(
+        shown_candidates(&engine),
+        "[app] apple apply apples application"
+    );
+    assert!(engine.choose_candidate(1));
+    assert_eq!(engine.preedit(), "apple");
 }
 
 /// `tests/fixtures/mini-dict.tsv` plus Zhuyin symbols read as themselves, as McBopomofo lists

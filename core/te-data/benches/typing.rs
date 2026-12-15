@@ -1,8 +1,8 @@
 //! Release-build report for the built-in dictionary: conversion accuracy over the evaluation
 //! set and per-key latency against the target
 //! (docs/adr/0015-conversion-evaluation-and-latency.md), also with a full user dictionary
-//! (docs/adr/0025-user-dictionary-and-learning.md). Fails when the 99th percentile misses the
-//! target.
+//! (docs/adr/0025-user-dictionary-and-learning.md), and ↓ on English
+//! (docs/adr/0038-english-word-selection.md). Fails when the 99th percentile misses the target.
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -46,9 +46,12 @@ fn main() -> ExitCode {
     println!("{mixed}");
 
     let user = Arc::new(full_user_dictionary(&samples));
+    let english_words = te_data::english_words().expect("the built-in English words load");
+    let english_inputs = short_english_inputs();
     let mut sentences = Latencies::default();
     let mut long = Latencies::default();
     let mut with_user = Latencies::default();
+    let mut english = Latencies::default();
     for _ in 0..ROUNDS {
         sentences.extend(eval::run(&dictionary, &samples).latencies);
         long.extend(eval::run_long(&dictionary, &samples, LONG_SYLLABLES));
@@ -58,6 +61,12 @@ fn main() -> ExitCode {
             &samples,
             LONG_SYLLABLES,
         ));
+        english.extend(eval::run_english_candidates(
+            &dictionary,
+            Some(&word_list),
+            &english_words,
+            &english_inputs,
+        ));
     }
     println!("sentences, {ROUNDS} rounds: {sentences}");
     println!("{LONG_SYLLABLES}-syllable compositions, {ROUNDS} rounds: {long}");
@@ -65,17 +74,31 @@ fn main() -> ExitCode {
         "{LONG_SYLLABLES}-syllable compositions with {MAX_LEARNED} learned words and \
          {PACK_PHRASES} pack phrases, {ROUNDS} rounds: {with_user}"
     );
+    println!(
+        "↓ on English of {} one- and two-letter inputs, {ROUNDS} rounds: {english}",
+        english_inputs.len()
+    );
 
     let worst = sentences
         .percentile(99.0)
         .max(long.percentile(99.0))
-        .max(with_user.percentile(99.0));
+        .max(with_user.percentile(99.0))
+        .max(english.percentile(99.0));
     if worst > TARGET_P99 {
         eprintln!("p99 {worst:?} misses the {TARGET_P99:?} target");
         return ExitCode::FAILURE;
     }
     println!("p99 {worst:?} is within the {TARGET_P99:?} target");
     ExitCode::SUCCESS
+}
+
+/// Every input of one or two letters: the shortest start the most words, so ↓ sorts the most.
+fn short_english_inputs() -> Vec<String> {
+    let letters = || (b'a'..=b'z').map(char::from);
+    letters()
+        .map(String::from)
+        .chain(letters().flat_map(|a| letters().map(move |b| format!("{a}{b}"))))
+        .collect()
 }
 
 /// As many learned words as a user dictionary keeps, and a large data pack, all made from the

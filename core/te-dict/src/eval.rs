@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use te_core::dict::Dictionary;
 use te_core::zhuyin::{Syllable, Symbol, standard_layout, standard_punctuation};
-use te_core::{Engine, Key, KeyEvent, Modifiers, UserDictionary, WordList};
+use te_core::{Engine, EnglishWords, Key, KeyEvent, Modifiers, UserDictionary, WordList};
 
 /// One line of an evaluation set: the text meant and the reading typed for it, one syllable
 /// per character.
@@ -273,6 +273,35 @@ pub fn run_long_with_user(
             typist.press(Key::Enter);
             composed = 0;
         }
+    }
+    typist.latencies
+}
+
+/// Times ↓ on English in the composition (docs/adr/0038-english-word-selection.md): each input
+/// is typed with Shift on its first letter, so that it is English, then ↓ lists its English
+/// words, timed as frontends drive a key; the composition is then discarded.
+pub fn run_english_candidates(
+    dictionary: &Arc<Dictionary>,
+    word_list: Option<&Arc<WordList>>,
+    english_words: &Arc<EnglishWords>,
+    inputs: &[String],
+) -> Latencies {
+    let mut typist = Typist::new(dictionary);
+    typist.engine.set_word_list(word_list.cloned());
+    typist
+        .engine
+        .set_english_words(Some(Arc::clone(english_words)));
+    for input in inputs {
+        for (i, c) in input.chars().enumerate() {
+            let event = if i == 0 {
+                KeyEvent::press(Key::Char(c.to_ascii_uppercase())).with_modifiers(Modifiers::SHIFT)
+            } else {
+                KeyEvent::press(Key::Char(c))
+            };
+            typist.engine.process_key(event);
+        }
+        typist.press(Key::Down);
+        typist.engine.reset();
     }
     typist.latencies
 }

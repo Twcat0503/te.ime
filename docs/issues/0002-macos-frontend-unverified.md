@@ -151,3 +151,14 @@
   - 12-14 步驟 2 的勾選框提示**未驗證**（沒有回報）。維護者在 11:11 勾了「：」又取消，`half_width_punctuation` 先少了「：」再補回。
   - 觀察：`settings.ini` 沒有 6 個新設定（`preset` 等）的註解時，第一次由按鍵（F6）寫入 `chinese_punctuation`，也會把它們的註解加在檔尾，和設定視窗第一次存檔一樣。
   - 這次的自動化工具沒有 Insert／Help 的鍵名，`.`、`/` 會送成數字鍵盤的鍵；之後在 Mac 用它實測時，這類按鍵要維護者自己按。
+- 2026-12-15（英文候選，ADR-0038 第一部分）：核心的英文段按 ↓ 列出英文單字、不再切斷英文；C ABI 的 `te_engine_new` 掛上內建的候選詞表，英文候選用原本的候選窗與 `te_engine_candidate*`，macOS 的 Swift 程式沒有改。這一版還沒在 Mac 上建置與安裝，**未驗證**。在 Mac 上（`build.sh --install` 會取代已安裝的 TeIME.app，要維護者同意），在「文字編輯」以智慧模式：
+  1. `sh frontends/macos/build.sh` 與 `swift test` 通過。
+  2. 打 `iphone` 按 ↓：候選窗只列「iPhone」；按 Enter 後組字是「iPhone」，再按 Space 送出 `iPhone` 與空白。
+  3. 打 `app` 按 ↓：候選窗列出「app apple apply…」，`app` 反白；按 `2` 後組字是「apple」。
+  4. 按住 Shift 打 `a`，放開再打 `pp`，按 ↓：列出「App Apple Apply…」。
+  5. `dont` 按 ↓ 列出「don't」；`cia` 按 ↓ 列出「CIA」。
+  6. 打 `jpg` 按 ↓：沒有候選窗、組字仍是 `jpg`；再打 `g4`，組字是 `jpgg4`（之前會變成「jpg是」）。
+  7. 打 `su3app`，按 ↓ 選「apple」，再打 `cl3`：組字是「你apple好」。
+  8. 打 `su3app cl3`（`app` 後面有空白），按 ← 兩次再按 ↓：列出 `app` 的英文候選；按 `2` 後組字是「你apple 好」。
+  9. `settings.ini` 寫 `english_candidates = off`，切到別的 app 再切回：`app` 按 ↓ 沒有候選窗、組字仍是 `app`。改成 `english_candidates = on` 並加上 `english_case_variants = all`：`hello` 按 ↓ 列出「hello hellos Hello HELLO」。測完刪掉這兩行。
+- 2026-12-15（英文候選 patch v2 的編譯）：Mac 上的另一個 session 以 `8285935` 加上這台給的 patch（SHA-256 與套用後的 tree 都和這台相同）的 worktree（環境同上）跑 `cargo test --workspace`（321 個，基準 312）、`build.sh`（清掉 `.build` 後完整重建，沒有警告，`codesign` 驗證通過，沒有安裝）、`swift test`（`SettingsModelTests` 9 個、`HintLayoutTests` 28 個，沒有警告）、`cargo bench -p te-data`（↓ 的 p99 1.19 ms），全部通過：上一項的步驟 1 **已驗證**；步驟 2–9 **未驗證**。之後依它讀 diff 的觀察改正 `english_case_variants` 的 `off`（大小寫混合的輸入被改成小寫）與 `all`（列出 `IPhone`），只改核心的 `english.rs` 與 golden 測試。改正後的 patch v3（套用後的 tree 和這台相同）在 Mac 上 `cargo test --workspace`（321 個）、`build.sh`（增量，沒有警告）、`swift test`（37 個，沒有警告）通過，以內建詞表實測 `off` 的 `iPhone` 列出「iPhone」、`all` 的 `iphone` 列出「iPhone IPHONE」：步驟 1 **已驗證**；步驟 2–9 仍**未驗證**。
