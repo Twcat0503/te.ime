@@ -12,7 +12,16 @@
 mod acl;
 mod choices;
 #[cfg(windows)]
+mod dialogs;
+#[cfg(windows)]
 mod file;
+/// Keys turn into events as the text service reads them, so a recorded key is the one typing
+/// gets (docs/adr/0036-settings-tabs-and-shortcut-recording.md decision 4).
+#[cfg(windows)]
+#[path = "../../src/keymap.rs"]
+mod keymap;
+#[cfg(windows)]
+mod record;
 #[cfg(windows)]
 mod window;
 

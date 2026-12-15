@@ -1,0 +1,194 @@
+//! The system's dialogs: choosing what to export, the file dialogs and the menu of a key row
+//! (docs/adr/0036-settings-tabs-and-shortcut-recording.md decision 7).
+
+use std::path::PathBuf;
+
+use te_core::settings::{EXPORT_SECTIONS, Section};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
+use windows::Win32::UI::Controls::{
+    TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TDCBF_CANCEL_BUTTON, TDCBF_OK_BUTTON,
+    TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW, TaskDialogIndirect,
+};
+use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+use windows::Win32::UI::Shell::{
+    FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FileOpenDialog, FileSaveDialog, IFileDialog,
+    IFileOpenDialog, IFileSaveDialog, SIGDN_FILESYSPATH,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    AppendMenuW, CreatePopupMenu, DestroyMenu, GetWindowRect, MF_GRAYED, MF_SEPARATOR, MF_STRING,
+    TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenu,
+};
+use windows::core::{BOOL, HSTRING, Interface, PCWSTR, w};
+
+use crate::choices;
+
+const IDOK: i32 = 1;
+const RADIO_ALL: i32 = 100;
+const RADIO_KEYS: i32 = 101;
+
+/// Which sections to export, asked with radio buttons and a check box for plugins; `None`
+/// when cancelled.
+pub fn ask_export(owner: HWND) -> Option<Vec<Section>> {
+    let title = HSTRING::from(choices::TITLE);
+    let instruction = HSTRING::from(choices::EXPORT_TITLE);
+    let content = HSTRING::from(choices::EXPORT_CONTENT);
+    let all = HSTRING::from(choices::EXPORT_ALL);
+    let keys = HSTRING::from(choices::EXPORT_KEYS);
+    let plugins = HSTRING::from(choices::EXPORT_PLUGINS);
+    let radios = [
+        TASKDIALOG_BUTTON {
+            nButtonID: RADIO_ALL,
+            pszButtonText: PCWSTR(all.as_ptr()),
+        },
+        TASKDIALOG_BUTTON {
+            nButtonID: RADIO_KEYS,
+            pszButtonText: PCWSTR(keys.as_ptr()),
+        },
+    ];
+    let config = TASKDIALOGCONFIG {
+        cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
+        hwndParent: owner,
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
+        dwCommonButtons: TDCBF_OK_BUTTON | TDCBF_CANCEL_BUTTON,
+        pszWindowTitle: PCWSTR(title.as_ptr()),
+        pszMainInstruction: PCWSTR(instruction.as_ptr()),
+        pszContent: PCWSTR(content.as_ptr()),
+        cRadioButtons: radios.len() as u32,
+        pRadioButtons: radios.as_ptr(),
+        nDefaultRadioButton: RADIO_ALL,
+        pszVerificationText: PCWSTR(plugins.as_ptr()),
+        ..Default::default()
+    };
+    let (mut button, mut radio, mut with_plugins) = (0, 0, BOOL(0));
+    // SAFETY: the configuration and every string and array it points to outlive the modal
+    // call; the outputs are writable.
+    unsafe {
+        TaskDialogIndirect(
+            &config,
+            Some(&mut button),
+            Some(&mut radio),
+            Some(&mut with_plugins),
+        )
+    }
+    .ok()?;
+    if button != IDOK {
+        return None;
+    }
+    let mut sections = if radio == RADIO_KEYS {
+        vec![Section::Keys, Section::Punctuation]
+    } else {
+        EXPORT_SECTIONS.to_vec()
+    };
+    if with_plugins.as_bool() {
+        sections.push(Section::Plugins);
+    }
+    Some(sections)
+}
+
+/// Where to save an export; `None` when cancelled.
+pub fn save_path(owner: HWND) -> Option<PathBuf> {
+    // SAFETY: COM is initialized on this thread by `window::run`.
+    let dialog: IFileSaveDialog =
+        unsafe { CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER) }.ok()?;
+    let name = HSTRING::from(choices::EXPORT_FILE_NAME);
+    // SAFETY: the string outlives the call.
+    unsafe {
+        dialog.SetFileName(&name).ok()?;
+        let options = dialog.GetOptions().ok()?;
+        dialog
+            .SetOptions(options | FOS_OVERWRITEPROMPT | FOS_FORCEFILESYSTEM)
+            .ok()?;
+    }
+    show(&dialog.cast().ok()?, owner)
+}
+
+/// Which file to import; `None` when cancelled.
+pub fn open_path(owner: HWND) -> Option<PathBuf> {
+    // SAFETY: COM is initialized on this thread by `window::run`.
+    let dialog: IFileOpenDialog =
+        unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) }.ok()?;
+    // SAFETY: a dialog just made.
+    unsafe {
+        let options = dialog.GetOptions().ok()?;
+        dialog.SetOptions(options | FOS_FORCEFILESYSTEM).ok()?;
+    }
+    show(&dialog.cast().ok()?, owner)
+}
+
+/// Shows a file dialog with the settings file types and returns the chosen path.
+fn show(dialog: &IFileDialog, owner: HWND) -> Option<PathBuf> {
+    let settings = HSTRING::from(choices::FILE_TYPE);
+    let all = HSTRING::from(choices::ALL_FILES);
+    let types = [
+        COMDLG_FILTERSPEC {
+            pszName: PCWSTR(settings.as_ptr()),
+            pszSpec: w!("*.ini;*.txt"),
+        },
+        COMDLG_FILTERSPEC {
+            pszName: PCWSTR(all.as_ptr()),
+            pszSpec: w!("*.*"),
+        },
+    ];
+    // SAFETY: the strings outlive the calls; the path the result returns is freed with the
+    // allocator COM gave it from.
+    unsafe {
+        dialog.SetFileTypes(&types).ok()?;
+        dialog.SetDefaultExtension(w!("ini")).ok()?;
+        dialog.Show(Some(owner)).ok()?;
+        let item = dialog.GetResult().ok()?;
+        let path = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let text = path.to_string();
+        CoTaskMemFree(Some(path.0.cast()));
+        text.ok().map(PathBuf::from)
+    }
+}
+
+/// One entry of a menu: what it returns, its text, and whether it can be chosen.
+pub struct MenuItem {
+    pub id: u32,
+    pub text: String,
+    pub enabled: bool,
+}
+
+/// Shows `items` below `button`, a `None` item as a separator; the chosen ID, or `None`.
+pub fn menu(owner: HWND, button: HWND, items: &[Option<MenuItem>]) -> Option<u32> {
+    // SAFETY: a menu made and destroyed here; the strings outlive the calls; `button` is one
+    // of our own controls.
+    unsafe {
+        let menu = CreatePopupMenu().ok()?;
+        for item in items {
+            match item {
+                Some(item) => {
+                    let text = HSTRING::from(item.text.as_str());
+                    let flags = if item.enabled {
+                        MF_STRING
+                    } else {
+                        MF_STRING | MF_GRAYED
+                    };
+                    let _ = AppendMenuW(menu, flags, item.id as usize, &text);
+                }
+                None => {
+                    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+                }
+            }
+        }
+        let mut rect = RECT::default();
+        let _ = GetWindowRect(button, &mut rect);
+        let at = POINT {
+            x: rect.left,
+            y: rect.bottom,
+        };
+        let chosen = TrackPopupMenu(
+            menu,
+            TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD | TPM_NONOTIFY,
+            at.x,
+            at.y,
+            None,
+            owner,
+            None,
+        );
+        let _ = DestroyMenu(menu);
+        u32::try_from(chosen.0).ok().filter(|&id| id != 0)
+    }
+}

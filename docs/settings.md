@@ -95,7 +95,7 @@ Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時�
 
 ### 按鍵
 
-`key.` 開頭的設定改掉某個動作的按鍵（[ADR-0035](adr/0035-keymap-actions-and-presets.md)；預設風格的名稱與 Shift 的比對見 [ADR-0039](adr/0039-keymap-default-preset-and-shift.md)）。沒寫的動作用 `preset` 的按鍵。設定視窗還沒有這些項目，要在設定檔裡寫；設定視窗存檔時不會動到這些行，也不會替你加上沒寫的動作。
+`key.` 開頭的設定改掉某個動作的按鍵（[ADR-0035](adr/0035-keymap-actions-and-presets.md)；預設風格的名稱與 Shift 的比對見 [ADR-0039](adr/0039-keymap-default-preset-and-shift.md)）。沒寫的動作用 `preset` 的按鍵。Windows 的設定視窗在「按鍵與快捷鍵」分頁設定（見下方「在設定視窗設定按鍵」）；macOS 與 Linux 的設定視窗還沒有這些項目，要在設定檔裡寫。設定視窗存檔時只寫入改過的動作，不會替你加上沒寫的動作。
 
 ```ini
 # Ctrl＋M 也能送出組字
@@ -149,10 +149,10 @@ key.global.toggle_mode = tap:ctrl_l
 - 同一個範圍裡一個鍵設給好幾個動作時，上表排在前面、當下能用的動作優先：例如 Enter 有標記時加入自訂詞，沒有標記時送出。
 - 按 Shift＋具名鍵而這個範圍沒有設定這個組合、或設定的動作當下不能用時，當成沒按 Shift：例如把 `key.comp.mark_left` 改成 `f3` 之後，組字時的 Shift＋← 就是 ←；`key.comp.add_phrase = shift+enter` 時，沒有標記的 Shift＋Enter 送出組字。
 - 一行裡有任何一個鍵讀不懂、或不能用在這個範圍，整行略過，這個動作照舊用 `preset` 的按鍵；必要的動作寫 `none` 也一樣。被略過的行會記在 runtime log。
-- 寫了 `key.global.toggle_mode` 就取代 `shift_toggle`，寫了 `key.global.toggle_punctuation` 就取代 `punctuation_toggle_key`，和行的先後無關。這時設定視窗的「中英切換」與標點的快捷鍵下拉選單改的是舊的設定，不會生效。
+- 寫了 `key.global.toggle_mode` 就取代 `shift_toggle`，寫了 `key.global.toggle_punctuation` 就取代 `punctuation_toggle_key`，和行的先後無關。這時 Windows 的設定視窗把「單按 Shift 切換中英」與標點的快捷鍵下拉選單變成不能選；macOS 與 Linux 的設定視窗改的是舊的設定，不會生效。
 - 舊版 te.ime 不認得 `preset` 與 `key.*`，會略過這些行。
 
-作業系統或輸入法框架通常會先拿走下面這些鍵，設給 te.ime 的動作多半沒有反應。設定視窗加入按鍵的分頁後會提醒（[ADR-0036](adr/0036-settings-tabs-and-shortcut-recording.md)）。清單照各平台的預設快捷鍵（2026-12-14 查閱），系統設定改過時不一定準。
+作業系統或輸入法框架通常會先拿走下面這些鍵，設給 te.ime 的動作多半沒有反應。Windows 的設定視窗錄製這些鍵時會先確認，按鍵的分頁也會標出來；macOS 與 Linux 的設定視窗之後加上（[ADR-0036](adr/0036-settings-tabs-and-shortcut-recording.md)）。清單照各平台的預設快捷鍵（2026-12-14 查閱），系統設定改過時不一定準。
 
 | 平台 | 鍵 | 系統拿來 |
 | --- | --- | --- |
@@ -166,9 +166,20 @@ key.global.toggle_mode = tap:ctrl_l
 | Linux（Fcitx5） | `ctrl+space` | 開關輸入法 |
 | Linux（Fcitx5） | `tap:shift_l`，`tap:shift` 的左 Shift | 有兩個以上的輸入法時暫時切換輸入法（[ISSUE-0004](issues/0004-fcitx5-shift-trigger-conflict.md)） |
 
+#### 在設定視窗設定按鍵
+
+Windows 的設定視窗「按鍵與快捷鍵」分頁，每個動作一列，列出它的鍵（[ADR-0036](adr/0036-settings-tabs-and-shortcut-recording.md)）。macOS 與 Linux 的設定視窗之後加上。
+
+- 「錄製」：再按下要用的鍵，加在這個動作原有的鍵後面。記下的是第一個按下的組合鍵；只按一下左右 Shift 或 Ctrl 就放開，記成單按。Esc、Enter、Tab、Backspace 也會被記下，要停止就按「取消」或點其他地方。錄製時 te.ime 不會組字。
+- 按了沒有反應的鍵，可能是作業系統或其他程式先拿走了（例如 Windows 鍵的組合）。
+- 「其他…」：移除其中一個鍵或全部清除；全域的動作還可以從這裡加入單按 Shift 或 Ctrl。
+- 「還原」：回到 `preset` 的鍵，存檔時設定檔的那一行改成註解。「只重設按鍵」還原所有動作與選字鍵。
+- 不能用在這個範圍的鍵直接拒絕；別的動作已經用了的鍵，問要不要改給這個動作（必要的動作會因此沒有鍵時拒絕）；系統保留或會擋住其他用法的鍵，先確認。每一列下面列出檢查到的問題：「不能用」「衝突」「系統保留」「注意」。
+- 改完按「確定」或「套用」才寫入。
+
 ### 候選窗與切換
 
-這五個選項也還沒有放進設定視窗（[ADR-0035](adr/0035-keymap-actions-and-presets.md) 決策 9）。
+Windows 的設定視窗在「一般」與「按鍵與快捷鍵」分頁有這五個選項；選字鍵可以選 `123456789` 或 `asdfghjkl`，其他組合要在設定檔裡寫。macOS 與 Linux 的設定視窗還沒有（[ADR-0035](adr/0035-keymap-actions-and-presets.md) 決策 9）。
 
 - `candidate_select_keys`：候選窗每一列前面顯示選字鍵，按了就選那一列。寫 `asdf` 時每頁 4 個候選，標成 a s d f；字母大小寫都可以，Caps Lock 開著也能選。按著 Shift、或用數字鍵盤時照常打字，不選字；不是選字鍵的鍵會關掉候選窗、照常打字（例如選字鍵是字母時，數字鍵打注音）。選字鍵和 `key.cand.*` 用了同一個鍵時，`key.cand.*` 優先。
 - `candidate_anchor`：例如打完「你好」後游標在最後，`auto` 與 `before` 按 ↓ 列出「你好」「好」（到游標為止的詞），`after` 列出「好」（最後一個字開始的詞）；游標在「你」前面時，`auto` 與 `after` 列出「你好」「你」，`before` 列出「你」（到第一個字為止的詞）。
@@ -225,6 +236,33 @@ te.ime 本體只做基礎功能，其他功能可以自己選擇安裝外掛（[
 同步外掛 `te-sync` 在你的多台裝置之間同步設定、自訂詞與記住的詞（[ADR-0028](adr/0028-sync-plugin.md)）。資料經由你自己的雲端硬碟資料夾（OneDrive、iCloud Drive、Dropbox、Google Drive、Syncthing 等）或你自己架設的 hub 傳遞，上傳前以你設定的同步密碼加密；te.ime 沒有伺服器，也不需要帳號。輸入法本身不會連網。
 
 目前是命令列程式，還沒有放進安裝檔，用法見原始碼的 [`plugins/sync/README.md`](../plugins/sync/README.md)。各裝置的 `disabled_plugins` 不會被同步。
+
+## 重設、匯出與匯入
+
+Windows 的設定視窗可以把設定還原成預設、匯出成檔案，或從檔案匯入（[ADR-0036](adr/0036-settings-tabs-and-shortcut-recording.md) 決策 6、7）。macOS 與 Linux 的設定視窗之後加上；在那之前可以直接複製設定檔。
+
+- 「一般」分頁的「全部重設…」：先把設定檔複製成同一個資料夾的 `settings.ini.bak`，再換成所有設定都是預設值的檔案。自訂詞、記住的詞與外掛的檔案不受影響。
+- 「匯出設定…」：匯出視窗裡目前的設定（包括還沒套用的改動），可以選全部，或只有按鍵與標點。外掛的開關預設不匯出，因為外掛要在每台裝置各自安裝。自訂詞與記住的詞不在裡面。
+- 「匯入設定…」：先列出會改變的設定、會略過的行、新出現的按鍵問題，以及來自其他平台的按鍵，同意後才寫入。寫入前先把設定檔複製成 `settings.ini.bak`（上一次的備份會被取代）；設定檔裡你自己寫的註解與匯入檔沒提到的設定都會留著。超過 64 KiB 或看不出是設定檔的檔案不匯入。
+
+匯出的檔案和設定檔的格式相同，前幾行是註解：
+
+```ini
+# te.ime settings 1
+# platform: windows
+# sections: keys, punctuation
+chinese_punctuation = on
+...
+preset = default
+candidate_select_keys = asdfghjkl
+...
+key.comp.commit = enter, ctrl+m
+```
+
+- 第一行標明格式的版本；版本比目前的 te.ime 新時，匯入前會提醒有些設定可能讀不懂。
+- `platform` 是匯出的平台。按鍵的寫法各平台通用，但 `super` 在 Windows 是 Windows 鍵、在 macOS 是 Command，從其他平台匯入有 `super` 的按鍵時會提醒；各平台先拿走的鍵也不同，匯入後新出現的問題會列出來。
+- `sections` 是匯出了哪些部分：`general`（一般）、`keys`（按鍵與快捷鍵）、`punctuation`（標點）、`dictionary`（詞庫與英文）、`plugins`（外掛的開關）。這些部分的設定都會寫出，預設值也寫；按鍵只寫你改過的動作。匯入時，包含 `keys` 的檔案沒寫的動作會回到 `preset` 的鍵，其他部分的設定不變。
+- 沒有第一行的檔案（例如直接複製的 `settings.ini`）也可以匯入，只套用寫在裡面的設定。
 
 ## 範例
 

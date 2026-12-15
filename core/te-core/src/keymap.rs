@@ -813,6 +813,91 @@ pub fn list_to_text(keys: &[KeyTrigger]) -> String {
         .join(", ")
 }
 
+/// What a recording has so far.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recorded {
+    /// No key yet, or only modifiers held.
+    Waiting,
+    Key(KeyTrigger),
+    /// A key no binding can name: Caps Lock, Alt or Super alone, a keypad character.
+    Unnamed,
+}
+
+/// Turns the key events of one recording into the key typing reports
+/// (docs/adr/0036-settings-tabs-and-shortcut-recording.md decision 3): the first key pressed,
+/// with the modifiers held, or a modifier key pressed and released with no other key between.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Recorder {
+    /// The modifier key held with no other key so far.
+    lone: Option<Key>,
+}
+
+impl Recorder {
+    pub fn feed(&mut self, event: KeyEvent) -> Recorded {
+        if let Some(own) = modifier_flag(event.key) {
+            if event.released {
+                return match self.lone.take() {
+                    Some(key) if key == event.key => TapKey::of(key)
+                        .map_or(Recorded::Unnamed, |tap| Recorded::Key(KeyTrigger::Tap(tap))),
+                    _ => Recorded::Waiting,
+                };
+            }
+            let others = event.modifiers.bits() & HOTKEY_MODIFIERS & !own.bits();
+            self.lone = match self.lone {
+                // A held key repeats.
+                Some(key) if key == event.key => Some(key),
+                None if others == 0 => Some(event.key),
+                _ => None,
+            };
+            return Recorded::Waiting;
+        }
+        if event.released {
+            return Recorded::Waiting;
+        }
+        self.lone = None;
+        if event.modifiers.contains(Modifiers::KEYPAD) && matches!(event.key, Key::Char(_)) {
+            return Recorded::Unnamed;
+        }
+        let mut modifiers =
+            Modifiers::from_bits_truncate(event.modifiers.bits() & HOTKEY_MODIFIERS);
+        match BindKey::of(event, &mut modifiers) {
+            Some(key) => Recorded::Key(KeyTrigger::Press { key, modifiers }),
+            None => Recorded::Unnamed,
+        }
+    }
+}
+
+fn modifier_flag(key: Key) -> Option<Modifiers> {
+    match key {
+        Key::Shift(_) => Some(Modifiers::SHIFT),
+        Key::Control(_) => Some(Modifiers::CONTROL),
+        Key::Alt(_) => Some(Modifiers::ALT),
+        Key::Super(_) => Some(Modifiers::SUPER),
+        _ => None,
+    }
+}
+
+impl TapKey {
+    fn of(key: Key) -> Option<Self> {
+        match key {
+            Key::Shift(Side::Left) => Some(TapKey::ShiftLeft),
+            Key::Shift(Side::Right) => Some(TapKey::ShiftRight),
+            Key::Control(Side::Left) => Some(TapKey::ControlLeft),
+            Key::Control(Side::Right) => Some(TapKey::ControlRight),
+            _ => None,
+        }
+    }
+
+    /// Every tap, for keys that recording cannot get, as when the framework takes them first.
+    pub const ALL: [TapKey; 5] = [
+        TapKey::Shift,
+        TapKey::ShiftLeft,
+        TapKey::ShiftRight,
+        TapKey::ControlLeft,
+        TapKey::ControlRight,
+    ];
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1177,5 +1262,142 @@ mod tests {
             "Space、PageDown"
         );
         assert_eq!(list_label(&[], Platform::Windows), "不使用");
+    }
+
+    fn record(events: &[KeyEvent]) -> Vec<Recorded> {
+        let mut recorder = Recorder::default();
+        events.iter().map(|&event| recorder.feed(event)).collect()
+    }
+
+    fn release(key: Key, modifiers: Modifiers) -> KeyEvent {
+        KeyEvent::release(key).with_modifiers(modifiers)
+    }
+
+    fn recorded(text: &str) -> Recorded {
+        Recorded::Key(KeyTrigger::parse(text).unwrap())
+    }
+
+    #[test]
+    fn recording_takes_the_first_key_with_the_modifiers_held() {
+        let (ctrl, shift) = (Modifiers::CONTROL, Modifiers::SHIFT);
+        let steps = record(&[
+            press(Key::Control(Side::Left), ctrl),
+            press(Key::Shift(Side::Left), ctrl | shift),
+            press(Key::Char('>'), ctrl | shift),
+        ]);
+        assert_eq!(
+            steps,
+            [
+                Recorded::Waiting,
+                Recorded::Waiting,
+                recorded("ctrl+shift+period")
+            ]
+        );
+        let alt = Modifiers::ALT;
+        assert_eq!(
+            record(&[
+                press(Key::Alt(Side::Left), alt),
+                press(Key::Function(4), alt)
+            ])[1],
+            recorded("alt+f4")
+        );
+        // Caps Lock does not count; Shift turns a letter into its capital.
+        let caps = Modifiers::CAPS_LOCK;
+        assert_eq!(record(&[press(Key::Char('A'), caps)])[0], recorded("a"));
+        assert_eq!(
+            record(&[press(Key::Char('A'), shift)])[0],
+            recorded("shift+a")
+        );
+        for (key, text) in [
+            (Key::Escape, "escape"),
+            (Key::Enter, "enter"),
+            (Key::Tab, "tab"),
+            (Key::Backspace, "backspace"),
+            (Key::Function(24), "f24"),
+        ] {
+            assert_eq!(record(&[press(key, Modifiers::NONE)])[0], recorded(text));
+        }
+        let super_key = Modifiers::SUPER;
+        assert_eq!(
+            record(&[press(Key::Char('.'), super_key)])[0],
+            recorded("super+period")
+        );
+    }
+
+    #[test]
+    fn a_modifier_pressed_and_released_alone_is_a_tap() {
+        let shift = Modifiers::SHIFT;
+        let right = Key::Shift(Side::Right);
+        let steps = record(&[
+            press(right, shift),
+            // Held down, the key repeats.
+            press(right, shift),
+            release(right, Modifiers::NONE),
+        ]);
+        assert_eq!(
+            steps,
+            [
+                Recorded::Waiting,
+                Recorded::Waiting,
+                recorded("tap:shift_r")
+            ]
+        );
+        let ctrl = Key::Control(Side::Left);
+        assert_eq!(
+            record(&[
+                press(ctrl, Modifiers::CONTROL),
+                release(ctrl, Modifiers::NONE)
+            ])[1],
+            recorded("tap:ctrl_l")
+        );
+        // Two modifiers together are no tap; recording goes on.
+        let both = record(&[
+            press(ctrl, Modifiers::CONTROL),
+            press(right, Modifiers::CONTROL | shift),
+            release(right, Modifiers::CONTROL),
+            release(ctrl, Modifiers::NONE),
+        ]);
+        assert!(
+            both.iter().all(|step| *step == Recorded::Waiting),
+            "{both:?}"
+        );
+        // A modifier pressed while another is held starts no tap either.
+        let held = record(&[
+            press(right, Modifiers::CONTROL | shift),
+            release(right, Modifiers::CONTROL),
+        ]);
+        assert_eq!(held[1], Recorded::Waiting);
+        // Alt and Super alone have no tap to bind.
+        let alt = Key::Alt(Side::Left);
+        assert_eq!(
+            record(&[press(alt, Modifiers::ALT), release(alt, Modifiers::NONE)])[1],
+            Recorded::Unnamed
+        );
+    }
+
+    #[test]
+    fn keys_no_binding_names_are_unnamed() {
+        assert_eq!(
+            record(&[press(Key::CapsLock, Modifiers::NONE)])[0],
+            Recorded::Unnamed
+        );
+        assert_eq!(
+            record(&[press(Key::Char('1'), Modifiers::KEYPAD)])[0],
+            Recorded::Unnamed
+        );
+        assert_eq!(
+            record(&[press(Key::Other, Modifiers::NONE)])[0],
+            Recorded::Unnamed
+        );
+        // Releases of other keys change nothing.
+        assert_eq!(
+            record(&[release(Key::Char('a'), Modifiers::NONE)])[0],
+            Recorded::Waiting
+        );
+        // Each tap reads back as written.
+        for tap in TapKey::ALL {
+            let key = KeyTrigger::Tap(tap);
+            assert_eq!(KeyTrigger::parse(&key.to_text()), Some(key));
+        }
     }
 }

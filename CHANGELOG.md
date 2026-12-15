@@ -6,9 +6,16 @@
 
 ### Added
 
-- 自訂按鍵（ADR-0035 第一期；預設風格的名稱與 Shift 的比對見 ADR-0039）：設定檔新增 `preset`（按鍵的內建風格，目前只有 `default`，就是之前的按鍵）與 23 個 `key.<範圍>.<動作>`，例如 `key.comp.commit = enter, ctrl+m`、`key.cand.next = j`、`key.global.toggle_mode = tap:ctrl_l`，可以改組字時的送出、清除、刪除、游標移動、標記、加入自訂詞、開候選窗，候選窗的移動、翻頁、選擇、關閉、遺忘，以及切換中英、切換全形／半形標點的按鍵。按鍵可以用 F1–F24、Insert、單按左右 Ctrl；寫了 `key.global.*` 就取代 `shift_toggle`、`punctuation_toggle_key`。沒寫的動作照舊，設定檔只記你自己設的 `key.*`，設定視窗存檔時不會加上。送出、清除、刪除、候選窗的選擇與關閉至少要留一個鍵，否則那一行略過、照舊用預設的鍵並記在 runtime log。設定視窗還沒有這些項目（ADR-0036 第二期）；寫法見 `docs/settings.md` 的「按鍵」。各平台實機未確認。
-- 候選窗與切換的選項（ADR-0035 決策 9）：設定檔新增 `candidate_select_keys`（選字鍵，例如 `asdfghjkl`，個數就是每頁的候選數；預設 `123456789`）、`candidate_anchor`（↓ 列出游標後或到游標為止的詞；預設 `auto` 照舊）、`cursor_after_choose`（選字後游標移到詞後面；預設 `stay` 照舊）、`mode_switch_composition`（用按鍵切換中英時組字保留、先送出或清除；預設 `keep` 照舊）、`switch_notice`（游標旁的中／英、全／半通知；預設 `on`）。四個前端的候選窗改顯示核心給的選字鍵，放開單按的 Shift 或 Ctrl 而切換了模式時也重畫組字。C ABI 新增 `te_engine_candidate_label`（第 i 個候選的選字鍵）與 `te_engine_switch_notice`；`te-core` 新增 `keymap::SelectKeys`、`CandidateAnchor`、`CursorAfterChoose`、`ModeSwitchComposition`，`CandidatePage` 多了 `labels`。設定視窗還沒有這些項目；各平台實機未確認。
-- 給設定視窗用的按鍵檢查、重設與設定問題（ADR-0035 決策 6、8、10；設定視窗的介面在 ADR-0036 第二期，目前還沒有用到）：
+- 自訂按鍵（ADR-0035 第一期；預設風格的名稱與 Shift 的比對見 ADR-0039）：設定檔新增 `preset`（按鍵的內建風格，目前只有 `default`，就是之前的按鍵）與 23 個 `key.<範圍>.<動作>`，例如 `key.comp.commit = enter, ctrl+m`、`key.cand.next = j`、`key.global.toggle_mode = tap:ctrl_l`，可以改組字時的送出、清除、刪除、游標移動、標記、加入自訂詞、開候選窗，候選窗的移動、翻頁、選擇、關閉、遺忘，以及切換中英、切換全形／半形標點的按鍵。按鍵可以用 F1–F24、Insert、單按左右 Ctrl；寫了 `key.global.*` 就取代 `shift_toggle`、`punctuation_toggle_key`。沒寫的動作照舊，設定檔只記你自己設的 `key.*`，設定視窗存檔時不會加上。送出、清除、刪除、候選窗的選擇與關閉至少要留一個鍵，否則那一行略過、照舊用預設的鍵並記在 runtime log。Windows 的設定視窗可以設定（見下方「Windows 設定視窗」）；macOS 與 Linux 的設定視窗還沒有。寫法見 `docs/settings.md` 的「按鍵」。各平台實機未確認。
+- 候選窗與切換的選項（ADR-0035 決策 9）：設定檔新增 `candidate_select_keys`（選字鍵，例如 `asdfghjkl`，個數就是每頁的候選數；預設 `123456789`）、`candidate_anchor`（↓ 列出游標後或到游標為止的詞；預設 `auto` 照舊）、`cursor_after_choose`（選字後游標移到詞後面；預設 `stay` 照舊）、`mode_switch_composition`（用按鍵切換中英時組字保留、先送出或清除；預設 `keep` 照舊）、`switch_notice`（游標旁的中／英、全／半通知；預設 `on`）。四個前端的候選窗改顯示核心給的選字鍵，放開單按的 Shift 或 Ctrl 而切換了模式時也重畫組字。C ABI 新增 `te_engine_candidate_label`（第 i 個候選的選字鍵）與 `te_engine_switch_notice`；`te-core` 新增 `keymap::SelectKeys`、`CandidateAnchor`、`CursorAfterChoose`、`ModeSwitchComposition`，`CandidatePage` 多了 `labels`。Windows 的設定視窗有這些項目，macOS 與 Linux 的還沒有；各平台實機未確認。
+- Windows 設定視窗（ADR-0036 第二期）：
+  - 分成「一般」「按鍵與快捷鍵」「標點」「詞庫與英文」「外掛」五個分頁，Ctrl＋Tab、Ctrl＋Shift＋Tab（或 Ctrl＋PgDn、Ctrl＋PgUp）換頁。多了按鍵的風格、選字鍵（`123456789` 或 `asdfghjkl`）、↓ 列出的詞、選字後的游標、用按鍵切換時的組字與切換通知的選項。
+  - 「按鍵與快捷鍵」分頁每個動作一列：按「錄製」再按下要用的鍵（只按一下左右 Shift 或 Ctrl 也可以，錄製時 te.ime 不會組字），「其他…」移除鍵、全部清除或加入單按的修飾鍵，「還原」回到風格的鍵，「只重設按鍵」全部還原。不能用的鍵直接拒絕，和其他動作衝突時問要不要改給這個動作，系統保留或會擋住其他用法的鍵先確認；每一列下面列出檢查到的問題。寫了 `key.global.*` 時，「單按 Shift 切換中英」與標點的快捷鍵選單不能選。
+  - 設定檔有讀不懂或沒有用到的行時，視窗上方顯示「設定檔有 N 處沒有使用」，「查看」列出行號與原因，可以接著開啟設定檔。
+  - 「全部重設…」先備份成 `settings.ini.bak` 再還原成預設。「匯出設定…」匯出全部或只有按鍵與標點（外掛的開關預設不匯出）；「匯入設定…」先列出會改變的設定、略過的行與新的按鍵問題，同意後備份再寫入。格式見 `docs/settings.md` 的「重設、匯出與匯入」。
+  - 錄製時 te.ime 開著的情況、檔案對話框與螢幕報讀還沒有實機確認。
+- `te-core`：`keymap::Recorder`（錄製按鍵：第一個組合鍵，或單獨按下放開的修飾鍵）、`settings::Section`（設定所在的分頁，也是匯出的部分）、`Platform::ALL`／`name`／`label`；匯出與匯入的 `Settings::export`、`settings::read_import`、`preview_import`（`ImportPreview`）、`import`、`ImportError`、`EXPORT_MAGIC`、`EXPORT_SECTIONS`。
+- 給設定視窗用的按鍵檢查、重設與設定問題（ADR-0035 決策 6、8、10；目前只有 Windows 的設定視窗用到）：
   - `te-core` 新增 `keycheck` 模組：按鍵設定分成禁止（情境不能用的鍵、必要動作沒有鍵）、衝突（同一情境的兩個動作用同一個鍵、候選窗的鍵和選字鍵重複）、系統保留（Windows、macOS、GNOME／IBus、Fcitx5 預設會先拿走的鍵，清單見 `docs/settings.md` 的「按鍵」）與遮蔽（全域的鍵擋住其他情境、候選窗的鍵不再打字、常見的 app 快捷鍵）四級；`KeyTrigger::label` 產生各平台的顯示文字（Windows「Ctrl＋Shift＋.」、macOS「⌃⇧.」）。
   - 重設：`Settings::reset_value`（單一設定還原成預設，按鍵還原成風格的鍵後存檔時那一行改成註解）、`reset_keys`（所有 `key.*` 與 `candidate_select_keys`）、`settings::reset_all`（先在 `settings.lock` 內把原檔複製成 te.ime 資料夾裡的 `settings.ini.bak`，自訂詞與記住的詞不動）。
   - `SettingsFile::problems` 保留上次讀檔沒有用到的行（行號、截斷的設定名稱、種類與說明，不含值）；多了「檔案超過 64 KiB」與「讀不到檔案」兩種。

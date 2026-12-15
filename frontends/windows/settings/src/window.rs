@@ -1,14 +1,18 @@
 //! The window: standard Win32 controls placed in code instead of a dialog resource, scaled to
 //! the DPI of the monitor it is on, with dialog keyboard handling from `IsDialogMessageW`
-//! (Tab, Alt+mnemonic, Enter for 確定, Esc for 取消). The settings sit in a panel that scrolls
-//! when the window would be taller than the screen's work area; the footer buttons stay below it.
+//! (Tab, Alt+mnemonic, Enter for 確定, Esc for 取消, Ctrl+Tab for the next tab). The settings
+//! sit on five tabs (docs/adr/0036-settings-tabs-and-shortcut-recording.md), each a panel that
+//! scrolls when the window would be taller than the screen's work area. A bar above the tabs
+//! reports lines of the settings file that were not used; the footer buttons stay below.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 
+use te_core::keymap::{Action as KeyAction, Bindings, KeyTrigger, list_label};
 use te_core::plugins::{self, PLUGINS_DIR};
 use te_core::punctuation::MARKS;
+use te_core::settings::{self as core_settings, Section};
 use te_core::user_dict::{self, LEARNED_DIR};
 use te_core::{Platform, Settings, SettingsFile};
 use windows::Win32::Foundation::{
@@ -16,22 +20,30 @@ use windows::Win32::Foundation::{
     WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, COLOR_3DFACE, COLOR_GRAYTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT, CreateFontIndirectW,
-    DeleteObject, EndPaint, FW_BOLD, FillRect, GetMonitorInfoW, GetSysColor, GetSysColorBrush,
+    BeginPaint, COLOR_3DFACE, COLOR_GRAYTEXT, COLOR_INFOBK, COLOR_INFOTEXT, COLOR_WINDOW,
+    COLOR_WINDOWTEXT, CreateFontIndirectW, DT_CALCRECT, DT_NOPREFIX, DT_WORDBREAK, DeleteObject,
+    DrawTextW, EndPaint, FW_BOLD, FillRect, GetDC, GetMonitorInfoW, GetSysColor, GetSysColorBrush,
     HBRUSH, HDC, HFONT, HGDIOBJ, HMONITOR, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-    MapWindowPoints, MonitorFromRect, MonitorFromWindow, PAINTSTRUCT, SetBkColor, SetTextColor,
+    MapWindowPoints, MonitorFromRect, MonitorFromWindow, PAINTSTRUCT, ReleaseDC, SelectObject,
+    SetBkColor, SetTextColor,
+};
+use windows::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::SystemServices::{SS_CENTERIMAGE, SS_NOPREFIX};
+use windows::Win32::System::SystemServices::{SS_CENTERIMAGE, SS_ENDELLIPSIS, SS_NOPREFIX};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Controls::{
-    BST_CHECKED, BST_UNCHECKED, ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
-    SetScrollInfo,
+    BST_CHECKED, BST_UNCHECKED, ICC_STANDARD_CLASSES, ICC_TAB_CLASSES, INITCOMMONCONTROLSEX,
+    InitCommonControlsEx, NMHDR, SetScrollInfo, TCIF_TEXT, TCITEMW, TCM_ADJUSTRECT, TCM_GETCURSEL,
+    TCM_INSERTITEMW, TCM_SETCURSEL, TCN_SELCHANGE, WC_TABCONTROLW,
 };
 use windows::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForWindow, GetSystemMetricsForDpi, SystemParametersInfoForDpi,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    EnableWindow, GetFocus, GetKeyState, SetFocus, VK_CONTROL, VK_NEXT, VK_PRIOR, VK_SHIFT, VK_TAB,
+};
 use windows::Win32::UI::Shell::{
     DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteW,
 };
@@ -39,26 +51,29 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BM_SETCHECK, BN_CLICKED, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON,
     CB_ADDSTRING, CB_GETCURSEL, CB_GETDROPPEDSTATE, CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE,
     CBS_DROPDOWNLIST, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-    DispatchMessageW, FindWindowW, GetClientRect, GetDlgCtrlID, GetMessageW, GetParent,
-    GetScrollInfo, GetSystemMetrics, GetWindowRect, HICON, HMENU, IDC_ARROW, IDYES, IMAGE_ICON,
-    IsChild, IsDialogMessageW, LR_DEFAULTCOLOR, LoadCursorW, LoadIconW, LoadImageW, MB_DEFBUTTON2,
-    MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_YESNO, MESSAGEBOX_STYLE, MSG,
-    MessageBoxW, MoveWindow, NONCLIENTMETRICSW, PostQuitMessage, RegisterClassExW, SB_BOTTOM,
-    SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION, SB_THUMBTRACK, SB_TOP,
-    SB_VERT, SCROLLINFO, SIF_ALL, SIF_PAGE, SIF_POS, SIF_RANGE, SM_CXSMICON, SM_CXVSCROLL,
-    SM_CYSMICON, SPI_GETNONCLIENTMETRICS, SPI_GETWHEELSCROLLLINES, SW_ERASE, SW_INVALIDATE,
-    SW_RESTORE, SW_SCROLLCHILDREN, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, ScrollWindowEx,
-    SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, SystemParametersInfoW,
-    TranslateMessage, WA_INACTIVE, WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_COMMAND,
-    WM_CTLCOLORBTN, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_KEYFIRST, WM_KEYLAST,
-    WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_SETFONT, WM_VSCROLL, WNDCLASSEXW, WS_CAPTION,
-    WS_CHILD, WS_CLIPCHILDREN, WS_DISABLED, WS_EX_CONTROLPARENT, WS_MINIMIZEBOX, WS_OVERLAPPED,
-    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    DispatchMessageW, FindWindowW, GWL_STYLE, GWLP_ID, GetClientRect, GetDlgCtrlID, GetDlgItem,
+    GetMessageW, GetParent, GetScrollInfo, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect,
+    GetWindowTextW, HICON, HMENU, HWND_TOP, IDC_ARROW, IDYES, IMAGE_ICON, IsChild,
+    IsDialogMessageW, LR_DEFAULTCOLOR, LoadCursorW, LoadIconW, LoadImageW, MB_DEFBUTTON2,
+    MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO,
+    MESSAGEBOX_STYLE, MSG, MessageBoxW, MoveWindow, NONCLIENTMETRICSW, PostQuitMessage,
+    RegisterClassExW, SB_BOTTOM, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION,
+    SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_ALL, SIF_PAGE, SIF_POS, SIF_RANGE, SM_CXSMICON,
+    SM_CXVSCROLL, SM_CYSMICON, SPI_GETNONCLIENTMETRICS, SPI_GETWHEELSCROLLLINES, SW_ERASE, SW_HIDE,
+    SW_INVALIDATE, SW_RESTORE, SW_SCROLLCHILDREN, SW_SHOW, SW_SHOWNORMAL, SWP_NOACTIVATE,
+    SWP_NOZORDER, ScrollWindowEx, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW, TranslateMessage, WA_INACTIVE,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLORSTATIC,
+    WM_DESTROY, WM_DPICHANGED, WM_KEYDOWN, WM_KEYFIRST, WM_KEYLAST, WM_MOUSEWHEEL, WM_NCDESTROY,
+    WM_NOTIFY, WM_PAINT, WM_SETFONT, WM_VSCROLL, WNDCLASSEXW, WS_CAPTION, WS_CHILD,
+    WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_DISABLED, WS_EX_CONTROLPARENT, WS_MINIMIZEBOX,
+    WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
-use windows::core::{HSTRING, PCWSTR, w};
+use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
-use crate::choices::{self, Action, PluginCheck, ROWS, Row, Value};
-use crate::file;
+use crate::choices::{self, Adding, Check, Command, List, PAGES, PluginCheck, Row, Value};
+use crate::dialogs::{self, MenuItem};
+use crate::{file, record};
 
 const CLASS: PCWSTR = w!("te.ime.settings");
 const PANEL_CLASS: PCWSTR = w!("te.ime.settings.panel");
@@ -71,16 +86,17 @@ const ID_OK: u16 = 1;
 const ID_CANCEL: u16 = 2;
 const ID_APPLY: u16 = 100;
 const ID_OPEN_FILE: u16 = 101;
+/// Secondary text, in gray.
 const ID_NOTE: u16 = 102;
-const ID_OPEN_PLUGINS: u16 = 103;
-const ID_PLUGINS_NOTE: u16 = 104;
-const ID_MARKS_NOTE: u16 = 105;
-/// Row `i` of `ROWS` has the control ID `ID_ROW + i`.
-const ID_ROW: u16 = 200;
-/// The check box of plugin `i` has the control ID `ID_PLUGIN + i`.
-const ID_PLUGIN: u16 = 400;
-/// The check box of punctuation mark `i` has the control ID `ID_MARK + i`.
-const ID_MARK: u16 = 600;
+/// The problem bar, in the colors of tooltips.
+const ID_BAR: u16 = 103;
+const ID_BAR_BUTTON: u16 = 104;
+/// Other controls are numbered from here, for the dialog manager.
+const FIRST_ID: u16 = 1000;
+/// Menu entries of a key row: clear, remove key `i`, add tap `i`.
+const MENU_CLEAR: u32 = 1;
+const MENU_REMOVE: u32 = 100;
+const MENU_TAP: u32 = 200;
 /// Further plugins are turned on and off in the settings file, keeping the page short.
 const MAX_PLUGINS_SHOWN: usize = 12;
 
@@ -90,20 +106,25 @@ const EX_STYLE: WINDOW_EX_STYLE = WS_EX_CONTROLPARENT;
 
 // Layout in pixels at 96 DPI.
 const MARGIN: i32 = 20;
-const LABEL_WIDTH: i32 = 196;
+const LABEL_WIDTH: i32 = 232;
 const GAP: i32 = 12;
-const FIELD_WIDTH: i32 = 244;
-const CONTENT_WIDTH: i32 = LABEL_WIDTH + GAP + FIELD_WIDTH;
+const FIELD_WIDTH: i32 = 300;
+const CONTENT_WIDTH: i32 = 572;
+/// A key row: the action, its keys, then three buttons.
+const ACTION_WIDTH: i32 = 190;
+const KEYS_WIDTH: i32 = 170;
+const SMALL_BUTTON_WIDTH: i32 = 60;
 const HEADING_HEIGHT: i32 = 30;
 const SECTION_GAP: i32 = 12;
 const ROW_HEIGHT: i32 = 32;
 /// Height of a drop-down list when open.
 const LIST_HEIGHT: i32 = 240;
-const NOTE_GAP: i32 = 10;
-const NOTE_HEIGHT: i32 = 36;
+const NOTE_GAP: i32 = 6;
 /// The marks' check boxes fill rows of this many, each a mark wide.
 const MARK_COLUMNS: usize = 7;
 const MARK_HEIGHT: i32 = 26;
+const BAR_HEIGHT: i32 = 36;
+const TABS_GAP: i32 = 8;
 const FOOTER_HEIGHT: i32 = 52;
 /// The settings panel never shrinks below this many rows, however short the work area.
 const MIN_ROWS_SHOWN: i32 = 4;
@@ -118,10 +139,11 @@ fn scale(value: i32, dpi: u32) -> i32 {
     value * i32::try_from(dpi).unwrap_or(96) / 96
 }
 
-/// The client height for `content` above the footer, within `available` (the work area less
-/// the window frame) but never below `minimum`; content taller than what is left scrolls.
-fn client_height(content: i32, footer: i32, available: Option<i32>, minimum: i32) -> i32 {
-    let wanted = content + footer;
+/// The client height for `content` between `frame` (the bar, tabs and footer), within
+/// `available` (the work area less the window frame) but never below `minimum`; content
+/// taller than what is left scrolls.
+fn client_height(content: i32, frame: i32, available: Option<i32>, minimum: i32) -> i32 {
+    let wanted = content + frame;
     available.map_or(wanted, |available| wanted.min(available.max(minimum)))
 }
 
@@ -155,13 +177,16 @@ fn wheel_pixels(rest: i32, delta: i32, step: i32) -> (i32, i32) {
     (total / 120, total % 120)
 }
 
-struct Field {
-    row: Row,
-    /// The text before a drop-down list.
-    label: Option<HWND>,
-    control: HWND,
-    /// What each entry of a drop-down list sets, in list order.
-    values: Vec<Value>,
+/// The next tab after `current` of `count`, wrapping around.
+fn turned(current: usize, count: usize, forward: bool) -> usize {
+    if count == 0 {
+        return 0;
+    }
+    if forward {
+        (current + 1) % count
+    } else {
+        (current + count - 1) % count
+    }
 }
 
 struct Fonts {
@@ -210,20 +235,67 @@ impl Drop for Fonts {
     }
 }
 
+/// One action of the keys page.
+struct KeyRow {
+    action: KeyAction,
+    label: HWND,
+    keys: HWND,
+    record: HWND,
+    more: HWND,
+    restore: HWND,
+    /// What the checks find; hidden when they find nothing.
+    note: HWND,
+}
+
+enum Item {
+    Heading(HWND),
+    List {
+        label: HWND,
+        control: HWND,
+        list: List,
+        /// What each entry sets, in list order.
+        values: Vec<Value>,
+    },
+    Check {
+        control: HWND,
+        check: Check,
+    },
+    Button {
+        control: HWND,
+        command: Command,
+    },
+    Marks {
+        note: HWND,
+        /// Each mark's key and check box.
+        marks: Vec<(char, HWND)>,
+    },
+    Note(HWND),
+    Plugin {
+        control: HWND,
+        check: PluginCheck,
+    },
+    Keys(KeyRow),
+}
+
+struct Page {
+    /// Holds the page's controls and scrolls them.
+    panel: HWND,
+    items: Vec<Item>,
+}
+
 struct App {
     window: HWND,
-    /// Holds every control above the footer and scrolls them.
-    panel: HWND,
+    tabs: HWND,
+    pages: Vec<Page>,
+    current: usize,
+    bar: HWND,
+    bar_button: HWND,
+    recorder: HWND,
+    /// The page and item of the key row being recorded.
+    recording: Option<(usize, usize)>,
     file: SettingsFile,
-    fields: Vec<Field>,
-    /// Each punctuation mark's key and check box.
-    marks: Vec<(char, HWND)>,
-    plugins_heading: HWND,
-    plugins: Vec<(PluginCheck, HWND)>,
-    /// Shown when no plugin is installed, or more than the window lists.
-    plugins_note: Option<HWND>,
-    open_plugins: HWND,
-    note: HWND,
+    /// The keys actions have of their own, as the window shows them.
+    keys: Bindings,
     open_file: HWND,
     ok: HWND,
     cancel: HWND,
@@ -255,10 +327,52 @@ fn with_app<T>(body: impl FnOnce(&mut App) -> T) -> Option<T> {
     })
 }
 
+/// A key the recording box got (`record.rs`).
+pub fn recorded(key: KeyTrigger) {
+    with_app(|app| app.key_recorded(key));
+}
+
+/// The recording box lost the keyboard to `focus`.
+pub fn recording_left(focus: HWND) {
+    with_app(|app| app.focus_left(focus));
+}
+
 fn send(window: HWND, message: u32, wparam: usize, lparam: isize) -> isize {
     // SAFETY: messages to this thread's own controls with by-value arguments, or pointers that
     // outlive the call.
     unsafe { SendMessageW(window, message, Some(WPARAM(wparam)), Some(LPARAM(lparam))) }.0
+}
+
+fn set_text(window: HWND, text: &str) {
+    let text = HSTRING::from(text);
+    // SAFETY: our own control; the string outlives the call.
+    let _ = unsafe { SetWindowTextW(window, &text) };
+}
+
+fn show(window: HWND, shown: bool) {
+    // SAFETY: our own control.
+    let _ = unsafe { ShowWindow(window, if shown { SW_SHOW } else { SW_HIDE }) };
+}
+
+/// Whether the control itself is shown: unlike `IsWindowVisible`, also before the window is.
+fn is_shown(window: HWND) -> bool {
+    // SAFETY: our own control.
+    let style = unsafe { GetWindowLongPtrW(window, GWL_STYLE) };
+    style as u32 & WS_VISIBLE.0 != 0
+}
+
+fn enable(window: HWND, enabled: bool) {
+    // SAFETY: our own control.
+    let _ = unsafe { EnableWindow(window, enabled) };
+}
+
+fn set_check(control: HWND, on: bool) {
+    let state = if on { BST_CHECKED } else { BST_UNCHECKED };
+    send(control, BM_SETCHECK, state.0 as usize, 0);
+}
+
+fn checked(control: HWND) -> bool {
+    send(control, BM_GETCHECK, 0, 0) == BST_CHECKED.0 as isize
 }
 
 fn child(parent: HWND, class: PCWSTR, text: &str, style: u32, id: u16) -> HWND {
@@ -283,16 +397,17 @@ fn child(parent: HWND, class: PCWSTR, text: &str, style: u32, id: u16) -> HWND {
     .unwrap_or_default()
 }
 
-/// The scrolling panel; `IsDialogMessageW` still moves through its controls, as it is a
-/// control parent.
-fn create_panel(parent: HWND) -> HWND {
+/// A scrolling panel; `IsDialogMessageW` still moves through its controls, as it is a control
+/// parent, and skips them while it is hidden.
+fn create_panel(parent: HWND, visible: bool) -> HWND {
+    let shown = if visible { WS_VISIBLE.0 } else { 0 };
     // SAFETY: a child of our own window, of the class `run` registers.
     unsafe {
         CreateWindowExW(
             WS_EX_CONTROLPARENT,
             PANEL_CLASS,
             PCWSTR::null(),
-            WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_CLIPCHILDREN,
+            WINDOW_STYLE(WS_CHILD.0 | WS_VSCROLL.0 | WS_CLIPCHILDREN.0 | shown),
             0,
             0,
             0,
@@ -317,6 +432,10 @@ fn show_error(owner: HWND, text: &str) {
     message(owner, text, MB_OK | MB_ICONERROR);
 }
 
+fn ask(owner: HWND, text: &str) -> bool {
+    message(owner, text, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2)
+}
+
 /// Lets text services in app containers read the te.ime folder and everything in it
 /// (docs/adr/0026-forgetting-and-the-shared-folder.md); folders made by earlier versions only
 /// shared the learned words. Applications outside app containers read it either way.
@@ -326,90 +445,45 @@ fn share_folder(dir: &Path) {
     }
 }
 
+/// The height `text` of `control` takes, wrapped at `width`, in `font`; 0 for no text.
+fn text_height(control: HWND, font: HFONT, width: i32) -> i32 {
+    let mut buffer = [0u16; 1024];
+    // SAFETY: our own control; the device context is released below and the font selected
+    // into it only for the measurement.
+    unsafe {
+        let length = usize::try_from(GetWindowTextW(control, &mut buffer)).unwrap_or(0);
+        if length == 0 {
+            return 0;
+        }
+        let dc = GetDC(Some(control));
+        let old = SelectObject(dc, HGDIOBJ(font.0));
+        let mut rect = RECT {
+            right: width,
+            ..Default::default()
+        };
+        DrawTextW(
+            dc,
+            &mut buffer[..length],
+            &mut rect,
+            DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX,
+        );
+        SelectObject(dc, old);
+        ReleaseDC(Some(control), dc);
+        rect.bottom
+    }
+}
+
+struct Ids(u16);
+
+impl Ids {
+    fn next(&mut self) -> u16 {
+        self.0 += 1;
+        self.0
+    }
+}
+
 impl App {
     fn create(window: HWND) -> Self {
-        let panel = create_panel(window);
-        let mut fields = Vec::new();
-        let mut marks = Vec::new();
-        for (index, row) in ROWS.iter().enumerate() {
-            let id = ID_ROW + index as u16;
-            let field = match *row {
-                Row::Heading(text) => Field {
-                    row: *row,
-                    label: None,
-                    control: child(
-                        panel,
-                        w!("STATIC"),
-                        text,
-                        SS_NOPREFIX.0 | SS_CENTERIMAGE.0,
-                        0,
-                    ),
-                    values: Vec::new(),
-                },
-                Row::List(text, _) => Field {
-                    row: *row,
-                    label: Some(child(panel, w!("STATIC"), text, SS_CENTERIMAGE.0, 0)),
-                    control: child(
-                        panel,
-                        w!("COMBOBOX"),
-                        "",
-                        WS_TABSTOP.0 | WS_VSCROLL.0 | CBS_DROPDOWNLIST as u32,
-                        id,
-                    ),
-                    values: Vec::new(),
-                },
-                Row::Check(text, _) => Field {
-                    row: *row,
-                    label: None,
-                    control: child(
-                        panel,
-                        w!("BUTTON"),
-                        text,
-                        WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32,
-                        id,
-                    ),
-                    values: Vec::new(),
-                },
-                Row::Button(text, _) => Field {
-                    row: *row,
-                    label: None,
-                    control: child(
-                        panel,
-                        w!("BUTTON"),
-                        text,
-                        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
-                        id,
-                    ),
-                    values: Vec::new(),
-                },
-                Row::Marks(text) => {
-                    let note = child(panel, w!("STATIC"), text, SS_NOPREFIX.0, ID_MARKS_NOTE);
-                    for (i, mark) in MARKS.iter().enumerate() {
-                        let control = child(
-                            panel,
-                            w!("BUTTON"),
-                            &choices::mark_label(i),
-                            WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32,
-                            ID_MARK + i as u16,
-                        );
-                        marks.push((mark.key, control));
-                    }
-                    Field {
-                        row: *row,
-                        label: None,
-                        control: note,
-                        values: Vec::new(),
-                    }
-                }
-            };
-            fields.push(field);
-        }
-        for field in &fields {
-            if let Row::List(..) = field.row {
-                // SAFETY: our own control; the procedure lives as long as the program.
-                let _ = unsafe { SetWindowSubclass(field.control, Some(list_proc), 0, 0) };
-            }
-        }
         let mut file = SettingsFile::new(file::path(), Platform::Windows);
         file.refresh();
         let dir = file.path().and_then(Path::parent).map(Path::to_path_buf);
@@ -417,44 +491,65 @@ impl App {
             share_folder(dir);
         }
         let listed = dir.as_deref().map(plugins::list).unwrap_or_default();
-        let plugins_heading = child(
-            panel,
+        let mut ids = Ids(FIRST_ID);
+        let bar = child(
+            window,
             w!("STATIC"),
-            choices::PLUGINS,
+            "",
             SS_NOPREFIX.0 | SS_CENTERIMAGE.0,
-            0,
+            ID_BAR,
         );
-        let plugins: Vec<(PluginCheck, HWND)> = listed
-            .iter()
-            .take(MAX_PLUGINS_SHOWN)
-            .enumerate()
-            .map(|(index, listed)| {
-                let check = PluginCheck::new(listed);
-                let disabled = if check.usable { 0 } else { WS_DISABLED.0 };
-                let control = child(
-                    panel,
-                    w!("BUTTON"),
-                    &check.label,
-                    WS_TABSTOP.0 | disabled | BS_AUTOCHECKBOX as u32,
-                    ID_PLUGIN + index as u16,
-                );
-                (check, control)
-            })
-            .collect();
-        let plugins_note = match listed.len() {
-            0 => Some(choices::NO_PLUGINS.to_owned()),
-            n if n > MAX_PLUGINS_SHOWN => Some(choices::more_plugins(n - MAX_PLUGINS_SHOWN)),
-            _ => None,
+        let bar_button = child(
+            window,
+            w!("BUTTON"),
+            choices::PROBLEMS_BUTTON,
+            WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+            ID_BAR_BUTTON,
+        );
+        show(bar, false);
+        show(bar_button, false);
+        let tabs = child(
+            window,
+            WC_TABCONTROLW,
+            "",
+            WS_TABSTOP.0 | WS_CLIPSIBLINGS.0,
+            ids.next(),
+        );
+        let mut pages = Vec::new();
+        for (index, page) in PAGES.iter().enumerate() {
+            let mut label: Vec<u16> = page.section.label().encode_utf16().chain([0]).collect();
+            let item = TCITEMW {
+                mask: TCIF_TEXT,
+                pszText: PWSTR(label.as_mut_ptr()),
+                ..Default::default()
+            };
+            send(tabs, TCM_INSERTITEMW, index, &raw const item as isize);
+            let panel = create_panel(window, index == 0);
+            let mut items = Vec::new();
+            for row in page.rows {
+                create_row(panel, *row, &listed, &mut ids, &mut items);
+            }
+            pages.push(Page { panel, items });
         }
-        .map(|text| child(panel, w!("STATIC"), &text, SS_NOPREFIX.0, ID_PLUGINS_NOTE));
-        let note = child(panel, w!("STATIC"), choices::NOTE, SS_NOPREFIX.0, ID_NOTE);
-        let button = |parent, text, style: i32, id| {
-            child(parent, w!("BUTTON"), text, WS_TABSTOP.0 | style as u32, id)
+        for page in &pages {
+            for item in &page.items {
+                if let Item::List { control, .. } = item {
+                    // SAFETY: our own control; the procedure lives as long as the program.
+                    let _ = unsafe { SetWindowSubclass(*control, Some(list_proc), 0, 0) };
+                }
+            }
+        }
+        let keys_page = PAGES
+            .iter()
+            .position(|page| page.section == Section::Keys)
+            .unwrap_or_default();
+        let recorder = record::create(pages[keys_page].panel);
+        let button = |text, style: i32, id| {
+            child(window, w!("BUTTON"), text, WS_TABSTOP.0 | style as u32, id)
         };
-        let open_plugins = button(panel, choices::OPEN_PLUGINS, BS_PUSHBUTTON, ID_OPEN_PLUGINS);
-        let open_file = button(window, choices::OPEN_FILE, BS_PUSHBUTTON, ID_OPEN_FILE);
-        let ok = button(window, choices::OK, BS_DEFPUSHBUTTON, ID_OK);
-        let cancel = button(window, choices::CANCEL, BS_PUSHBUTTON, ID_CANCEL);
+        let open_file = button(choices::OPEN_FILE, BS_PUSHBUTTON, ID_OPEN_FILE);
+        let ok = button(choices::OK, BS_DEFPUSHBUTTON, ID_OK);
+        let cancel = button(choices::CANCEL, BS_PUSHBUTTON, ID_CANCEL);
         let apply = child(
             window,
             w!("BUTTON"),
@@ -464,15 +559,15 @@ impl App {
         );
         let mut app = Self {
             window,
-            panel,
+            tabs,
+            pages,
+            current: 0,
+            bar,
+            bar_button,
+            recorder,
+            recording: None,
             file,
-            fields,
-            marks,
-            plugins_heading,
-            plugins,
-            plugins_note,
-            open_plugins,
-            note,
+            keys: Bindings::default(),
             open_file,
             ok,
             cancel,
@@ -481,84 +576,104 @@ impl App {
             dirty: false,
         };
         app.show(&app.file.settings().clone());
+        app.set_dirty(false);
+        app.show_problems();
         app
     }
 
+    fn items(&self) -> impl Iterator<Item = &Item> {
+        self.pages.iter().flat_map(|page| &page.items)
+    }
+
+    /// Sets every control to `settings`; the window is dirty or not as before.
     fn show(&mut self, settings: &Settings) {
-        for field in &mut self.fields {
-            match field.row {
-                Row::Heading(_) => {}
-                Row::List(_, list) => {
+        self.keys = settings.keys.clone();
+        for item in self.pages.iter_mut().flat_map(|page| &mut page.items) {
+            match item {
+                Item::List {
+                    control,
+                    list,
+                    values,
+                    ..
+                } => {
                     let entries = list.entries(settings);
-                    send(field.control, CB_RESETCONTENT, 0, 0);
+                    send(*control, CB_RESETCONTENT, 0, 0);
                     for label in &entries.labels {
                         let label = HSTRING::from(label.as_str());
-                        send(field.control, CB_ADDSTRING, 0, label.as_ptr() as isize);
+                        send(*control, CB_ADDSTRING, 0, label.as_ptr() as isize);
                     }
-                    send(field.control, CB_SETCURSEL, entries.selected, 0);
-                    field.values = entries.values;
+                    send(*control, CB_SETCURSEL, entries.selected, 0);
+                    *values = entries.values;
                 }
-                Row::Check(_, check) => {
-                    let state = if check.get(settings) {
-                        BST_CHECKED
-                    } else {
-                        BST_UNCHECKED
-                    };
-                    send(field.control, BM_SETCHECK, state.0 as usize, 0);
+                Item::Check { control, check } => set_check(*control, check.get(settings)),
+                Item::Marks { marks, .. } => {
+                    for (key, control) in marks.iter() {
+                        set_check(*control, choices::mark_full_width(settings, *key));
+                    }
                 }
-                Row::Button(..) | Row::Marks(_) => {}
+                Item::Plugin { control, check } => set_check(*control, check.get(settings)),
+                Item::Heading(_) | Item::Button { .. } | Item::Note(_) | Item::Keys(_) => {}
             }
         }
-        for (key, control) in &self.marks {
-            let state = if choices::mark_full_width(settings, *key) {
-                BST_CHECKED
-            } else {
-                BST_UNCHECKED
-            };
-            send(*control, BM_SETCHECK, state.0 as usize, 0);
-        }
-        for (check, control) in &self.plugins {
-            let state = if check.get(settings) {
-                BST_CHECKED
-            } else {
-                BST_UNCHECKED
-            };
-            send(*control, BM_SETCHECK, state.0 as usize, 0);
-        }
-        self.set_dirty(false);
+        self.show_keys();
     }
 
     /// The settings as the controls show them.
     fn read(&self) -> Settings {
         let mut settings = self.file.settings().clone();
-        for field in &self.fields {
-            match field.row {
-                Row::Heading(_) => {}
-                Row::List(..) => {
-                    let index = send(field.control, CB_GETCURSEL, 0, 0);
-                    if let Some(value) = usize::try_from(index)
-                        .ok()
-                        .and_then(|index| field.values.get(index))
-                    {
+        for item in self.items() {
+            match item {
+                Item::List {
+                    control, values, ..
+                } => {
+                    let index = send(*control, CB_GETCURSEL, 0, 0);
+                    if let Some(value) = usize::try_from(index).ok().and_then(|i| values.get(i)) {
                         value.apply(&mut settings);
                     }
                 }
-                Row::Check(_, check) => {
-                    let state = send(field.control, BM_GETCHECK, 0, 0);
-                    check.set(&mut settings, state == BST_CHECKED.0 as isize);
+                Item::Check { control, check } => check.set(&mut settings, checked(*control)),
+                Item::Marks { marks, .. } => {
+                    for (key, control) in marks {
+                        choices::set_mark_full_width(&mut settings, *key, checked(*control));
+                    }
                 }
-                Row::Button(..) | Row::Marks(_) => {}
+                Item::Plugin { control, check } => check.set(&mut settings, checked(*control)),
+                Item::Heading(_) | Item::Button { .. } | Item::Note(_) | Item::Keys(_) => {}
             }
         }
-        for (key, control) in &self.marks {
-            let state = send(*control, BM_GETCHECK, 0, 0);
-            choices::set_mark_full_width(&mut settings, *key, state == BST_CHECKED.0 as isize);
-        }
-        for (check, control) in &self.plugins {
-            let state = send(*control, BM_GETCHECK, 0, 0);
-            check.set(&mut settings, state == BST_CHECKED.0 as isize);
-        }
+        settings.keys = self.keys.clone();
         settings
+    }
+
+    /// Shows each action's keys and what the checks find, and greys out the lists that a key
+    /// of the action's own overrides.
+    fn show_keys(&mut self) {
+        let settings = self.read();
+        let keymap = settings.keymap();
+        let findings = settings.key_findings(Platform::Windows);
+        for item in self.items() {
+            match item {
+                Item::Keys(row) => {
+                    set_text(
+                        row.keys,
+                        &list_label(keymap.keys(row.action), Platform::Windows),
+                    );
+                    let (text, serious) = choices::findings_text(&findings, row.action);
+                    set_text(row.note, &text);
+                    let id = if serious { 0 } else { ID_NOTE };
+                    // SAFETY: our own control; the ID only picks its text color.
+                    unsafe { SetWindowLongPtrW(row.note, GWLP_ID, id as isize) };
+                    enable(row.restore, self.keys.get(row.action).is_some());
+                }
+                Item::List { control, list, .. } => {
+                    if let Some(action) = list.overridden_by() {
+                        enable(*control, self.keys.get(action).is_none());
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.relayout_keys();
     }
 
     fn set_dirty(&mut self, dirty: bool) {
@@ -569,62 +684,66 @@ impl App {
             if !dirty && GetFocus() == self.apply {
                 let _ = SetFocus(Some(self.ok));
             }
-            let _ = EnableWindow(self.apply, dirty);
+        }
+        enable(self.apply, dirty);
+    }
+
+    /// Shows the bar when the last read of the file skipped lines; the window grows or
+    /// shrinks with it.
+    fn show_problems(&mut self) {
+        let count = self.file.problems().len();
+        let was_shown = is_shown(self.bar);
+        if count > 0 {
+            set_text(self.bar, &format!("　{}", choices::problems_summary(count)));
+        }
+        show(self.bar, count > 0);
+        show(self.bar_button, count > 0);
+        if was_shown != (count > 0) && self.fonts.is_some() {
+            self.relayout_window();
         }
     }
 
-    /// Places every control for `dpi` and sizes the window to fit, moving it to `suggested` (the
-    /// system's rectangle after a DPI change, on the monitor it is moving to) or centering it on
-    /// its monitor.
-    fn layout(&mut self, dpi: u32, suggested: Option<RECT>) {
-        let fonts = Fonts::new(dpi);
-        let px = |value| scale(value, dpi);
-        let set_font = |window: HWND, font: HFONT| {
-            send(window, WM_SETFONT, font.0 as usize, 1);
+    fn relayout_window(&mut self) {
+        let mut rect = RECT::default();
+        // SAFETY: our own window and a writable rectangle.
+        let dpi = unsafe {
+            let _ = GetWindowRect(self.window, &mut rect);
+            GetDpiForWindow(self.window)
         };
+        self.layout(dpi, Some(rect));
+    }
+
+    /// Places the controls of page `index` at their unscrolled places; returns its height.
+    fn place_page(&self, index: usize, dpi: u32, fonts: &Fonts) -> i32 {
+        let px = |value| scale(value, dpi);
         let place = |window: HWND, x, y, width, height| {
             // SAFETY: our own control.
             let _ = unsafe { MoveWindow(window, x, y, width, height, true) };
         };
         let left = px(MARGIN);
         let field_left = left + px(LABEL_WIDTH + GAP);
-        let mut y = px(MARGIN);
-        for (index, field) in self.fields.iter().enumerate() {
-            match field.row {
-                Row::Heading(_) => {
-                    if index > 0 {
+        let width = px(CONTENT_WIDTH);
+        let button_top = |y| y + (px(ROW_HEIGHT) - px(BUTTON_HEIGHT)) / 2;
+        let mut y = px(MARGIN) / 2;
+        for (position, item) in self.pages[index].items.iter().enumerate() {
+            match item {
+                Item::Heading(control) => {
+                    if position > 0 {
                         y += px(SECTION_GAP);
                     }
-                    set_font(field.control, fonts.heading);
-                    place(
-                        field.control,
-                        left,
-                        y,
-                        px(CONTENT_WIDTH),
-                        px(HEADING_HEIGHT),
-                    );
+                    place(*control, left, y, width, px(HEADING_HEIGHT));
                     y += px(HEADING_HEIGHT);
                 }
-                Row::List(..) => {
-                    if let Some(label) = field.label {
-                        set_font(label, fonts.text);
-                        place(label, left, y, px(LABEL_WIDTH), px(ROW_HEIGHT));
-                    }
-                    set_font(field.control, fonts.text);
+                Item::List { label, control, .. } => {
+                    place(*label, left, y, px(LABEL_WIDTH), px(ROW_HEIGHT));
                     // The closed list's height follows its font; it is centered in the row.
-                    place(
-                        field.control,
-                        field_left,
-                        y,
-                        px(FIELD_WIDTH),
-                        px(LIST_HEIGHT),
-                    );
+                    place(*control, field_left, y, px(FIELD_WIDTH), px(LIST_HEIGHT));
                     let mut shown = RECT::default();
                     // SAFETY: our own control and a writable rectangle.
-                    let _ = unsafe { GetWindowRect(field.control, &mut shown) };
+                    let _ = unsafe { GetWindowRect(*control, &mut shown) };
                     let offset = ((px(ROW_HEIGHT) - (shown.bottom - shown.top)) / 2).max(0);
                     place(
-                        field.control,
+                        *control,
                         field_left,
                         y + offset,
                         px(FIELD_WIDTH),
@@ -632,80 +751,126 @@ impl App {
                     );
                     y += px(ROW_HEIGHT);
                 }
-                Row::Check(..) => {
-                    set_font(field.control, fonts.text);
-                    place(field.control, left, y, px(CONTENT_WIDTH), px(ROW_HEIGHT));
+                Item::Check { control, .. } | Item::Plugin { control, .. } => {
+                    place(*control, left, y, width, px(ROW_HEIGHT));
                     y += px(ROW_HEIGHT);
                 }
-                Row::Button(..) => {
-                    set_font(field.control, fonts.text);
-                    let top = y + (px(ROW_HEIGHT) - px(BUTTON_HEIGHT)) / 2;
+                Item::Button { control, .. } => {
                     place(
-                        field.control,
+                        *control,
                         left,
-                        top,
+                        button_top(y),
                         px(ROW_BUTTON_WIDTH),
                         px(BUTTON_HEIGHT),
                     );
                     y += px(ROW_HEIGHT);
                 }
-                Row::Marks(_) => {
-                    set_font(field.control, fonts.text);
-                    place(field.control, left, y, px(CONTENT_WIDTH), px(NOTE_HEIGHT));
-                    y += px(NOTE_HEIGHT);
-                    let width = px(CONTENT_WIDTH) / MARK_COLUMNS as i32;
-                    for (i, (_, control)) in self.marks.iter().enumerate() {
+                Item::Note(control) => {
+                    y += px(NOTE_GAP);
+                    let height = text_height(*control, fonts.text, width);
+                    place(*control, left, y, width, height);
+                    y += height + px(NOTE_GAP);
+                }
+                Item::Marks { note, marks } => {
+                    let height = text_height(*note, fonts.text, width);
+                    place(*note, left, y, width, height);
+                    y += height + px(NOTE_GAP);
+                    let column_width = width / MARK_COLUMNS as i32;
+                    for (i, (_, control)) in marks.iter().enumerate() {
                         let column = (i % MARK_COLUMNS) as i32;
                         let row = (i / MARK_COLUMNS) as i32;
-                        set_font(*control, fonts.text);
                         place(
                             *control,
-                            left + column * width,
+                            left + column * column_width,
                             y + row * px(MARK_HEIGHT),
-                            width,
+                            column_width,
                             px(MARK_HEIGHT),
                         );
                     }
-                    y += self.marks.len().div_ceil(MARK_COLUMNS) as i32 * px(MARK_HEIGHT);
+                    y += marks.len().div_ceil(MARK_COLUMNS) as i32 * px(MARK_HEIGHT);
+                }
+                Item::Keys(row) => {
+                    place(row.label, left, y, px(ACTION_WIDTH), px(ROW_HEIGHT));
+                    let mut x = left + px(ACTION_WIDTH + BUTTON_GAP);
+                    place(row.keys, x, y, px(KEYS_WIDTH), px(ROW_HEIGHT));
+                    x += px(KEYS_WIDTH + BUTTON_GAP);
+                    for button in [row.record, row.more, row.restore] {
+                        place(
+                            button,
+                            x,
+                            button_top(y),
+                            px(SMALL_BUTTON_WIDTH),
+                            px(BUTTON_HEIGHT),
+                        );
+                        x += px(SMALL_BUTTON_WIDTH + BUTTON_GAP);
+                    }
+                    y += px(ROW_HEIGHT);
+                    let note_left = left + px(ACTION_WIDTH + BUTTON_GAP);
+                    let note_width = width - px(ACTION_WIDTH + BUTTON_GAP);
+                    let height = text_height(row.note, fonts.text, note_width);
+                    show(row.note, height > 0);
+                    place(row.note, note_left, y, note_width, height);
+                    if height > 0 {
+                        y += height + px(NOTE_GAP);
+                    }
                 }
             }
         }
-        y += px(SECTION_GAP);
-        set_font(self.plugins_heading, fonts.heading);
-        place(
-            self.plugins_heading,
-            left,
-            y,
-            px(CONTENT_WIDTH),
-            px(HEADING_HEIGHT),
-        );
-        y += px(HEADING_HEIGHT);
-        for (_, control) in &self.plugins {
-            set_font(*control, fonts.text);
-            place(*control, left, y, px(CONTENT_WIDTH), px(ROW_HEIGHT));
-            y += px(ROW_HEIGHT);
-        }
-        if let Some(note) = self.plugins_note {
-            set_font(note, fonts.text);
-            place(note, left, y, px(CONTENT_WIDTH), px(NOTE_HEIGHT));
-            y += px(NOTE_HEIGHT);
-        }
-        set_font(self.open_plugins, fonts.text);
-        let top = y + (px(ROW_HEIGHT) - px(BUTTON_HEIGHT)) / 2;
-        place(
-            self.open_plugins,
-            left,
-            top,
-            px(ROW_BUTTON_WIDTH),
-            px(BUTTON_HEIGHT),
-        );
-        y += px(ROW_HEIGHT);
-        y += px(NOTE_GAP);
-        set_font(self.note, fonts.text);
-        place(self.note, left, y, px(CONTENT_WIDTH), px(NOTE_HEIGHT));
-        y += px(NOTE_HEIGHT);
-        let content = y;
+        y + px(MARGIN) / 2
+    }
 
+    /// The keys page again after its notes changed, keeping where it was scrolled to.
+    fn relayout_keys(&mut self) {
+        let Some(fonts) = &self.fonts else {
+            return;
+        };
+        let Some(index) = PAGES.iter().position(|page| page.section == Section::Keys) else {
+            return;
+        };
+        let panel = self.pages[index].panel;
+        let position = scroll_position(panel).nPos;
+        scroll_panel(panel, 0);
+        // SAFETY: our own panel.
+        let dpi = unsafe { GetDpiForWindow(panel) };
+        let content = self.place_page(index, dpi, fonts);
+        let mut view = RECT::default();
+        // SAFETY: our own panel and a writable rectangle.
+        let _ = unsafe { GetClientRect(panel, &mut view) };
+        set_range(panel, content, view.bottom);
+        scroll_panel(panel, position);
+        if let Some((page, item)) = self.recording
+            && let Some(Item::Keys(row)) = self.pages[page].items.get(item)
+        {
+            self.cover(row.keys);
+        }
+    }
+
+    /// Places every control for `dpi` and sizes the window to fit, moving it to `suggested` (the
+    /// system's rectangle after a DPI change, on the monitor it is moving to, or where it is
+    /// when it only changes size) or centering it on its monitor.
+    fn layout(&mut self, dpi: u32, suggested: Option<RECT>) {
+        let fonts = Fonts::new(dpi);
+        self.set_fonts(&fonts);
+        let px = |value| scale(value, dpi);
+        let content = (0..self.pages.len())
+            .map(|index| self.place_page(index, dpi, &fonts))
+            .max()
+            .unwrap_or_default();
+
+        let bar = if is_shown(self.bar) {
+            px(BAR_HEIGHT)
+        } else {
+            0
+        };
+        let mut strip = RECT {
+            right: px(CONTENT_WIDTH),
+            bottom: px(LIST_HEIGHT),
+            ..Default::default()
+        };
+        // The tab control's display area within its window: above it, the tabs.
+        send(self.tabs, TCM_ADJUSTRECT, 0, &raw mut strip as isize);
+        let tabs = strip.top.max(px(ROW_HEIGHT));
+        let header = bar + px(TABS_GAP) + tabs;
         let footer = px(FOOTER_HEIGHT);
         let mut frame = RECT::default();
         // SAFETY: a writable rectangle.
@@ -722,11 +887,11 @@ impl App {
         let area = work_area(monitor);
         let height = client_height(
             content,
-            footer,
+            header + footer,
             area.map(|area| area.bottom - area.top - frame_height),
-            footer + px(ROW_HEIGHT) * MIN_ROWS_SHOWN,
+            header + footer + px(ROW_HEIGHT) * MIN_ROWS_SHOWN,
         );
-        let view = height - footer;
+        let view = height - header - footer;
         let scrollbar = if view < content {
             // SAFETY: no preconditions.
             unsafe { GetSystemMetricsForDpi(SM_CXVSCROLL, dpi) }
@@ -734,32 +899,43 @@ impl App {
             0
         };
         let width = px(MARGIN) * 2 + px(CONTENT_WIDTH) + scrollbar;
-        // The controls are back at their unscrolled places.
-        place(self.panel, 0, 0, width, view);
-        let range = SCROLLINFO {
-            cbSize: size_of::<SCROLLINFO>() as u32,
-            fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
-            nMin: 0,
-            nMax: content - 1,
-            nPage: u32::try_from(view).unwrap_or(0),
-            nPos: 0,
-            nTrackPos: 0,
+        let place = |window: HWND, x, y, width, height| {
+            // SAFETY: our own control.
+            let _ = unsafe { MoveWindow(window, x, y, width, height, true) };
         };
-        // SAFETY: our own panel and a complete structure.
-        unsafe { SetScrollInfo(self.panel, SB_VERT, &range, true) };
+        place(self.bar, 0, 0, width, bar);
+        let bar_button_width = px(WIDE_BUTTON_WIDTH);
+        place(
+            self.bar_button,
+            width - px(MARGIN) - bar_button_width,
+            (bar - px(BUTTON_HEIGHT)) / 2,
+            bar_button_width,
+            px(BUTTON_HEIGHT),
+        );
+        place(
+            self.tabs,
+            px(MARGIN) / 2,
+            bar + px(TABS_GAP),
+            width - px(MARGIN),
+            tabs,
+        );
+        for (index, page) in self.pages.iter().enumerate() {
+            // The controls are back at their unscrolled places.
+            place(page.panel, 0, header, width, view);
+            let content = self.place_page(index, dpi, &fonts);
+            set_range(page.panel, content, view);
+        }
 
-        let button_top = view + (footer - px(BUTTON_HEIGHT)) / 2;
+        let button_top = header + view + (footer - px(BUTTON_HEIGHT)) / 2;
         let mut x = width - px(MARGIN);
         for button in [self.apply, self.cancel, self.ok] {
             x -= px(BUTTON_WIDTH);
-            set_font(button, fonts.text);
             place(button, x, button_top, px(BUTTON_WIDTH), px(BUTTON_HEIGHT));
             x -= px(BUTTON_GAP);
         }
-        set_font(self.open_file, fonts.text);
         place(
             self.open_file,
-            left,
+            px(MARGIN),
             button_top,
             px(WIDE_BUTTON_WIDTH),
             px(BUTTON_HEIGHT),
@@ -770,7 +946,7 @@ impl App {
         let (width, height) = (width + frame_width, height + frame_height);
         let (x, y) = match suggested {
             Some(rect) => (rect.left, kept_within(rect.top, height, area)),
-            None => self.centered(area, width, height),
+            None => centered(area, width, height),
         };
         // SAFETY: our own window. Without CS_VREDRAW a new height would leave the footer's old
         // background where the panel now ends, so the whole window is painted again.
@@ -788,20 +964,94 @@ impl App {
         }
     }
 
-    fn centered(&self, area: Option<RECT>, width: i32, height: i32) -> (i32, i32) {
-        let Some(area) = area else {
-            return (CW_USEDEFAULT, CW_USEDEFAULT);
+    fn set_fonts(&self, fonts: &Fonts) {
+        let set = |window: HWND, font: HFONT| {
+            send(window, WM_SETFONT, font.0 as usize, 1);
         };
-        (
-            area.left + ((area.right - area.left - width) / 2).max(0),
-            area.top + ((area.bottom - area.top - height) / 2).max(0),
-        )
+        for window in [
+            self.bar,
+            self.bar_button,
+            self.tabs,
+            self.recorder,
+            self.open_file,
+            self.ok,
+            self.cancel,
+            self.apply,
+        ] {
+            set(window, fonts.text);
+        }
+        for item in self.items() {
+            match item {
+                Item::Heading(control) => set(*control, fonts.heading),
+                Item::List { label, control, .. } => {
+                    set(*label, fonts.text);
+                    set(*control, fonts.text);
+                }
+                Item::Check { control, .. }
+                | Item::Button { control, .. }
+                | Item::Note(control)
+                | Item::Plugin { control, .. } => set(*control, fonts.text),
+                Item::Marks { note, marks } => {
+                    set(*note, fonts.text);
+                    for (_, control) in marks {
+                        set(*control, fonts.text);
+                    }
+                }
+                Item::Keys(row) => {
+                    for control in [
+                        row.label,
+                        row.keys,
+                        row.record,
+                        row.more,
+                        row.restore,
+                        row.note,
+                    ] {
+                        set(control, fonts.text);
+                    }
+                }
+            }
+        }
+    }
+
+    fn panel(&self) -> HWND {
+        self.pages[self.current].panel
+    }
+
+    /// Shows tab `index`; the keyboard moves to the tabs if it was on the page that goes.
+    fn select_page(&mut self, index: usize) {
+        if index == self.current || index >= self.pages.len() {
+            return;
+        }
+        self.stop_recording(false);
+        let old = self.panel();
+        // SAFETY: our own windows; the focus is only queried.
+        let had_focus = unsafe { IsChild(old, GetFocus()) }.as_bool();
+        self.current = index;
+        send(self.tabs, TCM_SETCURSEL, index, 0);
+        show(self.panel(), true);
+        show(old, false);
+        if had_focus {
+            // SAFETY: our own control.
+            let _ = unsafe { SetFocus(Some(self.tabs)) };
+        }
+    }
+
+    /// The tab control changed the selection itself.
+    fn page_selected(&mut self) {
+        if let Ok(index) = usize::try_from(send(self.tabs, TCM_GETCURSEL, 0, 0)) {
+            self.select_page(index);
+        }
+    }
+
+    fn turn_page(&mut self, forward: bool) {
+        self.select_page(turned(self.current, self.pages.len(), forward));
     }
 
     /// Scrolls a control that Tab or a mnemonic moved the focus to into view.
     fn reveal(&self, focus: HWND) {
+        let panel = self.panel();
         // SAFETY: our own panel; `focus` is only queried.
-        if !unsafe { IsChild(self.panel, focus) }.as_bool() {
+        if !unsafe { IsChild(panel, focus) }.as_bool() {
             return;
         }
         let mut shown = RECT::default();
@@ -809,7 +1059,7 @@ impl App {
         // SAFETY: windows of this thread and writable rectangles.
         unsafe {
             let _ = GetWindowRect(focus, &mut shown);
-            let _ = GetClientRect(self.panel, &mut view);
+            let _ = GetClientRect(panel, &mut view);
         }
         let mut corners = [
             POINT {
@@ -822,52 +1072,283 @@ impl App {
             },
         ];
         // SAFETY: screen points into our own panel's client coordinates.
-        unsafe { MapWindowPoints(None, Some(self.panel), &mut corners) };
+        unsafe { MapWindowPoints(None, Some(panel), &mut corners) };
         // SAFETY: our own panel.
-        let margin = scale(SECTION_GAP, unsafe { GetDpiForWindow(self.panel) });
-        let position = scroll_position(self.panel).nPos;
+        let margin = scale(SECTION_GAP, unsafe { GetDpiForWindow(panel) });
+        let position = scroll_position(panel).nPos;
         if corners[0].y < 0 {
-            scroll_panel(self.panel, position + corners[0].y - margin);
+            scroll_panel(panel, position + corners[0].y - margin);
         } else if corners[1].y > view.bottom {
-            scroll_panel(self.panel, position + corners[1].y - view.bottom + margin);
+            scroll_panel(panel, position + corners[1].y - view.bottom + margin);
         }
     }
 
-    fn command(&mut self, id: u16, code: u32) -> Outcome {
-        let row = id
-            .checked_sub(ID_ROW)
-            .and_then(|i| ROWS.get(usize::from(i)));
-        let result = match (id, row) {
-            (ID_OK, _) if self.dirty => self.save(),
-            (ID_OK | ID_CANCEL, _) => return Outcome::Close,
-            (ID_APPLY, _) => self.save(),
-            (ID_OPEN_FILE, _) => self.open_file(),
-            (ID_OPEN_PLUGINS, _) => self.open_plugins(),
-            (_, Some(Row::Button(_, Action::ForgetLearned))) if code == BN_CLICKED => {
-                self.forget_learned()
+    fn command(&mut self, control: HWND, id: u16, code: u32) -> Outcome {
+        let result = match id {
+            ID_OK if self.dirty => self.save(),
+            ID_OK | ID_CANCEL => return Outcome::Close,
+            ID_APPLY => self.save(),
+            ID_OPEN_FILE => self.open_file(),
+            ID_BAR_BUTTON => {
+                self.problem_details();
+                Ok(())
             }
-            _ => {
-                let plugin = id
-                    .checked_sub(ID_PLUGIN)
-                    .is_some_and(|i| usize::from(i) < self.plugins.len());
-                let mark = id
-                    .checked_sub(ID_MARK)
-                    .is_some_and(|i| usize::from(i) < self.marks.len());
-                let changed = match row {
-                    Some(Row::List(..)) => code == CBN_SELCHANGE,
-                    Some(Row::Check(..)) => code == BN_CLICKED,
-                    _ => (plugin || mark) && code == BN_CLICKED,
-                };
-                if changed {
-                    self.set_dirty(true);
-                }
-                return Outcome::Stay;
-            }
+            _ => return self.control_command(control, code),
         };
         match result {
             Ok(()) if id == ID_OK => Outcome::Close,
             Ok(()) => Outcome::Stay,
             Err(text) => Outcome::Failed(text),
+        }
+    }
+
+    fn control_command(&mut self, control: HWND, code: u32) -> Outcome {
+        let mut found = None;
+        for (page, items) in self.pages.iter().enumerate() {
+            for (index, item) in items.items.iter().enumerate() {
+                let hit = match item {
+                    Item::List { control: c, .. }
+                    | Item::Check { control: c, .. }
+                    | Item::Button { control: c, .. }
+                    | Item::Plugin { control: c, .. } => *c == control,
+                    Item::Marks { marks, .. } => marks.iter().any(|(_, c)| *c == control),
+                    Item::Keys(row) => [row.record, row.more, row.restore].contains(&control),
+                    Item::Heading(_) | Item::Note(_) => false,
+                };
+                if hit {
+                    found = Some((page, index));
+                }
+            }
+        }
+        let Some((page, index)) = found else {
+            return Outcome::Stay;
+        };
+        let result = match &self.pages[page].items[index] {
+            Item::List { .. } if code == CBN_SELCHANGE => {
+                self.set_dirty(true);
+                self.show_keys();
+                Ok(())
+            }
+            Item::Check { .. } | Item::Marks { .. } | Item::Plugin { .. } if code == BN_CLICKED => {
+                self.set_dirty(true);
+                Ok(())
+            }
+            Item::Button { command, .. } if code == BN_CLICKED => self.run(*command),
+            Item::Keys(row) if code == BN_CLICKED => {
+                if control == row.record {
+                    self.toggle_recording(page, index);
+                } else if control == row.more {
+                    self.more(row.action, row.more);
+                } else {
+                    self.keys.clear(row.action);
+                    self.set_dirty(true);
+                    self.show_keys();
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        };
+        match result {
+            Ok(()) => Outcome::Stay,
+            Err(text) => Outcome::Failed(text),
+        }
+    }
+
+    fn run(&mut self, command: Command) -> Result<(), String> {
+        match command {
+            Command::ForgetLearned => self.forget_learned(),
+            Command::OpenPlugins => self.open_plugins(),
+            Command::ResetKeys => {
+                let mut settings = self.read();
+                settings.reset_keys();
+                self.show(&settings);
+                self.set_dirty(true);
+                Ok(())
+            }
+            Command::ResetAll => self.reset_all(),
+            Command::Export => self.export(),
+            Command::Import => self.import(),
+        }
+    }
+
+    fn toggle_recording(&mut self, page: usize, index: usize) {
+        if self.recording == Some((page, index)) {
+            self.stop_recording(true);
+            return;
+        }
+        self.stop_recording(false);
+        let Some(Item::Keys(row)) = self.pages[page].items.get(index) else {
+            return;
+        };
+        let (keys, button) = (row.keys, row.record);
+        set_text(button, choices::STOP);
+        self.cover(keys);
+        show(keys, false);
+        self.recording = Some((page, index));
+        record::start(self.recorder);
+    }
+
+    /// Puts the recording box over `keys`, a little larger.
+    fn cover(&self, keys: HWND) {
+        let mut rect = RECT::default();
+        // SAFETY: our own controls and a writable rectangle.
+        unsafe {
+            let _ = GetWindowRect(keys, &mut rect);
+            let mut corners = [
+                POINT {
+                    x: rect.left,
+                    y: rect.top,
+                },
+                POINT {
+                    x: rect.right,
+                    y: rect.bottom,
+                },
+            ];
+            MapWindowPoints(None, Some(self.pages[self.current].panel), &mut corners);
+            let inset = scale(2, GetDpiForWindow(keys));
+            let _ = SetWindowPos(
+                self.recorder,
+                Some(HWND_TOP),
+                corners[0].x,
+                corners[0].y + inset,
+                corners[1].x - corners[0].x,
+                corners[1].y - corners[0].y - inset * 2,
+                SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    /// Ends the recording, if any; `refocus` gives the keyboard to its 錄製 button, as when the
+    /// recording ends by a key rather than by the user moving elsewhere.
+    fn stop_recording(&mut self, refocus: bool) {
+        let Some((page, index)) = self.recording.take() else {
+            return;
+        };
+        let Some(Item::Keys(row)) = self.pages[page].items.get(index) else {
+            return;
+        };
+        set_text(row.record, choices::RECORD);
+        show(row.keys, true);
+        if refocus {
+            // SAFETY: our own control.
+            let _ = unsafe { SetFocus(Some(row.record)) };
+        }
+        record::stop();
+    }
+
+    /// The keyboard left the recording box: the recording ends, unless it went to the
+    /// recording's own 取消 button, whose click ends it.
+    fn focus_left(&mut self, focus: HWND) {
+        let Some((page, index)) = self.recording else {
+            return;
+        };
+        if let Some(Item::Keys(row)) = self.pages[page].items.get(index)
+            && row.record == focus
+        {
+            return;
+        }
+        self.stop_recording(false);
+    }
+
+    fn key_recorded(&mut self, key: KeyTrigger) {
+        let Some((page, index)) = self.recording else {
+            return;
+        };
+        let Some(Item::Keys(row)) = self.pages[page].items.get(index) else {
+            return;
+        };
+        let action = row.action;
+        self.stop_recording(true);
+        self.add_key(action, key);
+    }
+
+    /// Gives `action` the key after the checks and the user agree.
+    fn add_key(&mut self, action: KeyAction, key: KeyTrigger) {
+        let mut settings = self.read();
+        let take_from = match choices::adding(&settings, action, key) {
+            Adding::Nothing => return,
+            Adding::Refused(text) => {
+                message(self.window, &text, MB_OK | MB_ICONWARNING);
+                return;
+            }
+            Adding::Ask {
+                question,
+                take_from,
+            } => {
+                if !ask(self.window, &question) {
+                    return;
+                }
+                take_from
+            }
+            Adding::Add => Vec::new(),
+        };
+        choices::add_key(&mut settings, action, key, &take_from);
+        self.keys = settings.keys;
+        self.set_dirty(true);
+        self.show_keys();
+    }
+
+    /// The menu of a key row: remove one of its keys or all of them, or add a tap.
+    fn more(&mut self, action: KeyAction, button: HWND) {
+        let settings = self.read();
+        let keys = settings.keymap().keys(action).to_vec();
+        let taps = choices::taps(action);
+        let mut items: Vec<Option<MenuItem>> = keys
+            .iter()
+            .enumerate()
+            .map(|(i, key)| {
+                Some(MenuItem {
+                    id: MENU_REMOVE + i as u32,
+                    text: format!("移除「{}」", choices::key_label(*key)),
+                    enabled: true,
+                })
+            })
+            .collect();
+        items.push(Some(MenuItem {
+            id: MENU_CLEAR,
+            text: choices::CLEAR_ALL.to_owned(),
+            enabled: !keys.is_empty(),
+        }));
+        if !taps.is_empty() {
+            items.push(None);
+            items.extend(taps.iter().enumerate().map(|(i, tap)| {
+                Some(MenuItem {
+                    id: MENU_TAP + i as u32,
+                    text: format!("加入「{}」", choices::key_label(*tap)),
+                    enabled: !keys.iter().any(|key| key.overlaps(*tap)),
+                })
+            }));
+        }
+        let Some(chosen) = dialogs::menu(self.window, button, &items) else {
+            return;
+        };
+        if let Some(tap) = chosen
+            .checked_sub(MENU_TAP)
+            .and_then(|i| taps.get(i as usize))
+        {
+            self.add_key(action, *tap);
+            return;
+        }
+        let removed = match chosen {
+            MENU_CLEAR => None,
+            _ => match chosen
+                .checked_sub(MENU_REMOVE)
+                .and_then(|i| keys.get(i as usize))
+            {
+                Some(key) => Some(*key),
+                None => return,
+            },
+        };
+        let mut settings = settings;
+        match choices::remove_key(&mut settings, action, removed) {
+            Ok(()) => {
+                self.keys = settings.keys;
+                self.set_dirty(true);
+                self.show_keys();
+            }
+            Err(text) => {
+                message(self.window, &text, MB_OK | MB_ICONWARNING);
+            }
         }
     }
 
@@ -885,27 +1366,110 @@ impl App {
             .ok_or_else(|| "找不到存放設定的資料夾（%APPDATA%）。".to_owned())
     }
 
+    /// Shows what the file now holds: read again whatever its stamp, so what the window shows
+    /// is what the next save starts from.
+    fn reread(&mut self) {
+        if let Ok(dir) = self.dir() {
+            share_folder(&dir);
+        }
+        self.file.reload();
+        self.show(&self.file.settings().clone());
+        self.set_dirty(false);
+        self.show_problems();
+    }
+
     /// Saves only what the controls changed, so a width the toggle key saved while the window
-    /// was open stays (docs/adr/0034-punctuation-width.md), then shows what the file holds: read
-    /// again whatever its stamp, so what the window shows is what the next save starts from.
+    /// was open stays (docs/adr/0034-punctuation-width.md).
     fn save(&mut self) -> Result<(), String> {
+        self.stop_recording(false);
         let settings = self.read();
         let path = self.path()?.to_path_buf();
         file::save_changes(&path, &settings, self.file.settings())
             .map_err(|error| format!("無法儲存設定檔：\n{}\n\n{error}", path.display()))?;
-        if let Some(dir) = path.parent() {
-            share_folder(dir);
-        }
-        self.file.reload();
-        self.show(&self.file.settings().clone());
+        self.reread();
         Ok(())
+    }
+
+    fn reset_all(&mut self) -> Result<(), String> {
+        if !ask(self.window, choices::RESET_ALL_QUESTION) {
+            return Ok(());
+        }
+        let path = self.path()?.to_path_buf();
+        file::reset_all(&path)
+            .map_err(|error| format!("無法重設設定檔：\n{}\n\n{error}", path.display()))?;
+        self.reread();
+        Ok(())
+    }
+
+    /// Writes the settings the window shows to a file the user picks.
+    fn export(&mut self) -> Result<(), String> {
+        let Some(sections) = dialogs::ask_export(self.window) else {
+            return Ok(());
+        };
+        let Some(target) = dialogs::save_path(self.window) else {
+            return Ok(());
+        };
+        let text = self.read().export(&sections, Platform::Windows);
+        std::fs::write(&target, text)
+            .map_err(|error| format!("無法匯出設定：\n{}\n\n{error}", target.display()))?;
+        message(
+            self.window,
+            &format!("已匯出設定：\n{}", target.display()),
+            MB_OK | MB_ICONINFORMATION,
+        );
+        Ok(())
+    }
+
+    /// Reads a file the user picks, shows what it would change and imports it into the
+    /// settings file after a backup.
+    fn import(&mut self) -> Result<(), String> {
+        if self.dirty && !ask(self.window, choices::DISCARD_QUESTION) {
+            return Ok(());
+        }
+        let Some(source) = dialogs::open_path(self.window) else {
+            return Ok(());
+        };
+        let text = core_settings::read_import(&source)
+            .map_err(|error| format!("無法讀取：\n{}\n\n{error}", source.display()))?;
+        let preview = core_settings::preview_import(self.file.settings(), &text, Platform::Windows)
+            .map_err(|error| format!("{}\n\n{}", source.display(), error.describe()))?;
+        if preview.changed.is_empty() {
+            message(
+                self.window,
+                choices::SAME_SETTINGS,
+                MB_OK | MB_ICONINFORMATION,
+            );
+            return Ok(());
+        }
+        let name = source
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let summary = choices::import_summary(&name, &preview);
+        if !message(self.window, &summary, MB_YESNO | MB_ICONQUESTION) {
+            return Ok(());
+        }
+        let path = self.path()?.to_path_buf();
+        file::import(&path, &text)
+            .map_err(|error| format!("無法匯入設定：\n{}\n\n{error}", path.display()))?;
+        self.reread();
+        Ok(())
+    }
+
+    /// Lists the lines the last read skipped and offers to open the file.
+    fn problem_details(&mut self) {
+        let details = choices::problems_details(self.file.problems());
+        if message(self.window, &details, MB_YESNO | MB_ICONINFORMATION)
+            && let Err(text) = self.open_file()
+        {
+            show_error(self.window, &text);
+        }
     }
 
     /// Asks first: the words cannot be brought back.
     fn forget_learned(&mut self) -> Result<(), String> {
         let dir = self.dir()?;
-        let style = MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2;
-        if !message(self.window, choices::FORGET_QUESTION, style) {
+        if !ask(self.window, choices::FORGET_QUESTION) {
             return Ok(());
         }
         let forgotten = user_dict::forget_learned(&dir, None).map_err(|error| {
@@ -998,7 +1562,127 @@ impl App {
             let settings = self.file.settings().clone();
             self.show(&settings);
         }
+        self.show_problems();
     }
+}
+
+/// The controls of one row of `PAGES`, added to `items`.
+fn create_row(
+    panel: HWND,
+    row: Row,
+    listed: &[plugins::Listed],
+    ids: &mut Ids,
+    items: &mut Vec<Item>,
+) {
+    let static_style = SS_NOPREFIX.0 | SS_CENTERIMAGE.0;
+    let button = |text: &str, style: i32, id| {
+        child(panel, w!("BUTTON"), text, WS_TABSTOP.0 | style as u32, id)
+    };
+    match row {
+        Row::Heading(text) => items.push(Item::Heading(child(
+            panel,
+            w!("STATIC"),
+            text,
+            static_style,
+            0,
+        ))),
+        Row::List(text, list) => items.push(Item::List {
+            label: child(panel, w!("STATIC"), text, SS_CENTERIMAGE.0, 0),
+            control: child(
+                panel,
+                w!("COMBOBOX"),
+                "",
+                WS_TABSTOP.0 | WS_VSCROLL.0 | CBS_DROPDOWNLIST as u32,
+                ids.next(),
+            ),
+            list,
+            values: Vec::new(),
+        }),
+        Row::Check(text, check) => items.push(Item::Check {
+            control: button(text, BS_AUTOCHECKBOX, ids.next()),
+            check,
+        }),
+        Row::Button(text, command) => items.push(Item::Button {
+            control: button(text, BS_PUSHBUTTON, ids.next()),
+            command,
+        }),
+        Row::Marks(text) => {
+            let note = child(panel, w!("STATIC"), text, SS_NOPREFIX.0, ID_NOTE);
+            let marks = MARKS
+                .iter()
+                .enumerate()
+                .map(|(i, mark)| {
+                    let control = button(&choices::mark_label(i), BS_AUTOCHECKBOX, ids.next());
+                    (mark.key, control)
+                })
+                .collect();
+            items.push(Item::Marks { note, marks });
+        }
+        Row::Note(text) => items.push(Item::Note(child(
+            panel,
+            w!("STATIC"),
+            text,
+            SS_NOPREFIX.0,
+            ID_NOTE,
+        ))),
+        Row::Plugins => {
+            for listed in listed.iter().take(MAX_PLUGINS_SHOWN) {
+                let check = PluginCheck::new(listed);
+                let disabled = if check.usable { 0 } else { WS_DISABLED.0 };
+                let control = child(
+                    panel,
+                    w!("BUTTON"),
+                    &check.label,
+                    WS_TABSTOP.0 | disabled | BS_AUTOCHECKBOX as u32,
+                    ids.next(),
+                );
+                items.push(Item::Plugin { control, check });
+            }
+            let note = match listed.len() {
+                0 => Some(choices::NO_PLUGINS.to_owned()),
+                n if n > MAX_PLUGINS_SHOWN => Some(choices::more_plugins(n - MAX_PLUGINS_SHOWN)),
+                _ => None,
+            };
+            if let Some(text) = note {
+                items.push(Item::Note(child(
+                    panel,
+                    w!("STATIC"),
+                    &text,
+                    SS_NOPREFIX.0,
+                    ID_NOTE,
+                )));
+            }
+        }
+        Row::Keys(context) => {
+            for action in choices::actions(context) {
+                let label = child(panel, w!("STATIC"), action.label(), static_style, 0);
+                let keys = child(panel, w!("STATIC"), "", static_style | SS_ENDELLIPSIS.0, 0);
+                let record = button(choices::RECORD, BS_PUSHBUTTON, ids.next());
+                let more = button(choices::MORE, BS_PUSHBUTTON, ids.next());
+                let restore = button(choices::RESTORE, BS_PUSHBUTTON, ids.next());
+                let note = child(panel, w!("STATIC"), "", SS_NOPREFIX.0, ID_NOTE);
+                items.push(Item::Keys(KeyRow {
+                    action,
+                    label,
+                    keys,
+                    record,
+                    more,
+                    restore,
+                    note,
+                }));
+            }
+        }
+    }
+}
+
+fn centered(area: Option<RECT>, width: i32, height: i32) -> (i32, i32) {
+    let Some(area) = area else {
+        return (CW_USEDEFAULT, CW_USEDEFAULT);
+    };
+    (
+        area.left + ((area.right - area.left - width) / 2).max(0),
+        area.top + ((area.bottom - area.top - height) / 2).max(0),
+    )
 }
 
 fn scroll_position(panel: HWND) -> SCROLLINFO {
@@ -1011,6 +1695,21 @@ fn scroll_position(panel: HWND) -> SCROLLINFO {
     // at position 0 with no range.
     let _ = unsafe { GetScrollInfo(panel, SB_VERT, &mut info) };
     info
+}
+
+/// Sets the scroll range of a panel whose controls are at their unscrolled places.
+fn set_range(panel: HWND, content: i32, view: i32) {
+    let range = SCROLLINFO {
+        cbSize: size_of::<SCROLLINFO>() as u32,
+        fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
+        nMin: 0,
+        nMax: content - 1,
+        nPage: u32::try_from(view).unwrap_or(0),
+        nPos: 0,
+        nTrackPos: 0,
+    };
+    // SAFETY: our own panel and a complete structure.
+    unsafe { SetScrollInfo(panel, SB_VERT, &range, true) };
 }
 
 /// Scrolls the panel's controls so that `position` is at its top, kept within the range.
@@ -1142,9 +1841,10 @@ unsafe extern "system" fn list_proc(
     unsafe { DefSubclassProc(list, message, wparam, lparam) }
 }
 
+/// The footer, and the problem bar while it shows, in their own colors.
 fn paint(window: HWND) {
     let mut paint = PAINTSTRUCT::default();
-    // SAFETY: our own window, painted between BeginPaint and EndPaint.
+    // SAFETY: our own window and its own bar, painted between BeginPaint and EndPaint.
     unsafe {
         let dc = BeginPaint(window, &mut paint);
         let mut client = RECT::default();
@@ -1154,6 +1854,17 @@ fn paint(window: HWND) {
             ..client
         };
         FillRect(dc, &footer, GetSysColorBrush(COLOR_3DFACE));
+        if let Ok(bar) = GetDlgItem(Some(window), i32::from(ID_BAR))
+            && is_shown(bar)
+        {
+            let mut shown = RECT::default();
+            let _ = GetClientRect(bar, &mut shown);
+            let strip = RECT {
+                bottom: shown.bottom,
+                ..client
+            };
+            FillRect(dc, &strip, GetSysColorBrush(COLOR_INFOBK));
+        }
         let _ = EndPaint(window, &paint);
     }
 }
@@ -1172,13 +1883,23 @@ unsafe extern "system" fn window_proc(
         WM_COMMAND => {
             let id = (wparam.0 & 0xffff) as u16;
             let code = ((wparam.0 >> 16) & 0xffff) as u32;
-            match with_app(|app| app.command(id, code)) {
+            let control = HWND(lparam.0 as *mut c_void);
+            match with_app(|app| app.command(control, id, code)) {
                 Some(Outcome::Close) => {
+                    with_app(|app| app.stop_recording(false));
                     // SAFETY: our own window, on its thread.
                     let _ = unsafe { DestroyWindow(window) };
                 }
                 Some(Outcome::Failed(text)) => show_error(window, &text),
                 Some(Outcome::Stay) | None => {}
+            }
+            LRESULT(0)
+        }
+        WM_NOTIFY => {
+            // SAFETY: for this message `lparam` points to the header of the notification.
+            let header = unsafe { (lparam.0 as *const NMHDR).as_ref() };
+            if header.is_some_and(|header| header.code == TCN_SELCHANGE) {
+                with_app(App::page_selected);
             }
             LRESULT(0)
         }
@@ -1196,35 +1917,34 @@ unsafe extern "system" fn window_proc(
             with_app(|app| app.layout(dpi, suggested));
             LRESULT(0)
         }
-        // Labels and check boxes sit on the window color; the note is secondary text.
+        // Labels and check boxes sit on the window color; notes are secondary text, the bar
+        // takes the colors of tooltips.
         WM_CTLCOLORSTATIC => {
             let dc = HDC(wparam.0 as *mut c_void);
-            // SAFETY: the control is one of the panel's, the message forwarded by `panel_proc`;
-            // its ID is only read.
+            // SAFETY: the control is this window's or one of the panels', the message
+            // forwarded by `panel_proc`; its ID is only read.
             let id = unsafe { GetDlgCtrlID(HWND(lparam.0 as *mut c_void)) };
-            let notes = [ID_NOTE, ID_PLUGINS_NOTE, ID_MARKS_NOTE].map(i32::from);
-            let text = if notes.contains(&id) {
-                COLOR_GRAYTEXT
-            } else {
-                COLOR_WINDOWTEXT
+            let (text, background) = match u16::try_from(id) {
+                Ok(ID_NOTE) => (COLOR_GRAYTEXT, COLOR_WINDOW),
+                Ok(ID_BAR) => (COLOR_INFOTEXT, COLOR_INFOBK),
+                _ => (COLOR_WINDOWTEXT, COLOR_WINDOW),
             };
             // SAFETY: the device context belongs to the control being drawn.
             unsafe {
                 SetTextColor(dc, COLORREF(GetSysColor(text)));
-                SetBkColor(dc, COLORREF(GetSysColor(COLOR_WINDOW)));
-                brush_result(GetSysColorBrush(COLOR_WINDOW))
+                SetBkColor(dc, COLORREF(GetSysColor(background)));
+                brush_result(GetSysColorBrush(background))
             }
         }
-        // Push buttons sit on the footer, except those among the settings.
+        // Push buttons sit on the footer or the bar, except those among the settings.
         WM_CTLCOLORBTN => {
-            // SAFETY: a footer button of this window, or one of the panel's forwarded by
+            // SAFETY: a button of this window, or one of the panels' forwarded by
             // `panel_proc`; its ID is only read.
             let id = unsafe { GetDlgCtrlID(HWND(lparam.0 as *mut c_void)) };
-            let footer = [ID_OK, ID_CANCEL, ID_APPLY, ID_OPEN_FILE].map(i32::from);
-            let color = if footer.contains(&id) {
-                COLOR_3DFACE
-            } else {
-                COLOR_WINDOW
+            let color = match u16::try_from(id) {
+                Ok(ID_OK | ID_CANCEL | ID_APPLY | ID_OPEN_FILE) => COLOR_3DFACE,
+                Ok(ID_BAR_BUTTON) => COLOR_INFOBK,
+                _ => COLOR_WINDOW,
             };
             // SAFETY: system brushes need no cleanup.
             brush_result(unsafe { GetSysColorBrush(color) })
@@ -1235,7 +1955,7 @@ unsafe extern "system" fn window_proc(
         }
         // The wheel over the footer, or with a footer button focused, scrolls the settings.
         WM_MOUSEWHEEL => {
-            if let Some(panel) = with_app(|app| app.panel) {
+            if let Some(panel) = with_app(|app| app.panel()) {
                 scroll_by_wheel(panel, wparam);
             }
             LRESULT(0)
@@ -1248,6 +1968,27 @@ unsafe extern "system" fn window_proc(
         // SAFETY: default handling of a message of our own window.
         _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
     }
+}
+
+/// Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PageDown and Ctrl+PageUp turn the tabs, as in property
+/// sheets; true when `message` was one of them.
+fn turns_page(message: &MSG) -> bool {
+    if message.message != WM_KEYDOWN {
+        return false;
+    }
+    // SAFETY: GetKeyState has no preconditions; it reads this thread's keyboard state.
+    let down = |vk: u16| unsafe { GetKeyState(i32::from(vk)) } < 0;
+    if !down(VK_CONTROL.0) {
+        return false;
+    }
+    let forward = match message.wParam.0 as u16 {
+        vk if vk == VK_TAB.0 => !down(VK_SHIFT.0),
+        vk if vk == VK_NEXT.0 => true,
+        vk if vk == VK_PRIOR.0 => false,
+        _ => return false,
+    };
+    with_app(|app| app.turn_page(forward));
+    true
 }
 
 /// A second start shows the window that is already open instead.
@@ -1300,7 +2041,11 @@ fn register_class(instance: HINSTANCE) -> bool {
         ..Default::default()
     };
     // SAFETY: the class structures are complete and the window procedures live for the program.
-    unsafe { RegisterClassExW(&class) != 0 && RegisterClassExW(&panel) != 0 }
+    unsafe {
+        RegisterClassExW(&class) != 0
+            && RegisterClassExW(&panel) != 0
+            && record::register(instance, class.hCursor)
+    }
 }
 
 pub fn run() {
@@ -1311,9 +2056,11 @@ pub fn run() {
         bring_existing_forward();
         return;
     }
+    // SAFETY: once on this thread before any COM object; the file dialogs need an apartment.
+    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
     let controls = INITCOMMONCONTROLSEX {
         dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
-        dwICC: ICC_STANDARD_CLASSES,
+        dwICC: ICC_STANDARD_CLASSES | ICC_TAB_CLASSES,
     };
     // SAFETY: a complete structure; loads the common controls the manifest asks for.
     let _ = unsafe { InitCommonControlsEx(&controls) };
@@ -1348,11 +2095,10 @@ pub fn run() {
     let mut app = App::create(window);
     // SAFETY: our own window.
     app.layout(unsafe { GetDpiForWindow(window) }, None);
-    let first = app
-        .fields
-        .iter()
-        .find(|field| !matches!(field.row, Row::Heading(_)))
-        .map(|field| field.control);
+    let first = app.pages[0].items.iter().find_map(|item| match item {
+        Item::List { control, .. } | Item::Check { control, .. } => Some(*control),
+        _ => None,
+    });
     APP.with(|slot| *slot.borrow_mut() = Some(app));
     // SAFETY: our own window and controls.
     unsafe {
@@ -1365,9 +2111,17 @@ pub fn run() {
     let mut message = MSG::default();
     let mut focus = HWND::default();
     // SAFETY: the message loop of this thread; messages for the window go through the dialog
-    // manager first, for Tab and the mnemonics.
+    // manager first, for Tab and the mnemonics, except keys for the recording box.
     unsafe {
         while GetMessageW(&mut message, None, 0, 0).0 > 0 {
+            let key = (WM_KEYFIRST..=WM_KEYLAST).contains(&message.message);
+            if key && record::active() == Some(message.hwnd) {
+                DispatchMessageW(&message);
+                continue;
+            }
+            if turns_page(&message) {
+                continue;
+            }
             if !IsDialogMessageW(window, &message).as_bool() {
                 let _ = TranslateMessage(&message);
                 DispatchMessageW(&message);
@@ -1377,7 +2131,7 @@ pub fn run() {
                 focus = now;
                 // A click focuses a control while the button is still down; scrolling it
                 // away then would lose the click.
-                if (WM_KEYFIRST..=WM_KEYLAST).contains(&message.message) {
+                if key {
                     with_app(|app| app.reveal(now));
                 }
             }
@@ -1393,13 +2147,13 @@ mod tests {
 
     #[test]
     fn the_settings_scroll_only_when_the_work_area_is_too_short() {
-        // 96 dpi: content 818, footer 52, frame 31.
-        assert_eq!(client_height(818, 52, Some(1040 - 31), 180), 870);
-        assert_eq!(client_height(818, 52, None, 180), 870);
-        // A 875 px work area leaves 844 for the client: the panel shows 792 of 818.
-        assert_eq!(client_height(818, 52, Some(875 - 31), 180), 844);
+        // 96 dpi: content 818, bar, tabs and footer 92, frame 31.
+        assert_eq!(client_height(818, 92, Some(1040 - 31), 220), 910);
+        assert_eq!(client_height(818, 92, None, 220), 910);
+        // A 875 px work area leaves 844 for the client: the panel shows 752 of 818.
+        assert_eq!(client_height(818, 92, Some(875 - 31), 220), 844);
         // However short the work area, a few rows stay.
-        assert_eq!(client_height(818, 52, Some(100), 180), 180);
+        assert_eq!(client_height(818, 92, Some(100), 220), 220);
     }
 
     #[test]
@@ -1435,5 +2189,13 @@ mod tests {
             wheel_pixels(0, 120, i32::MAX),
             (i32::MAX / 120, i32::MAX % 120)
         );
+    }
+
+    #[test]
+    fn tabs_turn_around_at_either_end() {
+        assert_eq!(turned(0, 5, true), 1);
+        assert_eq!(turned(4, 5, true), 0);
+        assert_eq!(turned(0, 5, false), 4);
+        assert_eq!(turned(0, 0, true), 0);
     }
 }

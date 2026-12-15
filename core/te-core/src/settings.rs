@@ -23,6 +23,12 @@ use crate::plugins::valid_id;
 use crate::punctuation::MarkSet;
 use crate::user_files::{Lock, hold};
 
+mod transfer;
+
+pub use transfer::{
+    EXPORT_MAGIC, EXPORT_SECTIONS, ImportError, ImportPreview, import, preview_import, read_import,
+};
+
 /// Folder under the platform's per-user settings folder.
 pub const DIR_NAME: &str = "te.ime";
 pub const FILE_NAME: &str = "settings.ini";
@@ -48,6 +54,8 @@ pub enum Platform {
 }
 
 impl Platform {
+    pub const ALL: [Platform; 3] = [Platform::Windows, Platform::MacOs, Platform::Linux];
+
     pub const fn current() -> Self {
         if cfg!(windows) {
             Platform::Windows
@@ -56,6 +64,83 @@ impl Platform {
         } else {
             Platform::Linux
         }
+    }
+
+    /// As exports write it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Platform::Windows => "windows",
+            Platform::MacOs => "macos",
+            Platform::Linux => "linux",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Platform::Windows => "Windows",
+            Platform::MacOs => "macOS",
+            Platform::Linux => "Linux",
+        }
+    }
+
+    fn named(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|platform| platform.name().eq_ignore_ascii_case(name.trim()))
+    }
+}
+
+/// The page of the settings windows a setting is on, and the parts an export can take
+/// (docs/adr/0036-settings-tabs-and-shortcut-recording.md decisions 1 and 7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    General,
+    Keys,
+    Punctuation,
+    Dictionary,
+    Plugins,
+}
+
+impl Section {
+    pub const ALL: [Section; 5] = [
+        Section::General,
+        Section::Keys,
+        Section::Punctuation,
+        Section::Dictionary,
+        Section::Plugins,
+    ];
+
+    /// As exports write it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Section::General => "general",
+            Section::Keys => "keys",
+            Section::Punctuation => "punctuation",
+            Section::Dictionary => "dictionary",
+            Section::Plugins => "plugins",
+        }
+    }
+
+    fn named(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|section| section.name().eq_ignore_ascii_case(name.trim()))
+    }
+
+    /// The tab of the settings windows.
+    pub fn label(self) -> &'static str {
+        match self {
+            Section::General => "一般",
+            Section::Keys => "按鍵與快捷鍵",
+            Section::Punctuation => "標點",
+            Section::Dictionary => "詞庫與英文",
+            Section::Plugins => "外掛",
+        }
+    }
+
+    /// The section of setting `key`; `None` for a key the settings file does not have.
+    pub fn of(key: &str) -> Option<Self> {
+        Field::named(key).map(Field::section)
     }
 }
 
@@ -419,14 +504,20 @@ pub fn reset_all(
     before_replace: impl FnOnce(&Path),
 ) -> io::Result<Settings> {
     let _lock = lock(path)?;
-    match fs::copy(path, path.with_extension(BACKUP_EXTENSION)) {
-        Ok(_) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
-    }
+    back_up(path)?;
     let defaults = Settings::defaults(platform);
     replace(path, &defaults.write_into("", platform), before_replace)?;
     Ok(defaults)
+}
+
+/// Copies the file at `path`, if there is one, to `settings.ini.bak` beside it; the caller
+/// holds the lock.
+fn back_up(path: &Path) -> io::Result<()> {
+    match fs::copy(path, path.with_extension(BACKUP_EXTENSION)) {
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 /// The lock beside the settings file at `path`, made with its folder if needed.
@@ -780,6 +871,30 @@ impl Field {
             .into_iter()
             .find(|field| field.key().eq_ignore_ascii_case(key))
             .or_else(|| Action::named(key).map(Field::Key))
+    }
+
+    fn section(self) -> Section {
+        match self {
+            Field::ShiftToggle
+            | Field::ShiftTapTimeout
+            | Field::CapsLock
+            | Field::ModeScope
+            | Field::DefaultMode
+            | Field::FontScale
+            | Field::ModeSwitchComposition
+            | Field::SwitchNotice => Section::General,
+            Field::Preset
+            | Field::CandidateSelectKeys
+            | Field::CandidateAnchor
+            | Field::CursorAfterChoose
+            | Field::Key(_) => Section::Keys,
+            Field::ChinesePunctuation
+            | Field::HalfWidthPunctuation
+            | Field::PunctuationToggleKey
+            | Field::CtrlPunctuation => Section::Punctuation,
+            Field::Learning => Section::Dictionary,
+            Field::DisabledPlugins => Section::Plugins,
+        }
     }
 
     /// Whether a file without a line for it gets one.

@@ -40,7 +40,7 @@
 | `core/te-core/Cargo.toml` | 核心 crate 設定 |
 | `core/te-core/src/lib.rs` | 模組宣告與公開型別 |
 | `core/te-core/src/key.rs` | 平台中立按鍵：`Key`（含 `Delete`、`Home`、`End`、`PageUp`、`PageDown`（ADR-0032）、`Insert`、`Function`、左右 `Shift`／`Control`／`Alt`／`Super`、`CapsLock`、`Modifier`（ADR-0035））、`Modifiers`、`KeyEvent`；使用者設定的快捷鍵 `Hotkey`（解析、寫回、不分平台回報字元的比對；ADR-0034） |
-| `core/te-core/src/keymap.rs` | 按鍵動作對照（ADR-0035、ADR-0039）：`KeyTrigger`（按鍵寫法的解析、寫回與比對，含 F 鍵、具名鍵與 `tap:`）、各情境能用的鍵、`Action` 的表格與預設按鍵、`Keymap`（內建風格 `Preset::Default` 加上設定的按鍵）、`find`（具名鍵加 Shift 的退回與動作的順序）與 `find_tap`、設定檔一行按鍵的讀寫（`parse_list`、`list_to_text`）、設定視窗顯示的標籤（`KeyTrigger::label`、`list_label`，Windows「Ctrl＋Shift＋.」、macOS「⌃⇧.」；`Preset::label`）、候選窗的選字鍵 `SelectKeys`（ADR-0035 決策 9） |
+| `core/te-core/src/keymap.rs` | 按鍵動作對照（ADR-0035、ADR-0039）：`KeyTrigger`（按鍵寫法的解析、寫回與比對，含 F 鍵、具名鍵與 `tap:`）、各情境能用的鍵、`Action` 的表格與預設按鍵、`Keymap`（內建風格 `Preset::Default` 加上設定的按鍵）、`find`（具名鍵加 Shift 的退回與動作的順序）與 `find_tap`、設定檔一行按鍵的讀寫（`parse_list`、`list_to_text`）、設定視窗顯示的標籤（`KeyTrigger::label`、`list_label`，Windows「Ctrl＋Shift＋.」、macOS「⌃⇧.」；`Preset::label`）、候選窗的選字鍵 `SelectKeys`（ADR-0035 決策 9）、設定視窗錄製按鍵的 `Recorder`（第一個組合鍵，或單獨按下放開的修飾鍵；ADR-0036 決策 3） |
 | `core/te-core/src/keycheck.rs` | 按鍵設定的檢查（ADR-0035 決策 6），給設定視窗與錄製用、不阻擋設定檔：四個等級（禁止、衝突、系統保留、遮蔽）、各平台的系統保留鍵清單與來源、常見的 app 快捷鍵、`Settings::key_findings`（全部動作）與 `check_keys`（換掉一個動作的按鍵後的結果）、說明文字 |
 | `core/te-core/src/punctuation.rs` | 智慧模式的 14 個標點（ADR-0034）：`MARKS`（按鍵、全形、半形、設定視窗顯示的按法）、以任一寫法認出符號的 `key_of`、設定檔用的符號集合 `MarkSet` |
 | `core/te-core/src/engine.rs` | 輸入狀態機：模式、單按 Shift 與 Ctrl 判斷、依 `Keymap` 分派按鍵（全域、候選窗、組字；ADR-0035）、CapsLock、組字單位與游標／編輯（ADR-0014、ADR-0032）、固定選字與就地加刪詞（`selection`、`Shift+←/→+Enter`、`Shift+Delete`；ADR-0033）、左文脈候選重排、掛上詞庫時的轉換顯示、`preedit_with_cursor`（ISSUE-0018）、智慧模式的注音／英文判斷與切分（ADR-0017、ADR-0019、ADR-0021；裸聲母加 Space 是英文，另一種做法留在 `BareInitial`）、中文標點與設定（ADR-0020、ADR-0023）、掛上使用者詞庫的轉換與學習（ADR-0025、ADR-0026、ADR-0027、ADR-0033） |
@@ -50,7 +50,8 @@
 | `core/te-core/src/convert.rs` | 音節 → 詞的最佳切分（unigram 動態規劃，查不到的音節保留注音；`convert_with` 保留使用者選定的詞；`convert_with_user` 結合使用者詞庫衰減權重與上下文覆寫，ADR-0025、ADR-0033；多音節使用者詞／資料包片語以左文脈詞對路徑比較，資料包只補內建詞庫沒有的讀音，ADR-0027）；詞庫有詞對或使用者有上下文覆寫時走每段前 16 個詞的詞圖（ADR-0031） |
 | `core/te-core/src/user_dict.rs` | 使用者詞庫 `UserDictionary`（ADR-0025）：一般學習詞與上下文覆寫 `(prev, reading)`（合計上限 10,000 筆）、二次邏輯時鐘衰減權重、`add_custom`（就地加自訂詞）與 `forget_word`（`count = 0` 墓碑；ADR-0033）、兩階段無關順序合併、自訂詞檔與學習詞檔格式（向下相容 `# te.ime user dictionary 1`）、`open`／`refresh`／`compact`；資料包載入與開關（ADR-0027）；給設定程式與同步外掛的 `forget_learned`、`read_learned_state`、`import_learned`（ADR-0026、ADR-0028） |
 | `core/te-core/src/user_files.rs` | 使用者詞庫在 te.ime 資料夾裡的檔案（ADR-0025 決策 8）：各行程紀錄 `learned/journal-<行程 ID>.txt` 的附加、`append_custom` 附加 `user-phrases.txt`（ADR-0033）、`learned/lock` 檔案鎖（`hold` 也給設定檔的鎖用）、變更偵測、`words.txt` 取代與 `learned/reset` 讀寫（ADR-0026） |
-| `core/te-core/src/settings.rs` | 使用者設定（ADR-0023）：`Settings`（12 個選項，含 ADR-0027 的 `disabled_plugins`、ADR-0034 的 `half_width_punctuation` 與 `punctuation_toggle_key`；各平台預設值；ADR-0035 的 `preset` 與只記使用者設定的 `key.*`、合成 `Keymap`，以及候選窗與切換的 5 個選項）、`settings.ini` 的解析（問題只記行號與 key）與保留註解的寫回、修改時間或大小變了才重讀的 `SettingsFile`（存檔後強制重讀的 `reload`）、各平台的預設路徑、以名稱讀寫單一設定與外掛開關、保留使用者的行地存檔（`save`，Windows 設定程式與 C ABI 共用；ADR-0029）、只改寫一個設定那幾行的 `save_value`（快捷鍵寫入全形／半形）與只改寫改過設定的 `save_changes`（設定視窗；ADR-0034）、存檔時拿的 `settings.lock` 檔案鎖、重設（ADR-0035 決策 8：單一設定的 `reset_value`、只重設按鍵的 `reset_keys`、原檔先複製成 `settings.ini.bak` 的 `reset_all`）、上次讀檔的設定問題 `SettingsFile::problems` 與說明文字、給整份取代設定檔的程式（te-sync）用的 `hold_lock`、`Engine::apply_settings` |
+| `core/te-core/src/settings.rs` | 使用者設定（ADR-0023）：`Settings`（12 個選項，含 ADR-0027 的 `disabled_plugins`、ADR-0034 的 `half_width_punctuation` 與 `punctuation_toggle_key`；各平台預設值；ADR-0035 的 `preset` 與只記使用者設定的 `key.*`、合成 `Keymap`，以及候選窗與切換的 5 個選項）、`settings.ini` 的解析（問題只記行號與 key）與保留註解的寫回、修改時間或大小變了才重讀的 `SettingsFile`（存檔後強制重讀的 `reload`）、各平台的預設路徑、以名稱讀寫單一設定與外掛開關、保留使用者的行地存檔（`save`，Windows 設定程式與 C ABI 共用；ADR-0029）、只改寫一個設定那幾行的 `save_value`（快捷鍵寫入全形／半形）與只改寫改過設定的 `save_changes`（設定視窗；ADR-0034）、存檔時拿的 `settings.lock` 檔案鎖、重設（ADR-0035 決策 8：單一設定的 `reset_value`、只重設按鍵的 `reset_keys`、原檔先複製成 `settings.ini.bak` 的 `reset_all`）、上次讀檔的設定問題 `SettingsFile::problems` 與說明文字、給整份取代設定檔的程式（te-sync）用的 `hold_lock`、設定所在的分頁 `Section`（ADR-0036 決策 1）、`Engine::apply_settings` |
+| `core/te-core/src/settings/transfer.rs` | 設定的匯出與匯入（ADR-0036 決策 7）：`Settings::export`（`# te.ime settings 1`、平台與部分的註解行，所選部分的每一個設定）、`preview_import`（會改變的設定、略過的行、新出現的按鍵問題、其他平台的 `super`、較新的格式）、在鎖內備份後只寫入有變設定的 `import` |
 | `core/te-core/src/plugins.rs` | 外掛（ADR-0027）：列出 te.ime 資料夾 `plugins/` 裡的外掛、解析描述檔 `plugin.ini`（id、種類、檔名與最低版本的檢查）、不能用的原因；測試也讀 repo 裡 `plugins/` 的範例 |
 | `core/te-core/src/log_target.rs` | runtime log 分類名稱 |
 | `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試（含轉換、游標、編輯鍵 `Delete`／`Home`／`End`、`PageUp`／`PageDown`／`Shift+Space` 雙向翻頁、左文脈候選排序、智慧英語切分與讀音提示、裸聲母加 Space（多列注音符號的測試詞庫）、中文標點與開關、使用者詞庫學習／衰減／上下文覆寫／就地加刪詞、資料包、詞 bigram 前後文、按鍵設定與候選窗／切換的選項；ADR-0014～0035、ADR-0039） |
@@ -149,10 +150,12 @@
 | `frontends/windows/settings/Cargo.toml` | 設定程式 crate `te-windows-settings`（bin `te-settings`；只用 windows-rs，ADR-0023） |
 | `frontends/windows/settings/build.rs` | MSVC 連結時嵌入 manifest，並共用 `../build/icon.rs` 畫出的圖示資源 |
 | `frontends/windows/settings/te-settings.manifest` | common controls 6、Windows 10 相容性、per-monitor DPI v2 |
-| `frontends/windows/settings/src/main.rs` | 程式進入點（不開主控台視窗） |
-| `frontends/windows/settings/src/choices.rs` | 設定視窗的文字、每一列的選項與值、選項和 `Settings` 的對應、按鈕列（清除記住的詞）、外掛勾選框和 `disabled_plugins` 的對應與測試（不依賴 Win32） |
-| `frontends/windows/settings/src/file.rs` | 存檔：用核心的 `settings::save` 與只寫改過設定的 `settings::save_changes`（保留註解、先寫暫存檔再取代），取代前替設定檔加上 app container 的讀取權限（`src/acl.rs`） |
-| `frontends/windows/settings/src/window.rs` | Win32 設定視窗：標準控制項、系統訊息字型與 DPI、單一執行個體、套用／確定／取消、開啟設定檔、切回視窗時重新載入；設定放在可捲動的子視窗，視窗最高到螢幕的工作區，底部按鈕固定、Tab 到的控制項自動捲進畫面；清除記住的詞（先確認）、外掛清單與開啟外掛資料夾、開啟與存檔時替 te.ime 資料夾加上 app container 的讀取權限（ADR-0026、ADR-0027） |
+| `frontends/windows/settings/src/main.rs` | 程式進入點（不開主控台視窗）；以 `#[path]` 共用 DLL 的 `src/keymap.rs`（錄製按鍵和打字時的轉換相同） |
+| `frontends/windows/settings/src/choices.rs` | 設定視窗的文字、五個分頁與每一列（ADR-0036 決策 1）、選項和 `Settings` 的對應、按鍵列的標籤與檢查結果的文字、加入與移除按鍵的判斷（拒絕、詢問、確認）、設定問題與匯入摘要的文字、按鈕的命令、外掛勾選框和 `disabled_plugins` 的對應與測試（不依賴 Win32） |
+| `frontends/windows/settings/src/dialogs.rs` | 系統對話框：選擇匯出內容的 task dialog、`IFileSaveDialog`／`IFileOpenDialog`、按鍵列「其他…」的選單（ADR-0036 決策 3、7） |
+| `frontends/windows/settings/src/record.rs` | 錄製按鍵的子視窗（ADR-0036 決策 4）：自己的視窗類別、`WM_GETDLGCODE` 要所有按鍵、沒有輸入內容（te.ime 不組字）、把按鍵交給核心的 `Recorder` |
+| `frontends/windows/settings/src/file.rs` | 存檔：用核心的 `settings::save` 與只寫改過設定的 `settings::save_changes`（保留註解、先寫暫存檔再取代），全部重設與匯入，取代前替設定檔加上 app container 的讀取權限（`src/acl.rs`） |
+| `frontends/windows/settings/src/window.rs` | Win32 設定視窗：標準控制項、系統訊息字型與 DPI、單一執行個體、套用／確定／取消、開啟設定檔、切回視窗時重新載入；tab control 的五個分頁（Ctrl＋Tab 換頁），每頁放在可捲動的子視窗，按鍵列的錄製、「其他…」與還原，設定問題的提示列，全部重設、匯出與匯入，視窗最高到螢幕的工作區，底部按鈕固定、Tab 到的控制項自動捲進畫面；清除記住的詞（先確認）、外掛清單與開啟外掛資料夾、開啟與存檔時替 te.ime 資料夾加上 app container 的讀取權限（ADR-0026、ADR-0027） |
 
 ## 外掛
 

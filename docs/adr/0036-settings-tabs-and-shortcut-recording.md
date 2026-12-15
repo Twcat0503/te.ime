@@ -27,20 +27,23 @@
 
 2. **按鍵的列**：每個動作一列，顯示核心給的動作名稱、目前的按鍵（核心產生的標籤，例如 Windows 的「Ctrl＋Shift＋.」、macOS 的「⌃⇧.」）、「錄製」「清除」「還原」按鈕，以及核心檢查的結果（ADR-0035 決策 6 的禁止、衝突、系統保留、遮蔽）。一個動作可以有多個按鍵，每個按鍵可以個別移除。
 
+   （2026-12-15 Windows 實作時補充：「清除」、移除個別按鍵與決策 3 的清單合成一個「其他…」選單。寫了 `key.global.*` 時，被它取代的「單按 Shift 切換中英」與標點快捷鍵的下拉選單變成不能選。）
+
 3. **錄製的流程**（三個平台相同）
    - 按「錄製」後，錄製框進入錄製狀態並顯示「請按下按鍵」。下一個按下的組合就是錄到的鍵；只按下再放開一個修飾鍵、中間沒有其他鍵，錄成單按（`tap:shift_l` 等）。
    - Esc、Enter、Tab、Backspace 也是可以錄的鍵；取消錄製改按旁邊的「取消」，或點視窗其他地方。
    - 錄到的鍵交給核心檢查並轉成 `KeyTrigger` 的文字與顯示標籤；禁止的不能加，衝突的讓使用者選「改給這個動作」或取消，系統保留與遮蔽顯示警告後由使用者確認。
    - 錄不到的鍵（作業系統或輸入法框架先攔走的，例如 Fcitx5 設成觸發鍵的左 Shift）可以從錄製框旁的清單直接選；錄製框旁固定提示「按了沒有反應，可能是作業系統保留的鍵」。
+   - （2026-12-15 Windows 實作時補充，`core/te-core/src/keymap.rs` 的 `Recorder`：清單只有單按 Shift 與左右 Shift、Ctrl，只給全域的動作；其他錄不到的組合多半是系統保留鍵，可以寫在設定檔。固定提示放在按鍵頁上方，不在每一列旁邊。單按 Alt、Windows 鍵與數字鍵盤的字元沒有對應的寫法，錄到時顯示「這個鍵不能用」。）
 
 4. **錄製框不是文字輸入框**，按鍵也不經過 te.ime：
    - 不用 Win32 `EDIT`、`NSTextField`／`TextField`、`GtkEntry`，所以 te.ime 不會在錄製框裡組字。
    - 錄到的按鍵用各平台打字時同一套轉換（Windows `keymap.rs`、macOS `KeyMapper.swift`、Linux 抽出 IBus `engine.c` 的 keyval 轉換給設定程式共用），轉成 `TeKeyEvent` 交給核心，錄到的鍵和打字時收到的一致。
-   - **Windows**（`te-settings.exe`，獨立行程）：錄製框是自訂的子視窗類別，回應 `WM_GETDLGCODE` 要所有按鍵；錄製時訊息迴圈不經過 `IsDialogMessageW` 與 `TranslateMessage`（否則 Tab、Enter、Esc、方向鍵與 Alt＋助記鍵會先被對話框處理），`WM_SYSKEYDOWN`／`WM_SYSKEYUP` 也自己處理，Alt 組合與 F10 不會打開系統選單。設定程式以 `#[path]` 共用 DLL 的 `keymap.rs`（照現在共用 `acl.rs` 的方式）。錄製框不是文字欄位時 te.ime 只追蹤 Shift，但錄「單按 Shift」時 te.ime 可能同時切換中英；實作時先實機確認，會切換的話再決定由設定程式暫時停用這個執行緒的文字服務，或讓 DLL 辨認錄製中的視窗。
+   - **Windows**（`te-settings.exe`，獨立行程）：錄製框是自訂的子視窗類別，回應 `WM_GETDLGCODE` 要所有按鍵；錄製時訊息迴圈不經過 `IsDialogMessageW` 與 `TranslateMessage`（否則 Tab、Enter、Esc、方向鍵與 Alt＋助記鍵會先被對話框處理），`WM_SYSKEYDOWN`／`WM_SYSKEYUP` 也自己處理，Alt 組合與 F10 不會打開系統選單。設定程式以 `#[path]` 共用 DLL 的 `keymap.rs`（照現在共用 `acl.rs` 的方式）。錄製框不是文字欄位時 te.ime 只追蹤 Shift，但錄「單按 Shift」時 te.ime 可能同時切換中英；實作時先實機確認，會切換的話再決定由設定程式暫時停用這個執行緒的文字服務，或讓 DLL 辨認錄製中的視窗。（2026-12-15 實作時補充，`frontends/windows/settings/src/record.rs`：錄製框以 `ImmAssociateContextEx` 拿掉輸入內容；單按 Shift 時 te.ime 是否仍切換中英，還要實機確認。）
    - **macOS**（設定視窗和輸入法同一個行程）：錄製框是包在 `NSViewRepresentable` 裡的自訂 `NSView`（可以成為 first responder，不實作 `NSTextInputClient`）。錄製時以 `NSEvent.addLocalMonitorForEvents` 取得 `keyDown`、`keyUp`、`flagsChanged`，錄完、失去焦點或關閉視窗就移除；同時設一個「錄製中」的旗標，`InputController` 收到按鍵時看到旗標就不處理。設定視窗沒有強制 US 配置，字元鍵以鍵碼對照 US 配置取得，不看 `event.characters`。
    - **Linux**（GTK 4，獨立行程）：錄製框是可取得焦點的按鈕，掛 `GtkEventControllerKey` 並設成 capture 階段，在 Tab、Enter、助記鍵之前拿到按鍵；不建立 `GtkIMContext`，按鍵不會交給輸入法。Fcitx5 的觸發鍵、compositor 攔走的鍵錄不到，用決策 3 的清單。
 
-5. **設定問題的顯示**：開啟或重讀設定時，核心回報的問題（ADR-0035 決策 8）在視窗頂端以提示列顯示「設定檔有 N 處沒有使用」，可以展開看行號、設定名稱與原因，並有「用文字編輯器打開設定檔」。
+5. **設定問題的顯示**：開啟或重讀設定時，核心回報的問題（ADR-0035 決策 8）在視窗頂端以提示列顯示「設定檔有 N 處沒有使用」，可以展開看行號、設定名稱與原因，並有「用文字編輯器打開設定檔」。（2026-12-15 Windows 實作時補充：提示列的「查看」以訊息框列出前 15 處，再問要不要打開設定檔。）
 
 6. **重設**：每一列的「還原」、按鍵頁的「只重設按鍵」、一般頁的「全部重設…」（先確認，說明 `settings.ini.bak` 備份與詞庫不受影響）；都呼叫核心（ADR-0035 決策 8）。
 
@@ -48,6 +51,11 @@
    - 匯出：核心產生完整的設定文字（第一行是 `# te.ime settings 1`），可以選「只匯出按鍵與標點」或「全部」；預設不含 `disabled_plugins`（外掛依裝置安裝）。不含詞庫與記住的詞。
    - 匯入：核心先檢查（大小上限、每一行能不能用、按鍵衝突、跨平台的按鍵差異，例如 macOS 的 `super` 在 Windows 是 Windows 鍵），設定視窗顯示摘要（會改幾項、略過幾行、有哪些警告），確認後在 `settings.lock` 內先把原檔複製成 `settings.ini.bak` 再取代。Windows 照舊替新檔加上 app container 的讀取權限。
    - 檔案的選擇用各平台原生的對話框（Windows `IFileOpenDialog`／`IFileSaveDialog`、macOS `NSOpenPanel`／`NSSavePanel`、GTK 4.10 的 `GtkFileDialog`）。
+   - （2026-12-15 實作時補充，`core/te-core/src/settings/transfer.rs`）：
+     - 第二、三行是 `# platform: <平台>` 與 `# sections: <部分>`。匯出寫出所選部分的每一個設定，預設值也寫；按鍵只寫使用者自己設的動作，所以匯入含 `keys` 的檔案時，檔案沒寫的動作回到風格的鍵。
+     - 匯入不是整份取代：在鎖內備份後，只把有變的設定寫進目前的設定檔，其他行與註解保留（和 ADR-0034 決策 5 的存檔一樣）。
+     - 跨平台的提醒只在匯入的按鍵有 `super` 時出現；其他差異由匯入後新出現的檢查結果列出。
+     - Windows 匯出的是視窗裡目前的設定，包括還沒套用的改動；匯入會捨棄還沒套用的改動，所以先確認。
 
 8. **分期與驗證**
    - 第二期（Windows）：分頁、按鍵列、錄製、問題提示列、重設、匯出匯入。核心的檢查與轉換以單元測試涵蓋；Windows 實機驗證：te.ime 開著智慧模式時錄製組合鍵、F 鍵、Alt 組合、Esc、單按左右 Shift 與 Ctrl，匯出後匯入，故意寫錯設定檔看提示列。

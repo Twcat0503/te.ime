@@ -25,6 +25,17 @@ pub fn save_changes(path: &Path, edited: &Settings, base: &Settings) -> io::Resu
     settings::save_changes(path, edited, base, Platform::Windows, share)
 }
 
+/// Replaces the file at `path` with the defaults after copying it to `settings.ini.bak`.
+pub fn reset_all(path: &Path) -> io::Result<Settings> {
+    settings::reset_all(path, Platform::Windows, share)
+}
+
+/// Imports the settings of `text` into the file at `path` after copying it to
+/// `settings.ini.bak`.
+pub fn import(path: &Path, text: &str) -> io::Result<Settings> {
+    settings::import(path, text, Platform::Windows, share)
+}
+
 /// Applications outside app containers read the file either way, so a failure here still
 /// saves the settings for them.
 fn share(new: &Path) {
