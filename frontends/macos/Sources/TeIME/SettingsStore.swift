@@ -31,7 +31,32 @@ final class SettingsStore: ObservableObject {
         let detail: String
     }
 
+    /// An action keys can be bound to (docs/adr/0035-keymap-actions-and-presets.md), its keys
+    /// as the core shows them on the Mac and what the checks found about them.
+    struct KeyAction: Identifiable, Equatable {
+        let id: String
+        let label: String
+        /// `TE_CONTEXT_*`.
+        let context: UInt32
+        let keys: String
+        let findings: [Finding]
+    }
+
+    struct Finding: Hashable {
+        let text: String
+        /// It cannot be used or conflicts with another action; the rest are notes.
+        let serious: Bool
+    }
+
     @Published private(set) var values: [String: String] = [:]
+    @Published private(set) var actions: [KeyAction] = []
+    /// The lines of the settings file that were not used, as the core describes them.
+    @Published private(set) var problems: [String] = []
+    let presets: [Choice] = (0..<te_preset_count()).compactMap { index in
+        var preset = TePreset()
+        guard te_preset(index, &preset) else { return nil }
+        return Choice(String(cString: preset.name), String(cString: preset.label))
+    }
     @Published private(set) var plugins: [Plugin] = []
     /// Keys of the marks typed half-width while punctuation is full-width.
     @Published private(set) var halfWidthMarks: Set<UInt32> = []
@@ -58,9 +83,32 @@ final class SettingsStore: ObservableObject {
     /// Reads the file again, which may have been edited by hand since.
     func reload() {
         editor = SettingsEditor()
+        readAll()
+    }
+
+    private func readAll() {
         values = Dictionary(uniqueKeysWithValues: SettingKey.all.map { ($0, editor.value($0) ?? "") })
         plugins = editor.plugins()
         halfWidthMarks = Set(marks.map(\.key).filter { editor.halfWidth($0) })
+        readDerived()
+    }
+
+    /// What any change or save may alter besides the setting itself: the keys of each action,
+    /// what the checks find about them and the unused lines.
+    private func readDerived() {
+        let findings = Dictionary(grouping: editor.checkAll(), by: { $0.action })
+        actions = editor.actions().map { action in
+            KeyAction(
+                id: action.name, label: action.label, context: action.context,
+                keys: editor.value(action.name).flatMap { editor.keyLabel($0) } ?? "",
+                findings: findings[action.name]?.map { $0.finding } ?? [])
+        }
+        problems = editor.problems()
+    }
+
+    /// `keys` as written in the settings file, as the core shows them on the Mac: "⌃⇧.".
+    func keyLabel(_ keys: String) -> String {
+        editor.keyLabel(keys) ?? keys
     }
 
     /// On while the mark is full-width.
@@ -100,11 +148,28 @@ final class SettingsStore: ObservableObject {
 
     @discardableResult
     private func save() -> Bool {
-        if editor.save() {
-            return true
+        let saved = editor.save()
+        if !saved {
+            message = Message(title: "無法儲存設定檔", detail: settingsURL?.path ?? "找不到存放設定的資料夾。")
         }
-        message = Message(title: "無法儲存設定檔", detail: settingsURL?.path ?? "找不到存放設定的資料夾。")
-        return false
+        readDerived()
+        return saved
+    }
+
+    /// Every action's keys and the select keys back to the preset's; the rest stays.
+    func resetKeys() {
+        guard editor.resetKeys() else { return }
+        save()
+        readAll()
+    }
+
+    /// The core copies the file to settings.ini.bak first and writes it at once.
+    func resetAll() {
+        guard editor.resetAll() else {
+            message = Message(title: "無法重設設定檔", detail: settingsURL?.path ?? "找不到存放設定的資料夾。")
+            return
+        }
+        readAll()
     }
 
     func forgetLearned() {
@@ -188,6 +253,51 @@ private final class SettingsEditor {
 
     func setHalfWidth(_ key: UInt32, _ halfWidth: Bool) -> Bool {
         te_settings_editor_set_punctuation_half_width(handle, key, halfWidth)
+    }
+
+    func keyLabel(_ keys: String) -> String? {
+        te_settings_editor_key_label(handle, keys).map { String(cString: $0) }
+    }
+
+    func resetKeys() -> Bool {
+        te_settings_editor_reset_keys(handle)
+    }
+
+    func resetAll() -> Bool {
+        te_settings_editor_reset_all(handle)
+    }
+
+    func actions() -> [(name: String, label: String, context: UInt32)] {
+        (0..<te_action_count()).compactMap { index in
+            var action = TeAction()
+            guard te_action(index, &action) else { return nil }
+            return (String(cString: action.name), String(cString: action.label), action.context)
+        }
+    }
+
+    /// Worst first, each with the action it is about.
+    func checkAll() -> [(action: String, finding: SettingsStore.Finding)] {
+        (0..<te_settings_editor_check_all(handle)).compactMap { index in
+            var finding = TeKeyFinding()
+            guard te_settings_editor_finding(handle, index, &finding) else { return nil }
+            let text = SettingsText.finding(
+                level: Int(finding.level), keyLabel: finding.key_label.map { String(cString: $0) },
+                description: String(cString: finding.description))
+            return (
+                String(cString: finding.action),
+                SettingsStore.Finding(text: text, serious: finding.level <= UInt32(TE_FINDING_CONFLICT))
+            )
+        }
+    }
+
+    func problems() -> [String] {
+        (0..<te_settings_editor_problem_count(handle)).compactMap { index in
+            var problem = TeSettingsProblem()
+            guard te_settings_editor_problem(handle, index, &problem) else { return nil }
+            return SettingsText.problem(
+                line: problem.line, key: problem.key.map { String(cString: $0) } ?? "",
+                description: String(cString: problem.description))
+        }
     }
 
     func plugins() -> [SettingsStore.Plugin] {

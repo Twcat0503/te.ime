@@ -17,6 +17,11 @@ static const TeChoice CAPS_LOCK[] = {
     {"upper", "鎖定大寫，照樣打注音"},
     {"lower", "打英文，按住 Shift 打大寫"},
 };
+static const TeChoice MODE_SWITCH_COMPOSITIONS[] = {
+    {"keep", "保留，中英並排（預設）"},
+    {"commit", "先送出"},
+    {"clear", "清除"},
+};
 static const TeChoice MODE_SCOPES[] = {
     {"global", "所有程式共用"},
     {"app", "每個程式各自記住"},
@@ -30,42 +35,85 @@ static const TeChoice DEFAULT_MODES[] = {
     {"smart", "智慧注音"},
     {"english", "英文"},
 };
-/* None first: there is no key by default (docs/adr/0034-punctuation-width.md). */
-static const TeChoice SHORTCUTS[] = {
-    {"", "不使用（預設）"},
-    {"ctrl+.", "Ctrl＋."},
-    {"ctrl+shift+.", "Ctrl＋Shift＋."},
-    {"ctrl+shift+,", "Ctrl＋Shift＋,"},
-    {"shift+space", "Shift＋Space"},
+static const TeChoice CANDIDATE_ANCHORS[] = {
+    {"auto", "游標後是注音就往後，否則到游標為止（預設）"},
+    {"after", "從游標往後"},
+    {"before", "到游標為止"},
 };
+static const TeChoice CURSORS_AFTER_CHOOSE[] = {
+    {"stay", "留在原處（預設）"},
+    {"after_word", "移到選中的詞後面"},
+};
+/* None first: there is no key by default (docs/adr/0034-punctuation-width.md). The core labels
+ * the keys. */
+static const TeChoice SHORTCUTS[] = {
+    {"", "不使用（預設）"}, {"ctrl+.", NULL}, {"ctrl+shift+.", NULL},
+    {"ctrl+shift+,", NULL}, {"shift+space", NULL},
+};
+/* The digits, then the home row as other Zhuyin input methods offer it; the first is the
+ * default. */
+static const char *const SELECT_KEYS[] = {"123456789", "asdfghjkl"};
 
 /* 0 is no limit and stays last. */
 static const long SHIFT_TAP_TIMEOUTS[] = {150, 250, 400, 600, 0};
 static const long DEFAULT_SHIFT_TAP_TIMEOUT = 250;
 
+#define PAGE(label, section) {TE_ROW_PAGE, label, section, NULL, 0, 0}
+#define HEADING(label) {TE_ROW_HEADING, label, NULL, NULL, 0, 0}
+#define ROW(kind, label, name) {kind, label, name, NULL, 0, 0}
+#define LIST(label, name, choices) {TE_ROW_LIST, label, name, choices, COUNT(choices), 0}
+#define KEYS(context) {TE_ROW_KEYS, NULL, NULL, NULL, 0, context}
+
+/* The tabs of docs/adr/0036-settings-tabs-and-shortcut-recording.md decision 1. */
 #define ROWS(mode_scopes)                                                                         \
     {                                                                                             \
-        {TE_ROW_HEADING, "中英切換", NULL, NULL, 0},                                              \
-        {TE_ROW_LIST, "單按 Shift 切換中英", "shift_toggle", SHIFT_TOGGLES, COUNT(SHIFT_TOGGLES)}, \
-        {TE_ROW_NUMBERS, "單按要在多久內放開", "shift_tap_timeout_ms", NULL, 0},                  \
-        {TE_ROW_LIST, "Caps Lock", "caps_lock", CAPS_LOCK, COUNT(CAPS_LOCK)},                     \
-        {TE_ROW_HEADING, "模式", NULL, NULL, 0},                                                  \
-        {TE_ROW_LIST, "中英模式", "mode_scope", mode_scopes, COUNT(mode_scopes)},                 \
-        {TE_ROW_LIST, "開始時的模式", "default_mode", DEFAULT_MODES, COUNT(DEFAULT_MODES)},       \
-        {TE_ROW_HEADING, "標點", NULL, NULL, 0},                                                  \
-        {TE_ROW_SWITCH, "智慧注音模式用 Shift＋符號鍵與 ' [ ] 打全形中文標點",                   \
-         "chinese_punctuation", NULL, 0},                                                         \
-        {TE_ROW_MARKS,                                                                            \
-         "打全形標點時，勾選的符號打全形，沒勾的打半形。半形是按鍵本身的字元，"                   \
-         "只有 Shift＋, . ' 是 , . ;",                                                            \
-         NULL, NULL, 0},                                                                          \
+        PAGE("一般", "general"),                                                                  \
+        HEADING("中英切換"),                                                                      \
+        LIST("單按 Shift 切換中英", "shift_toggle", SHIFT_TOGGLES),                               \
+        ROW(TE_ROW_NUMBERS, "單按要在多久內放開", "shift_tap_timeout_ms"),                        \
+        LIST("Caps Lock", "caps_lock", CAPS_LOCK),                                                \
+        LIST("用按鍵切換時的組字", "mode_switch_composition", MODE_SWITCH_COMPOSITIONS),          \
+        ROW(TE_ROW_SWITCH, "切換中英或全形／半形標點時顯示提示", "switch_notice"),                \
+        HEADING("模式"),                                                                          \
+        LIST("中英模式", "mode_scope", mode_scopes),                                              \
+        LIST("開始時的模式", "default_mode", DEFAULT_MODES),                                      \
+        HEADING("設定檔"),                                                                        \
+        ROW(TE_ROW_RESET_ALL, "全部重設…", NULL),                                                 \
+        PAGE("按鍵與快捷鍵", "keys"),                                                             \
+        HEADING(NULL),                                                                            \
+        {TE_ROW_PRESET, "按鍵的風格", "preset", NULL, 0, 0},                                      \
+        ROW(TE_ROW_SELECT_KEYS, "候選窗的選字鍵", "candidate_select_keys"),                       \
+        LIST("↓ 列出的詞", "candidate_anchor", CANDIDATE_ANCHORS),                               \
+        LIST("選字後的游標", "cursor_after_choose", CURSORS_AFTER_CHOOSE),                        \
+        ROW(TE_ROW_NOTE,                                                                          \
+            "要改下面這些按鍵，請用文字編輯器打開設定檔，加上 key. 開頭的設定（寫法見說明文件的"  \
+            "「按鍵」）。之後的版本可以在這裡直接錄製。",                                          \
+            NULL),                                                                                \
+        HEADING("全域（智慧注音模式，不論有沒有在打字）"),                                        \
+        KEYS(TE_CONTEXT_GLOBAL),                                                                  \
+        HEADING("組字時"),                                                                        \
+        KEYS(TE_CONTEXT_COMPOSING),                                                               \
+        HEADING("候選窗開著時"),                                                                  \
+        KEYS(TE_CONTEXT_CANDIDATES),                                                              \
+        ROW(TE_ROW_RESET_KEYS, "只重設按鍵…", NULL),                                              \
+        PAGE("標點", "punctuation"),                                                              \
+        HEADING(NULL),                                                                            \
+        ROW(TE_ROW_SWITCH, "智慧注音模式用 Shift＋符號鍵與 ' [ ] 打全形中文標點",                 \
+            "chinese_punctuation"),                                                               \
+        ROW(TE_ROW_MARKS,                                                                         \
+            "打全形標點時，勾選的符號打全形，沒勾的打半形。半形是按鍵本身的字元，"                 \
+            "只有 Shift＋, . ' 是 , . ;",                                                         \
+            NULL),                                                                                \
         {TE_ROW_SHORTCUT, "切換全形／半形標點的快捷鍵", "punctuation_toggle_key", SHORTCUTS,     \
-         COUNT(SHORTCUTS)},                                                                       \
-        {TE_ROW_SWITCH, "用 Ctrl＋, . ' ; / 與 Ctrl＋Shift＋1 打「，。、；？！」",                \
-         "ctrl_punctuation", NULL, 0},                                                            \
-        {TE_ROW_HEADING, "詞庫", NULL, NULL, 0},                                                  \
-        {TE_ROW_SWITCH, "記住在候選窗選過的詞，下次優先使用", "learning", NULL, 0},               \
-        {TE_ROW_FORGET, "清除記住的詞…", NULL, NULL, 0},                                          \
+         COUNT(SHORTCUTS), 0},                                                                    \
+        ROW(TE_ROW_SWITCH, "用 Ctrl＋, . ' ; / 與 Ctrl＋Shift＋1 打「，。、；？！」",             \
+            "ctrl_punctuation"),                                                                  \
+        PAGE("詞庫與英文", "dictionary"),                                                         \
+        HEADING("記住的詞"),                                                                      \
+        ROW(TE_ROW_SWITCH, "記住在候選窗選過的詞，下次優先使用", "learning"),                     \
+        ROW(TE_ROW_FORGET, "清除記住的詞…", NULL),                                                \
+        PAGE("外掛", "plugins"),                                                                  \
+        ROW(TE_ROW_PLUGINS, "打開外掛資料夾", NULL),                                              \
     }
 
 static const TeRow ROWS_FCITX5[] = ROWS(MODE_SCOPES);
@@ -131,65 +179,123 @@ static void number_entries(const char *current, TeEntries *out) {
     out->count = count;
 }
 
-void te_shortcut_label(const char *value, char *out, size_t size) {
-    static const struct {
-        const char *name;
-        const char *label;
-    } names[] = {
-        {"ctrl", "Ctrl"}, {"alt", "Alt"}, {"shift", "Shift"}, {"super", "Super"}, {"space", "Space"},
-    };
-    size_t used = 0;
-    out[0] = '\0';
-    const char *part = value;
-    while (part != NULL && *part != '\0' && used < size) {
-        const char *end = strchr(part, '+');
-        size_t length = end != NULL ? (size_t)(end - part) : strlen(part);
-        const char *label = NULL;
-        for (size_t i = 0; i < COUNT(names); i++) {
-            if (strlen(names[i].name) == length && strncmp(part, names[i].name, length) == 0)
-                label = names[i].label;
-        }
-        char key[2] = {length == 1 && *part >= 'a' && *part <= 'z' ? (char)(*part - 'a' + 'A')
-                                                                     : *part,
-                       '\0'};
-        int written = snprintf(out + used, size - used, "%s%s", used > 0 ? "＋" : "",
-                               label != NULL ? label : key);
-        if (written < 0)
-            break;
-        used += (size_t)written;
-        part = end != NULL ? end + 1 : NULL;
-    }
+static bool add_entry(TeEntries *out, const char *value, const char *label) {
+    if (out->count >= TE_ENTRIES_MAX || strlen(value) >= sizeof(out->entries[0].value))
+        return false;
+    TeEntry *entry = &out->entries[out->count++];
+    snprintf(entry->value, sizeof(entry->value), "%s", value);
+    snprintf(entry->label, sizeof(entry->label), "%s", label);
+    return true;
 }
 
-void te_row_entries(const TeRow *row, const char *current, TeEntries *out) {
+static bool listed(const TeEntries *entries, const char *value) {
+    for (size_t i = 0; i < entries->count; i++) {
+        if (strcmp(entries->entries[i].value, value) == 0)
+            return true;
+    }
+    return false;
+}
+
+/* `key`, one key as `punctuation_toggle_key` writes it, as the core shows it on Linux:
+ * "Ctrl＋Shift＋.". */
+static void add_keys(TeSettingsEditor *editor, TeEntries *out, const char *key) {
+    /* The core reads a list of keys, which commas separate, so the comma key goes by its name. */
+    char named[64];
+    const char *listed_as = key;
+    size_t length = strlen(key);
+    if (length > 0 && key[length - 1] == ',' && length + 5 < sizeof(named)) {
+        snprintf(named, sizeof(named), "%.*scomma", (int)(length - 1), key);
+        listed_as = named;
+    }
+    const char *label = te_settings_editor_key_label(editor, listed_as);
+    add_entry(out, key, label != NULL ? label : key);
+}
+
+static void add_select_keys(TeEntries *out, const char *keys) {
+    char label[sizeof(out->entries[0].label)];
+    size_t used = 0;
+    for (const char *key = keys; *key != '\0' && used + 3 < sizeof(label); key++) {
+        if (used > 0)
+            label[used++] = ' ';
+        label[used++] = *key;
+    }
+    label[used] = '\0';
+    if (strcmp(keys, SELECT_KEYS[0]) == 0)
+        snprintf(label + used, sizeof(label) - used, "（預設）");
+    add_entry(out, keys, label);
+}
+
+void te_row_entries(TeSettingsEditor *editor, const TeRow *row, const char *current,
+                    TeEntries *out) {
     out->count = 0;
-    if (row->kind == TE_ROW_NUMBERS) {
-        number_entries(current, out);
-    } else if (row->kind == TE_ROW_LIST || row->kind == TE_ROW_SHORTCUT) {
-        bool listed = false;
-        for (size_t i = 0; i < row->choice_count && i < TE_ENTRIES_MAX; i++) {
-            snprintf(out->entries[i].value, sizeof(out->entries[i].value), "%s",
-                     row->choices[i].value);
-            snprintf(out->entries[i].label, sizeof(out->entries[i].label), "%s",
-                     row->choices[i].label);
-            listed = listed || (current != NULL && strcmp(row->choices[i].value, current) == 0);
-            out->count++;
+    /* `current` may be the editor's own string, which labelling keys replaces. */
+    char *typed = NULL;
+    if (current != NULL) {
+        size_t length = strlen(current);
+        typed = malloc(length + 1);
+        if (typed != NULL)
+            memcpy(typed, current, length + 1);
+    }
+    switch (row->kind) {
+    case TE_ROW_NUMBERS:
+        number_entries(typed, out);
+        break;
+    case TE_ROW_LIST:
+        for (size_t i = 0; i < row->choice_count; i++)
+            add_entry(out, row->choices[i].value, row->choices[i].label);
+        break;
+    case TE_ROW_SHORTCUT:
+        for (size_t i = 0; i < row->choice_count; i++) {
+            if (row->choices[i].label != NULL)
+                add_entry(out, row->choices[i].value, row->choices[i].label);
+            else
+                add_keys(editor, out, row->choices[i].value);
         }
-        if (row->kind == TE_ROW_SHORTCUT && !listed && current != NULL &&
-            out->count < TE_ENTRIES_MAX && strlen(current) < sizeof(out->entries[0].value)) {
-            TeEntry *typed = &out->entries[out->count];
-            snprintf(typed->value, sizeof(typed->value), "%s", current);
-            te_shortcut_label(current, typed->label, sizeof(typed->label));
-            out->count++;
+        if (typed != NULL && !listed(out, typed))
+            add_keys(editor, out, typed);
+        break;
+    case TE_ROW_PRESET:
+        for (size_t i = 0; i < te_preset_count(); i++) {
+            TePreset preset;
+            if (te_preset(i, &preset))
+                add_entry(out, preset.name, preset.label);
         }
+        break;
+    case TE_ROW_SELECT_KEYS:
+        for (size_t i = 0; i < COUNT(SELECT_KEYS); i++)
+            add_select_keys(out, SELECT_KEYS[i]);
+        if (typed != NULL && !listed(out, typed))
+            add_select_keys(out, typed);
+        break;
+    default:
+        break;
     }
     out->selected = out->count;
-    for (size_t i = 0; current != NULL && i < out->count; i++) {
-        if (strcmp(out->entries[i].value, current) == 0) {
+    for (size_t i = 0; typed != NULL && i < out->count; i++) {
+        if (strcmp(out->entries[i].value, typed) == 0) {
             out->selected = i;
             break;
         }
     }
+    free(typed);
+}
+
+void te_finding_text(const TeKeyFinding *finding, char *out, size_t size) {
+    static const char *const LEVELS[] = {"不能用", "衝突", "系統保留", "注意"};
+    const char *level = finding->level < COUNT(LEVELS) ? LEVELS[finding->level] : "注意";
+    if (finding->key_label != NULL)
+        snprintf(out, size, "%s　%s：%s", level, finding->key_label, finding->description);
+    else
+        snprintf(out, size, "%s　%s", level, finding->description);
+}
+
+void te_problem_line(const TeSettingsProblem *problem, char *out, size_t size) {
+    if (problem->line == 0)
+        snprintf(out, size, "%s", problem->description);
+    else if (problem->key == NULL || *problem->key == '\0')
+        snprintf(out, size, "第 %zu 行：%s", problem->line, problem->description);
+    else
+        snprintf(out, size, "第 %zu 行 %s：%s", problem->line, problem->key, problem->description);
 }
 
 void te_plugin_title(const char *id, const char *name, const char *version, bool program,

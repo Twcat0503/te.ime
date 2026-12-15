@@ -109,3 +109,13 @@
   4. `su3cl3` 按 Home、↓、Enter：游標在「你好」後面。
   5. `su3cl3` 後單按 Shift：「你好」送出、切到英文，游標旁沒有「英」，選單列的輸入法圖示照常變。
   6. 刪掉這幾行、切回 app 後回到原本的行為。
+- 2026-12-15（`347a91b` 的編譯）：Mac 上的另一個 session 以乾淨的 worktree（macOS 27.2.1、Apple Silicon、Swift 6.4.2、rustc 1.100.1）跑 `cargo test --workspace`（312 個）、`sh frontends/macos/build.sh`（沒有警告，`plutil` 與 `codesign` 驗證通過，沒有安裝）、`swift test`（`SettingsModelTests` 5 個、`HintLayoutTests` 28 個，沒有警告），全部通過：上面「自訂按鍵」與「候選窗與切換的選項」的第 1 步編譯部分**已驗證**；安裝與實機打字**未驗證**。
+- 2026-12-15（設定視窗的分頁，[ADR-0036](../adr/0036-settings-tabs-and-shortcut-recording.md) 第二期）：`SettingsView` 改成 `TabView` 的五個分頁，每頁是分組表單；加上候選窗與切換的 5 個選項、按鍵的風格；按鍵頁列出每個動作的鍵（`te_settings_editor_key_label`，macOS 的「⌃⇧.」寫法）與 `te_settings_editor_check_all` 的檢查結果，「只重設按鍵…」；一般頁的「全部重設…」；設定問題的提示列與「查看…」；標點快捷鍵的名稱改用核心的，拿掉 `SettingsModel` 的 `shortcutLabel`（`punctuationToggleKeys` 改成接收產生名稱的函式），檢查結果與設定問題的文字放在 `SettingsModel` 的 `SettingsText`，`SettingsModelTests` 由 5 個變成 9 個；視窗預設 620×700。這台 Windows 沒辦法編譯 Swift，**未驗證**。在 Mac 上：
+  1. `build.sh` 沒有警告、`swift test` 通過，`build.sh --install`。
+  2. 打開設定視窗：上方是「一般」「按鍵與快捷鍵」「標點」「詞庫與英文」「外掛」五個分頁，每頁的項目和 Windows 相同；下方是「改了之後…」與「用『文字編輯』打開設定檔」。截圖確認版面，特別是按鍵頁右側的鍵有沒有被截斷。
+  3. 一般頁：「用按鍵切換時的組字」選「先送出」、關掉「切換時在游標旁顯示…」，`settings.ini` 寫入 `mode_switch_composition = commit`、`switch_notice = off`。
+  4. 按鍵頁：四個選單（風格、選字鍵、↓ 列出的詞、選字後的游標）；三組動作的鍵是「↩」「⎋」這種寫法。在設定檔寫 `key.comp.cancel = enter`，切回視窗後「清除」那一列下面出現「衝突　↩：…」且不是灰色，提示列不出現。
+  5. 標點頁的快捷鍵選單是核心的寫法（例如「⌃⇧.」），手寫的 `option+control+p` 也照這種寫法列在最後。
+  6. 在設定檔加一行 `foo = 1`，切回視窗：上方出現「設定檔有 1 處沒有使用，那些設定照預設值。」，「查看…」列出「第 N 行 foo：…」，「打開設定檔」打開「文字編輯」。
+  7. 「只重設按鍵…」確認後 `key.comp.cancel` 那一行變成註解、選字鍵回到 `123456789`，其他行與註解不變；「全部重設…」確認後同一個資料夾有 `settings.ini.bak`、設定都是預設值、提示列消失。
+  8. 切到其他 app 再切回設定視窗，停在原本的分頁；VoiceOver 讀按鍵列時動作、檢查結果與鍵一起讀。

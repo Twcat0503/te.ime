@@ -5,7 +5,8 @@ final class SettingsChoicesTests: XCTestCase {
     func testFixedListsOfferEveryValueOnce() {
         let lists = [
             SettingsChoices.shiftToggles, SettingsChoices.capsLock, SettingsChoices.modeScopes,
-            SettingsChoices.defaultModes,
+            SettingsChoices.defaultModes, SettingsChoices.modeSwitchCompositions,
+            SettingsChoices.candidateAnchors, SettingsChoices.cursorsAfterChoose,
         ]
         for list in lists {
             XCTAssertEqual(Set(list.map(\.value)).count, list.count)
@@ -13,6 +14,9 @@ final class SettingsChoicesTests: XCTestCase {
         }
         XCTAssertEqual(SettingsChoices.shiftToggles.map(\.value), ["both", "left", "right", "off"])
         XCTAssertEqual(SettingsChoices.capsLock.first?.value, "lower")
+        XCTAssertEqual(SettingsChoices.modeSwitchCompositions.first?.value, "keep")
+        XCTAssertEqual(SettingsChoices.candidateAnchors.first?.value, "auto")
+        XCTAssertEqual(SettingsChoices.cursorsAfterChoose.first?.value, "stay")
     }
 
     func testTimeoutsMarkTheDefaultAndPutNoLimitLast() {
@@ -34,18 +38,55 @@ final class SettingsChoicesTests: XCTestCase {
     }
 
     func testToggleKeysStartWithNoneAndKeepATypedKey() {
-        let presets = SettingsChoices.punctuationToggleKeys(current: "")
+        let label = { (keys: String) in "<\(keys)>" }
+        let presets = SettingsChoices.punctuationToggleKeys(current: "", label: label)
         XCTAssertEqual(presets.map(\.value), ["", "ctrl+.", "ctrl+shift+.", "ctrl+shift+,", "shift+space"])
         XCTAssertEqual(presets.first?.label, "不使用（預設）")
-        XCTAssertEqual(presets[2].label, "Control＋Shift＋.")
-        XCTAssertEqual(presets.last?.label, "Shift＋Space")
-        let typed = SettingsChoices.punctuationToggleKeys(current: "alt+super+p")
-        XCTAssertEqual(typed.last, Choice("alt+super+p", "Option＋Command＋P"))
-        XCTAssertEqual(SettingsChoices.punctuationToggleKeys(current: "ctrl+.").count, 5)
+        XCTAssertEqual(presets[2].label, "<ctrl+shift+.>")
+        let typed = SettingsChoices.punctuationToggleKeys(current: "alt+super+p", label: label)
+        XCTAssertEqual(typed.last, Choice("alt+super+p", "<alt+super+p>"))
+        XCTAssertEqual(SettingsChoices.punctuationToggleKeys(current: "ctrl+.", label: label).count, 5)
+    }
+
+    func testSelectKeysAreSpacedAndKeepTypedKeys() {
+        let presets = SettingsChoices.selectKeys(current: "123456789")
+        XCTAssertEqual(presets.map(\.value), ["123456789", "asdfghjkl"])
+        XCTAssertEqual(presets.first?.label, "1 2 3 4 5 6 7 8 9（預設）")
+        XCTAssertEqual(presets.last?.label, "a s d f g h j k l")
+        let typed = SettingsChoices.selectKeys(current: "qwer")
+        XCTAssertEqual(typed.last, Choice("qwer", "q w e r"))
+        XCTAssertEqual(SettingsChoices.selectKeys(current: "").count, 2)
     }
 
     func testEveryKeyIsListedOnce() {
         XCTAssertEqual(Set(SettingKey.all).count, SettingKey.all.count)
         XCTAssertTrue(SettingKey.all.contains(SettingKey.learning))
+        XCTAssertTrue(SettingKey.all.contains(SettingKey.cursorAfterChoose))
+    }
+
+    func testPagesFollowTheSectionsOfAnExport() {
+        XCTAssertEqual(
+            SettingsPage.allCases.map(\.rawValue), ["general", "keys", "punctuation", "dictionary", "plugins"])
+        XCTAssertEqual(SettingsPage.keys.label, "按鍵與快捷鍵")
+    }
+
+    func testFindingsNameTheirLevel() {
+        XCTAssertEqual(
+            SettingsText.finding(level: 1, keyLabel: "↩", description: "也是「送出」的鍵"),
+            "衝突　↩：也是「送出」的鍵")
+        XCTAssertEqual(SettingsText.finding(level: 0, keyLabel: nil, description: "至少要有一個鍵"), "不能用　至少要有一個鍵")
+        XCTAssertEqual(SettingsText.finding(level: 9, keyLabel: nil, description: "x"), "注意　x")
+    }
+
+    func testProblemsAreListedByLine() {
+        XCTAssertEqual(SettingsText.problem(line: 2, key: "foo", description: "沒有這個設定"), "第 2 行 foo：沒有這個設定")
+        XCTAssertEqual(SettingsText.problem(line: 3, key: "", description: "沒有「=」"), "第 3 行：沒有「=」")
+        XCTAssertEqual(SettingsText.problem(line: 0, key: "", description: "讀不到"), "讀不到")
+        let many = (1...17).map { "第 \($0) 行" }
+        let detail = SettingsText.problemsDetail(many).split(separator: "\n")
+        XCTAssertEqual(detail.count, 16)
+        XCTAssertEqual(detail.last, "另外還有 2 處。")
+        XCTAssertEqual(SettingsText.problemsDetail(["a", "b"]), "a\nb")
+        XCTAssertEqual(SettingsText.problemsSummary(count: 2), "設定檔有 2 處沒有使用，那些設定照預設值。")
     }
 }

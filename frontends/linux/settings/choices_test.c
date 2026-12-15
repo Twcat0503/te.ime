@@ -37,7 +37,7 @@ static void core_takes_every_value(TeFramework framework) {
     const TeRow *rows = te_settings_rows(framework, &count);
     for (size_t r = 0; r < count; r++) {
         const TeRow *row = &rows[r];
-        if (row->name == NULL)
+        if (row->name == NULL || row->kind == TE_ROW_PAGE)
             continue;
         const char *current = te_settings_editor_get(editor, row->name);
         CHECK(current != NULL, "the core does not know %s", row->name);
@@ -49,8 +49,10 @@ static void core_takes_every_value(TeFramework framework) {
             continue;
         }
         TeEntries entries;
-        te_row_entries(row, current, &entries);
-        CHECK(entries.count > 1, "%s has %zu entries", row->name, entries.count);
+        te_row_entries(editor, row, current, &entries);
+        /* One preset so far (docs/adr/0039-keymap-default-preset-and-shift.md). */
+        CHECK(entries.count > (row->kind == TE_ROW_PRESET ? 0u : 1u), "%s has %zu entries",
+              row->name, entries.count);
         CHECK(entries.selected < entries.count, "default %s=%s is not listed", row->name,
               current);
         for (size_t i = 0; i < entries.count; i++) {
@@ -78,51 +80,141 @@ static void typed_numbers_are_kept_in_order(void) {
     if (row == NULL)
         return;
     TeEntries entries;
-    te_row_entries(row, "250", &entries);
+    te_row_entries(NULL, row, "250", &entries);
     CHECK(strcmp(joined(&entries), "150,250,400,600,0") == 0, "presets: %s", joined(&entries));
     CHECK(entries.selected == 1, "250 selected %zu", entries.selected);
     CHECK(strcmp(entries.entries[1].label, "250 毫秒（預設）") == 0, "label %s",
           entries.entries[1].label);
     CHECK(strcmp(entries.entries[4].label, "不限時間") == 0, "label %s", entries.entries[4].label);
 
-    te_row_entries(row, "333", &entries);
+    te_row_entries(NULL, row, "333", &entries);
     CHECK(strcmp(joined(&entries), "150,250,333,400,600,0") == 0, "333: %s", joined(&entries));
     CHECK(entries.selected == 2, "333 selected %zu", entries.selected);
 
-    te_row_entries(row, "5000", &entries);
+    te_row_entries(NULL, row, "5000", &entries);
     CHECK(strcmp(joined(&entries), "150,250,400,600,5000,0") == 0, "5000: %s", joined(&entries));
 
-    te_row_entries(row, "0", &entries);
+    te_row_entries(NULL, row, "0", &entries);
     CHECK(strcmp(joined(&entries), "150,250,400,600,0") == 0, "0: %s", joined(&entries));
     CHECK(entries.selected == 4, "0 selected %zu", entries.selected);
 
-    te_row_entries(row, "fast", &entries);
+    te_row_entries(NULL, row, "fast", &entries);
     CHECK(entries.count == 5 && entries.selected == 5, "text: %s, selected %zu", joined(&entries),
           entries.selected);
 }
 
+/* The core labels the keys (docs/adr/0035-keymap-actions-and-presets.md decision 10). */
 static void typed_shortcuts_are_kept(void) {
     const TeRow *row = row_named("punctuation_toggle_key");
     CHECK(row != NULL && row->kind == TE_ROW_SHORTCUT, "no punctuation_toggle_key row");
     if (row == NULL)
         return;
+    TeSettingsEditor *editor = te_settings_editor_new();
     TeEntries entries;
-    te_row_entries(row, "", &entries);
+    te_row_entries(editor, row, "", &entries);
     CHECK(entries.count == 5 && entries.selected == 0, "none: %s, selected %zu", joined(&entries),
           entries.selected);
     CHECK(strcmp(entries.entries[0].label, "不使用（預設）") == 0, "label %s",
           entries.entries[0].label);
-    te_row_entries(row, "ctrl+shift+.", &entries);
+    te_row_entries(editor, row, "ctrl+shift+.", &entries);
     CHECK(entries.count == 5 && entries.selected == 2, "preset: %s, selected %zu",
           joined(&entries), entries.selected);
-    te_row_entries(row, "alt+super+p", &entries);
+    CHECK(strcmp(entries.entries[2].label, "Ctrl＋Shift＋.") == 0, "label %s",
+          entries.entries[2].label);
+    CHECK(strcmp(entries.entries[3].label, "Ctrl＋Shift＋,") == 0, "label %s",
+          entries.entries[3].label);
+    CHECK(strcmp(entries.entries[4].label, "Shift＋Space") == 0, "label %s",
+          entries.entries[4].label);
+    te_row_entries(editor, row, "alt+super+p", &entries);
     CHECK(entries.count == 6 && entries.selected == 5, "typed: %s, selected %zu",
           joined(&entries), entries.selected);
     CHECK(strcmp(entries.entries[5].label, "Alt＋Super＋P") == 0, "label %s",
           entries.entries[5].label);
-    char label[64];
-    te_shortcut_label("ctrl+shift+space", label, sizeof(label));
-    CHECK(strcmp(label, "Ctrl＋Shift＋Space") == 0, "%s", label);
+    te_settings_editor_free(editor);
+}
+
+static void typed_select_keys_are_kept(void) {
+    const TeRow *row = row_named("candidate_select_keys");
+    CHECK(row != NULL && row->kind == TE_ROW_SELECT_KEYS, "no candidate_select_keys row");
+    if (row == NULL)
+        return;
+    TeEntries entries;
+    te_row_entries(NULL, row, "123456789", &entries);
+    CHECK(strcmp(joined(&entries), "123456789,asdfghjkl") == 0 && entries.selected == 0,
+          "presets: %s, selected %zu", joined(&entries), entries.selected);
+    CHECK(strcmp(entries.entries[0].label, "1 2 3 4 5 6 7 8 9（預設）") == 0, "label %s",
+          entries.entries[0].label);
+    CHECK(strcmp(entries.entries[1].label, "a s d f g h j k l") == 0, "label %s",
+          entries.entries[1].label);
+    te_row_entries(NULL, row, "qwer", &entries);
+    CHECK(entries.count == 3 && entries.selected == 2, "typed: %s, selected %zu",
+          joined(&entries), entries.selected);
+    CHECK(strcmp(entries.entries[2].label, "q w e r") == 0, "label %s", entries.entries[2].label);
+}
+
+/* Five pages as the sections of docs/adr/0036-settings-tabs-and-shortcut-recording.md
+ * decision 1, each context's keys on the keys page. */
+static void pages_follow_the_sections(TeFramework framework) {
+    static const char *const PAGES[][2] = {
+        {"general", "一般"},          {"keys", "按鍵與快捷鍵"}, {"punctuation", "標點"},
+        {"dictionary", "詞庫與英文"}, {"plugins", "外掛"},
+    };
+    size_t count = 0;
+    const TeRow *rows = te_settings_rows(framework, &count);
+    CHECK(count > 0 && rows[0].kind == TE_ROW_PAGE, "the rows do not start with a page");
+    size_t pages = 0;
+    bool contexts[3] = {false, false, false};
+    for (size_t r = 0; r < count; r++) {
+        if (rows[r].kind == TE_ROW_KEYS) {
+            CHECK(pages == 2, "keys on page %zu", pages);
+            if (rows[r].context < 3)
+                contexts[rows[r].context] = true;
+        }
+        if (rows[r].kind != TE_ROW_PAGE)
+            continue;
+        CHECK(pages < 5 && strcmp(rows[r].name, PAGES[pages][0]) == 0 &&
+                  strcmp(rows[r].label, PAGES[pages][1]) == 0,
+              "page %zu is %s", pages, rows[r].name);
+        pages++;
+    }
+    CHECK(pages == 5, "%zu pages", pages);
+    CHECK(contexts[TE_CONTEXT_GLOBAL] && contexts[TE_CONTEXT_COMPOSING] &&
+              contexts[TE_CONTEXT_CANDIDATES],
+          "a context has no keys");
+}
+
+static void findings_are_shown_with_their_level(void) {
+    TeSettingsEditor *editor = te_settings_editor_new();
+    CHECK(te_settings_editor_set(editor, "key.comp.cancel", "enter"), "cancel = enter");
+    size_t count = te_settings_editor_check_all(editor);
+    bool found = false;
+    TeKeyFinding finding;
+    for (size_t i = 0; i < count && te_settings_editor_finding(editor, i, &finding); i++) {
+        if (strcmp(finding.action, "key.comp.cancel") != 0 || finding.level != TE_FINDING_CONFLICT)
+            continue;
+        char text[512];
+        te_finding_text(&finding, text, sizeof(text));
+        found = found || strncmp(text, "衝突　Enter：", strlen("衝突　Enter：")) == 0;
+    }
+    CHECK(found, "no conflict shown for Enter");
+    TeKeyFinding none = {"key.comp.commit", NULL, NULL, TE_FINDING_FORBIDDEN, NULL, "沒有鍵"};
+    char text[128];
+    te_finding_text(&none, text, sizeof(text));
+    CHECK(strcmp(text, "不能用　沒有鍵") == 0, "%s", text);
+    te_settings_editor_free(editor);
+}
+
+static void problems_are_listed_by_line(void) {
+    char text[128];
+    TeSettingsProblem problem = {3, "font_scale", TE_PROBLEM_INVALID_VALUE, "值不合法"};
+    te_problem_line(&problem, text, sizeof(text));
+    CHECK(strcmp(text, "第 3 行 font_scale：值不合法") == 0, "%s", text);
+    problem.key = "";
+    te_problem_line(&problem, text, sizeof(text));
+    CHECK(strcmp(text, "第 3 行：值不合法") == 0, "%s", text);
+    problem.line = 0;
+    te_problem_line(&problem, text, sizeof(text));
+    CHECK(strcmp(text, "值不合法") == 0, "%s", text);
 }
 
 static void marks_are_kept_half_width(void) {
@@ -150,7 +242,7 @@ static void ibus_names_the_input_field(void) {
         if (rows[r].name == NULL || strcmp(rows[r].name, "mode_scope") != 0)
             continue;
         TeEntries entries;
-        te_row_entries(&rows[r], "app", &entries);
+        te_row_entries(NULL, &rows[r], "app", &entries);
         CHECK(entries.selected == 1 && strcmp(entries.entries[1].label, "每個輸入框各自記住") == 0,
               "IBus mode_scope app: %s", entries.entries[1].label);
         return;
@@ -179,6 +271,11 @@ int main(void) {
     core_takes_every_value(TE_FRAMEWORK_FCITX5);
     typed_numbers_are_kept_in_order();
     typed_shortcuts_are_kept();
+    typed_select_keys_are_kept();
+    pages_follow_the_sections(TE_FRAMEWORK_IBUS);
+    pages_follow_the_sections(TE_FRAMEWORK_FCITX5);
+    findings_are_shown_with_their_level();
+    problems_are_listed_by_line();
     marks_are_kept_half_width();
     ibus_names_the_input_field();
     plugin_titles();

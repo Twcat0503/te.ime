@@ -95,7 +95,7 @@ Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時�
 
 ### 按鍵
 
-`key.` 開頭的設定改掉某個動作的按鍵（[ADR-0035](adr/0035-keymap-actions-and-presets.md)；預設風格的名稱與 Shift 的比對見 [ADR-0039](adr/0039-keymap-default-preset-and-shift.md)）。沒寫的動作用 `preset` 的按鍵。Windows 的設定視窗在「按鍵與快捷鍵」分頁設定（見下方「在設定視窗設定按鍵」）；macOS 與 Linux 的設定視窗還沒有這些項目，要在設定檔裡寫。設定視窗存檔時只寫入改過的動作，不會替你加上沒寫的動作。
+`key.` 開頭的設定改掉某個動作的按鍵（[ADR-0035](adr/0035-keymap-actions-and-presets.md)；預設風格的名稱與 Shift 的比對見 [ADR-0039](adr/0039-keymap-default-preset-and-shift.md)）。沒寫的動作用 `preset` 的按鍵。Windows 的設定視窗在「按鍵與快捷鍵」分頁設定（見下方「在設定視窗設定按鍵」）；macOS 與 Linux 的設定視窗在同一個分頁列出每個動作的鍵，但還不能改，要在設定檔裡寫。設定視窗存檔時只寫入改過的動作，不會替你加上沒寫的動作。
 
 ```ini
 # Ctrl＋M 也能送出組字
@@ -152,7 +152,7 @@ key.global.toggle_mode = tap:ctrl_l
 - 寫了 `key.global.toggle_mode` 就取代 `shift_toggle`，寫了 `key.global.toggle_punctuation` 就取代 `punctuation_toggle_key`，和行的先後無關。這時 Windows 的設定視窗把「單按 Shift 切換中英」與標點的快捷鍵下拉選單變成不能選；macOS 與 Linux 的設定視窗改的是舊的設定，不會生效。
 - 舊版 te.ime 不認得 `preset` 與 `key.*`，會略過這些行。
 
-作業系統或輸入法框架通常會先拿走下面這些鍵，設給 te.ime 的動作多半沒有反應。Windows 的設定視窗錄製這些鍵時會先確認，按鍵的分頁也會標出來；macOS 與 Linux 的設定視窗之後加上（[ADR-0036](adr/0036-settings-tabs-and-shortcut-recording.md)）。清單照各平台的預設快捷鍵（2026-12-14 查閱），系統設定改過時不一定準。
+作業系統或輸入法框架通常會先拿走下面這些鍵，設給 te.ime 的動作多半沒有反應。Windows 的設定視窗錄製這些鍵時會先確認；三個設定視窗的按鍵分頁都會標出來（[ADR-0036](adr/0036-settings-tabs-and-shortcut-recording.md)）。清單照各平台的預設快捷鍵（2026-12-14 查閱），系統設定改過時不一定準。
 
 | 平台 | 鍵 | 系統拿來 |
 | --- | --- | --- |
@@ -168,7 +168,7 @@ key.global.toggle_mode = tap:ctrl_l
 
 #### 在設定視窗設定按鍵
 
-Windows 的設定視窗「按鍵與快捷鍵」分頁，每個動作一列，列出它的鍵（[ADR-0036](adr/0036-settings-tabs-and-shortcut-recording.md)）。macOS 與 Linux 的設定視窗之後加上。
+Windows 的設定視窗「按鍵與快捷鍵」分頁，每個動作一列，列出它的鍵（[ADR-0036](adr/0036-settings-tabs-and-shortcut-recording.md)）。macOS 與 Linux 的設定視窗也有這個分頁，列出每個動作的鍵與檢查到的問題，可以「只重設按鍵…」；錄製、移除與還原單一動作之後加上，在那之前用文字編輯器改設定檔。
 
 - 「錄製」：再按下要用的鍵，加在這個動作原有的鍵後面。記下的是第一個按下的組合鍵；只按一下左右 Shift 或 Ctrl 就放開，記成單按。Esc、Enter、Tab、Backspace 也會被記下，要停止就按「取消」或點其他地方。錄製時 te.ime 不會組字。
 - 按了沒有反應的鍵，可能是作業系統或其他程式先拿走了（例如 Windows 鍵的組合）。
@@ -179,7 +179,7 @@ Windows 的設定視窗「按鍵與快捷鍵」分頁，每個動作一列，列
 
 ### 候選窗與切換
 
-Windows 的設定視窗在「一般」與「按鍵與快捷鍵」分頁有這五個選項；選字鍵可以選 `123456789` 或 `asdfghjkl`，其他組合要在設定檔裡寫。macOS 與 Linux 的設定視窗還沒有（[ADR-0035](adr/0035-keymap-actions-and-presets.md) 決策 9）。
+三個設定視窗都在「一般」與「按鍵與快捷鍵」分頁有這五個選項；選字鍵可以選 `123456789` 或 `asdfghjkl`，其他組合要在設定檔裡寫（[ADR-0035](adr/0035-keymap-actions-and-presets.md) 決策 9）。
 
 - `candidate_select_keys`：候選窗每一列前面顯示選字鍵，按了就選那一列。寫 `asdf` 時每頁 4 個候選，標成 a s d f；字母大小寫都可以，Caps Lock 開著也能選。按著 Shift、或用數字鍵盤時照常打字，不選字；不是選字鍵的鍵會關掉候選窗、照常打字（例如選字鍵是字母時，數字鍵打注音）。選字鍵和 `key.cand.*` 用了同一個鍵時，`key.cand.*` 優先。
 - `candidate_anchor`：例如打完「你好」後游標在最後，`auto` 與 `before` 按 ↓ 列出「你好」「好」（到游標為止的詞），`after` 列出「好」（最後一個字開始的詞）；游標在「你」前面時，`auto` 與 `after` 列出「你好」「你」，`before` 列出「你」（到第一個字為止的詞）。
@@ -239,7 +239,7 @@ te.ime 本體只做基礎功能，其他功能可以自己選擇安裝外掛（[
 
 ## 重設、匯出與匯入
 
-Windows 的設定視窗可以把設定還原成預設、匯出成檔案，或從檔案匯入（[ADR-0036](adr/0036-settings-tabs-and-shortcut-recording.md) 決策 6、7）。macOS 與 Linux 的設定視窗之後加上；在那之前可以直接複製設定檔。
+Windows 的設定視窗可以把設定還原成預設、匯出成檔案，或從檔案匯入（[ADR-0036](adr/0036-settings-tabs-and-shortcut-recording.md) 決策 6、7）。macOS 與 Linux 的設定視窗有「全部重設…」與「只重設按鍵…」，匯出與匯入之後加上；在那之前可以直接複製設定檔。
 
 - 「一般」分頁的「全部重設…」：先把設定檔複製成同一個資料夾的 `settings.ini.bak`，再換成所有設定都是預設值的檔案。自訂詞、記住的詞與外掛的檔案不受影響。
 - 「匯出設定…」：匯出視窗裡目前的設定（包括還沒套用的改動），可以選全部，或只有按鍵與標點。外掛的開關預設不匯出，因為外掛要在每台裝置各自安裝。自訂詞與記住的詞不在裡面。
@@ -291,4 +291,4 @@ disabled_plugins = example-pack, sync
 ## 有問題時
 
 - 改了沒生效：確認存檔了，再切換到其他視窗後切回來。路徑要和上表一樣（Windows 可以在設定視窗按「開啟設定檔」確認）。
-- 想知道哪一行被略過：開啟 runtime log（[logging](architecture/logging.md)），會記下被略過的行號與名稱，不記其他內容。
+- 想知道哪一行被略過：三個設定視窗的上方會顯示「設定檔有 N 處沒有使用」，按「查看」列出行號、設定名稱與原因。也可以開啟 runtime log（[logging](architecture/logging.md)），會記下被略過的行號與名稱，不記其他內容。

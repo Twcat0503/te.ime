@@ -22,11 +22,34 @@ public enum SettingKey {
     public static let ctrlPunctuation = "ctrl_punctuation"
     public static let learning = "learning"
     public static let fontScale = "font_scale"
+    public static let modeSwitchComposition = "mode_switch_composition"
+    public static let switchNotice = "switch_notice"
+    public static let preset = "preset"
+    public static let candidateSelectKeys = "candidate_select_keys"
+    public static let candidateAnchor = "candidate_anchor"
+    public static let cursorAfterChoose = "cursor_after_choose"
 
     public static let all = [
         shiftToggle, shiftTapTimeout, capsLock, modeScope, defaultMode, chinesePunctuation,
-        punctuationToggleKey, ctrlPunctuation, learning, fontScale,
+        punctuationToggleKey, ctrlPunctuation, learning, fontScale, modeSwitchComposition,
+        switchNotice, preset, candidateSelectKeys, candidateAnchor, cursorAfterChoose,
     ]
+}
+
+/// The tabs of the settings window (docs/adr/0036-settings-tabs-and-shortcut-recording.md
+/// decision 1), named as the core names the sections of an export.
+public enum SettingsPage: String, CaseIterable, Sendable {
+    case general, keys, punctuation, dictionary, plugins
+
+    public var label: String {
+        switch self {
+        case .general: return "一般"
+        case .keys: return "按鍵與快捷鍵"
+        case .punctuation: return "標點"
+        case .dictionary: return "詞庫與英文"
+        case .plugins: return "外掛"
+        }
+    }
 }
 
 public enum SettingsChoices {
@@ -49,28 +72,51 @@ public enum SettingsChoices {
         Choice("smart", "智慧注音"),
         Choice("english", "英文"),
     ]
+    public static let modeSwitchCompositions = [
+        Choice("keep", "保留，中英並排（預設）"),
+        Choice("commit", "先送出"),
+        Choice("clear", "清除"),
+    ]
+    public static let candidateAnchors = [
+        Choice("auto", "游標後是注音就往後，否則到游標為止（預設）"),
+        Choice("after", "從游標往後"),
+        Choice("before", "到游標為止"),
+    ]
+    public static let cursorsAfterChoose = [
+        Choice("stay", "留在原處（預設）"),
+        Choice("after_word", "移到選中的詞後面"),
+    ]
+
+    /// The digits, then the home row as other Zhuyin input methods offer it; the first is the
+    /// default.
+    static let selectKeyPresets = ["123456789", "asdfghjkl"]
+
+    /// The select keys spaced out; `current` is the setting's value in the file, listed last
+    /// when it is not a preset.
+    public static func selectKeys(current: String) -> [Choice] {
+        var keys = selectKeyPresets
+        if !current.isEmpty, !keys.contains(current) {
+            keys.append(current)
+        }
+        return keys.map { keys in
+            let spaced = keys.map(String.init).joined(separator: " ")
+            return Choice(keys, keys == selectKeyPresets[0] ? "\(spaced)（預設）" : spaced)
+        }
+    }
 
     /// None first: there is no key by default (docs/adr/0034-punctuation-width.md). Control,
     /// as ⌘ combinations are the applications' shortcuts.
     static let punctuationToggleKeyPresets = ["", "ctrl+.", "ctrl+shift+.", "ctrl+shift+,", "shift+space"]
 
-    /// `current` is the setting's value in the file, listed last when it is not a preset.
-    public static func punctuationToggleKeys(current: String) -> [Choice] {
+    /// `current` is the setting's value in the file, listed last when it is not a preset;
+    /// `label` names a key as the core shows it on the Mac, e.g. "⌃⇧."
+    /// (docs/adr/0035-keymap-actions-and-presets.md decision 10).
+    public static func punctuationToggleKeys(current: String, label: (String) -> String) -> [Choice] {
         var keys = punctuationToggleKeyPresets
         if !keys.contains(current) {
             keys.append(current)
         }
-        return keys.map { Choice($0, $0.isEmpty ? "不使用（預設）" : shortcutLabel($0)) }
-    }
-
-    /// `ctrl+shift+.` as `Control＋Shift＋.`, with the names of the Mac's keys.
-    public static func shortcutLabel(_ value: String) -> String {
-        let names = [
-            "ctrl": "Control", "alt": "Option", "shift": "Shift", "super": "Command", "space": "Space",
-        ]
-        return value.split(separator: "+", omittingEmptySubsequences: false)
-            .map { names[String($0)] ?? $0.uppercased() }
-            .joined(separator: "＋")
+        return keys.map { Choice($0, $0.isEmpty ? "不使用（預設）" : label($0)) }
     }
 
     static let shiftTapTimeoutPresets = [150, 250, 400, 600, 0]
@@ -104,5 +150,42 @@ public enum SettingsChoices {
             numbers.sort { ($0 == 0 ? Int.max : $0) < ($1 == 0 ? Int.max : $1) }
         }
         return numbers.map { Choice(String($0), label($0)) }
+    }
+}
+
+/// What the window says about the core's key checks and the unused lines of the settings file,
+/// worded as on Windows and Linux.
+public enum SettingsText {
+    /// By `TeKeyFinding::level`, worst first.
+    static let levels = ["不能用", "衝突", "系統保留", "注意"]
+    static let problemsListed = 15
+
+    public static func finding(level: Int, keyLabel: String?, description: String) -> String {
+        let name = levels.indices.contains(level) ? levels[level] : levels[levels.count - 1]
+        guard let keyLabel else {
+            return "\(name)　\(description)"
+        }
+        return "\(name)　\(keyLabel)：\(description)"
+    }
+
+    /// `line` 0 is the whole file; `key` is empty when the line names no setting.
+    public static func problem(line: Int, key: String, description: String) -> String {
+        if line == 0 {
+            return description
+        }
+        return key.isEmpty ? "第 \(line) 行：\(description)" : "第 \(line) 行 \(key)：\(description)"
+    }
+
+    public static func problemsSummary(count: Int) -> String {
+        "設定檔有 \(count) 處沒有使用，那些設定照預設值。"
+    }
+
+    /// The first lines, so the alert fits on the screen.
+    public static func problemsDetail(_ problems: [String]) -> String {
+        var lines = Array(problems.prefix(problemsListed))
+        if problems.count > problemsListed {
+            lines.append("另外還有 \(problems.count - problemsListed) 處。")
+        }
+        return lines.joined(separator: "\n")
     }
 }

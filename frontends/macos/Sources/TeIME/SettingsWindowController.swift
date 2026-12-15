@@ -44,7 +44,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.title = "te.ime 設定"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.isReleasedWhenClosed = false
-        window.setContentSize(NSSize(width: 560, height: 680))
+        window.setContentSize(NSSize(width: 620, height: 700))
         window.delegate = self
         return window
     }

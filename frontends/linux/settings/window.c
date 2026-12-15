@@ -4,7 +4,8 @@
 
 #include <te_ime.h>
 
-#define PAGE_KEY "te-page"
+#define STATE_KEY "te-state"
+#define MAX_PROBLEMS_LISTED 15
 
 /* The editor behind the window; replaced whole when the window is shown again. */
 typedef struct {
@@ -12,27 +13,30 @@ typedef struct {
     TeFramework framework;
     /* The controls are being set to the file's values, which need no saving. */
     gboolean showing;
-} Page;
+    GtkWidget *stack;
+    GtkWidget *bar;
+    GtkWidget *bar_label;
+} State;
 
-static void page_free(gpointer data) {
-    Page *page = data;
-    te_settings_editor_free(page->editor);
-    g_free(page);
+static void state_free(gpointer data) {
+    State *state = data;
+    te_settings_editor_free(state->editor);
+    g_free(state);
 }
 
 static GtkWindow *window_of(GtkWidget *widget) {
     return GTK_WINDOW(gtk_widget_get_root(widget));
 }
 
-static Page *page_of(GtkWidget *widget) {
-    return g_object_get_data(G_OBJECT(window_of(widget)), PAGE_KEY);
+static State *state_of(GtkWindow *window) {
+    return g_object_get_data(G_OBJECT(window), STATE_KEY);
 }
 
-/* The page whose editor a change of `widget` goes into; NULL while the controls are being set
+/* The state whose editor a change of `widget` goes into; NULL while the controls are being set
  * to the file's values. */
-static Page *edited_page(GtkWidget *widget) {
-    Page *page = page_of(widget);
-    return page != NULL && !page->showing ? page : NULL;
+static State *edited_state(GtkWidget *widget) {
+    State *state = state_of(window_of(widget));
+    return state != NULL && !state->showing ? state : NULL;
 }
 
 static void show_message(GtkWindow *window, const char *title, const char *detail) {
@@ -46,37 +50,56 @@ static void show_message(GtkWindow *window, const char *title, const char *detai
     g_object_unref(dialog);
 }
 
+/* Asks `question` with `cancel` and `action`; `chosen` gets a reference to the window, which
+ * may be closed before the dialog ends, and runs `action` on 1. */
+static void ask(GtkWindow *window, const char *question, const char *detail, const char *cancel,
+                const char *action, GAsyncReadyCallback chosen) {
+    GtkAlertDialog *dialog = gtk_alert_dialog_new("%s", question);
+    gtk_alert_dialog_set_detail(dialog, detail);
+    const char *buttons[] = {cancel, action, NULL};
+    gtk_alert_dialog_set_buttons(dialog, buttons);
+    gtk_alert_dialog_set_cancel_button(dialog, 0);
+    gtk_alert_dialog_set_default_button(dialog, 0);
+    gtk_alert_dialog_choose(dialog, window, NULL, chosen, g_object_ref(window));
+    g_object_unref(dialog);
+}
+
 /* The te.ime folder, which holds the settings file, the learned words and the plugins. */
 static char *ime_dir(void) {
     const char *path = te_settings_path();
     return path != NULL ? g_path_get_dirname(path) : NULL;
 }
 
-static gboolean save(GtkWidget *widget) {
-    Page *page = page_of(widget);
-    if (te_settings_editor_save(page->editor))
-        return TRUE;
-    const char *path = te_settings_path();
-    show_message(window_of(widget), "無法儲存設定檔",
-                 path != NULL ? path : "找不到存放設定的資料夾。");
-    return FALSE;
+/* Sets the keys of every action, what the checks find about them, and the problem bar to what
+ * the editor holds now; settings such as `shift_toggle` change the keys too. */
+static void show_derived(GtkWindow *window);
+
+static gboolean save(GtkWindow *window) {
+    State *state = state_of(window);
+    gboolean saved = te_settings_editor_save(state->editor);
+    if (!saved) {
+        const char *path = te_settings_path();
+        show_message(window, "無法儲存設定檔", path != NULL ? path : "找不到存放設定的資料夾。");
+    }
+    show_derived(window);
+    return saved;
 }
 
 /* Saved at once, as the macOS window does (docs/adr/0029-macos-settings-window.md). */
 static void set_value(GtkWidget *widget, const char *name, const char *value) {
-    Page *page = edited_page(widget);
-    if (page != NULL && te_settings_editor_set(page->editor, name, value))
-        save(widget);
+    State *state = edited_state(widget);
+    if (state != NULL && te_settings_editor_set(state->editor, name, value))
+        save(window_of(widget));
 }
 
 static void on_list_changed(GObject *object, GParamSpec *pspec, gpointer user_data) {
     (void)pspec;
     (void)user_data;
-    if (edited_page(GTK_WIDGET(object)) == NULL)
+    if (edited_state(GTK_WIDGET(object)) == NULL)
         return;
     const TeEntries *entries = g_object_get_data(object, "te-entries");
     guint selected = gtk_drop_down_get_selected(GTK_DROP_DOWN(object));
-    if (selected >= entries->count)
+    if (entries == NULL || selected >= entries->count)
         return;
     set_value(GTK_WIDGET(object), g_object_get_data(object, "te-name"),
               entries->entries[selected].value);
@@ -92,24 +115,23 @@ static void on_switch_changed(GObject *object, GParamSpec *pspec, gpointer user_
 static void on_mark_toggled(GtkCheckButton *button, gpointer user_data) {
     (void)user_data;
     GtkWidget *widget = GTK_WIDGET(button);
-    Page *page = edited_page(widget);
+    State *state = edited_state(widget);
     uint32_t key = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(button), "te-mark"));
-    if (page != NULL && te_settings_editor_set_punctuation_half_width(
-                            page->editor, key, !gtk_check_button_get_active(button)))
-        save(widget);
+    if (state != NULL && te_settings_editor_set_punctuation_half_width(
+                             state->editor, key, !gtk_check_button_get_active(button)))
+        save(window_of(widget));
 }
 
 static void on_plugin_changed(GObject *object, GParamSpec *pspec, gpointer user_data) {
     (void)pspec;
     (void)user_data;
-    Page *page = edited_page(GTK_WIDGET(object));
+    State *state = edited_state(GTK_WIDGET(object));
     const char *id = g_object_get_data(object, "te-plugin");
     gboolean on = gtk_switch_get_active(GTK_SWITCH(object));
-    if (page != NULL && te_settings_editor_set_plugin_enabled(page->editor, id, on))
-        save(GTK_WIDGET(object));
+    if (state != NULL && te_settings_editor_set_plugin_enabled(state->editor, id, on))
+        save(window_of(GTK_WIDGET(object)));
 }
 
-/* `user_data` holds a reference to the window, which may be closed before the dialog ends. */
 static void on_forget_chosen(GObject *source, GAsyncResult *result, gpointer user_data) {
     GtkWindow *window = user_data;
     if (gtk_alert_dialog_choose_finish(GTK_ALERT_DIALOG(source), result, NULL) == 1) {
@@ -132,18 +154,11 @@ static void on_forget_chosen(GObject *source, GAsyncResult *result, gpointer use
 
 static void on_forget_clicked(GtkButton *button, gpointer user_data) {
     (void)user_data;
-    GtkWindow *window = window_of(GTK_WIDGET(button));
-    GtkAlertDialog *dialog = gtk_alert_dialog_new("要清除 te.ime 記住的所有詞嗎？");
     /* No file name here: GTK 4.14 mis-measures a long unbreakable Latin word wrapped among
      * Chinese in a dialog and logs a critical. */
-    gtk_alert_dialog_set_detail(dialog, "自訂詞與設定都不會變。清除後無法復原；"
-                                        "有使用同步外掛時，其他裝置下次同步也會清除。");
-    const char *buttons[] = {"取消", "清除", NULL};
-    gtk_alert_dialog_set_buttons(dialog, buttons);
-    gtk_alert_dialog_set_cancel_button(dialog, 0);
-    gtk_alert_dialog_set_default_button(dialog, 0);
-    gtk_alert_dialog_choose(dialog, window, NULL, on_forget_chosen, g_object_ref(window));
-    g_object_unref(dialog);
+    ask(window_of(GTK_WIDGET(button)), "要清除 te.ime 記住的所有詞嗎？",
+        "自訂詞與設定都不會變。清除後無法復原；有使用同步外掛時，其他裝置下次同步也會清除。",
+        "取消", "清除", on_forget_chosen);
 }
 
 static void on_launched(GObject *source, GAsyncResult *result, gpointer user_data) {
@@ -164,8 +179,7 @@ static void on_launched(GObject *source, GAsyncResult *result, gpointer user_dat
 
 /* With the user's default application: a text editor for the file, a file manager for a
  * folder. */
-static void launch(GtkWidget *widget, const char *path) {
-    GtkWindow *window = window_of(widget);
+static void launch(GtkWindow *window, const char *path) {
     GFile *file = g_file_new_for_path(path);
     GtkFileLauncher *launcher = gtk_file_launcher_new(file);
     gtk_file_launcher_launch(launcher, window, NULL, on_launched, g_object_ref(window));
@@ -174,41 +188,139 @@ static void launch(GtkWidget *widget, const char *path) {
 }
 
 /* A missing file is written first, with every option listed in comments. */
-static void on_open_file_clicked(GtkButton *button, gpointer user_data) {
-    (void)user_data;
-    GtkWidget *widget = GTK_WIDGET(button);
+static void open_file(GtkWindow *window) {
     const char *path = te_settings_path();
     if (path == NULL) {
-        show_message(window_of(widget), "無法開啟設定檔", "找不到存放設定的資料夾。");
+        show_message(window, "無法開啟設定檔", "找不到存放設定的資料夾。");
         return;
     }
-    if (!g_file_test(path, G_FILE_TEST_EXISTS) && !save(widget))
+    if (!g_file_test(path, G_FILE_TEST_EXISTS) && !save(window))
         return;
-    launch(widget, path);
+    launch(window, path);
+}
+
+static void on_open_file_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    open_file(window_of(GTK_WIDGET(button)));
 }
 
 static void on_open_plugins_clicked(GtkButton *button, gpointer user_data) {
     (void)user_data;
-    GtkWidget *widget = GTK_WIDGET(button);
+    GtkWindow *window = window_of(GTK_WIDGET(button));
     char *dir = ime_dir();
     if (dir == NULL) {
-        show_message(window_of(widget), "無法開啟外掛資料夾", "找不到存放設定的資料夾。");
+        show_message(window, "無法開啟外掛資料夾", "找不到存放設定的資料夾。");
         return;
     }
     char *plugins = g_build_filename(dir, "plugins", NULL);
     if (g_mkdir_with_parents(plugins, 0755) != 0)
-        show_message(window_of(widget), "無法建立外掛資料夾", plugins);
+        show_message(window, "無法建立外掛資料夾", plugins);
     else
-        launch(widget, plugins);
+        launch(window, plugins);
     g_free(plugins);
     g_free(dir);
 }
 
-static GtkWidget *dim_label(const char *text) {
+/* Sets the controls under `widget` to the values of `editor`. */
+static void show_values(GtkWidget *widget, TeSettingsEditor *editor);
+
+/* Every control shows the editor's values again, without saving them. */
+static void show_all(GtkWindow *window) {
+    State *state = state_of(window);
+    GtkWidget *root = gtk_window_get_child(window);
+    if (state == NULL || root == NULL)
+        return;
+    state->showing = TRUE;
+    show_values(root, state->editor);
+    state->showing = FALSE;
+    show_derived(window);
+}
+
+static void on_reset_keys_chosen(GObject *source, GAsyncResult *result, gpointer user_data) {
+    GtkWindow *window = user_data;
+    State *state = state_of(window);
+    if (gtk_alert_dialog_choose_finish(GTK_ALERT_DIALOG(source), result, NULL) == 1 &&
+        state != NULL && te_settings_editor_reset_keys(state->editor)) {
+        save(window);
+        show_all(window);
+    }
+    g_object_unref(window);
+}
+
+static void on_reset_keys_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    ask(window_of(GTK_WIDGET(button)), "要把所有按鍵與選字鍵還原成風格的預設嗎？",
+        "設定檔裡 key. 開頭的設定會改成註解，其他設定不變。", "取消", "重設",
+        on_reset_keys_chosen);
+}
+
+static void on_reset_all_chosen(GObject *source, GAsyncResult *result, gpointer user_data) {
+    GtkWindow *window = user_data;
+    State *state = state_of(window);
+    if (gtk_alert_dialog_choose_finish(GTK_ALERT_DIALOG(source), result, NULL) == 1 &&
+        state != NULL) {
+        if (te_settings_editor_reset_all(state->editor)) {
+            show_all(window);
+        } else {
+            const char *path = te_settings_path();
+            show_message(window, "無法重設設定檔",
+                         path != NULL ? path : "找不到存放設定的資料夾。");
+        }
+    }
+    g_object_unref(window);
+}
+
+static void on_reset_all_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    /* No file name, as for forgetting words. */
+    ask(window_of(GTK_WIDGET(button)), "要把所有設定還原成預設值嗎？",
+        "目前的設定檔會先複製一份備份，放在同一個資料夾。自訂詞、記住的詞與外掛都不會變。",
+        "取消", "全部重設", on_reset_all_chosen);
+}
+
+static void on_problems_chosen(GObject *source, GAsyncResult *result, gpointer user_data) {
+    GtkWindow *window = user_data;
+    if (gtk_alert_dialog_choose_finish(GTK_ALERT_DIALOG(source), result, NULL) == 1)
+        open_file(window);
+    g_object_unref(window);
+}
+
+static char *problems_summary(size_t count) {
+    return g_strdup_printf("設定檔有 %zu 處沒有使用，那些設定照預設值。", count);
+}
+
+static void on_problems_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    GtkWindow *window = window_of(GTK_WIDGET(button));
+    State *state = state_of(window);
+    size_t count = te_settings_editor_problem_count(state->editor);
+    GString *detail = g_string_new(NULL);
+    for (size_t i = 0; i < count && i < MAX_PROBLEMS_LISTED; i++) {
+        TeSettingsProblem problem;
+        if (!te_settings_editor_problem(state->editor, i, &problem))
+            continue;
+        char line[256];
+        te_problem_line(&problem, line, sizeof(line));
+        g_string_append_printf(detail, "%s%s", detail->len > 0 ? "\n" : "", line);
+    }
+    if (count > MAX_PROBLEMS_LISTED)
+        g_string_append_printf(detail, "\n另外還有 %zu 處。", count - MAX_PROBLEMS_LISTED);
+    char *title = problems_summary(count);
+    ask(window, title, detail->str, "關閉", "打開設定檔", on_problems_chosen);
+    g_free(title);
+    g_string_free(detail, TRUE);
+}
+
+static GtkWidget *wrapped_label(const char *text) {
     GtkWidget *label = gtk_label_new(text);
     gtk_label_set_xalign(GTK_LABEL(label), 0);
     gtk_label_set_wrap(GTK_LABEL(label), TRUE);
     gtk_label_set_wrap_mode(GTK_LABEL(label), PANGO_WRAP_WORD_CHAR);
+    return label;
+}
+
+static GtkWidget *dim_label(const char *text) {
+    GtkWidget *label = wrapped_label(text);
     gtk_widget_add_css_class(label, "dim-label");
     return label;
 }
@@ -225,10 +337,7 @@ static GtkWidget *row_new(const char *text, const char *detail, GtkWidget *contr
         GtkWidget *texts = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
         gtk_widget_set_hexpand(texts, TRUE);
         gtk_widget_set_valign(texts, GTK_ALIGN_CENTER);
-        GtkWidget *label = gtk_label_new(text);
-        gtk_label_set_xalign(GTK_LABEL(label), 0);
-        gtk_label_set_wrap(GTK_LABEL(label), TRUE);
-        gtk_label_set_wrap_mode(GTK_LABEL(label), PANGO_WRAP_WORD_CHAR);
+        GtkWidget *label = wrapped_label(text);
         gtk_box_append(GTK_BOX(texts), label);
         if (detail != NULL)
             gtk_box_append(GTK_BOX(texts), dim_label(detail));
@@ -243,15 +352,19 @@ static GtkWidget *row_new(const char *text, const char *detail, GtkWidget *contr
     return row;
 }
 
-/* A heading and a framed column of rows, the grouped look of GNOME and KDE settings. */
+/* A heading, when there is a title, and a framed column of rows: the grouped look of GNOME and
+ * KDE settings. */
 static GtkWidget *section_new(GtkWidget *page, const char *title) {
-    GtkWidget *heading = gtk_label_new(NULL);
-    char *markup = g_markup_printf_escaped("<b>%s</b>", title);
-    gtk_label_set_markup(GTK_LABEL(heading), markup);
-    g_free(markup);
-    gtk_label_set_xalign(GTK_LABEL(heading), 0);
-    gtk_widget_set_margin_top(heading, 12);
-    gtk_box_append(GTK_BOX(page), heading);
+    if (title != NULL) {
+        GtkWidget *heading = gtk_label_new(NULL);
+        char *markup = g_markup_printf_escaped("<b>%s</b>", title);
+        gtk_label_set_markup(GTK_LABEL(heading), markup);
+        g_free(markup);
+        gtk_label_set_xalign(GTK_LABEL(heading), 0);
+        gtk_label_set_wrap(GTK_LABEL(heading), TRUE);
+        gtk_widget_set_margin_top(heading, 12);
+        gtk_box_append(GTK_BOX(page), heading);
+    }
     GtkWidget *frame = gtk_frame_new(NULL);
     GtkWidget *rows = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_frame_set_child(GTK_FRAME(frame), rows);
@@ -272,6 +385,11 @@ static GtkWidget *button_new(const char *label, GCallback clicked) {
     return button;
 }
 
+/* A button on a row of its own. */
+static void add_button(GtkWidget *section, const char *label, GCallback clicked) {
+    section_add(section, row_new(NULL, NULL, button_new(label, clicked)));
+}
+
 static gboolean same_entries(const TeEntries *a, const TeEntries *b) {
     if (a->count != b->count)
         return FALSE;
@@ -283,13 +401,13 @@ static gboolean same_entries(const TeEntries *a, const TeEntries *b) {
     return TRUE;
 }
 
-/* The entries of `row` for `current`, the value in the file, with the current one selected. A
- * key typed into the file may need an entry of its own, so the entries are made again; the
- * list keeps its model while they stay the same, so a click that makes the window active is
- * not lost to a new model. */
-static void show_entries(GtkDropDown *dropdown, const TeRow *row, const char *current) {
+/* The entries of `row` for the value in the file, with the current one selected. A value
+ * typed into the file may need an entry of its own, so the entries are made again; the list
+ * keeps its model while they stay the same, so a click that makes the window active is not
+ * lost to a new model. */
+static void show_entries(GtkDropDown *dropdown, const TeRow *row, TeSettingsEditor *editor) {
     TeEntries *entries = g_new(TeEntries, 1);
-    te_row_entries(row, current, entries);
+    te_row_entries(editor, row, te_settings_editor_get(editor, row->name), entries);
     guint selected =
         entries->selected < entries->count ? (guint)entries->selected : GTK_INVALID_LIST_POSITION;
     const TeEntries *shown = g_object_get_data(G_OBJECT(dropdown), "te-entries");
@@ -309,26 +427,26 @@ static void show_entries(GtkDropDown *dropdown, const TeRow *row, const char *cu
         gtk_drop_down_set_selected(dropdown, selected);
 }
 
-static GtkWidget *list_new(Page *page, const TeRow *row) {
+static GtkWidget *list_new(State *state, const TeRow *row) {
     GtkWidget *dropdown = gtk_drop_down_new(NULL, NULL);
-    show_entries(GTK_DROP_DOWN(dropdown), row, te_settings_editor_get(page->editor, row->name));
+    show_entries(GTK_DROP_DOWN(dropdown), row, state->editor);
     g_object_set_data(G_OBJECT(dropdown), "te-row", (gpointer)row);
     g_object_set_data(G_OBJECT(dropdown), "te-name", (gpointer)row->name);
     g_signal_connect(dropdown, "notify::selected", G_CALLBACK(on_list_changed), NULL);
     return dropdown;
 }
 
-static GtkWidget *switch_new(Page *page, const TeRow *row) {
+static GtkWidget *switch_new(State *state, const TeRow *row) {
     GtkWidget *toggle = gtk_switch_new();
     gtk_switch_set_active(GTK_SWITCH(toggle),
-                          g_strcmp0(te_settings_editor_get(page->editor, row->name), "on") == 0);
+                          g_strcmp0(te_settings_editor_get(state->editor, row->name), "on") == 0);
     g_object_set_data(G_OBJECT(toggle), "te-name", (gpointer)row->name);
     g_signal_connect(toggle, "notify::active", G_CALLBACK(on_switch_changed), NULL);
     return toggle;
 }
 
 /* The marks in rows of seven, the full-width mark on each; the keys show as a tooltip. */
-static GtkWidget *marks_new(Page *page, const char *note) {
+static GtkWidget *marks_new(State *state, const char *note) {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_widget_set_margin_start(box, 12);
     gtk_widget_set_margin_end(box, 12);
@@ -346,7 +464,7 @@ static GtkWidget *marks_new(Page *page, const char *note) {
         GtkWidget *check = gtk_check_button_new_with_label(mark.full_width);
         gtk_check_button_set_active(
             GTK_CHECK_BUTTON(check),
-            !te_settings_editor_punctuation_half_width(page->editor, mark.key));
+            !te_settings_editor_punctuation_half_width(state->editor, mark.key));
         gtk_widget_set_tooltip_text(check, mark.typed);
         g_object_set_data(G_OBJECT(check), "te-mark", GUINT_TO_POINTER(mark.key));
         g_signal_connect(check, "toggled", G_CALLBACK(on_mark_toggled), NULL);
@@ -356,16 +474,93 @@ static GtkWidget *marks_new(Page *page, const char *note) {
     return box;
 }
 
-static void add_plugins(Page *page, GtkWidget *content) {
-    GtkWidget *section = section_new(content, "外掛");
-    size_t count = te_settings_editor_plugin_count(page->editor);
+/* An action's row: its name, what the checks find under it, and its keys as the core labels
+ * them. Recording comes in phase 3 (docs/adr/0036-settings-tabs-and-shortcut-recording.md
+ * decision 8); until then the keys are changed in the file. */
+static GtkWidget *keys_row_new(const TeAction *action) {
+    GtkWidget *keys = gtk_label_new(NULL);
+    gtk_label_set_xalign(GTK_LABEL(keys), 1);
+    gtk_label_set_selectable(GTK_LABEL(keys), TRUE);
+    g_object_set_data_full(G_OBJECT(keys), "te-keys", g_strdup(action->name), g_free);
+    GtkWidget *row = row_new(action->label, NULL, keys);
+    GtkWidget *findings = wrapped_label(NULL);
+    gtk_widget_set_visible(findings, FALSE);
+    g_object_set_data_full(G_OBJECT(findings), "te-findings", g_strdup(action->name), g_free);
+    gtk_box_append(GTK_BOX(gtk_widget_get_first_child(row)), findings);
+    return row;
+}
+
+/* The findings of the last check about `action`; notes dimmed, as the Windows window shows
+ * them. */
+static void show_findings(GtkWidget *label, TeSettingsEditor *editor, const char *action) {
+    GString *text = g_string_new(NULL);
+    gboolean serious = FALSE;
+    TeKeyFinding finding;
+    for (size_t i = 0; te_settings_editor_finding(editor, i, &finding); i++) {
+        if (g_strcmp0(finding.action, action) != 0)
+            continue;
+        char line[512];
+        te_finding_text(&finding, line, sizeof(line));
+        g_string_append_printf(text, "%s%s", text->len > 0 ? "\n" : "", line);
+        serious = serious || finding.level <= TE_FINDING_CONFLICT;
+    }
+    gtk_label_set_text(GTK_LABEL(label), text->str);
+    gtk_widget_set_visible(label, text->len > 0);
+    if (serious)
+        gtk_widget_remove_css_class(label, "dim-label");
+    else
+        gtk_widget_add_css_class(label, "dim-label");
+    g_string_free(text, TRUE);
+}
+
+/* Sets the key rows under `widget`; the editor has just checked every key. */
+static void show_keys(GtkWidget *widget, TeSettingsEditor *editor) {
+    GObject *object = G_OBJECT(widget);
+    const char *keys_of = g_object_get_data(object, "te-keys");
+    const char *findings_of = g_object_get_data(object, "te-findings");
+    if (keys_of != NULL) {
+        /* A copy: labelling the keys replaces the editor's string. */
+        char *keys = g_strdup(te_settings_editor_get(editor, keys_of));
+        const char *label = keys != NULL ? te_settings_editor_key_label(editor, keys) : NULL;
+        gtk_label_set_text(GTK_LABEL(widget), label != NULL ? label : "");
+        g_free(keys);
+    } else if (findings_of != NULL) {
+        show_findings(widget, editor, findings_of);
+    } else {
+        for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
+             child = gtk_widget_get_next_sibling(child))
+            show_keys(child, editor);
+    }
+}
+
+static void show_derived(GtkWindow *window) {
+    State *state = state_of(window);
+    GtkWidget *root = gtk_window_get_child(window);
+    if (state == NULL)
+        return;
+    if (root != NULL) {
+        te_settings_editor_check_all(state->editor);
+        show_keys(root, state->editor);
+    }
+    size_t count = te_settings_editor_problem_count(state->editor);
+    if (count > 0) {
+        char *summary = problems_summary(count);
+        gtk_label_set_text(GTK_LABEL(state->bar_label), summary);
+        g_free(summary);
+    }
+    gtk_widget_set_visible(state->bar, count > 0);
+}
+
+static void add_plugins(State *state, GtkWidget *content, const char *open_label) {
+    GtkWidget *section = section_new(content, NULL);
+    size_t count = te_settings_editor_plugin_count(state->editor);
     if (count == 0)
         section_add(section,
                     row_new(NULL, NULL,
                             dim_label("還沒有安裝外掛。把外掛資料夾放進外掛資料夾後，重新打開這個視窗。")));
     for (size_t i = 0; i < count; i++) {
         TePluginInfo info;
-        if (!te_settings_editor_plugin(page->editor, i, &info))
+        if (!te_settings_editor_plugin(state->editor, i, &info))
             continue;
         char title[256];
         te_plugin_title(info.id, info.name, info.version, info.kind == TE_PLUGIN_PROGRAM, title,
@@ -377,49 +572,143 @@ static void add_plugins(Page *page, GtkWidget *content) {
         g_signal_connect(toggle, "notify::active", G_CALLBACK(on_plugin_changed), NULL);
         section_add(section, row_new(title, info.problem, toggle));
     }
-    section_add(section,
-                row_new(NULL, NULL, button_new("打開外掛資料夾", G_CALLBACK(on_open_plugins_clicked))));
+    add_button(section, open_label, G_CALLBACK(on_open_plugins_clicked));
 }
 
-static GtkWidget *page_content(Page *page) {
+static GtkWidget *page_new(GtkWidget *stack, const TeRow *row) {
     GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
     gtk_widget_set_margin_start(content, 24);
     gtk_widget_set_margin_end(content, 24);
     gtk_widget_set_margin_top(content, 12);
     gtk_widget_set_margin_bottom(content, 24);
+    GtkWidget *scrolled = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scrolled), GTK_POLICY_NEVER,
+                                   GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scrolled), content);
+    gtk_stack_add_titled(GTK_STACK(stack), scrolled, row->name, row->label);
+    return content;
+}
+
+static void add_pages(State *state) {
     size_t count = 0;
-    const TeRow *rows = te_settings_rows(page->framework, &count);
+    const TeRow *rows = te_settings_rows(state->framework, &count);
+    GtkWidget *content = NULL;
     GtkWidget *section = NULL;
     for (size_t i = 0; i < count; i++) {
         const TeRow *row = &rows[i];
+        if (row->kind == TE_ROW_PAGE) {
+            content = page_new(state->stack, row);
+            section = NULL;
+            continue;
+        }
+        if (content == NULL)
+            continue;
+        if (section == NULL && row->kind != TE_ROW_HEADING && row->kind != TE_ROW_NOTE &&
+            row->kind != TE_ROW_PLUGINS)
+            section = section_new(content, NULL);
         switch (row->kind) {
+        case TE_ROW_PAGE:
+            break;
         case TE_ROW_HEADING:
             section = section_new(content, row->label);
             break;
+        case TE_ROW_NOTE: {
+            GtkWidget *note = dim_label(row->label);
+            gtk_widget_set_margin_top(note, 6);
+            gtk_box_append(GTK_BOX(content), note);
+            section = NULL;
+            break;
+        }
         case TE_ROW_LIST:
         case TE_ROW_NUMBERS:
         case TE_ROW_SHORTCUT:
-            section_add(section, row_new(row->label, NULL, list_new(page, row)));
+        case TE_ROW_PRESET:
+        case TE_ROW_SELECT_KEYS:
+            section_add(section, row_new(row->label, NULL, list_new(state, row)));
             break;
         case TE_ROW_MARKS:
-            section_add(section, marks_new(page, row->label));
+            section_add(section, marks_new(state, row->label));
             break;
         case TE_ROW_SWITCH:
-            section_add(section, row_new(row->label, NULL, switch_new(page, row)));
+            section_add(section, row_new(row->label, NULL, switch_new(state, row)));
             break;
         case TE_ROW_FORGET:
-            section_add(section,
-                        row_new(NULL, NULL, button_new(row->label, G_CALLBACK(on_forget_clicked))));
+            add_button(section, row->label, G_CALLBACK(on_forget_clicked));
+            break;
+        case TE_ROW_RESET_KEYS:
+            add_button(section, row->label, G_CALLBACK(on_reset_keys_clicked));
+            break;
+        case TE_ROW_RESET_ALL:
+            add_button(section, row->label, G_CALLBACK(on_reset_all_clicked));
+            break;
+        case TE_ROW_KEYS:
+            for (size_t a = 0; a < te_action_count(); a++) {
+                TeAction action;
+                if (te_action(a, &action) && action.context == row->context)
+                    section_add(section, keys_row_new(&action));
+            }
+            break;
+        case TE_ROW_PLUGINS:
+            add_plugins(state, content, row->label);
             break;
         }
     }
-    add_plugins(page, content);
+}
+
+/* Shown while the settings file has lines the last read did not use
+ * (docs/adr/0036-settings-tabs-and-shortcut-recording.md decision 5). */
+static GtkWidget *problem_bar_new(State *state) {
+    GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    GtkWidget *line = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    gtk_widget_set_margin_start(line, 12);
+    gtk_widget_set_margin_end(line, 12);
+    gtk_widget_set_margin_top(line, 6);
+    gtk_widget_set_margin_bottom(line, 6);
+    gtk_box_append(GTK_BOX(line), gtk_image_new_from_icon_name("dialog-warning-symbolic"));
+    state->bar_label = wrapped_label(NULL);
+    gtk_widget_set_hexpand(state->bar_label, TRUE);
+    gtk_widget_set_valign(state->bar_label, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(line), state->bar_label);
+    gtk_box_append(GTK_BOX(line), button_new("查看…", G_CALLBACK(on_problems_clicked)));
+    gtk_box_append(GTK_BOX(bar), line);
+    gtk_box_append(GTK_BOX(bar), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+    gtk_widget_set_visible(bar, FALSE);
+    return bar;
+}
+
+static GtkWidget *footer_new(void) {
+    GtkWidget *footer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    gtk_widget_set_margin_start(footer, 12);
+    gtk_widget_set_margin_end(footer, 12);
+    gtk_widget_set_margin_top(footer, 8);
+    gtk_widget_set_margin_bottom(footer, 8);
     GtkWidget *note = dim_label("改了之後，切換到其他視窗再切回來就會生效。");
-    gtk_widget_set_margin_top(note, 18);
-    gtk_box_append(GTK_BOX(content), note);
-    gtk_box_append(GTK_BOX(content),
+    gtk_widget_set_hexpand(note, TRUE);
+    gtk_widget_set_valign(note, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(footer), note);
+    gtk_box_append(GTK_BOX(footer),
                    button_new("用文字編輯器打開設定檔", G_CALLBACK(on_open_file_clicked)));
-    return content;
+    return footer;
+}
+
+static GtkWidget *contents_new(State *state) {
+    GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    state->bar = problem_bar_new(state);
+    gtk_box_append(GTK_BOX(root), state->bar);
+    GtkWidget *body = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_vexpand(body, TRUE);
+    state->stack = gtk_stack_new();
+    gtk_widget_set_hexpand(state->stack, TRUE);
+    GtkWidget *sidebar = gtk_stack_sidebar_new();
+    gtk_stack_sidebar_set_stack(GTK_STACK_SIDEBAR(sidebar), GTK_STACK(state->stack));
+    gtk_box_append(GTK_BOX(body), sidebar);
+    gtk_box_append(GTK_BOX(body), gtk_separator_new(GTK_ORIENTATION_VERTICAL));
+    gtk_box_append(GTK_BOX(body), state->stack);
+    gtk_box_append(GTK_BOX(root), body);
+    gtk_box_append(GTK_BOX(root), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+    gtk_box_append(GTK_BOX(root), footer_new());
+    add_pages(state);
+    return root;
 }
 
 static gboolean plugin_enabled(TeSettingsEditor *editor, const char *id, gboolean *enabled) {
@@ -434,7 +723,6 @@ static gboolean plugin_enabled(TeSettingsEditor *editor, const char *id, gboolea
     return FALSE;
 }
 
-/* Sets the controls under `widget` to the values of `editor`. */
 static void show_values(GtkWidget *widget, TeSettingsEditor *editor) {
     GObject *object = G_OBJECT(widget);
     const TeRow *row = g_object_get_data(object, "te-row");
@@ -443,7 +731,7 @@ static void show_values(GtkWidget *widget, TeSettingsEditor *editor) {
     gpointer mark = g_object_get_data(object, "te-mark");
     gboolean enabled = FALSE;
     if (GTK_IS_DROP_DOWN(widget) && row != NULL) {
-        show_entries(GTK_DROP_DOWN(widget), row, te_settings_editor_get(editor, row->name));
+        show_entries(GTK_DROP_DOWN(widget), row, editor);
     } else if (GTK_IS_SWITCH(widget) && name != NULL) {
         gtk_switch_set_active(GTK_SWITCH(widget),
                               g_strcmp0(te_settings_editor_get(editor, name), "on") == 0);
@@ -468,36 +756,37 @@ static void on_active_changed(GObject *object, GParamSpec *pspec, gpointer user_
     (void)pspec;
     (void)user_data;
     GtkWindow *window = GTK_WINDOW(object);
-    Page *page = g_object_get_data(object, PAGE_KEY);
-    GtkWidget *content = gtk_window_get_child(window);
-    if (page == NULL || content == NULL || !gtk_window_is_active(window))
+    State *state = state_of(window);
+    if (state == NULL || gtk_window_get_child(window) == NULL || !gtk_window_is_active(window))
         return;
-    te_settings_editor_free(page->editor);
-    page->editor = te_settings_editor_new();
-    page->showing = TRUE;
-    show_values(content, page->editor);
-    page->showing = FALSE;
+    te_settings_editor_free(state->editor);
+    state->editor = te_settings_editor_new();
+    show_all(window);
 }
 
 void te_settings_window_present(GtkApplication *app, TeFramework framework) {
     GtkWindow *window = gtk_application_get_active_window(app);
+    char *page = NULL;
     if (window == NULL) {
         window = GTK_WINDOW(gtk_application_window_new(app));
         gtk_window_set_title(window, "te.ime 設定");
-        gtk_window_set_default_size(window, 560, 680);
+        gtk_window_set_default_size(window, 760, 640);
         gtk_window_set_icon_name(window,
                                  framework == TE_FRAMEWORK_IBUS ? "ibus-teime" : "fcitx-teime");
         g_signal_connect(window, "notify::is-active", G_CALLBACK(on_active_changed), NULL);
+    } else if (state_of(window) != NULL) {
+        page = g_strdup(gtk_stack_get_visible_child_name(GTK_STACK(state_of(window)->stack)));
     }
-    Page *page = g_new0(Page, 1);
-    page->editor = te_settings_editor_new();
-    page->framework = framework;
-    GtkWidget *scrolled = gtk_scrolled_window_new();
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scrolled), GTK_POLICY_NEVER,
-                                   GTK_POLICY_AUTOMATIC);
-    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scrolled), page_content(page));
-    /* The old rows go with the old page; nothing runs between the two calls. */
-    g_object_set_data_full(G_OBJECT(window), PAGE_KEY, page, page_free);
-    gtk_window_set_child(window, scrolled);
+    State *state = g_new0(State, 1);
+    state->editor = te_settings_editor_new();
+    state->framework = framework;
+    GtkWidget *root = contents_new(state);
+    /* The old rows go with the old state; nothing runs between the two calls. */
+    g_object_set_data_full(G_OBJECT(window), STATE_KEY, state, state_free);
+    gtk_window_set_child(window, root);
+    if (page != NULL)
+        gtk_stack_set_visible_child_name(GTK_STACK(state->stack), page);
+    g_free(page);
+    show_derived(window);
     gtk_window_present(window);
 }
