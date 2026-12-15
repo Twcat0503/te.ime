@@ -19,7 +19,7 @@
   - 「按鍵與快捷鍵」分頁列出每個動作的鍵與檢查到的問題（不能用、衝突、系統保留、注意），還不能錄製；要改按鍵請用文字編輯器打開設定檔。「只重設按鍵…」把所有動作與選字鍵還原成風格的鍵。
   - 「一般」分頁的「全部重設…」先備份成 `settings.ini.bak` 再還原成預設。設定檔有沒有使用的行時，視窗上方顯示「設定檔有 N 處沒有使用」，「查看…」列出行號與原因，可以接著打開設定檔。
   - 標點快捷鍵的名稱改由核心產生：macOS 是「⌃⇧.」這種寫法，Linux 是「Ctrl＋Shift＋.」。
-  - Linux 的視窗已在容器的虛擬畫面看過；macOS 的視窗還沒在 Mac 上編譯，兩者都還沒在桌面上實機確認。
+  - Linux 的視窗已在容器的虛擬畫面看過，macOS 的已在 Mac 上建置；兩者都還沒在桌面上實機確認。
 - `te-core`：`keymap::Recorder`（錄製按鍵：第一個組合鍵，或單獨按下放開的修飾鍵）、`settings::Section`（設定所在的分頁，也是匯出的部分）、`Platform::ALL`／`name`／`label`；匯出與匯入的 `Settings::export`、`settings::read_import`、`preview_import`（`ImportPreview`）、`import`、`ImportError`、`EXPORT_MAGIC`、`EXPORT_SECTIONS`。
 - 給設定視窗用的按鍵檢查、重設與設定問題（ADR-0035 決策 6、8、10；三個設定視窗都用到）：
   - `te-core` 新增 `keycheck` 模組：按鍵設定分成禁止（情境不能用的鍵、必要動作沒有鍵）、衝突（同一情境的兩個動作用同一個鍵、候選窗的鍵和選字鍵重複）、系統保留（Windows、macOS、GNOME／IBus、Fcitx5 預設會先拿走的鍵，清單見 `docs/settings.md` 的「按鍵」）與遮蔽（全域的鍵擋住其他情境、候選窗的鍵不再打字、常見的 app 快捷鍵）四級；`KeyTrigger::label` 產生各平台的顯示文字（Windows「Ctrl＋Shift＋.」、macOS「⌃⇧.」）。
