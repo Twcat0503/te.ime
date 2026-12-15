@@ -156,9 +156,10 @@
   2. 打 `iphone` 按 ↓：候選窗只列「iPhone」；按 Enter 後組字是「iPhone」，再按 Space 送出 `iPhone` 與空白。
   3. 打 `app` 按 ↓：候選窗列出「app apple apply…」，`app` 反白；按 `2` 後組字是「apple」。
   4. 按住 Shift 打 `a`，放開再打 `pp`，按 ↓：列出「App Apple Apply…」。
-  5. `dont` 按 ↓ 列出「don't」；`cia` 按 ↓ 列出「CIA」。
+  5. `dont` 按 ↓ 只列出「don't」；`cia` 按 ↓ 第一個是「CIA」（反白，後面接著 `ciabatta` 等比較長的字）。
   6. 打 `jpg` 按 ↓：沒有候選窗、組字仍是 `jpg`；再打 `g4`，組字是 `jpgg4`（之前會變成「jpg是」）。
   7. 打 `su3app`，按 ↓ 選「apple」，再打 `cl3`：組字是「你apple好」。
   8. 打 `su3app cl3`（`app` 後面有空白），按 ← 兩次再按 ↓：列出 `app` 的英文候選；按 `2` 後組字是「你apple 好」。
   9. `settings.ini` 寫 `english_candidates = off`，切到別的 app 再切回：`app` 按 ↓ 沒有候選窗、組字仍是 `app`。改成 `english_candidates = on` 並加上 `english_case_variants = all`：`hello` 按 ↓ 列出「hello hellos Hello HELLO」。測完刪掉這兩行。
 - 2026-12-15（英文候選 patch v2 的編譯）：Mac 上的另一個 session 以 `8285935` 加上這台給的 patch（SHA-256 與套用後的 tree 都和這台相同）的 worktree（環境同上）跑 `cargo test --workspace`（321 個，基準 312）、`build.sh`（清掉 `.build` 後完整重建，沒有警告，`codesign` 驗證通過，沒有安裝）、`swift test`（`SettingsModelTests` 9 個、`HintLayoutTests` 28 個，沒有警告）、`cargo bench -p te-data`（↓ 的 p99 1.19 ms），全部通過：上一項的步驟 1 **已驗證**；步驟 2–9 **未驗證**。之後依它讀 diff 的觀察改正 `english_case_variants` 的 `off`（大小寫混合的輸入被改成小寫）與 `all`（列出 `IPhone`），只改核心的 `english.rs` 與 golden 測試。改正後的 patch v3（套用後的 tree 和這台相同）在 Mac 上 `cargo test --workspace`（321 個）、`build.sh`（增量，沒有警告）、`swift test`（37 個，沒有警告）通過，以內建詞表實測 `off` 的 `iPhone` 列出「iPhone」、`all` 的 `iphone` 列出「iPhone IPHONE」：步驟 1 **已驗證**；步驟 2–9 仍**未驗證**。
+- 2026-12-15（英文候選的實測，Mac 上的 session 與維護者）：維護者同意後在 v3 的 worktree（程式和 commit `775bcd0` 相同，只差 devlog 的一句）跑 `build.sh --install`，安裝的執行檔和 `dist` 的 SHA-256 相同，log 有 `te.ime started` 與內建英文詞表載入（109,646 個詞）。打字由 session 在「文字編輯」送出模擬按鍵（CGEvent，一次一個鍵），候選窗用 `screencapture` 判讀，先打 `u` 確認是智慧模式。上面的步驟 2–9 全部**已驗證**：`iphone` 只列「iPhone」並反白，Enter、Space 送出「iPhone 」；`app` 列出「app（反白）apple apply appall appeal…」，按 `2` 是 apple；Shift＋`a`、`pp` 列出「App Apple Apply…」；`dont` 只列「don't」，`cia` 列出「CIA（反白）ciabatta ciabattas ciao」（步驟 5 原本寫「列出 CIA」，已改成「第一個是 CIA」，ISSUE-0010／0015 同步改正）；`jpg` 按 ↓ 沒有候選窗，再打 `g4` 是 `jpgg4`；「你apple好」；`su3app cl3` 按 ← 兩次再按 ↓ 選 apple 後是「你apple 好」，游標在 apple 後面；`english_candidates = off` 與 `english_case_variants = all` 在切回 app 後生效（log 的 `settings loaded`）。測完 `settings.ini` 以備份還原（SHA-256 相同），te.ime 資料夾每個檔案（含 `learned/`）的 SHA-256 都和測試前相同。現在安裝的仍是 v3 的建置，之前的 `e7046ee` 版本備份在 Mac 上。

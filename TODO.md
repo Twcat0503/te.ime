@@ -159,11 +159,11 @@
     - [x] 三個設定視窗的快捷鍵標籤改用核心的 `KeyTrigger::label`（ADR-0035 決策 10；Windows 與 GTK 已改並驗證，macOS 拿掉 `shortcutLabel` 改用 `te_settings_editor_key_label`，Mac 上實測按鍵列的 ↩ ⎋ 與展開的快捷鍵選單「⌃.」「⌃⇧.」「⌃⇧,」「⇧Space」「⌃⌥P」正確，2026-12-15）
   - [ ] 第三期：macOS、Linux 的錄製；倚天 41、IBM 與自訂鍵盤檔（先整理對照表並重算碰撞率）；自訂標點與修飾鍵標點（ADR-0036、ADR-0037）
   - [ ] 第四期：英文段的候選與自動完成、英文學習詞與 `user-english.txt`、`smart_english`（先查證小麥注音與新酷音怎麼處理打不成讀音的鍵）、裸聲母加 Space 改成打注音符號的選項（ADR-0019 決策 8 預留的 `BareInitial`）（ADR-0038，可與第二、三期平行）
-    - [ ] 英文段按 ↓ 的英文候選（決策 1、2、5，決策 7 的選詞後定案，`english_candidates`、`english_case_variants`）：`english.rs`、`te-data` 的候選詞表（size 35／50／60，約 1.09 MiB）、C ABI 與 Windows 前端掛上（2026-12-15 已實作；單元、golden、`te-data` 測試、clippy、`build.ps1` 與 `cargo bench -p te-data`（↓ 的 P99 1.39 ms）與容器驗證通過；Mac 建置與四平台實機未驗證：ISSUE-0002／0010／0015 的「英文候選」；設定視窗還沒有這兩個選項）
+    - [ ] 英文段按 ↓ 的英文候選（決策 1、2、5，決策 7 的選詞後定案，`english_candidates`、`english_case_variants`）：`english.rs`、`te-data` 的候選詞表（size 35／50／60，約 1.09 MiB）、C ABI 與 Windows 前端掛上（2026-12-15 已實作；單元、golden、`te-data` 測試、clippy、`build.ps1` 與 `cargo bench -p te-data`（↓ 的 P99 1.39 ms）與容器驗證通過；Mac 的建置、`swift test` 與 ISSUE-0002 的實機步驟 1–9 已驗證（2026-12-15）；Windows、Linux 實機未驗證：ISSUE-0010／0015 的「英文候選」；設定視窗還沒有這兩個選項）
     - [ ] 補全（決策 3，`te_engine_completion`、Tab 與組字結尾的 → 接受、四個前端的提示框顯示）
     - [ ] 英文學習詞與 `user-english.txt`（決策 6，候選第 1 層、Shift＋Delete 忘詞、清除記住的詞、te-sync 同步清單）
     - [ ] 自動跳出候選（決策 4）、`english_select_append_space` 與 `english_in_english_mode`（決策 7）、`smart_english`（決策 8）、其餘設定與三個設定視窗的「詞庫與英文」選項（決策 9）
-  - [ ] 現有問題：正在打的英文段按 ↓ 會被切斷且不開候選（ADR-0038 決策 1 修正；2026-12-15 核心已修正、golden 測試通過，實機未驗證）
+  - [ ] 現有問題：正在打的英文段按 ↓ 會被切斷且不開候選（ADR-0038 決策 1 修正；2026-12-15 核心已修正、golden 測試通過，macOS 實機已驗證，Windows、Linux 實機未驗證）
 - [ ] 智慧模式標點的全形／半形、個別符號與切換快捷鍵（預設沒有）：核心、C ABI、四個前端與三個設定視窗已實作，Rust 測試、Windows 建置與容器驗證通過；macOS 已在 Mac 建置並實測大部分步驟。快捷鍵與選單寫入設定檔、設定視窗只存改過的設定：Rust 測試與 Windows 建置通過，Swift、GTK 的編譯已在 Mac 與容器確認，Windows 實機（記事本、Microsoft Store）與 macOS 的 7 個步驟已確認，Ubuntu 實機未驗證；Windows 設定視窗在矮螢幕被工作列蓋住按鈕，已改成可捲動（畫面在 200% 縮放確認；2026-12-14 以 beta.5 的 zip 安裝，裝上後還沒看過）（2026-12-14，[ADR-0034](docs/adr/0034-punctuation-width.md) 2026-12-15 已接受）
   - [ ] 存檔只改有變的設定行、`settings.lock` 讓同時存檔的程式輪流寫入、Windows 設定視窗的點擊／滾輪／換 DPI 螢幕／套用後重讀、GTK 下拉選單不重建（2026-12-14，agy 評估後修正；Rust 測試、Windows 建置通過，各平台實機未驗證）
   - [x] `te-sync` 同步時整份取代 `settings.ini` 沒有拿 `settings.lock`（採用 ADR-0028 前補上；2026-12-15 改成在鎖內讀本機的外掛開關、寫入與改名，te-sync 單元測試通過）
