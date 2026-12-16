@@ -44,7 +44,7 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 - [x] 組字中按 ⌘A 一次：按下 ⌘ 時組字就照原樣送出、虛線消失，按 A 後整份文件反白；接著 Backspace 刪掉（2026-12-10 的第二次修正，維護者確認）
 - [ ] 組字中單按 ⌘ 再放開：組字照原樣送出（一按下 ⌘ 就送出的代價）；單按 ⌃、⌥ 不送出
 - [ ] 組字中按 ⌘C／⌘V／⌘Z／⌘S、⌥+字母、⌃+字母（Mac 鍵盤風格的 ⌃ 編輯鍵除外，見下一項）：組字先照原樣送出，再由 app 處理快捷鍵
-- [ ] Mac 鍵盤的風格（[ADR-0040](../adr/0040-mac-keyboard-preset.md)，macOS 的預設）：組字時 ⌃A／⌃E 到開頭／結尾、⌃B／⌃F 左右移、⌃H／⌃D 刪除游標前／後的字、⌃N 開候選窗，組字不送出；候選窗 ⌃N／⌃F 下一個、⌃P／⌃B 上一個、⌃A／⌃E 第一個／最後一個、⌃V 下一頁、⌃H／⌃D 關閉、⇧⌫ 忘詞；MacBook 的 Fn＋←→↑↓ 是 Home／End／PageUp／PageDown、Fn＋⌫ 是 ⌦（[研究 19](../research/19-mac-keyboard-keys.md)：鍵碼要實機確認）；設定視窗選回「PC 鍵盤」後，⌃A 等照舊先送出組字再交給 app
+- [ ] Mac 鍵盤的風格（[ADR-0040](../adr/0040-mac-keyboard-preset.md)，macOS 的預設）：組字時 ⌃A／⌃E 到開頭／結尾、⌃B／⌃F 左右移、⌃H／⌃D 刪除游標前／後的字、⌃N 開候選窗，組字不送出；候選窗 ⌃N／⌃F 下一個、⌃P／⌃B 上一個、⌃A／⌃E 第一個／最後一個、⌃V 下一頁、⌃H／⌃D 關閉、⇧⌫ 忘詞；MacBook 的 Fn＋←→↑↓ 是 Home／End／PageUp／PageDown、Fn＋⌫ 是 ⌦（[研究 19](../research/19-mac-keyboard-keys.md)：鍵碼要實機確認）；設定視窗選回「PC 鍵盤」後，⌃A 等照舊先送出組字再交給 app（2026-12-16 Mac 上的 session 以模擬按鍵實測：⌃ 鍵、⇧⌫、Home／End／PageUp／PageDown／⌦ 的鍵、設定檔寫 `preset = pc` 後的 ⌃A 都通過；實際按 Fn 組合與設定視窗的選單未驗證，見 [ISSUE-0002](0002-macos-frontend-unverified.md)）
 - [ ] 選取文字後按 ⌘C（確認不會刪掉選取內容）
 - [ ] ⌃Space／⌃⌥Space／🌐 切換輸入來源時，組字是否送出、有沒有重複
 - [ ] 數字鍵盤（需外接）：組字中、未組字時按 keypad 數字，應只輸出數字
@@ -104,3 +104,4 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 - 2026-12-14：維護者在 Mac 上用安裝的 `30e4f40`（含標記段的顯示）實測後回報「以上測試都過」，包含 ⇧← 的標記段（**已驗證**，維護者回報，經 Mac 上的 session 轉述；沒有逐項說明在哪些 app 看過）。檢查清單的標記段一項要求 TextEdit、Safari、Chrome 各看一次，所以先不勾。
 - 2026-12-15（裸聲母加 Space）：核心改成讀音只有一個裸聲母就按 Space 時是英文（ADR-0019 決策 8，維護者決定），「中英混打」加上 `a` 加 Space；這一版還沒安裝，實機未驗證。
 - 2026-12-16：維護者要求 Mac 鍵盤的按鍵對照，macOS 預設、可以選。[研究 19](../research/19-mac-keyboard-keys.md) 查證 Apple 支援文件、小麥注音與威注音的按鍵；[ADR-0040](../adr/0040-mac-keyboard-preset.md) 把 `default` 改名 `pc`，加上 `mac`（`pc` 的鍵再加 macOS 文字欄位的 Control 編輯鍵與 ⇧⌫），macOS 預設 `mac`。檢查清單加上一項；組字中的 ⌃ 編輯鍵不再先送出組字（上面「組字中的 ⌘／⌥／⌃ 組合」）。實機未驗證。
+- 2026-12-16（實測）：Mac 上的 session 安裝這一版，在「文字編輯」以模擬按鍵照 ISSUE-0002 的「Mac 鍵盤的風格」實測：組字與候選窗的 ⌃ 鍵、⇧⌫ 忘詞、沒有組字時 ⌃A／⌃E 交給 app、⌃K 先送出組字、`preset = pc` 後 ⌃A 先送出組字都**已驗證**。實際按 MacBook 的 Fn 組合送到輸入法的鍵碼、設定視窗的「按鍵的風格」選單**未驗證**。
