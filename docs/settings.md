@@ -48,7 +48,7 @@ Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時�
 | `font_scale` | 50–300 | 100 | 讀音提示框、候選窗與中／英切換通知的字級（百分比）。只用在 Windows 與 macOS；IBus、Fcitx5 的候選窗字型跟著框架的面板設定 |
 | `learning` | `on`、`off` | `on` | 記住在候選窗選過的詞，下次同一個讀音優先用它（見下方「記住選過的詞」）。`off` 時不再記新的詞，已經記住的照樣使用 |
 | `disabled_plugins` | 外掛 id，以逗號分隔 | （空白） | 關掉的外掛（見下方「外掛」）。外掛裝好就啟用 |
-| `preset` | `default` | `default` | 按鍵的內建風格（見下方「按鍵」）。目前只有 `default`，就是 te.ime 一直以來的按鍵 |
+| `preset` | `pc`、`mac` | Windows、Linux `pc`；macOS `mac` | 按鍵的內建風格（見下方「按鍵」）。`pc`（PC 鍵盤）是 te.ime 一直以來的按鍵；`mac`（Mac 鍵盤）是 `pc` 的鍵再加上 macOS 文字欄位的 Control 編輯鍵與 ⇧⌫ |
 | `key.<範圍>.<動作>` | 按鍵，以逗號分隔；`none` 是不用按鍵 | 依 `preset` | 改掉某個動作的按鍵，例如 `key.comp.commit = enter, ctrl+m`（見下方「按鍵」） |
 | `candidate_select_keys` | 1–9 個不重複的字母或數字，連著寫 | `123456789` | 候選窗的選字鍵，例如 `asdfghjkl`；有幾個鍵，每頁就列幾個候選（見下方「候選窗與切換」） |
 | `candidate_anchor` | `auto`、`after`、`before` | `auto` | ↓ 列出哪些詞：`auto` 是游標後是注音就從游標往後，否則到游標為止；`after` 一律從游標往後；`before` 一律到游標為止 |
@@ -97,7 +97,7 @@ Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時�
 
 ### 按鍵
 
-`key.` 開頭的設定改掉某個動作的按鍵（[ADR-0035](adr/0035-keymap-actions-and-presets.md)；預設風格的名稱與 Shift 的比對見 [ADR-0039](adr/0039-keymap-default-preset-and-shift.md)）。沒寫的動作用 `preset` 的按鍵。Windows 的設定視窗在「按鍵與快捷鍵」分頁設定（見下方「在設定視窗設定按鍵」）；macOS 與 Linux 的設定視窗在同一個分頁列出每個動作的鍵，但還不能改，要在設定檔裡寫。設定視窗存檔時只寫入改過的動作，不會替你加上沒寫的動作。
+`key.` 開頭的設定改掉某個動作的按鍵（[ADR-0035](adr/0035-keymap-actions-and-presets.md)；Shift 的比對見 [ADR-0039](adr/0039-keymap-default-preset-and-shift.md)，`pc` 與 `mac` 兩個風格見 [ADR-0040](adr/0040-mac-keyboard-preset.md)）。沒寫的動作用 `preset` 的按鍵。Windows 的設定視窗在「按鍵與快捷鍵」分頁設定（見下方「在設定視窗設定按鍵」）；macOS 與 Linux 的設定視窗在同一個分頁列出每個動作的鍵，但還不能改，要在設定檔裡寫。設定視窗存檔時只寫入改過的動作，不會替你加上沒寫的動作。
 
 ```ini
 # Ctrl＋M 也能送出組字
@@ -106,29 +106,36 @@ key.comp.commit = enter, ctrl+m
 key.global.toggle_mode = tap:ctrl_l
 ```
 
-| 名稱 | `default` 的按鍵 | 動作 |
-| --- | --- | --- |
-| `key.global.toggle_mode` | 依 `shift_toggle`（`tap:shift`） | 切換智慧注音／英文 |
-| `key.global.toggle_punctuation` | 依 `punctuation_toggle_key`（沒有） | 切換全形／半形標點，只在智慧注音模式 |
-| `key.comp.add_phrase` | `enter` | 把標記的片段加入自訂詞（有標記時才有作用） |
-| `key.comp.commit` ✱ | `enter` | 送出組字 |
-| `key.comp.cancel` ✱ | `escape` | 清除標記，沒有標記時清除組字 |
-| `key.comp.backspace` ✱ | `backspace` | 刪除游標前的字 |
-| `key.comp.delete` | `delete` | 刪除游標後的字 |
-| `key.comp.home`、`key.comp.end` | `home`、`end` | 游標移到組字開頭、結尾 |
-| `key.comp.left`、`key.comp.right` | `left`、`right` | 游標左移、右移 |
-| `key.comp.mark_left`、`key.comp.mark_right` | `shift+left`、`shift+right` | 往左、往右標記片段 |
-| `key.comp.open_candidates` | `down` | 開候選窗 |
-| `key.cand.next` | `down, right` | 下一個候選 |
-| `key.cand.prev` | `up, left` | 上一個候選 |
-| `key.cand.first`、`key.cand.last` | `home`、`end` | 第一個、最後一個候選 |
-| `key.cand.page_next` | `space, pagedown` | 候選窗下一頁 |
-| `key.cand.page_prev` | `shift+space, pageup` | 候選窗上一頁 |
-| `key.cand.commit` ✱ | `enter` | 選擇高亮的候選 |
-| `key.cand.cancel` ✱ | `escape, backspace, delete` | 關閉候選窗 |
-| `key.cand.forget` | `shift+delete` | 忘掉高亮的學習詞 |
+| 名稱 | `pc` 的按鍵 | `mac` 另加 | 動作 |
+| --- | --- | --- | --- |
+| `key.global.toggle_mode` | 依 `shift_toggle`（`tap:shift`） | | 切換智慧注音／英文 |
+| `key.global.toggle_punctuation` | 依 `punctuation_toggle_key`（沒有） | | 切換全形／半形標點，只在智慧注音模式 |
+| `key.comp.add_phrase` | `enter` | | 把標記的片段加入自訂詞（有標記時才有作用） |
+| `key.comp.commit` ✱ | `enter` | | 送出組字 |
+| `key.comp.cancel` ✱ | `escape` | | 清除標記，沒有標記時清除組字 |
+| `key.comp.backspace` ✱ | `backspace` | `ctrl+h` | 刪除游標前的字 |
+| `key.comp.delete` | `delete` | `ctrl+d` | 刪除游標後的字 |
+| `key.comp.home`、`key.comp.end` | `home`、`end` | `ctrl+a`、`ctrl+e` | 游標移到組字開頭、結尾 |
+| `key.comp.left`、`key.comp.right` | `left`、`right` | `ctrl+b`、`ctrl+f` | 游標左移、右移 |
+| `key.comp.mark_left`、`key.comp.mark_right` | `shift+left`、`shift+right` | | 往左、往右標記片段 |
+| `key.comp.open_candidates` | `down` | `ctrl+n` | 開候選窗 |
+| `key.cand.next` | `down, right` | `ctrl+n, ctrl+f` | 下一個候選 |
+| `key.cand.prev` | `up, left` | `ctrl+p, ctrl+b` | 上一個候選 |
+| `key.cand.first`、`key.cand.last` | `home`、`end` | `ctrl+a`、`ctrl+e` | 第一個、最後一個候選 |
+| `key.cand.page_next` | `space, pagedown` | `ctrl+v` | 候選窗下一頁 |
+| `key.cand.page_prev` | `shift+space, pageup` | | 候選窗上一頁 |
+| `key.cand.commit` ✱ | `enter` | | 選擇高亮的候選 |
+| `key.cand.cancel` ✱ | `escape, backspace, delete` | `ctrl+h, ctrl+d` | 關閉候選窗 |
+| `key.cand.forget` | `shift+delete` | `shift+backspace` | 忘掉高亮的學習詞 |
 
 ✱ 必要的動作，至少要有一個鍵。
+
+兩個內建風格：
+
+- `pc`（PC 鍵盤）：te.ime 一直以來的按鍵，Windows 與 Linux 的預設。
+- `mac`（Mac 鍵盤）：`pc` 的所有鍵，再加上表中「`mac` 另加」的鍵，macOS 的預設。這些是 macOS 文字欄位的 Control 編輯鍵：⌃A、⌃E 到開頭、結尾，⌃B、⌃F 左、右，⌃N、⌃P 下、上，⌃H 刪除前一個字（和 ⌫ 相同），⌃D 刪除後一個字（和 Fn＋⌫ 相同）；⌃V 是候選窗下一頁（小麥注音與威注音的做法）。Mac 鍵盤印 delete 的鍵是 ⌫，所以忘詞也可以按 ⇧⌫。組字時這些 Control 鍵編輯組字，不交給 app；沒有組字時照舊交給 app。
+- 兩個風格在三個平台都能選：設定視窗的「按鍵的風格」，或設定檔的 `preset`。沒寫 `preset` 時用平台的預設，所以同一份沒寫 `preset` 的設定檔同步到另一個平台時，用那個平台的預設風格。
+- 在 Windows 或 Linux 選 `mac` 時，⌃A、⌃F、⌃N、⌃P、⌃V 在按鍵分頁標成「注意」：這些是常見的 app 快捷鍵（全選、尋找、新增、列印、貼上），組字或候選窗開著時不會交給 app。
 
 範圍決定動作什麼時候有作用，也決定能用哪些鍵：
 
@@ -144,6 +151,7 @@ key.global.toggle_mode = tap:ctrl_l
 - 單按修飾鍵：`tap:shift`（任一邊）、`tap:shift_l`、`tap:shift_r`、`tap:ctrl_l`、`tap:ctrl_r`，只能用在 `key.global.*`。和單按 Shift 一樣，按下到放開不超過 `shift_tap_timeout_ms`、中間沒有按其他鍵才算。
 - 數字鍵盤的數字與符號一律照常打字，不會對到按鍵設定；數字鍵盤的 Enter 就是 `enter`。
 - macOS 的鍵盤沒有 Insert：外接 PC 鍵盤的 Insert 在 macOS 是 Help 鍵，te.ime 當成 `insert`。macOS 只有 F1–F20。
+- MacBook 的內建鍵盤沒有 Home、End、PageUp、PageDown 與 ⌦：按 Fn＋←、→、↑、↓、⌫ 就是 `home`、`end`、`pageup`、`pagedown`、`delete`。
 
 規則：
 
@@ -265,7 +273,7 @@ Windows 的設定視窗可以把設定還原成預設、匯出成檔案，或從
 # sections: keys, punctuation
 chinese_punctuation = on
 ...
-preset = default
+preset = pc
 candidate_select_keys = asdfghjkl
 ...
 key.comp.commit = enter, ctrl+m

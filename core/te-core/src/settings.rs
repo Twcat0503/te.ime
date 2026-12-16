@@ -46,7 +46,8 @@ const HEADER: &str = "# te.ime 設定：一行一個「名稱 = 值」，# 開�
 # 存檔後切換到其他視窗再切回來就會生效。\n\
 # 說明：https://github.com/Twcat0503/te.ime/blob/main/docs/settings.md";
 
-/// Where defaults differ: macOS follows Mac conventions for Caps Lock.
+/// Where defaults differ: macOS follows Mac conventions for Caps Lock and for the keys of
+/// actions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
     Windows,
@@ -178,7 +179,8 @@ pub struct Settings {
     /// IDs of plugins the user turned off, sorted, without repeats
     /// (docs/adr/0027-plugin-descriptor-and-data-packs.md).
     pub disabled_plugins: Vec<String>,
-    /// The built-in keys (docs/adr/0035-keymap-actions-and-presets.md).
+    /// The built-in keys, `mac` on macOS by default and `pc` elsewhere
+    /// (docs/adr/0035-keymap-actions-and-presets.md, docs/adr/0040-mac-keyboard-preset.md).
     pub preset: Preset,
     /// Keys written for actions (`key.*`); the other actions keep the preset's, and the global
     /// ones `shift_toggle` and `punctuation_toggle_key`.
@@ -213,7 +215,10 @@ impl Settings {
             font_scale: 100,
             learning: true,
             disabled_plugins: Vec::new(),
-            preset: Preset::Default,
+            preset: match platform {
+                Platform::MacOs => Preset::Mac,
+                Platform::Windows | Platform::Linux => Preset::Pc,
+            },
             keys: Bindings::default(),
             candidate_select_keys: SelectKeys::default(),
             candidate_anchor: CandidateAnchor::Auto,
@@ -988,7 +993,9 @@ impl Field {
             Field::DisabledPlugins => {
                 "# 關閉的外掛：plugins 資料夾裡的資料夾名稱，以逗號分隔；空白是全部使用"
             }
-            Field::Preset => "# 按鍵的內建風格：default；key. 開頭的設定改掉其中的按鍵",
+            Field::Preset => {
+                "# 按鍵的內建風格：pc（PC 鍵盤）或 mac（Mac 鍵盤，macOS 的預設）；key. 開頭的設定改掉其中的按鍵"
+            }
             Field::CandidateSelectKeys => {
                 "# 候選窗的選字鍵：1–9 個不重複的字母或數字連著寫，例如 asdfghjkl；個數就是每頁的候選數"
             }
@@ -1250,6 +1257,13 @@ mod tests {
         assert_eq!(windows.caps_lock_case, CapsLockCase::Upper);
         let mac = Settings::parse("", Platform::MacOs).settings;
         assert_eq!(mac.caps_lock_case, CapsLockCase::Lower);
+        // The keys follow the platform too (docs/adr/0040-mac-keyboard-preset.md decision 3)
+        assert_eq!(windows.preset, Preset::Pc);
+        assert_eq!(mac.preset, Preset::Mac);
+        assert_eq!(
+            Settings::parse("", Platform::Linux).settings.preset,
+            Preset::Pc
+        );
         assert_eq!(windows.font_scale, 100);
         assert!(windows.chinese_punctuation && !windows.ctrl_punctuation);
         assert!(windows.learning);
@@ -1262,7 +1276,7 @@ mod tests {
                     half_width_punctuation = ( ) ～\npunctuation_toggle_key = Ctrl+Shift+.\n\
                     ctrl_punctuation = on\nfont_scale = 150\nlearning = off\n\
                     disabled_plugins = sync, places,places\n\
-                    candidate_select_keys = ASDFghjkl\ncandidate_anchor = before\n\
+                    preset = Mac\ncandidate_select_keys = ASDFghjkl\ncandidate_anchor = before\n\
                     cursor_after_choose = after_word\nmode_switch_composition = commit\n\
                     switch_notice = off\nenglish_candidates = off\nenglish_case_variants = all\n";
         let parsed = parse(text);
@@ -1282,7 +1296,7 @@ mod tests {
                 font_scale: 150,
                 learning: false,
                 disabled_plugins: vec!["places".to_owned(), "sync".to_owned()],
-                preset: Preset::Default,
+                preset: Preset::Mac,
                 keys: Bindings::default(),
                 candidate_select_keys: SelectKeys::parse("asdfghjkl").unwrap(),
                 candidate_anchor: CandidateAnchor::Before,
@@ -1763,7 +1777,7 @@ mod tests {
     fn keys_of_actions_read_over_the_preset() {
         let parsed = parse(
             "key.cand.page_next = Minus, PgDn\nkey.comp.home = none\n\
-             key.global.toggle_mode = tap:shift_r\nshift_toggle = left\npreset = Default\n",
+             key.global.toggle_mode = tap:shift_r\nshift_toggle = left\npreset = PC\n",
         );
         assert_eq!(parsed.problems, []);
         let settings = parsed.settings;
@@ -1777,7 +1791,7 @@ mod tests {
             value(&settings, "key.global.toggle_mode").as_deref(),
             Some("tap:shift_r")
         );
-        assert_eq!(value(&settings, "preset").as_deref(), Some("default"));
+        assert_eq!(value(&settings, "preset").as_deref(), Some("pc"));
         // Actions without a line keep the preset's keys, the global ones the older settings'
         assert_eq!(
             value(&settings, "key.cand.prev").as_deref(),
@@ -1830,11 +1844,96 @@ mod tests {
         assert_eq!(settings.value("key.comp.commit").as_deref(), Some("enter"));
     }
 
+    /// `default` was the first preset's name and is no alias
+    /// (docs/adr/0040-mac-keyboard-preset.md decision 1): the line is a problem and the
+    /// platform's preset applies, as for any value a setting does not take.
+    #[test]
+    fn default_is_no_preset() {
+        for (platform, preset) in [
+            (Platform::Windows, Preset::Pc),
+            (Platform::Linux, Preset::Pc),
+            (Platform::MacOs, Preset::Mac),
+        ] {
+            let parsed = Settings::parse("preset = default\n", platform);
+            assert_eq!(
+                parsed.problems,
+                [Problem::new(1, "preset", ProblemKind::InvalidValue)],
+                "{platform:?}"
+            );
+            assert_eq!(
+                parsed.settings,
+                Settings::defaults(platform),
+                "{platform:?}"
+            );
+            assert_eq!(parsed.settings.preset, preset, "{platform:?}");
+            // A line before it that names a preset keeps it
+            let chosen = Settings::parse("preset = mac\npreset = default\n", platform);
+            assert_eq!(chosen.settings.preset, Preset::Mac, "{platform:?}");
+            let chosen = Settings::parse("preset = pc\npreset = default\n", platform);
+            assert_eq!(chosen.settings.preset, Preset::Pc, "{platform:?}");
+        }
+        let mut settings = Settings::defaults(Platform::Linux);
+        assert!(!settings.set_value("preset", "default"));
+        assert_eq!(settings.preset, Preset::Pc);
+    }
+
+    #[test]
+    fn the_preset_is_written_as_a_line_only_where_it_is_not_the_platforms() {
+        let comment = "# 按鍵的內建風格：pc（PC 鍵盤）或 mac（Mac 鍵盤，macOS 的預設）；key. 開頭的設定改掉其中的按鍵";
+        for (platform, own, other) in [
+            (Platform::Windows, Preset::Pc, Preset::Mac),
+            (Platform::Linux, Preset::Pc, Preset::Mac),
+            (Platform::MacOs, Preset::Mac, Preset::Pc),
+        ] {
+            let text = Settings::defaults(platform).write_into("", platform);
+            let example = format!("\n{comment}\n# preset = {}\n", own.name());
+            assert!(text.contains(&example), "{platform:?}");
+            let mut settings = Settings::defaults(platform);
+            settings.preset = other;
+            let text = settings.write_into("", platform);
+            assert!(
+                text.contains(&format!("\npreset = {}\n", other.name())),
+                "{platform:?}"
+            );
+            assert_eq!(
+                Settings::parse(&text, platform).settings,
+                settings,
+                "{platform:?}"
+            );
+        }
+        // No line leaves the choice to the reader's platform, as with a file te-sync brings from
+        // another one; a line is the choice, whichever platform reads it
+        let saved_on_mac = Settings::defaults(Platform::MacOs).write_into("", Platform::MacOs);
+        let read_on_windows = Settings::parse(&saved_on_mac, Platform::Windows).settings;
+        assert_eq!(read_on_windows.preset, Preset::Pc);
+        let pc_on_mac = Settings::parse("preset = pc", Platform::MacOs).settings;
+        let pinned = pc_on_mac.write_into("", Platform::MacOs);
+        assert_eq!(
+            Settings::parse(&pinned, Platform::MacOs).settings.preset,
+            Preset::Pc
+        );
+    }
+
+    #[test]
+    fn the_preset_goes_back_to_the_platforms() {
+        for (platform, preset, other) in [
+            (Platform::Windows, Preset::Pc, Preset::Mac),
+            (Platform::Linux, Preset::Pc, Preset::Mac),
+            (Platform::MacOs, Preset::Mac, Preset::Pc),
+        ] {
+            let mut settings = Settings::defaults(platform);
+            settings.preset = other;
+            assert!(settings.reset_value("preset", platform), "{platform:?}");
+            assert_eq!(settings.preset, preset, "{platform:?}");
+            assert_eq!(settings, Settings::defaults(platform), "{platform:?}");
+        }
+    }
+
     #[test]
     fn only_keys_the_user_chose_are_written() {
         let defaults = Settings::defaults(Platform::Windows);
         let text = defaults.write_into("", Platform::Windows);
-        assert!(text.contains("\n# preset = default\n"));
+        assert!(text.contains("\n# preset = pc\n"));
         let key_lines = |text: &str| {
             text.lines()
                 .filter(|line| line.trim_start_matches("# ").starts_with("key."))

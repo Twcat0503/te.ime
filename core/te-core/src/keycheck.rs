@@ -315,6 +315,7 @@ fn app_shortcut(key: KeyTrigger, platform: Platform) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keymap::Preset;
 
     fn key(text: &str) -> KeyTrigger {
         KeyTrigger::parse(text).unwrap()
@@ -604,6 +605,70 @@ mod tests {
         assert!(!app_shortcut(key("ctrl+alt+c"), Platform::Windows));
         assert!(!app_shortcut(key("ctrl+period"), Platform::Windows));
         assert!(!app_shortcut(key("ctrl+y"), Platform::MacOs));
+    }
+
+    /// docs/adr/0040-mac-keyboard-preset.md decision 4: the Control keys take no ⌘ shortcut on
+    /// macOS, so the preset's own keys are no finding there.
+    #[test]
+    fn the_mac_keys_find_nothing_on_macos() {
+        let defaults = Settings::defaults(Platform::MacOs);
+        assert_eq!(defaults.preset, Preset::Mac);
+        assert!(defaults.key_findings(Platform::MacOs).is_empty());
+        let chosen = settings(&[("preset", "mac")]);
+        assert!(chosen.key_findings(Platform::MacOs).is_empty());
+        let pc = settings(&[("preset", "pc")]);
+        assert!(pc.key_findings(Platform::MacOs).is_empty());
+    }
+
+    /// Where Ctrl is the application shortcut key, the preset's keys that are also those
+    /// shortcuts are noted: the ones of letters `APP_SHORTCUT_LETTERS` does not have (Ctrl+H, D,
+    /// E and B) are not.
+    #[test]
+    fn the_mac_keys_on_other_platforms_are_noted_only_where_applications_take_them() {
+        let mac = settings(&[("preset", "mac")]);
+        let noted = |action, key| one(action, key, Issue::AppShortcut);
+        let expected = [
+            noted(Action::Home, "ctrl+a"),
+            noted(Action::Right, "ctrl+f"),
+            noted(Action::OpenCandidates, "ctrl+n"),
+            noted(Action::CandidateNext, "ctrl+n"),
+            noted(Action::CandidateNext, "ctrl+f"),
+            noted(Action::CandidatePrevious, "ctrl+p"),
+            noted(Action::CandidateFirst, "ctrl+a"),
+            noted(Action::CandidatePageNext, "ctrl+v"),
+        ];
+        let on_windows = mac.key_findings(Platform::Windows);
+        assert_eq!(issues(&on_windows), expected);
+        assert!(on_windows.iter().all(|f| f.level() == Level::Shadowed));
+        // Linux adds only what the pc keys have there too
+        let on_linux = issues(&mac.key_findings(Platform::Linux));
+        let fcitx5 = one(
+            Action::ToggleMode,
+            "tap:shift",
+            Issue::Reserved(Reserver::Fcitx5ShiftLeft),
+        );
+        assert_eq!(on_linux[0], fcitx5);
+        assert_eq!(on_linux[1..], expected);
+        // The same findings say why in words the settings windows show
+        assert_eq!(
+            on_windows[0].describe(),
+            "常見的 app 快捷鍵，這個動作能用時 app 收不到"
+        );
+    }
+
+    #[test]
+    fn the_mac_keys_never_repeat_across_one_context() {
+        let mac = settings(&[("preset", "mac")]);
+        let found = mac.key_findings(Platform::Windows);
+        assert!(found.iter().all(|f| !matches!(
+            f.issue,
+            Issue::SameKey(_) | Issue::NotAllowed | Issue::NoKey
+        )));
+        // The one key two actions of different contexts share is no conflict
+        let keymap = mac.keymap();
+        let ctrl_n = key("ctrl+n");
+        assert!(keymap.keys(Action::OpenCandidates).contains(&ctrl_n));
+        assert!(keymap.keys(Action::CandidateNext).contains(&ctrl_n));
     }
 
     #[test]

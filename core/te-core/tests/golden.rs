@@ -6,11 +6,13 @@
 //! own; `{shift}` / `{rshift}` tap the left /
 //! right Shift on its own, `{shift:N}` holds it for N ms first; `{shift-down}` /
 //! `{shift-up}` press and release left Shift separately; `{S-x}` types `x` while holding left
-//! Shift, as a US layout reports it (`{S-<}` is Shift+comma, `{S-}}` Shift+]); `{C-x}` presses
-//! `x` with Control held, `{CS-x}` presses `x` with Control and left Shift held (`x` as the
-//! frontend reports it: `!` on Windows and Linux, `1` on macOS), `{ctrl}` presses and releases
-//! Control on its own; `{s-x}` presses Super (⌘), `x` and releases Super, as macOS reports a shortcut,
-//! `{super}` presses and releases Super on its own; `{K-x}` presses `x` on the numeric keypad;
+//! Shift, as a US layout reports it (`{S-<}` is Shift+comma, `{S-}}` Shift+]); `{S-space}`
+//! `{S-left}` `{S-right}` `{S-del}` `{S-bs}` `{S-enter}` press that named key with left Shift
+//! held; `{C-x}` presses `x` with Control held, `{CS-x}` presses `x` with Control and left Shift
+//! held (`x` as the frontend reports it: `!` on Windows and Linux, `1` on macOS), `{ctrl}`
+//! presses and releases Control on its own; `{s-x}` presses Super (⌘), `x` and releases Super,
+//! as macOS reports a shortcut, `{super}` presses and releases Super on its own; `{K-x}` presses
+//! `x` on the numeric keypad;
 //! `{caps}` toggles Caps Lock for the keys after it; `{blur}` is focus leaving the text field
 //! (another window, an input method switch, a mouse click), where the frontend ends the
 //! composition with `Engine::flush`. "Document" simulates the application: committed text
@@ -632,7 +634,7 @@ const ENGLISH_CASES: &[EnglishCase] = &[
     EnglishCase { settings: "english_case_variants = all", keys: "iphone{down}", document: "", preedit: "iphone", cursor: 6, candidates: "[iPhone] IPHONE" },
 ];
 
-/// Keys bound in the settings file over the default preset: an action answers to its own keys
+/// Keys bound in the settings file over the `pc` preset: an action answers to its own keys
 /// only, a named key held with Shift is the key itself unless Shift has a binding of its own,
 /// and a line an action cannot take is skipped (docs/adr/0035-keymap-actions-and-presets.md,
 /// docs/adr/0039-keymap-default-preset-and-shift.md)
@@ -684,6 +686,73 @@ const KEYMAP_CASES: &[KeymapCase] = &[
     KeymapCase { settings: "key.comp.commit = none", keys: "su3{enter}", document: "你", preedit: "", candidates: "" },
     KeymapCase { settings: "key.comp.commit = a", keys: "su3{enter}", document: "你", preedit: "", candidates: "" },
     KeymapCase { settings: "key.global.toggle_mode = a", keys: "{shift}su3", document: "su3", preedit: "", candidates: "" },
+];
+
+/// The two built-in presets (docs/adr/0040-mac-keyboard-preset.md decision 2). Under `mac` each
+/// Control key does what the plain key before it does, so every Control case follows its plain
+/// twin with the same expectation; under `pc` the Control keys stay the application's and the
+/// composition and the list are as they were.
+#[rustfmt::skip]
+const PRESET_CASES: &[KeymapCase] = &[
+    // Composition: ⌃A Home, ⌃E End, ⌃B Left, ⌃F Right, ⌃H Backspace, ⌃D Delete, ⌃N Down
+    KeymapCase { settings: "preset = mac", keys: "su3cl3{home}{del}", document: "", preedit: "好", candidates: "" },
+    KeymapCase { settings: "preset = mac", keys: "su3cl3{C-a}{del}", document: "", preedit: "好", candidates: "" },
+    KeymapCase { settings: "preset = mac", keys: "su3cl3{home}{end}{bs}", document: "", preedit: "你", candidates: "" },
+    KeymapCase { settings: "preset = mac", keys: "su3cl3{home}{C-e}{bs}", document: "", preedit: "你", candidates: "" },
+    KeymapCase { settings: "preset = mac", keys: "su3cl3{left}{del}", document: "", preedit: "你", candidates: "" },
+    KeymapCase { settings: "preset = mac", keys: "su3cl3{C-b}{del}", document: "", preedit: "你", candidates: "" },
+    KeymapCase { settings: "preset = mac", keys: "su3cl3{left}{C-d}", document: "", preedit: "你", candidates: "" },
+    KeymapCase { settings: "preset = mac", keys: "su3cl3{left}{right}{bs}", document: "", preedit: "你", candidates: "" },
+    KeymapCase { settings: "preset = mac", keys: "su3cl3{left}{C-f}{bs}", document: "", preedit: "你", candidates: "" },
+    KeymapCase { settings: "preset = mac", keys: "su3cl3{bs}", document: "", preedit: "你", candidates: "" },
+    KeymapCase { settings: "preset = mac", keys: "su3cl3{C-h}", document: "", preedit: "你", candidates: "" },
+    // Shift+Backspace forgets only in the list; in the composition it is Backspace
+    KeymapCase { settings: "preset = mac", keys: "su3cl3{S-bs}", document: "", preedit: "你", candidates: "" },
+    KeymapCase { settings: "preset = mac", keys: "w8 {down}", document: "", preedit: "他", candidates: "[他] 她 它" },
+    KeymapCase { settings: "preset = mac", keys: "w8 {C-n}", document: "", preedit: "他", candidates: "[他] 她 它" },
+    // Candidate list: ⌃N and ⌃F next, ⌃P and ⌃B previous, ⌃A first, ⌃E last, ⌃V next page,
+    // ⌃H and ⌃D close
+    KeymapCase { settings: "preset = mac", keys: "w8 {down}{down}", document: "", preedit: "他", candidates: "他 [她] 它" },
+    KeymapCase { settings: "preset = mac", keys: "w8 {down}{C-n}", document: "", preedit: "他", candidates: "他 [她] 它" },
+    KeymapCase { settings: "preset = mac", keys: "w8 {down}{C-f}", document: "", preedit: "他", candidates: "他 [她] 它" },
+    KeymapCase { settings: "preset = mac", keys: "w8 {down}{right}{up}", document: "", preedit: "他", candidates: "[他] 她 它" },
+    KeymapCase { settings: "preset = mac", keys: "w8 {down}{right}{C-p}", document: "", preedit: "他", candidates: "[他] 她 它" },
+    KeymapCase { settings: "preset = mac", keys: "w8 {down}{right}{C-b}", document: "", preedit: "他", candidates: "[他] 她 它" },
+    KeymapCase { settings: "preset = mac", keys: "w8 {down}{end}", document: "", preedit: "他", candidates: "他 她 [它]" },
+    KeymapCase { settings: "preset = mac", keys: "w8 {down}{C-e}", document: "", preedit: "他", candidates: "他 她 [它]" },
+    KeymapCase { settings: "preset = mac", keys: "w8 {down}{end}{home}", document: "", preedit: "他", candidates: "[他] 她 它" },
+    KeymapCase { settings: "preset = mac", keys: "w8 {down}{end}{C-a}", document: "", preedit: "他", candidates: "[他] 她 它" },
+    KeymapCase { settings: "preset = mac", keys: "u4{down}{pgdn}", document: "", preedit: "意", candidates: "[役] 譯" },
+    KeymapCase { settings: "preset = mac", keys: "u4{down}{C-v}", document: "", preedit: "意", candidates: "[役] 譯" },
+    KeymapCase { settings: "preset = mac", keys: "u4{down}{C-v}{C-v}", document: "", preedit: "意", candidates: "[意] 億 義 易 藝 議 異 益 亦" },
+    KeymapCase { settings: "preset = mac", keys: "w8 {down}{bs}", document: "", preedit: "他", candidates: "" },
+    KeymapCase { settings: "preset = mac", keys: "w8 {down}{C-h}", document: "", preedit: "他", candidates: "" },
+    KeymapCase { settings: "preset = mac", keys: "w8 {down}{del}", document: "", preedit: "他", candidates: "" },
+    KeymapCase { settings: "preset = mac", keys: "w8 {down}{C-d}", document: "", preedit: "他", candidates: "" },
+    // Other Control keys stay the application's; the composition and the list stay
+    KeymapCase { settings: "preset = mac", keys: "su3cl3{C-k}", document: "", preedit: "你好", candidates: "" },
+    KeymapCase { settings: "preset = mac", keys: "w8 {down}{C-k}", document: "", preedit: "他", candidates: "[他] 她 它" },
+    // A key line replaces every key of its action, the Mac ones too
+    KeymapCase { settings: "preset = mac\nkey.comp.home = home", keys: "su3cl3{home}{del}", document: "", preedit: "好", candidates: "" },
+    KeymapCase { settings: "preset = mac\nkey.comp.home = home", keys: "su3cl3{C-a}{del}", document: "", preedit: "你好", candidates: "" },
+    KeymapCase { settings: "preset = mac\nkey.cand.prev = up", keys: "w8 {down}{right}{up}", document: "", preedit: "他", candidates: "[他] 她 它" },
+    KeymapCase { settings: "preset = mac\nkey.cand.prev = up", keys: "w8 {down}{right}{C-p}", document: "", preedit: "他", candidates: "他 [她] 它" },
+    // `pc`: the Control keys do nothing, and the keys they would stand for still work
+    KeymapCase { settings: "preset = pc", keys: "su3cl3{C-a}{del}", document: "", preedit: "你好", candidates: "" },
+    KeymapCase { settings: "preset = pc", keys: "su3cl3{C-b}{del}", document: "", preedit: "你好", candidates: "" },
+    KeymapCase { settings: "preset = pc", keys: "su3cl3{left}{C-d}", document: "", preedit: "你好", candidates: "" },
+    KeymapCase { settings: "preset = pc", keys: "su3cl3{C-h}", document: "", preedit: "你好", candidates: "" },
+    KeymapCase { settings: "preset = pc", keys: "su3cl3{home}{del}", document: "", preedit: "好", candidates: "" },
+    KeymapCase { settings: "preset = pc", keys: "su3cl3{S-bs}", document: "", preedit: "你", candidates: "" },
+    KeymapCase { settings: "preset = pc", keys: "w8 {C-n}", document: "", preedit: "他", candidates: "" },
+    KeymapCase { settings: "preset = pc", keys: "w8 {down}{C-n}", document: "", preedit: "他", candidates: "[他] 她 它" },
+    KeymapCase { settings: "preset = pc", keys: "w8 {down}{C-f}", document: "", preedit: "他", candidates: "[他] 她 它" },
+    KeymapCase { settings: "preset = pc", keys: "w8 {down}{right}{C-p}", document: "", preedit: "他", candidates: "他 [她] 它" },
+    KeymapCase { settings: "preset = pc", keys: "w8 {down}{C-e}", document: "", preedit: "他", candidates: "[他] 她 它" },
+    KeymapCase { settings: "preset = pc", keys: "u4{down}{C-v}", document: "", preedit: "意", candidates: "[意] 億 義 易 藝 議 異 益 亦" },
+    KeymapCase { settings: "preset = pc", keys: "w8 {down}{C-h}", document: "", preedit: "他", candidates: "[他] 她 它" },
+    KeymapCase { settings: "preset = pc", keys: "w8 {down}{C-d}", document: "", preedit: "他", candidates: "[他] 她 它" },
+    KeymapCase { settings: "preset = pc", keys: "w8 {down}{end}", document: "", preedit: "他", candidates: "他 她 [它]" },
 ];
 
 /// Options of the candidate list and the mode switch over the dictionary engine
@@ -1043,12 +1112,13 @@ fn parse(keys: &str) -> Vec<Step> {
             "shift-down" => timeline.push(shift(Side::Left, false, lock)),
             "shift-up" => timeline.push(shift(Side::Left, true, lock)),
             "blur" => timeline.steps.push(Step::Blur),
-            "S-space" | "S-left" | "S-right" | "S-del" | "S-enter" => {
+            "S-space" | "S-left" | "S-right" | "S-del" | "S-bs" | "S-enter" => {
                 let key = match token {
                     "S-space" => Key::Space,
                     "S-left" => Key::Left,
                     "S-right" => Key::Right,
                     "S-del" => Key::Delete,
+                    "S-bs" => Key::Backspace,
                     "S-enter" => Key::Enter,
                     _ => unreachable!(),
                 };
@@ -1467,9 +1537,8 @@ fn shown_candidates(engine: &Engine) -> String {
         .join(" ")
 }
 
-#[test]
-fn golden_keymap() {
-    for case in KEYMAP_CASES {
+fn check_keymap(cases: &[KeymapCase]) {
+    for case in cases {
         let mut engine = dictionary_engine();
         engine.apply_settings(&Settings::parse(case.settings, Platform::Linux).settings);
         let (document, engine) = run_on(engine, case.keys);
@@ -1485,6 +1554,165 @@ fn golden_keymap() {
             case.keys
         );
     }
+}
+
+#[test]
+fn golden_keymap() {
+    check_keymap(KEYMAP_CASES);
+}
+
+#[test]
+fn golden_presets() {
+    check_keymap(PRESET_CASES);
+}
+
+fn with_settings(mut engine: Engine, settings: &str) -> Engine {
+    engine.apply_settings(&Settings::parse(settings, Platform::Linux).settings);
+    engine
+}
+
+/// The preedit and the open page of `engine` after `keys`.
+fn state_after(engine: Engine, keys: &str) -> (String, String) {
+    let (_, engine) = run_on(engine, keys);
+    (engine.preedit(), shown_candidates(&engine))
+}
+
+/// A settings file without `preset` gets the keys of its platform, and one that names a preset
+/// gets that one (docs/adr/0040-mac-keyboard-preset.md decision 3). ⌃A is Home only under `mac`.
+#[test]
+fn golden_preset_defaults_to_the_platform() {
+    for (platform, settings, mac) in [
+        (Platform::MacOs, "", true),
+        (Platform::MacOs, "preset = mac", true),
+        (Platform::MacOs, "preset = pc", false),
+        (Platform::Windows, "", false),
+        (Platform::Windows, "preset = pc", false),
+        (Platform::Windows, "preset = mac", true),
+        (Platform::Linux, "", false),
+        (Platform::Linux, "preset = mac", true),
+        // `default` is no preset any more: the line is skipped, and the platform's applies
+        (Platform::MacOs, "preset = default", true),
+        (Platform::Windows, "preset = default", false),
+        (Platform::Linux, "preset = default", false),
+    ] {
+        let mut engine = dictionary_engine();
+        engine.apply_settings(&Settings::parse(settings, platform).settings);
+        let (_, engine) = run_on(engine, "su3cl3{C-a}{del}");
+        assert_eq!(
+            engine.preedit(),
+            if mac { "好" } else { "你好" },
+            "{platform:?} settings: {settings:?}"
+        );
+    }
+    // An engine nothing was applied to has the `pc` keys, as it always had
+    let (_, engine) = run("su3cl3{C-a}{del}");
+    assert_eq!(engine.preedit(), "ㄋㄧˇㄏㄠˇ");
+}
+
+/// Without a composition every Control key goes to the application, whichever preset, and so
+/// does Shift+Backspace (docs/adr/0040-mac-keyboard-preset.md decision 2).
+#[test]
+fn golden_mac_preset_takes_no_key_without_a_composition() {
+    for settings in ["preset = pc", "preset = mac"] {
+        let engine = with_settings(dictionary_engine(), settings);
+        for letter in "abdefhnpv".chars() {
+            let event = KeyEvent::press(Key::Char(letter)).with_modifiers(Modifiers::CONTROL);
+            assert!(!engine.wants_key(event), "{settings}: ctrl+{letter}");
+            let mut pressed = engine.clone();
+            assert!(!pressed.process_key(event), "{settings}: ctrl+{letter}");
+            assert_eq!(pressed.preedit(), "", "{settings}: ctrl+{letter}");
+        }
+        let forget = KeyEvent::press(Key::Backspace).with_modifiers(Modifiers::SHIFT);
+        assert!(!engine.wants_key(forget), "{settings}: shift+backspace");
+    }
+}
+
+/// Shift+Backspace forgets the highlighted learned word under `mac`, as Shift+Delete does under
+/// both presets: the Delete key of a Mac keyboard is labelled "delete" and is Backspace here
+/// (docs/adr/0040-mac-keyboard-preset.md decision 2). Under `pc` it is Backspace, which closes
+/// the list and forgets nothing.
+#[test]
+fn golden_forget_key_follows_the_preset() {
+    let state =
+        |settings: &str, keys: &str| state_after(with_settings(learning_engine(), settings), keys);
+    let owned = |preedit: &str, page: &str| (preedit.to_owned(), page.to_owned());
+    // 她, chosen once, is learned and comes first when the list opens again
+    let learned = "w8 {down}2{enter}w8 {down}";
+    assert_eq!(state("", learned), owned("她", "[她] 他 它"));
+    // Forgotten, 她 is the dictionary's again in the open list and in the next composition
+    for (settings, key) in [
+        ("preset = pc", "{S-del}"),
+        ("preset = mac", "{S-del}"),
+        ("preset = mac", "{S-bs}"),
+    ] {
+        let forgotten = [learned, key].concat();
+        assert_eq!(
+            state(settings, &forgotten),
+            owned("他", "[他] 她 它"),
+            "{settings} {key}"
+        );
+        let again = [forgotten.as_str(), "{esc}{esc}w8 "].concat();
+        assert_eq!(state(settings, &again).0, "他", "{settings} {key}");
+    }
+    // `pc`: the list closes and the learned word stays
+    let closed = [learned, "{S-bs}"].concat();
+    assert_eq!(state("preset = pc", &closed), owned("她", ""));
+    let again = [closed.as_str(), "{esc}w8 "].concat();
+    assert_eq!(state("preset = pc", &again).0, "她");
+    // Custom words are never forgotten: the key is taken and the list stays under `mac`, and
+    // Backspace closes it under `pc`
+    let custom = |settings: &str| {
+        let engine = with_settings(custom_words_engine(), settings);
+        state_after(engine, "su3cl3{down}{S-bs}")
+    };
+    assert_eq!(custom("preset = mac"), owned("妳好", "[妳好] 你好 好"));
+    assert_eq!(custom("preset = pc"), owned("妳好", ""));
+}
+
+/// The engine as macOS runs it: a composition is committed before a shortcut (ISSUE-0008), with
+/// the keys of the platform's default preset.
+fn macos_engine() -> Engine {
+    let mut engine = commit_on_super_press_engine();
+    engine.apply_settings(&Settings::parse("", Platform::MacOs).settings);
+    engine
+}
+
+fn macos_pc_engine() -> Engine {
+    let mut engine = commit_on_super_press_engine();
+    engine.apply_settings(&Settings::parse("preset = pc", Platform::MacOs).settings);
+    engine
+}
+
+/// The Control keys of `mac` edit the composition instead of committing it first, as in
+/// McBopomofo and vChewing (docs/adr/0040-mac-keyboard-preset.md decision 2); the other Control
+/// keys, and every one with nothing composed, are the application's as before.
+#[rustfmt::skip]
+const MAC_PRESET_ON_MACOS_CASES: &[Case] = &[
+    Case { keys: "su3cl3{C-a}{del}", document: "", preedit: "好" },
+    Case { keys: "su3cl3{home}{C-e}{bs}", document: "", preedit: "你" },
+    Case { keys: "su3cl3{C-h}", document: "", preedit: "你" },
+    Case { keys: "w8 {C-n}", document: "", preedit: "他" },
+    Case { keys: "w8 {down}{C-n}", document: "", preedit: "他" },
+    Case { keys: "w8 {down}{C-h}", document: "", preedit: "他" },
+    Case { keys: "su3cl3{C-k}", document: "你好", preedit: "" },
+    Case { keys: "su3cl3{C-c}", document: "你好", preedit: "" },
+    Case { keys: "w8 {down}{C-c}", document: "他", preedit: "" },
+    Case { keys: "{C-a}su3", document: "", preedit: "你" },
+];
+
+/// Choosing `pc` on macOS gives the commit-before-shortcut behavior back.
+#[rustfmt::skip]
+const PC_PRESET_ON_MACOS_CASES: &[Case] = &[
+    Case { keys: "su3cl3{C-a}", document: "你好", preedit: "" },
+    Case { keys: "su3cl3{C-h}", document: "你好", preedit: "" },
+    Case { keys: "w8 {down}{C-n}", document: "他", preedit: "" },
+    Case { keys: "{C-a}su3", document: "", preedit: "你" },
+];
+
+#[test]
+fn golden_mac_preset_on_macos() {
+    check(MAC_PRESET_ON_MACOS_CASES, macos_engine);
+    check(PC_PRESET_ON_MACOS_CASES, macos_pc_engine);
 }
 
 fn labeled_candidates(engine: &Engine) -> String {
@@ -1796,6 +2024,8 @@ fn focus_out_commits_what_is_shown() {
     );
     check_focus_out(COMMIT_ON_SHORTCUT_CASES, commit_on_shortcut_engine);
     check_focus_out(COMMIT_ON_SUPER_PRESS_CASES, commit_on_super_press_engine);
+    check_focus_out(MAC_PRESET_ON_MACOS_CASES, macos_engine);
+    check_focus_out(PC_PRESET_ON_MACOS_CASES, macos_pc_engine);
     check_focus_out(WORD_LIST_CASES, word_list_engine);
     let candidate_cases: Vec<Case> = CANDIDATE_CASES
         .iter()

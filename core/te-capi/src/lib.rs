@@ -1582,7 +1582,7 @@ pub extern "C" fn te_preset_count() -> usize {
     Preset::ALL.len()
 }
 
-/// Fills `preset` with preset `index` (from 0, the default first). Returns false, leaving
+/// Fills `preset` with preset `index` (from 0). Returns false, leaving
 /// `preset` as it was, when `index` is not below `te_preset_count` or for NULL.
 ///
 /// # Safety
@@ -2593,11 +2593,14 @@ mod tests {
                 name: null,
                 label: null,
             };
-            assert_eq!(te_preset_count(), 1);
+            assert_eq!(te_preset_count(), 2);
             assert!(te_preset(0, &mut preset));
-            assert_eq!(read(preset.name).as_deref(), Some("default"));
-            assert_eq!(read(preset.label).as_deref(), Some("預設"));
-            assert!(!te_preset(1, &mut preset));
+            assert_eq!(read(preset.name).as_deref(), Some("pc"));
+            assert_eq!(read(preset.label).as_deref(), Some("PC 鍵盤"));
+            assert!(te_preset(1, &mut preset));
+            assert_eq!(read(preset.name).as_deref(), Some("mac"));
+            assert_eq!(read(preset.label).as_deref(), Some("Mac 鍵盤"));
+            assert!(!te_preset(2, &mut preset));
         }
 
         let _mode = exclusive_smart_mode();

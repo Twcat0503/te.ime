@@ -50,4 +50,5 @@
 | [ADR-0037](0037-zhuyin-layouts-and-punctuation-maps.md) | 注音鍵盤配置與自訂標點對照 | 已接受 | 2026-12-14 |
 | [ADR-0038](0038-english-word-selection.md) | 英文單字選詞與自動完成 | 已接受 | 2026-12-14 |
 | [ADR-0039](0039-keymap-default-preset-and-shift.md) | 按鍵對照的補充：預設風格的名稱、Shift 的比對與動作的順序 | 已接受 | 2026-12-14 |
+| [ADR-0040](0040-mac-keyboard-preset.md) | Mac 鍵盤的按鍵風格與 macOS 的預設風格 | 已接受 | 2026-12-16 |
 <!-- logtool:index:end -->

@@ -105,7 +105,7 @@
 
    | 設定 | 值 | 預設 | 說明 |
    | --- | --- | --- | --- |
-   | `preset` | `asus` | `asus` | （2026-12-14 起預設風格改名為 `default`，見 [ADR-0039](0039-keymap-default-preset-and-shift.md) 決策 1。）內建風格。第一期只有 `asus`；微軟注音、小麥注音、Mac 筆電等風格要先查證按鍵的來源（研究 07、10，[ISSUE-0003](../issues/0003-asus-ux-hands-on-check.md)）再逐一加入，不憑記憶定義 |
+   | `preset` | `asus` | `asus` | （2026-12-14 起預設風格改名為 `default`，見 [ADR-0039](0039-keymap-default-preset-and-shift.md) 決策 1；2026-12-16 起是 `pc` 與 `mac` 兩個風格，macOS 預設 `mac`，見 [ADR-0040](0040-mac-keyboard-preset.md)。）內建風格。第一期只有 `asus`；微軟注音、小麥注音、Mac 筆電等風格要先查證按鍵的來源（研究 07、10，[ISSUE-0003](../issues/0003-asus-ux-hands-on-check.md)）再逐一加入，不憑記憶定義 |
    | `candidate_select_keys` | 1–9 個不重複的字母或數字，例如 `asdfghjkl` | `123456789` | 選字鍵，個數就是每頁的候選數；按 Shift 時照舊不選字 |
    | `candidate_anchor` | `auto`、`after`、`before` | `auto` | 候選從哪裡取詞：`auto` 是目前的做法（游標後是音節就從游標往後，否則取游標前的詞）；`after` 只取游標後、`before` 只取游標前 |
    | `cursor_after_choose` | `stay`、`after_word` | `stay` | 選字後游標留在原處（目前的做法）或移到選中的詞後面 |
@@ -135,7 +135,7 @@
 - **`settings.ini` 加 `[section]`**：好讀，但舊版解析器會把區段標題當成錯誤、同名 key 互相蓋掉。
 - **腳本或巨集（Lua、WASM）**：彈性最大，但違反 ADR-0024 決策 3（在每個 app 的行程裡多一份執行環境與攻擊面），每鍵延遲也難保證。
 - **全域動作允許單獨的鍵**：例如用 F 鍵以外的單鍵切換模式；全域動作在沒有組字時也攔下按鍵，單獨的方向鍵或 Enter 會讓 app 失去這些鍵，所以只開放 F 鍵與單按。
-- **依平台自動選風格**（macOS 預設 Mac 筆電風格）：預設行為會在平台之間分歧，違反「三個平台一致」；使用者自己選。
+- **依平台自動選風格**（macOS 預設 Mac 筆電風格）：預設行為會在平台之間分歧，違反「三個平台一致」；使用者自己選。（2026-12-16 維護者改為 macOS 預設 Mac 鍵盤的風格 `mac`，三個平台都能選，見 [ADR-0040](0040-mac-keyboard-preset.md)。）
 
 ## 後果
 

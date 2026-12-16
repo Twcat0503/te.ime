@@ -43,7 +43,8 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 - [ ] 切到別的 app 或輸入法時，提示框與候選窗會收起來
 - [x] 組字中按 ⌘A 一次：按下 ⌘ 時組字就照原樣送出、虛線消失，按 A 後整份文件反白；接著 Backspace 刪掉（2026-12-10 的第二次修正，維護者確認）
 - [ ] 組字中單按 ⌘ 再放開：組字照原樣送出（一按下 ⌘ 就送出的代價）；單按 ⌃、⌥ 不送出
-- [ ] 組字中按 ⌘C／⌘V／⌘Z／⌘S、⌥+字母、⌃+字母：組字先照原樣送出，再由 app 處理快捷鍵
+- [ ] 組字中按 ⌘C／⌘V／⌘Z／⌘S、⌥+字母、⌃+字母（Mac 鍵盤風格的 ⌃ 編輯鍵除外，見下一項）：組字先照原樣送出，再由 app 處理快捷鍵
+- [ ] Mac 鍵盤的風格（[ADR-0040](../adr/0040-mac-keyboard-preset.md)，macOS 的預設）：組字時 ⌃A／⌃E 到開頭／結尾、⌃B／⌃F 左右移、⌃H／⌃D 刪除游標前／後的字、⌃N 開候選窗，組字不送出；候選窗 ⌃N／⌃F 下一個、⌃P／⌃B 上一個、⌃A／⌃E 第一個／最後一個、⌃V 下一頁、⌃H／⌃D 關閉、⇧⌫ 忘詞；MacBook 的 Fn＋←→↑↓ 是 Home／End／PageUp／PageDown、Fn＋⌫ 是 ⌦（[研究 19](../research/19-mac-keyboard-keys.md)：鍵碼要實機確認）；設定視窗選回「PC 鍵盤」後，⌃A 等照舊先送出組字再交給 app
 - [ ] 選取文字後按 ⌘C（確認不會刪掉選取內容）
 - [ ] ⌃Space／⌃⌥Space／🌐 切換輸入來源時，組字是否送出、有沒有重複
 - [ ] 數字鍵盤（需外接）：組字中、未組字時按 keypad 數字，應只輸出數字
@@ -70,8 +71,8 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 
 | 項目 | 決定 | 實作狀態 |
 | --- | --- | --- |
-| 全形標點 | 不沿用 Windows 的 ⌃+符號，改依 Apple 內建注音的按鍵 | 待在維護者的 Mac 上記錄 Apple 的實際按鍵（M4 實作） |
-| 組字中的 ⌘／⌥／⌃ 組合 | 交給 app，組字保留。**2026-12-10 改為**先照原樣送出組字再交給 app（和 Windows 的 ISSUE-0012 相同）：維護者回報有組字（虛線）時按 ⌘A 不會全選。同日再改：⌘ 一按下就送出（只在 ⌘A 送出時，第一次 ⌘A 只讓虛線消失）；⌃／⌥ 在組合鍵送出，單按不送出 | 核心的 `set_commit_on_shortcut`、`set_commit_on_super_press`（golden 測試）經 C ABI 的 `te_engine_set_commit_on_shortcut`、`te_engine_set_commit_on_super_press` 開啟（te-capi 測試）；⌘A 已實機確認（2026-12-10 維護者） |
+| 全形標點 | 不沿用 Windows 的 ⌃+符號，改依 Apple 內建注音的按鍵 | 待在維護者的 Mac 上記錄 Apple 的實際按鍵（M4 實作）。2026-12-16 [研究 19](../research/19-mac-keyboard-keys.md)：Apple 文件寫 ⌥⇧H 是「使用半形標點」，是切換還是只切到半形要實機確認（ADR-0040 沒有加進 Mac 鍵盤風格） |
+| 組字中的 ⌘／⌥／⌃ 組合 | 交給 app，組字保留。**2026-12-10 改為**先照原樣送出組字再交給 app（和 Windows 的 ISSUE-0012 相同）：維護者回報有組字（虛線）時按 ⌘A 不會全選。同日再改：⌘ 一按下就送出（只在 ⌘A 送出時，第一次 ⌘A 只讓虛線消失）；⌃／⌥ 在組合鍵送出，單按不送出。**2026-12-16**：macOS 預設的 Mac 鍵盤風格把 ⌃A、⌃E、⌃B、⌃F、⌃N、⌃D、⌃H（候選窗另有 ⌃P、⌃V）當成組字與候選窗的按鍵，不送出組字（[ADR-0040](../adr/0040-mac-keyboard-preset.md)，照小麥注音與威注音） | 核心的 `set_commit_on_shortcut`、`set_commit_on_super_press`（golden 測試）經 C ABI 的 `te_engine_set_commit_on_shortcut`、`te_engine_set_commit_on_super_press` 開啟（te-capi 測試）；⌘A 已實機確認（2026-12-10 維護者） |
 | Caps Lock | 開啟時一律英文，單按 Shift 照樣切換。Mac 特製：沒按 Shift 的字母為小寫（vChewing、McBopomofo 的慣例），由核心自己送出，因為 app 會把它轉成大寫。華碩規格更正為「只鎖定大寫、照樣組注音」後，維護者確認 Mac 仍維持此慣例 | 核心已實作（`TE_CAPS_LOCK_LOWERCASE`，golden 測試涵蓋）；`CoreEngine` 已設定，未在 Mac 驗證。建議關閉系統的「大寫鎖定鍵切換 ABC」，否則短按會切走 te.ime（待實機確認） |
 | 數字鍵盤 | 只輸出數字 | 核心與三個前端已實作（macOS 以 `kVK_ANSI_Keypad*` 判斷，未驗證）；需外接數字鍵盤測 |
 | 模式範圍 | 全域共用 | `te-capi` 已實作；IMK 每個 app 一個 controller，但都在同一個程序內，應為全域（待實機確認） |
@@ -81,7 +82,7 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 | 項目 | Windows／華碩 | Mac 上的問題 | 提案 |
 | --- | --- | --- | --- |
 | 讀音提示框 | 組字區下方藍框顯示讀音（`ㄓㄜ`） | IMK 沒有現成的提示框 API；IBus／Fcitx5 已用 auxiliary text 顯示 | 自繪不搶焦點的浮動視窗，位置取自 `IMKTextInput` 的游標座標，與候選窗（M2）共用。**2026-12-10 照提案實作**（`HintPanel`），同日改成 macOS 注音輸入法候選窗的樣式，維護者實機確認 |
-| 符號選單換分類、候選翻頁 | Tab／PageUp／PageDown | 筆電沒有 PageUp／PageDown（Fn+↑↓） | 同時接受 Fn+↑↓（系統送出的仍是 PageUp／PageDown）與替代鍵，M2 設計候選窗時定案 |
+| 符號選單換分類、候選翻頁 | Tab／PageUp／PageDown | 筆電沒有 PageUp／PageDown（Fn+↑↓） | 同時接受 Fn+↑↓（系統送出的仍是 PageUp／PageDown）與替代鍵，M2 設計候選窗時定案。**2026-12-16**：候選窗的 Space／⇧Space 本來就能翻頁；Mac 鍵盤風格另加 ⌃V 下一頁（[ADR-0040](../adr/0040-mac-keyboard-preset.md)）。Fn+↑↓ 送給輸入法的是不是 PageUp／PageDown 的鍵碼，Apple 文件沒寫，要實機確認 |
 | 模式指示 | 工作列圖示隨模式切換 | 單一 input mode 的選單列圖示能否動態更換未知 | 方案 A：智慧／英文做成兩個 input mode；方案 B：切換時在游標旁短暫提示。實機確認後開 ADR。**2026-12-10**：方案 B 先實作成基本的指示（和 Windows 的切換通知相同，未驗證）；選單列圖示（方案 A）仍待實機確認 |
 | ABC 與純英文模式 | — | 使用者可能同時有系統 ABC 與 te.ime 純英文模式，兩個英文入口 | 說明文件建議以 te.ime 內部切換為主 |
 | ⇧+滑鼠點擊 | 待確認 | IMK 能否收到滑鼠事件未知；不處理會誤切 | 核心已加按住時間門檻 250 ms（[ISSUE-0009](0009-lone-shift-hold-threshold.md)），快速的 ⇧+點擊仍可能誤切；實機確認後決定是否另外監聽滑鼠事件 |
@@ -102,3 +103,4 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 - 2026-12-10：重新建置含 ADR-0021 的版本後，維護者回報 ⇧+字母打不出大寫（只有 Mac）。原因在 macOS 前端：`KeyMapper` 用 `charactersIgnoringModifiers` 取字元，在輸入法收到的事件裡它連 Shift 也忽略（⇧+`s` 是 `s`），核心照收到的字元放進組字區；C ABI 約定的是按鍵打出的字元（Windows 前端送 `J`）。在一般程序裡用 `CGEvent` 造的事件，`charactersIgnoringModifiers` 有套用 Shift，所以這是輸入法環境才有的差異。以前沒有組字時 ⇧+字母交給 app，看不出來；ADR-0021 讓它一律進組字區才浮現。修正前沒有測 ⇧+符號，但同一個欄位應該也讓它送出 `,`、`1`，打不出中文標點（ADR-0020）。改成沒按 ⌃⌥⌘ 時用 `characters`（已套用 Shift），快捷鍵照舊用 `charactersIgnoringModifiers`。重新安裝後維護者確認：⇧+`s` 開頭的 `Session` 接 `1u/4` 是「Session並」、`Hi` 加 Enter 只送出 `Hi`、⇧+`,` 是「，」、⇧+`1` 是「！」、`session1u/4` 與 Backspace 後重打、`session1u/` 的讀音提示「ㄅㄧㄥ」、`hello` 加 Space 都正常，檢查清單勾選兩項。
 - 2026-12-14：維護者在 Mac 上用安裝的 `30e4f40`（含標記段的顯示）實測後回報「以上測試都過」，包含 ⇧← 的標記段（**已驗證**，維護者回報，經 Mac 上的 session 轉述；沒有逐項說明在哪些 app 看過）。檢查清單的標記段一項要求 TextEdit、Safari、Chrome 各看一次，所以先不勾。
 - 2026-12-15（裸聲母加 Space）：核心改成讀音只有一個裸聲母就按 Space 時是英文（ADR-0019 決策 8，維護者決定），「中英混打」加上 `a` 加 Space；這一版還沒安裝，實機未驗證。
+- 2026-12-16：維護者要求 Mac 鍵盤的按鍵對照，macOS 預設、可以選。[研究 19](../research/19-mac-keyboard-keys.md) 查證 Apple 支援文件、小麥注音與威注音的按鍵；[ADR-0040](../adr/0040-mac-keyboard-preset.md) 把 `default` 改名 `pc`，加上 `mac`（`pc` 的鍵再加 macOS 文字欄位的 Control 編輯鍵與 ⇧⌫），macOS 預設 `mac`。檢查清單加上一項；組字中的 ⌃ 編輯鍵不再先送出組字（上面「組字中的 ⌘／⌥／⌃ 組合」）。實機未驗證。

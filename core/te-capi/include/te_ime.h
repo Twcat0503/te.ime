@@ -651,7 +651,7 @@ bool te_action(size_t index, struct TeAction *action);
 // Number of built-in sets of keys.
 size_t te_preset_count(void);
 
-// Fills `preset` with preset `index` (from 0, the default first). Returns false, leaving
+// Fills `preset` with preset `index` (from 0). Returns false, leaving
 // `preset` as it was, when `index` is not below `te_preset_count` or for NULL.
 //
 // # Safety

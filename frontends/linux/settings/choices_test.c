@@ -50,9 +50,7 @@ static void core_takes_every_value(TeFramework framework) {
         }
         TeEntries entries;
         te_row_entries(editor, row, current, &entries);
-        /* One preset so far (docs/adr/0039-keymap-default-preset-and-shift.md). */
-        CHECK(entries.count > (row->kind == TE_ROW_PRESET ? 0u : 1u), "%s has %zu entries",
-              row->name, entries.count);
+        CHECK(entries.count > 1u, "%s has %zu entries", row->name, entries.count);
         CHECK(entries.selected < entries.count, "default %s=%s is not listed", row->name,
               current);
         for (size_t i = 0; i < entries.count; i++) {
@@ -131,6 +129,23 @@ static void typed_shortcuts_are_kept(void) {
     CHECK(strcmp(entries.entries[5].label, "Alt＋Super＋P") == 0, "label %s",
           entries.entries[5].label);
     te_settings_editor_free(editor);
+}
+
+/* The presets of docs/adr/0040-mac-keyboard-preset.md, labelled by the core. */
+static void presets_are_listed_by_the_core(void) {
+    const TeRow *row = row_named("preset");
+    CHECK(row != NULL && row->kind == TE_ROW_PRESET, "no preset row");
+    if (row == NULL)
+        return;
+    TeEntries entries;
+    te_row_entries(NULL, row, "pc", &entries);
+    CHECK(strcmp(joined(&entries), "pc,mac") == 0 && entries.selected == 0,
+          "presets: %s, selected %zu", joined(&entries), entries.selected);
+    CHECK(strcmp(entries.entries[0].label, "PC 鍵盤") == 0, "label %s", entries.entries[0].label);
+    CHECK(strcmp(entries.entries[1].label, "Mac 鍵盤") == 0, "label %s", entries.entries[1].label);
+    te_row_entries(NULL, row, "mac", &entries);
+    CHECK(entries.count == 2 && entries.selected == 1, "mac: %s, selected %zu", joined(&entries),
+          entries.selected);
 }
 
 static void typed_select_keys_are_kept(void) {
@@ -271,6 +286,7 @@ int main(void) {
     core_takes_every_value(TE_FRAMEWORK_FCITX5);
     typed_numbers_are_kept_in_order();
     typed_shortcuts_are_kept();
+    presets_are_listed_by_the_core();
     typed_select_keys_are_kept();
     pages_follow_the_sections(TE_FRAMEWORK_IBUS);
     pages_follow_the_sections(TE_FRAMEWORK_FCITX5);

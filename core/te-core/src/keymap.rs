@@ -482,7 +482,7 @@ struct Entry {
     /// The setting's name.
     name: &'static str,
     context: Context,
-    /// The keys of [`Preset::Default`]; the global actions take theirs from `shift_toggle` and
+    /// The keys of [`Preset::Pc`]; the global actions take theirs from `shift_toggle` and
     /// `punctuation_toggle_key`.
     keys: &'static [&'static str],
     /// What the action does, for the settings file and settings windows.
@@ -576,21 +576,46 @@ impl Action {
     }
 }
 
+/// The keys [`Preset::Mac`] adds after those of [`Preset::Pc`] for the same action: macOS text
+/// fields take these Control keys for the arrows, Home, End, ⌫, ⌦ and Page Down (Apple Support
+/// 102650; McBopomofo and vChewing take them while composing), and ⇧⌫ joins ⇧⌦ because Mac
+/// keyboards label Backspace "delete" (docs/adr/0040-mac-keyboard-preset.md decision 2).
+const MAC_KEYS: [(Action, &[&str]); 14] = [
+    (Action::Backspace, &["ctrl+h"]),
+    (Action::Delete, &["ctrl+d"]),
+    (Action::Home, &["ctrl+a"]),
+    (Action::End, &["ctrl+e"]),
+    (Action::Left, &["ctrl+b"]),
+    (Action::Right, &["ctrl+f"]),
+    (Action::OpenCandidates, &["ctrl+n"]),
+    (Action::CandidateNext, &["ctrl+n", "ctrl+f"]),
+    (Action::CandidatePrevious, &["ctrl+p", "ctrl+b"]),
+    (Action::CandidateFirst, &["ctrl+a"]),
+    (Action::CandidateLast, &["ctrl+e"]),
+    (Action::CandidatePageNext, &["ctrl+v"]),
+    (Action::CandidateClose, &["ctrl+h", "ctrl+d"]),
+    (Action::CandidateForget, &["shift+backspace"]),
+];
+
 /// Built-in keys the `key.*` settings go over
-/// (docs/adr/0039-keymap-default-preset-and-shift.md decision 1).
+/// (docs/adr/0039-keymap-default-preset-and-shift.md decision 1,
+/// docs/adr/0040-mac-keyboard-preset.md decision 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Preset {
-    /// The keys te.ime has always had.
+    /// The keys of a PC keyboard, which te.ime has always had.
     #[default]
-    Default,
+    Pc,
+    /// Every key of [`Preset::Pc`] and the Control keys of macOS text fields.
+    Mac,
 }
 
 impl Preset {
-    pub const ALL: [Preset; 1] = [Preset::Default];
+    pub const ALL: [Preset; 2] = [Preset::Pc, Preset::Mac];
 
     pub fn name(self) -> &'static str {
         match self {
-            Preset::Default => "default",
+            Preset::Pc => "pc",
+            Preset::Mac => "mac",
         }
     }
 
@@ -603,19 +628,27 @@ impl Preset {
     /// What settings windows call it.
     pub fn label(self) -> &'static str {
         match self {
-            Preset::Default => "預設",
+            Preset::Pc => "PC 鍵盤",
+            Preset::Mac => "Mac 鍵盤",
         }
     }
 
+    /// The keys of `action`: the table's, then for [`Preset::Mac`] the ones of [`MAC_KEYS`].
     fn keys(self, action: Action) -> Vec<KeyTrigger> {
-        match self {
-            Preset::Default => action
-                .entry()
-                .keys
+        let extra: &[&str] = match self {
+            Preset::Pc => &[],
+            Preset::Mac => MAC_KEYS
                 .iter()
-                .map(|key| KeyTrigger::parse(key).expect("preset keys parse"))
-                .collect(),
-        }
+                .find(|(mac_action, _)| *mac_action == action)
+                .map_or(&[], |(_, keys)| *keys),
+        };
+        action
+            .entry()
+            .keys
+            .iter()
+            .chain(extra)
+            .map(|key| KeyTrigger::parse(key).expect("preset keys parse"))
+            .collect()
     }
 }
 
@@ -1007,7 +1040,7 @@ mod tests {
         assert!(!tap("tap:shift", Key::Modifier));
         assert!(!tap("ctrl+a", Key::Control(Side::Left)));
         let keymap = Keymap::preset(
-            Preset::Default,
+            Preset::Pc,
             vec![KeyTrigger::parse("tap:shift_r").unwrap()],
             vec![KeyTrigger::parse("tap:ctrl_r").unwrap()],
         );
@@ -1065,14 +1098,21 @@ mod tests {
     }
 
     #[test]
-    fn actions_have_settings_names_and_default_keys_their_context_allows() {
-        let keymap = Keymap::preset(Preset::Default, Vec::new(), Vec::new());
-        for (i, action) in Action::ALL.into_iter().enumerate() {
-            assert_eq!(action as usize, i, "{}", action.name());
-            assert_eq!(Action::named(action.name()), Some(action));
-            assert!(action.name().starts_with("key."));
-            assert!(!action.label().is_empty());
-            assert!(action.takes(keymap.keys(action)), "{}", action.name());
+    fn actions_have_settings_names_and_preset_keys_their_context_allows() {
+        for preset in Preset::ALL {
+            let keymap = Keymap::preset(preset, Vec::new(), Vec::new());
+            for (i, action) in Action::ALL.into_iter().enumerate() {
+                assert_eq!(action as usize, i, "{}", action.name());
+                assert_eq!(Action::named(action.name()), Some(action));
+                assert!(action.name().starts_with("key."));
+                assert!(!action.label().is_empty());
+                assert!(
+                    action.takes(keymap.keys(action)),
+                    "{} {}",
+                    preset.name(),
+                    action.name()
+                );
+            }
         }
         assert_eq!(
             Action::named("key.cand.PAGE_next"),
@@ -1080,8 +1120,127 @@ mod tests {
         );
         assert_eq!(Action::named("cand.page_next"), None);
         assert_eq!(Action::named("key.cand.nope"), None);
-        assert_eq!(Preset::named(" Default "), Some(Preset::Default));
-        assert_eq!(Preset::named("asus"), None);
+    }
+
+    #[test]
+    fn presets_are_found_by_their_names() {
+        assert_eq!(Preset::ALL, [Preset::Pc, Preset::Mac]);
+        assert_eq!(Preset::default(), Preset::Pc);
+        assert_eq!(
+            Preset::ALL.map(|preset| (preset.name(), preset.label())),
+            [("pc", "PC 鍵盤"), ("mac", "Mac 鍵盤")]
+        );
+        assert_eq!(Preset::named("PC"), Some(Preset::Pc));
+        assert_eq!(Preset::named(" mac "), Some(Preset::Mac));
+        // No alias for the names the first preset had (docs/adr/0040-mac-keyboard-preset.md
+        // decision 1)
+        for name in ["default", "asus", "", "pc mac"] {
+            assert_eq!(Preset::named(name), None, "{name:?}");
+        }
+    }
+
+    /// The extra keys of docs/adr/0040-mac-keyboard-preset.md decision 2, by the action's
+    /// setting name, written out again so a slip in [`MAC_KEYS`] shows.
+    const MAC_EXTRAS: [(&str, &str); 14] = [
+        ("key.comp.backspace", "ctrl+h"),
+        ("key.comp.delete", "ctrl+d"),
+        ("key.comp.home", "ctrl+a"),
+        ("key.comp.end", "ctrl+e"),
+        ("key.comp.left", "ctrl+b"),
+        ("key.comp.right", "ctrl+f"),
+        ("key.comp.open_candidates", "ctrl+n"),
+        ("key.cand.next", "ctrl+n, ctrl+f"),
+        ("key.cand.prev", "ctrl+p, ctrl+b"),
+        ("key.cand.first", "ctrl+a"),
+        ("key.cand.last", "ctrl+e"),
+        ("key.cand.page_next", "ctrl+v"),
+        ("key.cand.cancel", "ctrl+h, ctrl+d"),
+        ("key.cand.forget", "shift+backspace"),
+    ];
+
+    #[test]
+    fn mac_keys_are_the_pc_keys_and_then_the_extras() {
+        for (name, _) in MAC_EXTRAS {
+            assert!(Action::named(name).is_some(), "{name}");
+        }
+        for action in Action::ALL {
+            let mut expected = Preset::Pc.keys(action);
+            if let Some((_, extra)) = MAC_EXTRAS.iter().find(|(name, _)| *name == action.name()) {
+                expected.extend(parse_list(extra).unwrap());
+            }
+            assert_eq!(Preset::Mac.keys(action), expected, "{}", action.name());
+        }
+        // The global actions take their keys from the settings, in either preset
+        assert!(Preset::Mac.keys(Action::ToggleMode).is_empty());
+        assert!(Preset::Mac.keys(Action::TogglePunctuation).is_empty());
+    }
+
+    #[test]
+    fn mac_keys_suit_their_actions_and_never_repeat() {
+        for action in Action::ALL {
+            let keys = Preset::Mac.keys(action);
+            for (i, key) in keys.iter().enumerate() {
+                let text = key.to_text();
+                assert!(key.allowed_in(action.context()), "{} {text}", action.name());
+                assert!(
+                    !keys[..i].contains(key),
+                    "{} has {text} twice",
+                    action.name()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_mac_keymap_finds_the_control_keys_in_each_context() {
+        let mac = Keymap::preset(Preset::Mac, Vec::new(), Vec::new());
+        let pc = Keymap::preset(Preset::Pc, Vec::new(), Vec::new());
+        let ctrl = |c| press(Key::Char(c), Modifiers::CONTROL);
+        let find = |keymap: &Keymap, context, event| keymap.find(context, event, |_| true);
+        let (composing, candidates) = (Context::Composing, Context::Candidates);
+        assert_eq!(find(&mac, composing, ctrl('a')), Some(Action::Home));
+        assert_eq!(
+            find(&mac, candidates, ctrl('a')),
+            Some(Action::CandidateFirst)
+        );
+        assert_eq!(
+            find(&mac, composing, ctrl('n')),
+            Some(Action::OpenCandidates)
+        );
+        assert_eq!(
+            find(&mac, candidates, ctrl('n')),
+            Some(Action::CandidateNext)
+        );
+        assert_eq!(
+            find(&mac, candidates, ctrl('v')),
+            Some(Action::CandidatePageNext)
+        );
+        assert_eq!(find(&mac, composing, ctrl('v')), None);
+        assert_eq!(find(&mac, Context::Global, ctrl('a')), None);
+        // Other Control keys, and Control with Shift, stay the application's
+        assert_eq!(find(&mac, composing, ctrl('c')), None);
+        let ctrl_shift = Modifiers::CONTROL | Modifiers::SHIFT;
+        assert_eq!(
+            find(&mac, composing, press(Key::Char('a'), ctrl_shift)),
+            None
+        );
+        // Shift+Backspace forgets in the list and is Backspace in the composition
+        let shift_backspace = press(Key::Backspace, Modifiers::SHIFT);
+        assert_eq!(
+            find(&mac, candidates, shift_backspace),
+            Some(Action::CandidateForget)
+        );
+        assert_eq!(
+            find(&mac, composing, shift_backspace),
+            Some(Action::Backspace)
+        );
+        // None of it under `pc`, where Shift+Backspace is the Backspace that closes the list
+        assert_eq!(find(&pc, composing, ctrl('a')), None);
+        assert_eq!(find(&pc, candidates, ctrl('n')), None);
+        assert_eq!(
+            find(&pc, candidates, shift_backspace),
+            Some(Action::CandidateClose)
+        );
     }
 
     #[test]
@@ -1105,8 +1264,8 @@ mod tests {
     }
 
     #[test]
-    fn default_keys_are_the_keys_the_engine_had() {
-        let keymap = Keymap::preset(Preset::Default, Vec::new(), Vec::new());
+    fn pc_keys_are_the_keys_the_engine_had() {
+        let keymap = Keymap::preset(Preset::Pc, Vec::new(), Vec::new());
         let find = |context, key, modifiers| keymap.find(context, press(key, modifiers), |_| true);
         let unmarked = |context, key, modifiers| {
             keymap.find(context, press(key, modifiers), |a| a != Action::AddPhrase)
@@ -1178,7 +1337,7 @@ mod tests {
     #[test]
     fn bound_keys_replace_the_defaults() {
         let mut keymap = Keymap::preset(
-            Preset::Default,
+            Preset::Pc,
             vec![KeyTrigger::parse("tap:shift_r").unwrap()],
             vec![KeyTrigger::parse("ctrl+period").unwrap()],
         );
