@@ -77,3 +77,6 @@ IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙�
 - 2026-12-17（ADR-0038 第四期英文學習與 GTK 4「詞庫與英文」分頁）：
   - `frontends/linux/settings/choices.c` 於「詞庫與英文」分頁補齊全部 10 個英文與智慧判斷選項（含 `bare_initial`）。`docker compose run --rm linux`（含 `cbindgen --verify`、IBus／Fcitx5／GTK 4 建置、`ctest` 2/2 含 `settings-choices` 驗證新選項列、安裝與煙霧測試 `==> OK`）通過（**已驗證**，容器）。
   - 桌面環境下的英文學習詞／`user-english.txt`／`Shift+Delete` 忘詞／自動跳出候選／`english_select_append_space`／`english_in_english_mode`／`smart_english = off`／`bare_initial = zhuyin` 與 GTK 4 設定視窗「詞庫與英文」操作皆**未驗證**。
+- 2026-12-17（外掛管理 Phase 0 與英文資料包，[ADR-0043](../adr/0043-plugin-distribution-and-management.md)）：
+  - `frontends/linux/settings/{choices.h,choices.c,choices_test.c,window.c}` 改為動態重建外掛清單，顯示授權／作者／說明／首頁，新增「從資料夾安裝外掛…」（`gtk_file_dialog_select_folder`）、「重新整理」與「移除…」。`docker compose run --rm linux`（含 `cbindgen --verify`、GTK 4／IBus／Fcitx5 零警告編譯、`ctest` 2/2 含 `te_plugin_subtitle` 測試、`==> OK`）通過（**已驗證**，容器）。
+  - 桌面環境下的外掛安裝／覆蓋／移除對話框與英文詞表資料包實機打字皆**未驗證**。

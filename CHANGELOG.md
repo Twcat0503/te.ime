@@ -5,6 +5,11 @@
 ## [Unreleased]
 
 ### Added
+- Plugin management Phase 0 & English data packs (ADR-0043):
+  - Extend `plugin.ini` (still `format = 1`) with optional `author`, `homepage` (validated `http(s)://`), and data-pack `english_phrases` (same format as `user-english.txt`, up to 4 MiB; data packs may declare `phrases`, `english_phrases`, or both). Data-pack English words fill candidates and Tab completion after user words and the built-in SCOWLv2 list without overriding either, and hot-reload on refresh.
+  - Add zero-dependency offline plugin inspection, whitelisted atomic folder install, and safe removal in `te-core::plugins` (`inspect_folder`, `install_from_folder`, `remove`).
+  - Extend C ABI `TePluginInfo` with `license`, `author`, `homepage`, and `description`, and add `te_settings_editor_reload_plugins`, `te_settings_editor_inspect_plugin_folder`, `te_settings_editor_install_plugin_folder`, `te_settings_editor_remove_plugin`, and `te_settings_editor_plugin_error` (`TE_PLUGIN_INSTALL_*`).
+  - Update macOS SwiftUI, Linux GTK 4, and Windows Win32 settings windows' "外掛" tab to display each plugin's license, author, description, and homepage, support "從資料夾安裝外掛…" (with confirmation and security warnings for `program` plugins; macOS also supports folder drag-and-drop), "重新整理", and "移除…", and lift the Windows 12-plugin display cap. Four-platform hands-on GUI/typing and Windows MSVC build not yet verified on target hardware.
 - Complete English word selection & learning (ADR-0038 Phase 4):
   - Learn chosen/completed English words on commit into `learned/en-words.txt` and `learned/en-journal-<PID>.txt` (separate 10,000-word quota, logical-clock decay & `Shift+Delete` tombstones), support custom English words in `user-english.txt` (up to 1 MiB) as Layer 1 candidates, and include English learned words in "Forget learned words" (`te_user_words_forget`).
   - Sync `user-english.txt` and learned English words (including tombstones and global resets) in `te-sync` using a backward-compatible optional snapshot section (`learned_en`).

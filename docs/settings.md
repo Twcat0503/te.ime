@@ -302,14 +302,18 @@ te.ime 會記住你在候選窗選過的詞（[ADR-0025](adr/0025-user-dictionar
 
 ## 外掛
 
-te.ime 本體只做基礎功能，其他功能可以自己選擇安裝外掛（[ADR-0024](adr/0024-extensions-and-sync.md)、[ADR-0027](adr/0027-plugin-descriptor-and-data-packs.md)）。外掛放在 te.ime 資料夾的 `plugins` 裡，一個外掛一個資料夾，資料夾名稱就是外掛的 id；Windows 的設定視窗有「開啟外掛資料夾」，macOS 與 Linux 的有「打開外掛資料夾」。
+te.ime 本體只做基礎功能，其他功能可以自己選擇安裝外掛（[ADR-0024](adr/0024-extensions-and-sync.md)、[ADR-0027](adr/0027-plugin-descriptor-and-data-packs.md)、[ADR-0043](adr/0043-plugin-distribution-and-management.md)）。外掛放在 te.ime 資料夾的 `plugins` 裡，一個外掛一個資料夾，資料夾名稱就是外掛的 id。三個平台的設定視窗「外掛」分頁都提供：
+
+- **從資料夾安裝外掛…**：選擇下載或解壓後的外掛資料夾（資料夾名稱不必先改成 id），安裝前先檢查 `plugin.ini` 並顯示名稱、種類、版本、授權與說明；若為獨立程式外掛或覆蓋已安裝版本會先提醒確認。macOS 另支援從 Finder 直接拖放外掛資料夾到清單。
+- **顯示授權與說明**：每個外掛下方會顯示授權（`license`）、作者（`author`）、說明（`description`）與首頁（`homepage`）；描述檔有問題時顯示原因。
+- **開關、重新整理與移除…**：可即時切換啟用／停用、重新掃描外掛資料夾，或安全移除外掛資料夾（同時清理 `disabled_plugins`）。
 
 | 種類 | 內容 |
 | --- | --- |
-| 資料包 | 額外的詞，格式和 `user-phrases.txt` 相同。只補內建詞庫沒有的讀音，排在候選窗後面，不會改變內建詞庫與你記住的詞的結果。每個資料包最多 4 MiB，全部最多 100,000 個詞 |
+| 資料包 | 額外詞庫：中文詞（`phrases`，格式同 `user-phrases.txt`）與／或英文詞（`english_phrases`，格式同 `user-english.txt`）。只補內建詞庫與使用者詞庫沒有的詞，排在候選窗後面，不蓋過內建詞庫與你記住的詞。每個資料檔最多 4 MiB，全部資料包合計最多 100,000 個詞 |
 | 獨立程式 | 另外執行的程式，例如跨裝置同步。te.ime 本身不會啟動它，它只讀寫 te.ime 資料夾裡的檔案 |
 
-每個外掛資料夾裡有一個描述檔 `plugin.ini`，寫明 id、名稱、版本、種類與授權；格式見 [ADR-0027](adr/0027-plugin-descriptor-and-data-packs.md)，範例在原始碼的 `plugins/example-pack/`。描述檔有問題的外掛不會被使用，設定視窗會顯示原因。
+每個外掛資料夾裡有一個描述檔 `plugin.ini`，寫明 id、名稱、版本、種類與授權（選填 `author`、`homepage`、`description`、`min_te_ime`）；格式見 [ADR-0027](adr/0027-plugin-descriptor-and-data-packs.md) 與 [ADR-0043](adr/0043-plugin-distribution-and-management.md)，範例在原始碼的 `plugins/example-pack/`。描述檔有問題的外掛不會被使用，設定視窗會顯示原因。
 
 關掉外掛：在設定視窗關掉它，或在設定檔寫 `disabled_plugins = <id>`（多個以逗號分隔）。切換視窗之後生效。
 

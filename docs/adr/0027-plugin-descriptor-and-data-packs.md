@@ -53,6 +53,6 @@
 ## 後果
 
 - 以 `te-core` 的單元測試（描述檔、資料包讀取與開關、repo 裡的範例）、golden 測試（`su3ap7` → 妳們、資料包的詞排在候選後面、學過的詞勝過資料包）、C ABI 測試（以設定關掉資料包）與 Windows 設定程式的測試涵蓋；都還沒有實機打過（ISSUE-0010、ISSUE-0002）。
-- 設定程式還不顯示外掛的授權與說明（ADR-0024 的「後果」要求顯示授權），列在 TODO。
+- 設定程式的授權與說明顯示、離線資料夾安裝與移除、Windows 解除 12 個外掛上限，以及資料包支援 `english_phrases`、`author`、`homepage`，由 [ADR-0043](0043-plugin-distribution-and-management.md) 接續補齊（2026-12-17）。
 - 第三方資料包的授權由提供者負責；專案自己發佈的資料包照 ADR-0004 在 data-sources 登記（`example-pack` 是專案自己寫的詞，不是第三方資料）。
-- macOS、IBus、Fcitx5 沒有設定程式，用 `disabled_plugins` 開關，經 `te_settings_refresh` 生效。
+- macOS 與 Linux 的設定視窗已分別由 [ADR-0029](0029-macos-settings-window.md) 與 [ADR-0030](0030-linux-settings-window.md) 補齊，同樣支援外掛管理與開關，經 `te_settings_refresh` 生效。
