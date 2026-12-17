@@ -87,41 +87,38 @@ fn control_text(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buf[..read as usize])
 }
 
-fn create_control(
+struct ControlBuilder {
     parent: HWND,
-    class: PCWSTR,
-    text: &str,
-    style: u32,
-    id: i32,
-    x: i32,
-    y: i32,
-    w_px: i32,
-    h_px: i32,
     font: Option<HFONT>,
-) -> HWND {
-    let text = HSTRING::from(text);
-    // SAFETY: valid parent HWND and HMENU control ID cast.
-    let ctrl = unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            class,
-            &text,
-            WS_CHILD | WS_VISIBLE | WINDOW_STYLE(style),
-            x,
-            y,
-            w_px,
-            h_px,
-            Some(parent),
-            Some(HMENU(id as isize as *mut _)),
-            None,
-            None,
-        )
+}
+
+impl ControlBuilder {
+    fn add(&self, class: PCWSTR, text: &str, style: u32, id: i32, rect: [i32; 4]) -> HWND {
+        let [x, y, w_px, h_px] = rect;
+        let text = HSTRING::from(text);
+        // SAFETY: valid parent HWND and HMENU control ID cast.
+        let ctrl = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                class,
+                &text,
+                WS_CHILD | WS_VISIBLE | WINDOW_STYLE(style),
+                x,
+                y,
+                w_px,
+                h_px,
+                Some(self.parent),
+                Some(HMENU(id as isize as *mut _)),
+                None,
+                None,
+            )
+        }
+        .unwrap_or_default();
+        if let Some(font) = self.font {
+            send(ctrl, WM_SETFONT, font.0 as usize, 1);
+        }
+        ctrl
     }
-    .unwrap_or_default();
-    if let Some(font) = font {
-        send(ctrl, WM_SETFONT, font.0 as usize, 1);
-    }
-    ctrl
 }
 
 fn refresh_rows(state: &mut DialogState) {
@@ -140,7 +137,7 @@ fn refresh_rows(state: &mut DialogState) {
 }
 
 fn update_selection_buttons(state: &DialogState) {
-    let has_sel = send(state.list, LB_GETCURSEL, 0, 0) != LB_ERR;
+    let has_sel = send(state.list, LB_GETCURSEL, 0, 0) != LB_ERR as isize;
     for btn in [
         state.btn_follow,
         state.btn_smart,
@@ -170,18 +167,22 @@ fn visible_window_exes() -> Vec<(String, String)> {
     unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
         // SAFETY: `lparam` points to `Collector` alive for the duration of `EnumWindows`.
         let collector = unsafe { &mut *(lparam.0 as *mut Collector) };
+        // SAFETY: `hwnd` is a window handle enumerated by `EnumWindows`.
         if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
             return BOOL(1);
         }
+        // SAFETY: `hwnd` is a live window handle.
         let len = unsafe { GetWindowTextLengthW(hwnd) };
         if len <= 0 {
             return BOOL(1);
         }
         let mut pid = 0u32;
-        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        // SAFETY: `hwnd` is valid and `pid` is writable for one `u32`.
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut pid)) };
         if pid == 0 || pid == collector.own_pid {
             return BOOL(1);
         }
+        // SAFETY: querying process image name only; handle is closed immediately below.
         let Ok(proc_handle) =
             (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
         else {
@@ -189,6 +190,7 @@ fn visible_window_exes() -> Vec<(String, String)> {
         };
         let mut exe_buf = vec![0u16; 1024];
         let mut size = exe_buf.len() as u32;
+        // SAFETY: `proc_handle` is valid and `exe_buf` is writable for `size` UTF-16 units.
         let query = unsafe {
             QueryFullProcessImageNameW(
                 proc_handle,
@@ -197,6 +199,7 @@ fn visible_window_exes() -> Vec<(String, String)> {
                 &mut size,
             )
         };
+        // SAFETY: `proc_handle` was returned by `OpenProcess` above and is closed once.
         let _ = unsafe { CloseHandle(proc_handle) };
         if query.is_err() || size == 0 {
             return BOOL(1);
@@ -216,6 +219,7 @@ fn visible_window_exes() -> Vec<(String, String)> {
             return BOOL(1);
         }
         let mut title_buf = vec![0u16; (len as usize + 1).min(256)];
+        // SAFETY: `title_buf` is writable for its slice length.
         let title_len = unsafe { GetWindowTextW(hwnd, &mut title_buf) };
         let title = if title_len > 0 {
             String::from_utf16_lossy(&title_buf[..title_len as usize])
@@ -235,61 +239,35 @@ fn visible_window_exes() -> Vec<(String, String)> {
     collector.entries
 }
 
-fn handle_command(hwnd: HWND, id: i32, notify: u16, state: &mut DialogState) {
+fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>) {
     if id == ID_LIST && notify as u32 == LBN_SELCHANGE {
-        update_selection_buttons(state);
+        if let Ok(state) = cell.try_borrow() {
+            update_selection_buttons(&state);
+        }
         return;
     }
     match id {
-        x if x == IDOK.0 => {
-            state.accepted = true;
-            state.done = true;
-        }
-        x if x == IDCANCEL.0 => {
-            state.accepted = false;
-            state.done = true;
-        }
-        ID_FOLLOW | ID_SMART | ID_ENGLISH | ID_EXCLUDE | ID_REMOVE => {
-            let Some(pattern) = selected_pattern(state) else {
+        ID_BROWSE => {
+            let Some(path) = dialogs::open_program_path(hwnd) else {
                 return;
             };
-            let action = match id {
-                ID_FOLLOW => CodeAppRuleAction::Include(None),
-                ID_SMART => CodeAppRuleAction::Include(Some(CodeModeEntry::Smart)),
-                ID_ENGLISH => CodeAppRuleAction::Include(Some(CodeModeEntry::English)),
-                ID_EXCLUDE => CodeAppRuleAction::Exclude,
-                _ => CodeAppRuleAction::Clear,
+            let Some(exe) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+                return;
             };
-            if choices::apply_code_app_rule(&mut state.settings, &pattern, action) {
-                refresh_rows(state);
-            }
-        }
-        ID_ADD | ID_ADD_EXCLUDE => {
-            let text = control_text(state.edit);
-            let action = if id == ID_ADD_EXCLUDE {
-                CodeAppRuleAction::Exclude
-            } else {
-                CodeAppRuleAction::Include(None)
-            };
-            if choices::apply_code_app_rule(&mut state.settings, &text, action) {
-                // SAFETY: live EDIT child control.
-                let _ = unsafe { SetWindowTextW(state.edit, w!("")) };
-                refresh_rows(state);
-            }
-        }
-        ID_BROWSE => {
-            if let Some(path) = dialogs::open_program_path(hwnd)
-                && let Some(exe) = path.file_name().map(|n| n.to_string_lossy().into_owned())
+            if let Ok(mut state) = cell.try_borrow_mut()
                 && choices::apply_code_app_rule(
                     &mut state.settings,
                     &exe,
                     CodeAppRuleAction::Include(None),
                 )
             {
-                refresh_rows(state);
+                refresh_rows(&mut state);
             }
         }
         ID_PICK_WINDOW => {
+            let Ok(btn_pick) = cell.try_borrow().map(|state| state.btn_pick) else {
+                return;
+            };
             let windows = visible_window_exes();
             if windows.is_empty() {
                 let text = HSTRING::from("找不到其他開啟中的視窗。");
@@ -311,15 +289,16 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, state: &mut DialogState) {
                     })
                 })
                 .collect();
-            if let Some(chosen) = dialogs::menu(hwnd, state.btn_pick, &items)
+            if let Some(chosen) = dialogs::menu(hwnd, btn_pick, &items)
                 && let Some((_, exe)) = windows.get((chosen - 1) as usize)
+                && let Ok(mut state) = cell.try_borrow_mut()
                 && choices::apply_code_app_rule(
                     &mut state.settings,
                     exe,
                     CodeAppRuleAction::Include(None),
                 )
             {
-                refresh_rows(state);
+                refresh_rows(&mut state);
             }
         }
         ID_VIEW_BUILTIN => {
@@ -331,7 +310,50 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, state: &mut DialogState) {
                 MessageBoxW(Some(hwnd), &text, &title, MB_OK | MB_ICONINFORMATION);
             }
         }
-        _ => {}
+        x => {
+            let Ok(mut state) = cell.try_borrow_mut() else {
+                return;
+            };
+            match x {
+                _ if x == IDOK.0 => {
+                    state.accepted = true;
+                    state.done = true;
+                }
+                _ if x == IDCANCEL.0 => {
+                    state.accepted = false;
+                    state.done = true;
+                }
+                ID_FOLLOW | ID_SMART | ID_ENGLISH | ID_EXCLUDE | ID_REMOVE => {
+                    let Some(pattern) = selected_pattern(&state) else {
+                        return;
+                    };
+                    let action = match id {
+                        ID_FOLLOW => CodeAppRuleAction::Include(None),
+                        ID_SMART => CodeAppRuleAction::Include(Some(CodeModeEntry::Smart)),
+                        ID_ENGLISH => CodeAppRuleAction::Include(Some(CodeModeEntry::English)),
+                        ID_EXCLUDE => CodeAppRuleAction::Exclude,
+                        _ => CodeAppRuleAction::Clear,
+                    };
+                    if choices::apply_code_app_rule(&mut state.settings, &pattern, action) {
+                        refresh_rows(&mut state);
+                    }
+                }
+                ID_ADD | ID_ADD_EXCLUDE => {
+                    let text = control_text(state.edit);
+                    let action = if id == ID_ADD_EXCLUDE {
+                        CodeAppRuleAction::Exclude
+                    } else {
+                        CodeAppRuleAction::Include(None)
+                    };
+                    if choices::apply_code_app_rule(&mut state.settings, &text, action) {
+                        // SAFETY: live EDIT child control.
+                        let _ = unsafe { SetWindowTextW(state.edit, w!("")) };
+                        refresh_rows(&mut state);
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 }
 
@@ -344,8 +366,10 @@ unsafe extern "system" fn dialog_proc(
     if msg == WM_CLOSE {
         // SAFETY: `GWLP_USERDATA` holds `&RefCell<DialogState>` while `show` is active.
         let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const RefCell<DialogState>;
-        if let Some(cell) = unsafe { ptr.as_ref() } {
-            let mut st = cell.borrow_mut();
+        // SAFETY: `ptr` is null or points to the live `RefCell<DialogState>` on `show`'s stack.
+        if let Some(cell) = unsafe { ptr.as_ref() }
+            && let Ok(mut st) = cell.try_borrow_mut()
+        {
             st.accepted = false;
             st.done = true;
         }
@@ -356,9 +380,9 @@ unsafe extern "system" fn dialog_proc(
         let notify = ((wparam.0 >> 16) & 0xffff) as u16;
         // SAFETY: `GWLP_USERDATA` holds `&RefCell<DialogState>` while `show` is active.
         let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const RefCell<DialogState>;
+        // SAFETY: `ptr` is null or points to the live `RefCell<DialogState>` on `show`'s stack.
         if let Some(cell) = unsafe { ptr.as_ref() } {
-            let mut st = cell.borrow_mut();
-            handle_command(hwnd, id, notify, &mut st);
+            handle_command(hwnd, id, notify, cell);
             return LRESULT(0);
         }
     }
@@ -370,9 +394,13 @@ unsafe extern "system" fn dialog_proc(
 /// `code_mode_exclude_apps`). Returns `true` when the user accepts changes.
 pub fn show(owner: HWND, font: Option<HFONT>, settings: &mut Settings) -> bool {
     REGISTER.call_once(|| {
-        // SAFETY: current process instance; cursor is shared system arrow.
-        let instance = unsafe { GetModuleHandleW(None) }.unwrap_or_default();
-        let cursor = unsafe { LoadCursorW(None, IDC_ARROW) }.unwrap_or_default();
+        // SAFETY: current process instance and shared system arrow cursor.
+        let (instance, cursor) = unsafe {
+            (
+                GetModuleHandleW(None).unwrap_or_default(),
+                LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            )
+        };
         let wc = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(dialog_proc),
@@ -412,186 +440,120 @@ pub fn show(owner: HWND, font: Option<HFONT>, settings: &mut Settings) -> bool {
         return false;
     };
 
+    let ui = ControlBuilder {
+        parent: dialog,
+        font,
+    };
     let m = s(12);
     let list_w = s(370);
     let list_h = s(200);
-    let list = create_control(
-        dialog,
+    let list = ui.add(
         w!("LISTBOX"),
         "",
         WS_TABSTOP.0 | WS_VSCROLL.0 | WS_BORDER.0 | LBS_NOTIFY as u32,
         ID_LIST,
-        m,
-        m,
-        list_w,
-        list_h,
-        font,
+        [m, m, list_w, list_h],
     );
     let rx = m + list_w + s(8);
     let rw = s(108);
     let rh = s(26);
-    let btn_follow = create_control(
-        dialog,
+    let btn_follow = ui.add(
         w!("BUTTON"),
         "跟隨預設",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_FOLLOW,
-        rx,
-        m,
-        rw,
-        rh,
-        font,
+        [rx, m, rw, rh],
     );
-    let btn_smart = create_control(
-        dialog,
+    let btn_smart = ui.add(
         w!("BUTTON"),
         "Code 智慧",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_SMART,
-        rx,
-        m + s(32),
-        rw,
-        rh,
-        font,
+        [rx, m + s(32), rw, rh],
     );
-    let btn_english = create_control(
-        dialog,
+    let btn_english = ui.add(
         w!("BUTTON"),
         "進場純英文",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_ENGLISH,
-        rx,
-        m + s(64),
-        rw,
-        rh,
-        font,
+        [rx, m + s(64), rw, rh],
     );
-    let btn_exclude = create_control(
-        dialog,
+    let btn_exclude = ui.add(
         w!("BUTTON"),
         "設為排除",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_EXCLUDE,
-        rx,
-        m + s(96),
-        rw,
-        rh,
-        font,
+        [rx, m + s(96), rw, rh],
     );
-    let btn_remove = create_control(
-        dialog,
+    let btn_remove = ui.add(
         w!("BUTTON"),
         "移除規則",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_REMOVE,
-        rx,
-        m + s(134),
-        rw,
-        rh,
-        font,
+        [rx, m + s(134), rw, rh],
     );
 
     let y_edit = m + list_h + s(10);
     let edit_w = s(310);
-    let edit = create_control(
-        dialog,
+    let edit = ui.add(
         w!("EDIT"),
         "",
         WS_TABSTOP.0 | WS_BORDER.0 | ES_AUTOHSCROLL as u32,
         ID_EDIT,
-        m,
-        y_edit,
-        edit_w,
-        s(24),
-        font,
+        [m, y_edit, edit_w, s(24)],
     );
-    create_control(
-        dialog,
+    ui.add(
         w!("BUTTON"),
         "加入",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_ADD,
-        m + edit_w + s(8),
-        y_edit,
-        s(80),
-        s(24),
-        font,
+        [m + edit_w + s(8), y_edit, s(80), s(24)],
     );
-    create_control(
-        dialog,
+    ui.add(
         w!("BUTTON"),
         "排除",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_ADD_EXCLUDE,
-        m + edit_w + s(96),
-        y_edit,
-        s(80),
-        s(24),
-        font,
+        [m + edit_w + s(96), y_edit, s(80), s(24)],
     );
 
     let y_tools = y_edit + s(34);
-    create_control(
-        dialog,
+    ui.add(
         w!("BUTTON"),
         "瀏覽程式…",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_BROWSE,
-        m,
-        y_tools,
-        s(110),
-        rh,
-        font,
+        [m, y_tools, s(110), rh],
     );
-    let btn_pick = create_control(
-        dialog,
+    let btn_pick = ui.add(
         w!("BUTTON"),
         "從開啟的視窗挑選…",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_PICK_WINDOW,
-        m + s(118),
-        y_tools,
-        s(155),
-        rh,
-        font,
+        [m + s(118), y_tools, s(155), rh],
     );
-    create_control(
-        dialog,
+    ui.add(
         w!("BUTTON"),
         "查看內建清單…",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_VIEW_BUILTIN,
-        m + s(281),
-        y_tools,
-        s(130),
-        rh,
-        font,
+        [m + s(281), y_tools, s(130), rh],
     );
 
     let y_footer = y_tools + s(46);
-    create_control(
-        dialog,
+    ui.add(
         w!("BUTTON"),
         choices::OK,
         WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32,
         IDOK.0,
-        width - m - s(180),
-        y_footer,
-        s(84),
-        rh,
-        font,
+        [width - m - s(180), y_footer, s(84), rh],
     );
-    create_control(
-        dialog,
+    ui.add(
         w!("BUTTON"),
         choices::CANCEL,
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         IDCANCEL.0,
-        width - m - s(88),
-        y_footer,
-        s(84),
-        rh,
-        font,
+        [width - m - s(88), y_footer, s(84), rh],
     );
 
     let state = RefCell::new(DialogState {
