@@ -6,6 +6,8 @@
 	<string>zh_TW</string>
 	<key>CFBundleExecutable</key>
 	<string>TeIME</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>io.github.twcat0503.inputmethod.TeIME</string>
 	<key>CFBundleInfoDictionaryVersion</key>
