@@ -657,10 +657,21 @@ mod tests {
         assert_eq!(ids, ["example-pack", "sync"]);
         let pack = listed[0].plugin.as_ref().unwrap();
         assert_eq!(pack.kind, Kind::Data);
+        assert_eq!(pack.author.as_deref(), Some("The te.ime Authors"));
+        assert_eq!(
+            pack.homepage.as_deref(),
+            Some("https://github.com/Twcat0503/te.ime")
+        );
         let text = fs::read_to_string(pack.phrases_path().unwrap()).unwrap();
         let loaded = crate::UserDictionary::new().load_pack(&text).unwrap();
         assert!(loaded.words > 0 && loaded.skipped.is_empty());
-        assert_eq!(listed[1].plugin.as_ref().unwrap().kind, Kind::Program);
+        let sync = listed[1].plugin.as_ref().unwrap();
+        assert_eq!(sync.kind, Kind::Program);
+        assert_eq!(sync.author.as_deref(), Some("The te.ime Authors"));
+        assert_eq!(
+            sync.homepage.as_deref(),
+            Some("https://github.com/Twcat0503/te.ime")
+        );
     }
 
     #[test]

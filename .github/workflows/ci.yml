@@ -19,6 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: python3 scripts/logtool.py check
+      - run: python3 scripts/package-plugins.py self-test
 
   reuse:
     name: license / reuse lint

@@ -63,10 +63,23 @@ jobs:
           }
           & (Join-Path $package 'install.ps1') -Uninstall
           if (Test-Path $tip) { throw 'TSF profile was not removed' }
+      - name: package and verify te-sync plugin
+        run: |
+          cargo build --release -p te-sync
+          python scripts/package-plugins.py sync --target windows-x64
+          $ver = "${{ needs.version.outputs.version }}"
+          $pluginZip = "dist/plugins/te-plugin-sync-$ver-windows-x64.zip"
+          Expand-Archive $pluginZip -DestinationPath "$env:RUNNER_TEMP/plugin-sync"
+          $ini = Get-Content "$env:RUNNER_TEMP/plugin-sync/sync/plugin.ini" -Raw
+          if ($ini -notmatch 'program = te-sync\.exe') { throw 'Windows plugin.ini missing te-sync.exe' }
+          if (-not (Test-Path "$env:RUNNER_TEMP/plugin-sync/sync/LICENSE")) { throw 'sync/LICENSE missing' }
+          & "$env:RUNNER_TEMP/plugin-sync/sync/te-sync.exe" --version
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: dist/te.ime-*-windows.zip
+          path: |
+            dist/te.ime-*-windows.zip
+            dist/plugins/te-plugin-*-windows-x64.zip
           if-no-files-found: error
 
   linux:
@@ -90,10 +103,22 @@ jobs:
             done
           done
           sudo apt-get remove -y te-ime-ibus te-ime-fcitx5
+      - name: package and verify Linux plugins
+        run: |
+          cargo build --release -p te-sync
+          python3 scripts/package-plugins.py sync --target linux-x64
+          python3 scripts/package-plugins.py data plugins/example-pack
+          tmp=$(mktemp -d)
+          unzip -q dist/plugins/te-plugin-sync-*-linux-x64.zip -d "$tmp"
+          test -x "$tmp/sync/te-sync"
+          "$tmp/sync/te-sync" --version
+          rm -rf "$tmp"
       - uses: actions/upload-artifact@v7
         with:
           name: linux
-          path: dist/linux/*.deb
+          path: |
+            dist/linux/*.deb
+            dist/plugins/te-plugin-*.zip
           if-no-files-found: error
 
   macos:
@@ -115,10 +140,21 @@ jobs:
           test -s "/Library/Input Methods/TeIME.app/Contents/Resources/data/scowl/Copyright"
           test -s "/Library/Input Methods/TeIME.app/Contents/Resources/data/bigram/LICENSE.txt"
           sudo rm -rf "/Library/Input Methods/TeIME.app"
+      - name: package and verify macOS te-sync plugin
+        run: |
+          cargo build --release -p te-sync
+          python3 scripts/package-plugins.py sync --target macos-arm64
+          tmp=$(mktemp -d)
+          ditto -x -k dist/plugins/te-plugin-sync-*-macos-arm64.zip "$tmp"
+          test -x "$tmp/sync/te-sync"
+          "$tmp/sync/te-sync" --version
+          rm -rf "$tmp"
       - uses: actions/upload-artifact@v7
         with:
           name: macos
-          path: dist/te.ime-*-macos.pkg
+          path: |
+            dist/te.ime-*-macos.pkg
+            dist/plugins/te-plugin-*-macos-arm64.zip
           if-no-files-found: error
 
   publish:
