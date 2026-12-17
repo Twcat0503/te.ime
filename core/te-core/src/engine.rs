@@ -102,6 +102,18 @@ pub enum BareInitial {
     Zhuyin,
 }
 
+/// Whether choosing an English candidate or accepting a completion adds a trailing space
+/// (docs/adr/0038-english-word-selection.md decision 7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EnglishAppendSpace {
+    #[default]
+    Off,
+    /// Inserts a space automatically only when the next typed stretch turns out to be English.
+    Smart,
+    /// Always inserts a space right after the chosen English word.
+    On,
+}
+
 /// Longest Shift hold that still counts as a tap, as in Fcitx5 (vChewing uses 200 ms). Holding
 /// Shift while hesitating or while clicking the mouse must not switch the mode.
 pub const DEFAULT_SHIFT_TAP_TIMEOUT_MS: u32 = 250;
@@ -134,8 +146,18 @@ struct Behavior {
     english_candidates: bool,
     english_case_variants: CaseVariants,
     english_autocomplete: bool,
-    /// Letters the English needs before it gets a completion.
+    /// Letters the English needs before it gets a completion or auto popup.
     english_min_chars: usize,
+    /// Automatically opens English candidates once the stretch reaches `english_min_chars`
+    /// (docs/adr/0038-english-word-selection.md decision 4).
+    english_popup_auto: bool,
+    english_select_append_space: EnglishAppendSpace,
+    /// Chosen English candidates and completions are learned when `learning` is also on.
+    english_learning: bool,
+    /// English mode also composes English words and offers candidates/completion.
+    english_in_english_mode: bool,
+    /// Smart mode detects English automatically and splits English before Zhuyin (ADR-0038 d8).
+    smart_english: bool,
     /// Switches back to English on unmodified Esc or Ctrl+[ while idle in Code Smart mode
     /// (docs/adr/0042-code-mode.md).
     code_vim_mode: bool,
@@ -170,6 +192,11 @@ impl Default for Behavior {
             english_case_variants: CaseVariants::default(),
             english_autocomplete: true,
             english_min_chars: DEFAULT_ENGLISH_MIN_CHARS,
+            english_popup_auto: false,
+            english_select_append_space: EnglishAppendSpace::default(),
+            english_learning: true,
+            english_in_english_mode: false,
+            smart_english: true,
             code_vim_mode: true,
         }
     }
@@ -226,6 +253,10 @@ struct CandidateList {
     /// As when the list opened: they decide the pages.
     select_keys: SelectKeys,
     target: Target,
+    /// Opened automatically while typing English (ADR-0038 decision 4): Space does not page.
+    auto_popup: bool,
+    /// Original English query for refreshing after Shift+Delete forgetting.
+    query: String,
 }
 
 impl CandidateList {
@@ -300,6 +331,10 @@ pub struct Engine {
     mark: Option<usize>,
     /// Sorted by `start`, never overlapping, each inside one run of syllables.
     choices: Vec<Choice>,
+    /// Chosen English words still present in `units`, learned on commit (ADR-0038 decision 6).
+    english_choices: Vec<Choice>,
+    /// Cursor position after an English selection waiting for `EnglishAppendSpace::Smart`.
+    pending_space_at: Option<usize>,
     candidates: Option<CandidateList>,
     keys: String,
     reading: Syllable,
@@ -527,6 +562,26 @@ impl Engine {
     /// Letters the English needs before it gets a completion; at least 1.
     pub fn set_english_min_chars(&mut self, letters: usize) {
         self.behavior.english_min_chars = letters.max(1);
+    }
+
+    pub fn set_english_popup_auto(&mut self, on: bool) {
+        self.behavior.english_popup_auto = on;
+    }
+
+    pub fn set_english_select_append_space(&mut self, append: EnglishAppendSpace) {
+        self.behavior.english_select_append_space = append;
+    }
+
+    pub fn set_english_learning(&mut self, on: bool) {
+        self.behavior.english_learning = on;
+    }
+
+    pub fn set_english_in_english_mode(&mut self, on: bool) {
+        self.behavior.english_in_english_mode = on;
+    }
+
+    pub fn set_smart_english(&mut self, on: bool) {
+        self.behavior.smart_english = on;
     }
 
     pub fn code_mode(&self) -> bool {
@@ -965,6 +1020,9 @@ impl Engine {
                 self.flush_pending_tone();
             }
             self.run_composing(action);
+            if action == Action::Backspace {
+                self.sync_auto_english_popup();
+            }
             return true;
         }
         if self.code_mode
@@ -1013,7 +1071,9 @@ impl Engine {
             return false;
         }
         let caps_lock = event.modifiers.contains(Modifiers::CAPS_LOCK);
-        let literal = self.mode == Mode::English
+        let english_mode_composing =
+            self.compose_english_in_english_mode() && !event.modifiers.contains(Modifiers::KEYPAD);
+        let literal = (self.mode == Mode::English && !english_mode_composing)
             || event.modifiers.contains(Modifiers::KEYPAD)
             || (caps_lock && self.behavior.caps_lock_case == CapsLockCase::Lower);
         // Keys as shown: Caps Lock shows them in uppercase, as English would commit them.
@@ -1037,12 +1097,23 @@ impl Engine {
                 self.keys.push(shown(c));
                 self.become_english();
                 self.mark = None;
+                self.sync_auto_english_popup();
                 return true;
             }
             self.flush_pending_tone();
         }
         let composing = self.is_composing();
         let handled = match event.key {
+            Key::Char(c) if english_mode_composing => {
+                self.input_english_mode_char(c, event.modifiers)
+            }
+            Key::Space if english_mode_composing => {
+                if self.is_composing() {
+                    self.commit_and_pass_through()
+                } else {
+                    false
+                }
+            }
             Key::Char(c) if literal => self.input_english(c, event.modifiers),
             Key::Char(c) if event.modifiers.contains(Modifiers::SHIFT) => {
                 self.input_shifted(c, event.modifiers)
@@ -1071,7 +1142,8 @@ impl Engine {
                     self.keys.push(shown(c));
                     return true;
                 }
-                if let Some(Symbol::Tone(tone)) = self.layout(c)
+                if self.behavior.smart_english
+                    && let Some(Symbol::Tone(tone)) = self.layout(c)
                     && self.split_english(tone, Some(c))
                 {
                     return true;
@@ -1088,11 +1160,12 @@ impl Engine {
                 match (self.layout(c), punct.as_deref()) {
                     (Some(symbol), _) => self.input_symbol(shown(c), symbol),
                     // After unfinished keys it belongs to a word (`i'm`), not to Chinese text.
-                    (None, Some(_)) if !self.keys.is_empty() => {
+                    (None, Some(_)) if !self.keys.is_empty() && self.behavior.smart_english => {
                         self.keys.push(c);
                         self.become_english();
                         true
                     }
+                    (None, _) if !self.keys.is_empty() && !self.behavior.smart_english => true,
                     (None, Some(mark)) if mark != c.encode_utf8(&mut [0; 4]) => {
                         self.input_punctuation(mark)
                     }
@@ -1116,6 +1189,7 @@ impl Engine {
         };
         if handled {
             self.mark = None;
+            self.sync_auto_english_popup();
         }
         handled
     }
@@ -1131,6 +1205,7 @@ impl Engine {
             self.mark = None;
             return;
         }
+        self.pending_space_at = None;
         // English is settled, so unlike an unfinished reading it does not hold the cursor back;
         // ↓ lists candidates for the English as typed, so it keeps the keys
         // (docs/adr/0038-english-word-selection.md decision 1).
@@ -1198,6 +1273,15 @@ impl Engine {
     /// the list's: then the list closes, except for a shortcut, and the key is handled as usual.
     fn candidate_key(&mut self, event: KeyEvent) -> Option<bool> {
         let list = self.candidates.as_mut()?;
+        // Auto-opened English candidates do not hijack Space for paging (ADR-0038 decision 4).
+        if list.auto_popup
+            && event.key == Key::Space
+            && !event.modifiers.contains(Modifiers::SHIFT)
+            && !event.modifiers.has_shortcut_modifier()
+        {
+            self.candidates = None;
+            return None;
+        }
         let last = list.items.len().saturating_sub(1);
         let start = list.page_start();
         let size = list.page_size();
@@ -1265,7 +1349,7 @@ impl Engine {
         if !self.keys.is_empty() {
             if self.english && self.behavior.english_candidates {
                 let keys = self.keys.clone();
-                self.open_english_candidates(&keys, Target::EnglishKeys);
+                self.open_english_candidates(&keys, Target::EnglishKeys, false);
             }
             return;
         }
@@ -1281,7 +1365,7 @@ impl Engine {
                 start,
                 len: end - start,
             };
-            self.open_english_candidates(&text, target);
+            self.open_english_candidates(&text, target, false);
             return;
         }
         self.open_chinese_candidates();
@@ -1318,16 +1402,32 @@ impl Engine {
             .collect()
     }
 
-    /// Lists the English words for `text`; with none, nothing changes.
-    fn open_english_candidates(&mut self, text: &str, target: Target) {
-        let Some(words) = self.english_words.as_deref() else {
-            return;
+    fn user_english_matches(&self, input: &str, include_decayed: bool) -> Vec<String> {
+        let Some(user) = self.user_dictionary.as_deref() else {
+            return Vec::new();
         };
-        let texts = words.candidates(
-            text,
-            self.behavior.english_case_variants,
-            MAX_ENGLISH_CANDIDATES,
-        );
+        if !crate::english::is_word(input) {
+            return Vec::new();
+        }
+        let prefix = crate::english::key_string(input);
+        user.words().english_matches(&prefix, include_decayed)
+    }
+
+    /// Lists the English words for `text`; with none, nothing changes.
+    fn open_english_candidates(&mut self, text: &str, target: Target, auto_popup: bool) {
+        let user_words = self.user_english_matches(text, true);
+        let texts = match self.english_words.as_deref() {
+            Some(words) => words.candidates_with_user(
+                text,
+                self.behavior.english_case_variants,
+                &user_words,
+                MAX_ENGLISH_CANDIDATES,
+            ),
+            None => user_words
+                .into_iter()
+                .take(MAX_ENGLISH_CANDIDATES)
+                .collect(),
+        };
         if texts.is_empty() {
             return;
         }
@@ -1343,13 +1443,47 @@ impl Engine {
                 prev: None,
             })
             .collect::<Vec<_>>();
+        // Letter select keys keep typing during an auto-opened English popup (ADR-0038 d4).
+        let has_letter_select_keys = (0..self.behavior.select_keys.page_size()).any(|i| {
+            self.behavior
+                .select_keys
+                .label(i)
+                .is_some_and(|c| !c.is_ascii_digit())
+        });
+        let select_keys = if auto_popup && has_letter_select_keys {
+            SelectKeys::default()
+        } else {
+            self.behavior.select_keys
+        };
         log::debug!(target: log_target::ENGINE, "English candidates count={}", items.len());
         self.candidates = Some(CandidateList {
             items,
             highlighted,
-            select_keys: self.behavior.select_keys,
+            select_keys,
             target,
+            auto_popup,
+            query: text.to_owned(),
         });
+    }
+
+    fn sync_auto_english_popup(&mut self) {
+        if !self.behavior.english_popup_auto
+            || !self.behavior.english_candidates
+            || self.code_mode
+            || self.mark.is_some()
+            || self.candidates.is_some()
+            || !self.english
+            || self.keys.is_empty()
+            || !self.reading().is_empty()
+            || !(self.mode == Mode::Smart || self.compose_english_in_english_mode())
+        {
+            return;
+        }
+        if self.keys.chars().count() < self.behavior.english_min_chars {
+            return;
+        }
+        let keys = self.keys.clone();
+        self.open_english_candidates(&keys, Target::EnglishKeys, true);
     }
 
     /// Lists the words that start or end at `at`, a syllable boundary by the cursor that
@@ -1463,6 +1597,8 @@ impl Engine {
             highlighted,
             select_keys: self.behavior.select_keys,
             target: Target::Chinese,
+            auto_popup: false,
+            query: String::new(),
         });
     }
 
@@ -1473,12 +1609,24 @@ impl Engine {
         let Some(candidate) = list.items.get(list.highlighted) else {
             return;
         };
-        // English words are not learned yet (docs/adr/0038-english-word-selection.md decision 6).
-        if self.probe || list.target != Target::Chinese {
+        if self.probe {
             self.candidates = Some(list);
             return;
         }
         let choice = &candidate.choice;
+        if list.target != Target::Chinese {
+            let forgotten = self
+                .user_dictionary
+                .as_deref()
+                .is_some_and(|user| user.forget_english_word(&choice.text));
+            if forgotten {
+                self.english_choices.retain(|c| c.text != choice.text);
+                self.open_english_candidates(&list.query, list.target, list.auto_popup);
+            } else {
+                self.candidates = Some(list);
+            }
+            return;
+        }
         let Some(codes) = self.syllable_codes(choice.start, choice.start + choice.len) else {
             self.candidates = Some(list);
             return;
@@ -1612,30 +1760,61 @@ impl Engine {
     /// Puts the English word `text` in place of `target`'s English, settled: keys typed next
     /// start afresh (docs/adr/0038-english-word-selection.md decision 7).
     fn put_english(&mut self, target: Target, text: &str) {
-        match target {
-            Target::Chinese => {}
+        self.pending_space_at = None;
+        let word_len = text.chars().count();
+        let start = match target {
+            Target::Chinese => return,
             Target::EnglishKeys => {
+                let start = self.cursor;
                 self.keys.clear();
                 self.reading = Syllable::default();
                 self.english = false;
                 self.shifted.clear();
                 self.push_latin(text);
+                start
             }
-            Target::EnglishUnits { start, len } => self.replace_english(start, len, text),
+            Target::EnglishUnits { start, len } => {
+                self.replace_english(start, len, text);
+                start
+            }
+        };
+        let end = start + word_len;
+        self.english_choices
+            .retain(|c| c.start + c.len <= start || end <= c.start);
+        let at = self.english_choices.partition_point(|c| c.start < start);
+        self.english_choices.insert(
+            at,
+            Choice {
+                start,
+                len: word_len,
+                text: text.to_owned(),
+            },
+        );
+        let at_word_end = self.cursor == end;
+        let next_is_space = self.units.get(self.cursor) == Some(&Unit::Char(' '));
+        if at_word_end && !next_is_space {
+            match self.behavior.english_select_append_space {
+                EnglishAppendSpace::Off => {}
+                EnglishAppendSpace::On => self.push_latin(" "),
+                EnglishAppendSpace::Smart => self.pending_space_at = Some(self.cursor),
+            }
         }
+    }
+
+    fn compose_english_in_english_mode(&self) -> bool {
+        self.mode == Mode::English && self.behavior.english_in_english_mode && !self.code_mode
     }
 
     /// The completion and the English it replaces; see [`Engine::completion`].
     fn completion_target(&self) -> Option<(String, Target)> {
         if !self.behavior.english_autocomplete
             || self.code_mode
-            || self.mode != Mode::Smart
+            || !(self.mode == Mode::Smart || self.compose_english_in_english_mode())
             || self.candidates.is_some()
             || self.mark.is_some()
         {
             return None;
         }
-        let words = self.english_words.as_deref()?;
         let (input, target) = if self.keys.is_empty() {
             let (start, end) = self.english_run()?;
             // Not in the middle of the English, whose rest would be left over.
@@ -1656,7 +1835,13 @@ impl Engine {
         if letters < self.behavior.english_min_chars || !self.reading().is_empty() {
             return None;
         }
-        let first = words.first(&input, self.behavior.english_case_variants)?;
+        let user_words = self.user_english_matches(&input, false);
+        let first = match self.english_words.as_deref() {
+            Some(words) => {
+                words.first_with_user(&input, self.behavior.english_case_variants, &user_words)?
+            }
+            None => user_words.into_iter().next()?,
+        };
         (first.chars().count() > letters).then_some((first, target))
     }
 
@@ -1700,9 +1885,62 @@ impl Engine {
         true
     }
 
+    /// Replaces the raw key of the same phonetic slot when `smart_english = off`, preserving
+    /// initial → medial → rime order so the preedit reflects the active reading slots.
+    fn replace_slot_key(&mut self, c: char, symbol: Symbol) {
+        let mut init = None;
+        let mut med = None;
+        let mut rime = None;
+        for existing in self.keys.chars() {
+            match self.layout(existing) {
+                Some(Symbol::Initial(_)) => init = Some(existing),
+                Some(Symbol::Medial(_)) => med = Some(existing),
+                Some(Symbol::Rime(_)) => rime = Some(existing),
+                _ => {}
+            }
+        }
+        match symbol {
+            Symbol::Initial(_) => init = Some(c),
+            Symbol::Medial(_) => med = Some(c),
+            Symbol::Rime(_) => rime = Some(c),
+            Symbol::Tone(_) => {}
+        }
+        self.keys.clear();
+        if let Some(k) = init {
+            self.keys.push(k);
+        }
+        if let Some(k) = med {
+            self.keys.push(k);
+        }
+        if let Some(k) = rime {
+            self.keys.push(k);
+        }
+    }
+
     /// A Zhuyin key in Smart mode. A tone key with no reading to complete is just its
-    /// character (e.g. a digit). A key that cannot continue the reading makes the keys English.
+    /// character (e.g. a digit). A key that cannot continue the reading makes the keys English
+    /// when `smart_english` is on; when off, phonetic keys replace the same slot and invalid
+    /// completed readings clear (as in McBopomofo and libchewing; ADR-0038 decision 8).
     fn input_symbol(&mut self, c: char, symbol: Symbol) -> bool {
+        if !self.behavior.smart_english {
+            if let Symbol::Tone(tone) = symbol {
+                if !self.reading.has_phonetic() {
+                    return self.input_latin(c);
+                }
+                if self.completes(tone) {
+                    self.keys.push(c);
+                    self.complete_reading(tone);
+                } else {
+                    self.keys.clear();
+                    self.reading = Syllable::default();
+                    self.pending_tone = None;
+                }
+                return true;
+            }
+            self.replace_slot_key(c, symbol);
+            self.reading.push(symbol);
+            return true;
+        }
         if let Symbol::Tone(tone) = symbol {
             if !self.reading.has_phonetic() {
                 return self.input_latin(c);
@@ -1748,7 +1986,19 @@ impl Engine {
     /// Otherwise it is a space: with no Chinese in the composition, everything is committed and
     /// the application types the space; otherwise the space joins the composition at the cursor.
     fn input_space(&mut self) -> bool {
+        self.pending_space_at = None;
         if !self.keys.is_empty() && !self.english {
+            if !self.behavior.smart_english {
+                if self.completes(Tone::First) {
+                    self.keys.push(' ');
+                    self.complete_reading(Tone::First);
+                } else {
+                    self.keys.clear();
+                    self.reading = Syllable::default();
+                    self.pending_tone = None;
+                }
+                return true;
+            }
             let english_initial = self.behavior.bare_initial == BareInitial::English
                 && self.reading.is_bare_initial();
             if !english_initial && self.completes(Tone::First) {
@@ -1758,7 +2008,10 @@ impl Engine {
             }
             self.become_english();
         }
-        if !self.keys.is_empty() && self.split_english(Tone::First, None) {
+        if self.behavior.smart_english
+            && !self.keys.is_empty()
+            && self.split_english(Tone::First, None)
+        {
             return true;
         }
         if !self.has_chinese_syllable() {
@@ -1848,6 +2101,7 @@ impl Engine {
     /// and splits the conversion like a space; with nothing composed it is committed, since
     /// there is nothing to convert.
     fn input_punctuation(&mut self, text: &str) -> bool {
+        self.pending_space_at = None;
         if self.is_composing() {
             self.close_reading();
             for c in text.chars() {
@@ -1860,9 +2114,55 @@ impl Engine {
     }
 
     fn become_english(&mut self) {
+        if self.pending_space_at == Some(self.cursor)
+            && self
+                .keys
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic())
+        {
+            self.pending_space_at = None;
+            self.insert(Unit::Char(' '));
+        }
         self.english = true;
         self.reading = Syllable::default();
         self.pending_tone = None;
+    }
+
+    /// Composing English words in English mode (`english_in_english_mode = on`, ADR-0038 d7).
+    fn input_english_mode_char(&mut self, c: char, modifiers: Modifiers) -> bool {
+        let caps = modifiers.contains(Modifiers::CAPS_LOCK);
+        let shift = modifiers.contains(Modifiers::SHIFT);
+        if c.is_ascii_alphabetic() {
+            let letter = if caps {
+                match (self.behavior.caps_lock_case, shift) {
+                    (CapsLockCase::Upper, false) | (CapsLockCase::Lower, true) => {
+                        c.to_ascii_uppercase()
+                    }
+                    (CapsLockCase::Upper, true) | (CapsLockCase::Lower, false) => {
+                        c.to_ascii_lowercase()
+                    }
+                }
+            } else if shift {
+                c.to_ascii_uppercase()
+            } else {
+                c.to_ascii_lowercase()
+            };
+            if shift {
+                self.shifted.push(self.keys.chars().count());
+            }
+            self.keys.push(letter);
+            self.become_english();
+            return true;
+        }
+        if c == '\'' && !shift && self.english && !self.keys.is_empty() {
+            self.keys.push('\'');
+            return true;
+        }
+        if self.is_composing() {
+            return self.commit_and_pass_through();
+        }
+        false
     }
 
     /// Whether a syllable is one the dictionary or one of the user's words has
@@ -1929,6 +2229,9 @@ impl Engine {
     /// (docs/adr/0021-zhuyin-after-english.md). It searches as the split does, with the tone
     /// left open, so the two agree on where the word ends.
     fn split_hint(&self) -> Option<Syllable> {
+        if !self.behavior.smart_english {
+            return None;
+        }
         // With one key the hint would show in the middle of most English words.
         const MIN_KEYS: usize = 2;
         let known = self.known_syllables()?;
@@ -1992,8 +2295,18 @@ impl Engine {
         self.reading = Syllable::default();
         self.pending_tone = None;
         self.english = false;
-        if !self.shifted.is_empty() {
-            self.become_english();
+        if self.compose_english_in_english_mode() || !self.shifted.is_empty() {
+            if !self.keys.is_empty() {
+                self.become_english();
+            }
+            return;
+        }
+        if !self.behavior.smart_english {
+            for c in self.keys.chars() {
+                if let Some(symbol) = self.layout(c) {
+                    self.reading.push(symbol);
+                }
+            }
             return;
         }
         for c in self.keys.chars() {
@@ -2049,6 +2362,7 @@ impl Engine {
     }
 
     fn complete_reading(&mut self, tone: Tone) {
+        self.pending_space_at = None;
         self.reading.push(Symbol::Tone(tone));
         let syllable = std::mem::take(&mut self.reading);
         let raw = std::mem::take(&mut self.keys);
@@ -2061,26 +2375,16 @@ impl Engine {
     /// Inserts at the cursor. A chosen word the unit lands inside is no longer fixed.
     fn insert(&mut self, unit: Unit) {
         let at = self.cursor;
-        self.choices
-            .retain(|c| !(c.start < at && at < c.start + c.len));
-        for choice in &mut self.choices {
-            if choice.start >= at {
-                choice.start += 1;
-            }
-        }
+        shift_choices_on_insert(&mut self.choices, at);
+        shift_choices_on_insert(&mut self.english_choices, at);
         self.units.insert(at, unit);
         self.cursor += 1;
     }
 
     /// Deletes the unit at `at`, releasing any fixed choice covering it and shifting later ones.
     fn delete_unit(&mut self, at: usize) {
-        self.choices
-            .retain(|c| !(c.start <= at && at < c.start + c.len));
-        for choice in &mut self.choices {
-            if choice.start > at {
-                choice.start -= 1;
-            }
-        }
+        shift_choices_on_delete(&mut self.choices, at);
+        shift_choices_on_delete(&mut self.english_choices, at);
         self.units.remove(at);
     }
 
@@ -2131,27 +2435,40 @@ impl Engine {
         let Some(user) = self.user_dictionary.as_deref() else {
             return;
         };
-        if self.probe || !self.behavior.learning || self.choices.is_empty() {
+        if self.probe || !self.behavior.learning {
             return;
         }
-        let pieces = self.pieces();
-        for choice in &self.choices {
-            let Some(codes) = self.syllable_codes(choice.start, choice.start + choice.len) else {
-                continue;
-            };
-            let (run_start, _) = self.run_bounds(choice.start);
-            let prev = if choice.start == run_start {
-                Some(START_TEXT.to_owned())
-            } else {
-                pieces
-                    .iter()
-                    .find(|p| p.start + p.len == choice.start)
-                    .filter(|p| p.known)
-                    .map(|p| p.text.clone())
-            };
-            user.learn_in_context(prev.as_deref(), &codes, &choice.text);
+        if !self.choices.is_empty() {
+            let pieces = self.pieces();
+            for choice in &self.choices {
+                let Some(codes) = self.syllable_codes(choice.start, choice.start + choice.len)
+                else {
+                    continue;
+                };
+                let (run_start, _) = self.run_bounds(choice.start);
+                let prev = if choice.start == run_start {
+                    Some(START_TEXT.to_owned())
+                } else {
+                    pieces
+                        .iter()
+                        .find(|p| p.start + p.len == choice.start)
+                        .filter(|p| p.known)
+                        .map(|p| p.text.clone())
+                };
+                user.learn_in_context(prev.as_deref(), &codes, &choice.text);
+            }
+            log::debug!(target: log_target::ENGINE, "learned count={}", self.choices.len());
         }
-        log::debug!(target: log_target::ENGINE, "learned count={}", self.choices.len());
+        if self.behavior.english_learning && !self.english_choices.is_empty() {
+            for choice in &self.english_choices {
+                user.learn_english(&choice.text);
+            }
+            log::debug!(
+                target: log_target::ENGINE,
+                "learned_english count={}",
+                self.english_choices.len()
+            );
+        }
     }
 
     fn commit_and_pass_through(&mut self) -> bool {
@@ -2231,7 +2548,27 @@ impl Engine {
         self.cursor = 0;
         self.mark = None;
         self.choices.clear();
+        self.english_choices.clear();
+        self.pending_space_at = None;
         self.candidates = None;
+    }
+}
+
+fn shift_choices_on_insert(choices: &mut Vec<Choice>, at: usize) {
+    choices.retain(|c| !(c.start < at && at < c.start + c.len));
+    for choice in choices {
+        if choice.start >= at {
+            choice.start += 1;
+        }
+    }
+}
+
+fn shift_choices_on_delete(choices: &mut Vec<Choice>, at: usize) {
+    choices.retain(|c| !(c.start <= at && at < c.start + c.len));
+    for choice in choices {
+        if choice.start > at {
+            choice.start -= 1;
+        }
     }
 }
 

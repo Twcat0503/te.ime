@@ -116,6 +116,18 @@ impl EnglishWords {
     /// [`CaseVariants::All`] the capitalized (where the first is all lowercase) and all-capitals
     /// forms of the first. Empty when `input` has any other character or no letter.
     pub fn candidates(&self, input: &str, variants: CaseVariants, max: usize) -> Vec<String> {
+        self.candidates_with_user(input, variants, &[], max)
+    }
+
+    /// Like [`EnglishWords::candidates`], placing `user_words` (learned and custom English words
+    /// matching the input prefix, ADR-0038 decision 2 tier 1) before the built-in word list.
+    pub fn candidates_with_user(
+        &self,
+        input: &str,
+        variants: CaseVariants,
+        user_words: &[String],
+        max: usize,
+    ) -> Vec<String> {
         if !is_word(input) {
             return Vec::new();
         }
@@ -145,6 +157,9 @@ impl EnglishWords {
                 out.push(text);
             }
         };
+        for word in user_words {
+            push(&mut out, word.clone());
+        }
         for (_, text, _) in &exact {
             push(&mut out, text.clone());
         }
@@ -177,8 +192,21 @@ impl EnglishWords {
     /// The first of [`EnglishWords::candidates`], found without listing the rest: the completion
     /// asked for on every key (docs/adr/0038-english-word-selection.md decisions 3 and 11).
     pub fn first(&self, input: &str, variants: CaseVariants) -> Option<String> {
+        self.first_with_user(input, variants, &[])
+    }
+
+    /// Like [`EnglishWords::first`], preferring the first matching user word when present.
+    pub fn first_with_user(
+        &self,
+        input: &str,
+        variants: CaseVariants,
+        user_words: &[String],
+    ) -> Option<String> {
         if !is_word(input) {
             return None;
+        }
+        if let Some(first) = user_words.first() {
+            return Some(first.clone());
         }
         let key: Vec<u8> = word_key(input).collect();
         let style = Style::of(input);
@@ -353,9 +381,14 @@ fn has_upper(word: &str) -> bool {
 }
 
 /// ASCII letters and apostrophes, with at least one letter.
-fn is_word(word: &str) -> bool {
+pub(crate) fn is_word(word: &str) -> bool {
     word.bytes().all(|b| b.is_ascii_alphabetic() || b == b'\'')
         && word.bytes().any(|b| b.is_ascii_alphabetic())
+}
+
+/// Comparison key of an English word: ASCII letters lowercased, apostrophes removed.
+pub(crate) fn key_string(word: &str) -> String {
+    word_key(word).map(char::from).collect()
 }
 
 fn word_key(word: &str) -> impl Iterator<Item = u8> + Clone + '_ {

@@ -12,17 +12,22 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::log_target;
 use crate::plugins::PLUGINS_DIR;
-use crate::user_dict::{LEARNED_HEADER, MAX_FILE_BYTES, MAX_LEARNED_FILE_BYTES};
+use crate::user_dict::{
+    ENGLISH_LEARNED_HEADER, LEARNED_HEADER, MAX_FILE_BYTES, MAX_LEARNED_FILE_BYTES,
+};
 
 pub const CUSTOM_FILE: &str = "user-phrases.txt";
+pub const CUSTOM_ENGLISH_FILE: &str = "user-english.txt";
 pub const LEARNED_DIR: &str = "learned";
 pub const BASE_FILE: &str = "words.txt";
+pub const ENGLISH_BASE_FILE: &str = "en-words.txt";
 /// Rewritten whenever learned words are forgotten, so that every process drops its copies.
 pub const RESET_FILE: &str = "reset";
 const RESET_HEADER: &str = "# te.ime reset 1";
 const MAX_RESET_BYTES: usize = 4096;
 const LOCK_FILE: &str = "lock";
 const JOURNAL_PREFIX: &str = "journal-";
+const ENGLISH_JOURNAL_PREFIX: &str = "en-journal-";
 const JOURNAL_EXTENSION: &str = "txt";
 /// Past either, the next refresh merges the journals into the base file.
 const COMPACT_JOURNALS: usize = 16;
@@ -53,8 +58,11 @@ pub struct Reset {
 #[derive(Debug, Default)]
 pub struct Contents {
     pub custom: Option<String>,
+    pub custom_english: Option<String>,
     /// The base file, if any, first.
     pub learned: Vec<(PathBuf, String)>,
+    /// The English base file, if any, first.
+    pub learned_english: Vec<(PathBuf, String)>,
     pub reset: Option<Reset>,
     /// The reset marker was rewritten or removed since the last read: the learned words were
     /// forgotten, or the folder deleted.
@@ -74,6 +82,7 @@ pub struct Files {
     dir: PathBuf,
     learned: PathBuf,
     journal: PathBuf,
+    english_journal: PathBuf,
     save: bool,
     /// Every file as last read, sorted by path; `None` before the first read.
     seen: Option<Vec<Stamp>>,
@@ -82,28 +91,47 @@ pub struct Files {
     reset_id: Option<Option<u64>>,
     /// Learned-word lines not yet in the journal.
     pending: Vec<String>,
+    /// Learned English word lines not yet in the English journal.
+    pending_english: Vec<String>,
     /// A write failed and was logged; the next failure is not.
     failed: bool,
 }
 
 impl Files {
     pub fn new(dir: &Path, save: bool) -> Self {
-        let name = format!("{JOURNAL_PREFIX}{}.{JOURNAL_EXTENSION}", std::process::id());
-        Self::with_journal(dir, save, &name)
+        let pid = std::process::id();
+        let name = format!("{JOURNAL_PREFIX}{pid}.{JOURNAL_EXTENSION}");
+        let en_name = format!("{ENGLISH_JOURNAL_PREFIX}{pid}.{JOURNAL_EXTENSION}");
+        Self::with_journals(dir, save, &name, &en_name)
     }
 
     /// Files written through a journal of the given name, for a writer that is not a text
     /// service, such as the sync plugin.
     pub fn with_journal(dir: &Path, save: bool, name: &str) -> Self {
+        let en_name = format!(
+            "{ENGLISH_JOURNAL_PREFIX}{}.{JOURNAL_EXTENSION}",
+            std::process::id()
+        );
+        Self::with_journals(dir, save, name, &en_name)
+    }
+
+    pub fn with_english_journal(dir: &Path, save: bool, name: &str) -> Self {
+        let zh_name = format!("{JOURNAL_PREFIX}{}.{JOURNAL_EXTENSION}", std::process::id());
+        Self::with_journals(dir, save, &zh_name, name)
+    }
+
+    fn with_journals(dir: &Path, save: bool, name: &str, english_name: &str) -> Self {
         let learned = dir.join(LEARNED_DIR);
         Self {
             dir: dir.to_path_buf(),
             journal: learned.join(name),
+            english_journal: learned.join(english_name),
             learned,
             save,
             seen: None,
             reset_id: None,
             pending: Vec::new(),
+            pending_english: Vec::new(),
             failed: false,
         }
     }
@@ -114,6 +142,10 @@ impl Files {
 
     pub fn base(&self) -> PathBuf {
         self.learned.join(BASE_FILE)
+    }
+
+    pub fn english_base(&self) -> PathBuf {
+        self.learned.join(ENGLISH_BASE_FILE)
     }
 
     /// Writes `line` (one learned word, with its line end) to this process's journal, or keeps
@@ -129,13 +161,27 @@ impl Files {
         self.save_pending();
     }
 
+    /// Writes `line` (one learned English word, with its line end) to this process's English
+    /// journal, or keeps it for the next attempt while another process holds the lock.
+    pub fn record_english(&mut self, line: String) {
+        if !self.save {
+            return;
+        }
+        if self.pending_english.len() >= MAX_PENDING {
+            self.pending_english.remove(0);
+        }
+        self.pending_english.push(line);
+        self.save_pending();
+    }
+
     /// Lines learned before the words were forgotten elsewhere are dropped with them.
     pub fn clear_pending(&mut self) {
         self.pending.clear();
+        self.pending_english.clear();
     }
 
     pub fn save_pending(&mut self) {
-        if !self.save || self.pending.is_empty() {
+        if !self.save || (self.pending.is_empty() && self.pending_english.is_empty()) {
             return;
         }
         let Ok(lock) = self.lock_exclusive().map_err(|error| match error.kind() {
@@ -145,19 +191,39 @@ impl Files {
                 log::warn!(target: log_target::DICT, "learned words kept in memory: folder not writable");
                 self.save = false;
                 self.pending.clear();
+                self.pending_english.clear();
             }
             kind => self.report(kind),
         }) else {
             return;
         };
-        match self.append() {
-            Ok(()) => {
-                self.pending.clear();
-                self.failed = false;
+        let mut ok = true;
+        if !self.pending.is_empty() {
+            let journal = self.journal.clone();
+            let lines = std::mem::take(&mut self.pending);
+            match self.append_to(&journal, LEARNED_HEADER, &lines) {
+                Ok(()) => {}
+                Err(error) => {
+                    self.pending = lines;
+                    self.report(error.kind());
+                    ok = false;
+                }
             }
-            // Includes a journal a merge is removing, which Windows may refuse to open for a
-            // moment: the lines stay for the next attempt.
-            Err(error) => self.report(error.kind()),
+        }
+        if !self.pending_english.is_empty() {
+            let journal = self.english_journal.clone();
+            let lines = std::mem::take(&mut self.pending_english);
+            match self.append_to(&journal, ENGLISH_LEARNED_HEADER, &lines) {
+                Ok(()) => {}
+                Err(error) => {
+                    self.pending_english = lines;
+                    self.report(error.kind());
+                    ok = false;
+                }
+            }
+        }
+        if ok {
+            self.failed = false;
         }
         drop(lock);
     }
@@ -169,31 +235,30 @@ impl Files {
         self.failed = true;
     }
 
-    /// Appends the pending lines; the caller holds the lock.
-    fn append(&mut self) -> io::Result<()> {
+    /// Appends `lines` to `journal`; the caller holds the lock.
+    fn append_to(&mut self, journal: &Path, header: &str, lines: &[String]) -> io::Result<()> {
         let mut file = OpenOptions::new()
             .read(true)
             .append(true)
             .create(true)
-            .open(&self.journal)?;
+            .open(journal)?;
         let len = file.metadata()?.len();
         let mut text = String::new();
         if len == 0 {
-            text.push_str(LEARNED_HEADER);
+            text.push_str(header);
             text.push('\n');
         } else if !ends_with_newline(&mut file, len)? {
             // A line cut short by a crash must not swallow the next one.
             text.push('\n');
         }
-        for line in &self.pending {
+        for line in lines {
             text.push_str(line);
         }
         file.write_all(text.as_bytes())?;
         drop(file);
-        log::debug!(target: log_target::DICT, "learned words saved count={}", self.pending.len());
+        log::debug!(target: log_target::DICT, "learned words saved count={}", lines.len());
         // The words are already in memory: only other processes' changes need a reread.
-        let journal = self.journal.clone();
-        self.mark_seen(&journal);
+        self.mark_seen(journal);
         Ok(())
     }
 
@@ -217,6 +282,7 @@ impl Files {
                 .eq(stamps.iter().filter(in_plugins))
         });
         let custom_path = self.dir.join(CUSTOM_FILE);
+        let custom_english_path = self.dir.join(CUSTOM_ENGLISH_FILE);
         let reset = self.reset();
         let id = reset.map(|r| r.id);
         // A marker changed or removed is forgetting. One appearing is the first save, unless
@@ -236,7 +302,11 @@ impl Files {
         if stamps.iter().any(|stamp| stamp.path == custom_path) {
             contents.custom = read(&custom_path, MAX_FILE_BYTES);
         }
+        if stamps.iter().any(|stamp| stamp.path == custom_english_path) {
+            contents.custom_english = read(&custom_english_path, MAX_FILE_BYTES);
+        }
         contents.learned = self.read_learned_files(&stamps);
+        contents.learned_english = self.read_learned_english_files(&stamps);
         self.seen = Some(stamps);
         Some(contents)
     }
@@ -262,6 +332,11 @@ impl Files {
         self.read_learned_files(&self.stamps())
     }
 
+    /// Every learned English file, the base first, read now; for a merge under the exclusive lock.
+    pub fn read_learned_english(&self) -> Vec<(PathBuf, String)> {
+        self.read_learned_english_files(&self.stamps())
+    }
+
     fn read_learned_files(&self, stamps: &[Stamp]) -> Vec<(PathBuf, String)> {
         let base = self.base();
         let mut learned: Vec<(PathBuf, String)> = stamps
@@ -275,12 +350,39 @@ impl Files {
         learned
     }
 
+    fn read_learned_english_files(&self, stamps: &[Stamp]) -> Vec<(PathBuf, String)> {
+        let base = self.english_base();
+        let mut learned: Vec<(PathBuf, String)> = stamps
+            .iter()
+            .filter(|s| {
+                s.path == base || (s.path.starts_with(&self.learned) && is_english_journal(&s.path))
+            })
+            .filter_map(|s| Some((s.path.clone(), read(&s.path, MAX_LEARNED_FILE_BYTES)?)))
+            .collect();
+        learned.sort_by_key(|(path, _)| *path != base);
+        learned
+    }
+
     /// Whether the journals have grown enough to be merged into the base file.
     pub fn wants_compaction(&self) -> bool {
         let Some(seen) = &self.seen else {
             return false;
         };
         let journals: Vec<&Stamp> = seen.iter().filter(|s| is_journal(&s.path)).collect();
+        self.save
+            && (journals.len() > COMPACT_JOURNALS
+                || journals.iter().map(|s| s.len).sum::<u64>() > COMPACT_JOURNAL_BYTES)
+    }
+
+    /// Whether the English journals have grown enough to be merged into the English base file.
+    pub fn wants_english_compaction(&self) -> bool {
+        let Some(seen) = &self.seen else {
+            return false;
+        };
+        let journals: Vec<&Stamp> = seen
+            .iter()
+            .filter(|s| is_english_journal(&s.path))
+            .collect();
         self.save
             && (journals.len() > COMPACT_JOURNALS
                 || journals.iter().map(|s| s.len).sum::<u64>() > COMPACT_JOURNAL_BYTES)
@@ -338,6 +440,11 @@ impl Files {
         replace(&self.base(), text)
     }
 
+    /// Writes the English base file whole: beside it first, then moved over it.
+    pub fn replace_english_base(&self, text: &str) -> io::Result<()> {
+        replace(&self.english_base(), text)
+    }
+
     /// Appends one custom-phrase line (`text<Tab>reading\n`) to `user-phrases.txt` under the lock.
     pub fn append_custom(&mut self, line: &str) -> io::Result<()> {
         if !self.save {
@@ -373,13 +480,19 @@ impl Files {
         Ok(())
     }
 
-    /// Appends `text` (learned-word lines) to this writer's journal at once, under the lock.
+    /// Appends `lines` (learned-word lines) to this writer's journal at once, under the lock.
     pub fn append_now(&mut self, lines: Vec<String>) -> io::Result<()> {
         let _lock = self.lock_exclusive()?;
-        self.pending = lines;
-        let appended = self.append();
-        self.pending.clear();
-        appended
+        let journal = self.journal.clone();
+        self.append_to(&journal, LEARNED_HEADER, &lines)
+    }
+
+    /// Appends `lines` (learned English word lines) to this writer's English journal at once,
+    /// under the lock.
+    pub fn append_english_now(&mut self, lines: Vec<String>) -> io::Result<()> {
+        let _lock = self.lock_exclusive()?;
+        let journal = self.english_journal.clone();
+        self.append_to(&journal, ENGLISH_LEARNED_HEADER, &lines)
     }
 
     pub fn remove(&self, paths: &[PathBuf]) {
@@ -395,7 +508,9 @@ impl Files {
     fn stamps(&self) -> Vec<Stamp> {
         let mut stamps: Vec<Stamp> = [
             self.dir.join(CUSTOM_FILE),
+            self.dir.join(CUSTOM_ENGLISH_FILE),
             self.base(),
+            self.english_base(),
             self.learned.join(RESET_FILE),
         ]
         .iter()
@@ -406,7 +521,7 @@ impl Files {
                 entries
                     .filter_map(Result::ok)
                     .map(|entry| entry.path())
-                    .filter(|path| is_journal(path))
+                    .filter(|path| is_journal(path) || is_english_journal(path))
                     .filter_map(|path| stamp(&path)),
             );
         }
@@ -478,6 +593,15 @@ fn is_journal(path: &Path) -> bool {
         .and_then(|n| n.to_str())
         .unwrap_or_default();
     name.starts_with(JOURNAL_PREFIX)
+        && path.extension().and_then(|e| e.to_str()) == Some(JOURNAL_EXTENSION)
+}
+
+fn is_english_journal(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    name.starts_with(ENGLISH_JOURNAL_PREFIX)
         && path.extension().and_then(|e| e.to_str()) == Some(JOURNAL_EXTENSION)
 }
 

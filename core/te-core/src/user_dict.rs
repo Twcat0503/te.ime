@@ -4,21 +4,28 @@
 //! docs/adr/0026-forgetting-and-the-shared-folder.md,
 //! docs/adr/0027-plugin-descriptor-and-data-packs.md).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::io;
+use std::ops::Bound;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
+use crate::english;
 use crate::log_target;
 use crate::plugins::{self, Kind};
 use crate::user_files::{self, Files, Reset, new_reset_id};
 use crate::zhuyin::Syllable;
 
-pub use crate::user_files::{BASE_FILE, CUSTOM_FILE, LEARNED_DIR, RESET_FILE};
+pub use crate::user_files::{
+    BASE_FILE, CUSTOM_ENGLISH_FILE, CUSTOM_FILE, ENGLISH_BASE_FILE, LEARNED_DIR, RESET_FILE,
+};
 
 /// The journal the sync plugin writes words from other devices to.
 pub const SYNC_JOURNAL: &str = "journal-sync.txt";
+
+/// The journal the sync plugin writes English words from other devices to.
+pub const SYNC_ENGLISH_JOURNAL: &str = "en-journal-sync.txt";
 
 /// A larger phrases file of a data pack is not read at all.
 pub const MAX_PACK_BYTES: usize = 4 << 20;
@@ -42,8 +49,14 @@ pub const MAX_SYLLABLES: usize = 16;
 /// Longest user word, in characters.
 pub const MAX_TEXT_CHARS: usize = 32;
 
+/// Longest custom or learned English word, in characters.
+pub const MAX_ENGLISH_WORD_CHARS: usize = 64;
+
 /// First line of the learned words file; the number is the format version.
 pub const LEARNED_HEADER: &str = "# te.ime user dictionary 1";
+
+/// First line of the learned English words file; the number is the format version.
+pub const ENGLISH_LEARNED_HEADER: &str = "# te.ime user english 1";
 
 /// Left context recorded when a learned word is at the start of a Chinese run.
 pub const START_CONTEXT: &str = crate::dict::START_TEXT;
@@ -140,6 +153,11 @@ pub struct UserWords {
     by_context: HashMap<Box<[u16]>, ContextWords>,
     /// Deleted words recorded as `count = 0` tombstones: `(prev, reading, text) -> deleted_at`.
     tombstones: HashMap<TombstoneKey, u64>,
+    /// Per comparison key (lowercase ASCII letters without apostrophes): chosen English words
+    /// (most recent first) and custom English words from `user-english.txt`.
+    en_by_key: BTreeMap<Box<str>, Vec<UserWord>>,
+    /// Deleted English words recorded as `count = 0` tombstones: `word -> deleted_at`.
+    en_tombstones: HashMap<Box<str>, u64>,
     /// Syllables of the user's words: a reading the built-in dictionary lacks is still Zhuyin
     /// when a user word has it.
     syllables: HashSet<u16>,
@@ -147,6 +165,7 @@ pub struct UserWords {
     clock: u64,
     learned: usize,
     context_learned: usize,
+    en_learned: usize,
     max_syllables: usize,
     revision: u64,
 }
@@ -220,7 +239,10 @@ impl UserWords {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.by_reading.is_empty() && self.by_context.is_empty() && self.packs.count == 0
+        self.by_reading.is_empty()
+            && self.by_context.is_empty()
+            && self.en_by_key.is_empty()
+            && self.packs.count == 0
     }
 
     pub fn pack_word_count(&self) -> usize {
@@ -230,6 +252,309 @@ impl UserWords {
     /// Number of words the user has chosen at least once (unigram plus context overrides).
     pub fn learned_count(&self) -> usize {
         self.learned + self.context_learned
+    }
+
+    /// Number of English words the user has chosen at least once.
+    pub fn english_learned_count(&self) -> usize {
+        self.en_learned
+    }
+
+    /// User English words (learned and custom) whose comparison key starts with `prefix_key`,
+    /// ordered by ADR-0038 decisions 2 & 6: active learned words (most recently chosen first),
+    /// then unchosen custom words, and (when `include_decayed` is true) decayed learned words.
+    pub fn english_matches(&self, prefix_key: &str, include_decayed: bool) -> Vec<String> {
+        if prefix_key.is_empty() || self.en_by_key.is_empty() {
+            return Vec::new();
+        }
+        let mut active_learned: Vec<(u64, &str)> = Vec::new();
+        let mut custom_unchosen: Vec<(&str, &str)> = Vec::new();
+        let mut decayed_learned: Vec<(u64, &str)> = Vec::new();
+        for (key, words) in self
+            .en_by_key
+            .range::<str, _>((Bound::Included(prefix_key), Bound::Unbounded))
+            .take_while(|(k, _)| k.starts_with(prefix_key))
+        {
+            for word in words {
+                if word.last_used > 0 {
+                    if self.decay_factor(word).is_some() {
+                        active_learned.push((word.last_used, word.text.as_str()));
+                    } else if include_decayed {
+                        decayed_learned.push((word.last_used, word.text.as_str()));
+                    }
+                } else if word.custom {
+                    custom_unchosen.push((key.as_ref(), word.text.as_str()));
+                }
+            }
+        }
+        active_learned.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+        decayed_learned.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+        let mut out = Vec::with_capacity(
+            active_learned.len() + custom_unchosen.len() + decayed_learned.len(),
+        );
+        for (_, text) in active_learned {
+            if !out.iter().any(|existing| existing == text) {
+                out.push(text.to_owned());
+            }
+        }
+        for (_, text) in custom_unchosen {
+            if !out.iter().any(|existing| existing == text) {
+                out.push(text.to_owned());
+            }
+        }
+        for (_, text) in decayed_learned {
+            if !out.iter().any(|existing| existing == text) {
+                out.push(text.to_owned());
+            }
+        }
+        out
+    }
+
+    /// Learned and custom English entries stored under `key` (exact comparison key).
+    pub fn english_lookup(&self, key: &str) -> &[UserWord] {
+        self.en_by_key.get(key).map_or(&[], Vec::as_slice)
+    }
+
+    /// Records a chosen English word on the shared logical clock (ADR-0038 decision 6).
+    fn learn_english(&mut self, text: &str) -> UserWord {
+        self.clock += 1;
+        let clock = self.clock;
+        let key: Box<str> = english::key_string(text).into_boxed_str();
+        let words = self.en_by_key.entry(key).or_default();
+        let (entry, added) = bump_word(words, text, clock);
+        if added {
+            self.en_learned += 1;
+        }
+        while self.en_learned > MAX_LEARNED {
+            self.forget_oldest_english();
+        }
+        self.revision += 1;
+        entry
+    }
+
+    /// Deletes a learned English word, returning a tombstone line to journal. Leaves custom words
+    /// untouched.
+    fn forget_english_word(&mut self, text: &str) -> Option<String> {
+        let key = english::key_string(text);
+        let entry = self
+            .en_by_key
+            .get(key.as_str())
+            .and_then(|words| words.iter().find(|w| w.text == text))?;
+        if entry.custom || entry.last_used == 0 {
+            return None;
+        }
+        self.clock += 1;
+        let deleted_at = self.clock;
+        self.apply_english_tombstone(text, deleted_at);
+        self.trim_english_tombstones();
+        self.revision += 1;
+        Some(english_record_line(text, 0, deleted_at))
+    }
+
+    fn add_custom_english(&mut self, text: &str) -> bool {
+        let key: Box<str> = english::key_string(text).into_boxed_str();
+        let words = self.en_by_key.entry(key).or_default();
+        match words.iter_mut().find(|w| w.text == text) {
+            Some(word) => {
+                let newly_custom = !word.custom;
+                word.custom = true;
+                newly_custom
+            }
+            None => {
+                words.push(UserWord {
+                    text: text.to_owned(),
+                    count: 0,
+                    last_used: 0,
+                    custom: true,
+                });
+                true
+            }
+        }
+    }
+
+    fn english_tombstone_at(&self, text: &str) -> u64 {
+        self.en_tombstones.get(text).copied().unwrap_or(0)
+    }
+
+    fn apply_english_tombstone(&mut self, text: &str, deleted_at: u64) {
+        self.clock = self.clock.max(deleted_at);
+        let entry = self.en_tombstones.entry(text.into()).or_insert(0);
+        *entry = (*entry).max(deleted_at);
+        let key = english::key_string(text);
+        if let Some(words) = self.en_by_key.get_mut(key.as_str()) {
+            if let Some(pos) = words
+                .iter()
+                .position(|w| w.text == text && w.last_used > 0 && w.last_used <= deleted_at)
+            {
+                self.en_learned -= 1;
+                if words[pos].custom {
+                    words[pos].count = 0;
+                    words[pos].last_used = 0;
+                } else {
+                    words.remove(pos);
+                }
+            }
+            words.sort_by_key(|w| std::cmp::Reverse(w.last_used));
+            if words.is_empty() {
+                self.en_by_key.remove(key.as_str());
+            }
+        }
+    }
+
+    fn apply_english_live(&mut self, word: UserWord) {
+        if word.last_used <= self.english_tombstone_at(&word.text) {
+            return;
+        }
+        self.clock = self.clock.max(word.last_used);
+        let key: Box<str> = english::key_string(&word.text).into_boxed_str();
+        let words = self.en_by_key.entry(key).or_default();
+        if merge_word_into_list(words, word) {
+            self.en_learned += 1;
+        }
+    }
+
+    fn apply_english_records(&mut self, records: &[EnglishLearnedRecord]) {
+        for record in records {
+            if let EnglishLearnedRecord::Tombstone { text, deleted_at } = record {
+                self.apply_english_tombstone(text, *deleted_at);
+            }
+        }
+        for record in records {
+            if let EnglishLearnedRecord::Live { word } = record {
+                self.apply_english_live(word.clone());
+            }
+        }
+    }
+
+    fn trim_english(&mut self) {
+        let excess = self.en_learned.saturating_sub(MAX_LEARNED);
+        if excess > 0 {
+            let mut entries: Vec<(u64, Box<str>)> = self
+                .en_by_key
+                .values()
+                .flat_map(|words| {
+                    words
+                        .iter()
+                        .filter(|w| w.last_used > 0)
+                        .map(|w| (w.last_used, Box::<str>::from(w.text.as_str())))
+                })
+                .collect();
+            entries.sort_unstable();
+            let oldest: HashSet<Box<str>> =
+                entries.into_iter().take(excess).map(|(_, w)| w).collect();
+            let mut dropped = 0;
+            for words in self.en_by_key.values_mut() {
+                for word in words.iter_mut() {
+                    if word.last_used > 0 && oldest.contains(word.text.as_str()) {
+                        word.count = 0;
+                        word.last_used = 0;
+                        dropped += 1;
+                    }
+                }
+                words.retain(|w| w.last_used > 0 || w.custom);
+                words.sort_by_key(|w| std::cmp::Reverse(w.last_used));
+            }
+            self.en_by_key.retain(|_, words| !words.is_empty());
+            self.en_learned -= dropped;
+        }
+        self.trim_english_tombstones();
+    }
+
+    fn trim_english_tombstones(&mut self) {
+        let excess = self.en_tombstones.len().saturating_sub(MAX_LEARNED);
+        if excess == 0 {
+            return;
+        }
+        let mut sorted: Vec<(u64, Box<str>)> = self
+            .en_tombstones
+            .iter()
+            .map(|(k, &ts)| (ts, k.clone()))
+            .collect();
+        sorted.sort_unstable();
+        for (_, key) in sorted.into_iter().take(excess) {
+            self.en_tombstones.remove(&key);
+        }
+    }
+
+    fn forget_oldest_english(&mut self) {
+        let oldest = self
+            .en_by_key
+            .iter()
+            .flat_map(|(key, words)| {
+                words
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, w)| w.last_used > 0)
+                    .map(move |(i, w)| (w.last_used, w.text.clone(), key.clone(), i))
+            })
+            .min();
+        let Some((_, _, key, i)) = oldest else {
+            return;
+        };
+        let Some(words) = self.en_by_key.get_mut(&key) else {
+            return;
+        };
+        let mut word = words.remove(i);
+        self.en_learned -= 1;
+        if word.custom {
+            word.count = 0;
+            word.last_used = 0;
+            let first_unchosen = words.iter().position(|w| w.last_used == 0);
+            words.insert(first_unchosen.unwrap_or(words.len()), word);
+        } else if words.is_empty() {
+            self.en_by_key.remove(&key);
+        }
+    }
+
+    fn english_learned_entries(&self) -> impl Iterator<Item = &UserWord> {
+        self.en_by_key
+            .values()
+            .flat_map(|words| words.iter())
+            .filter(|w| w.last_used > 0)
+    }
+
+    fn learned_english_text(&self) -> String {
+        let mut records: Vec<(u64, &str, u32)> = self
+            .english_learned_entries()
+            .map(|w| (w.last_used, w.text.as_str(), w.count))
+            .chain(
+                self.en_tombstones
+                    .iter()
+                    .map(|(text, &ts)| (ts, text.as_ref(), 0)),
+            )
+            .collect();
+        records.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+        let mut out = format!("{ENGLISH_LEARNED_HEADER}\n");
+        for (time, text, count) in records {
+            out.push_str(&english_record_line(text, count, time));
+        }
+        out
+    }
+
+    fn learned_english_after(&self, through: u64) -> UserWords {
+        let mut kept = UserWords::default();
+        for (text, &ts) in &self.en_tombstones {
+            if ts > through {
+                kept.apply_english_tombstone(text, ts);
+            }
+        }
+        for word in self.english_learned_entries() {
+            if word.last_used > through {
+                let word = UserWord {
+                    custom: false,
+                    ..word.clone()
+                };
+                kept.apply_english_live(word);
+            }
+        }
+        kept
+    }
+
+    fn lookup_english_entry(&self, text: &str) -> Option<&UserWord> {
+        let key = english::key_string(text);
+        self.en_by_key
+            .get(key.as_str())?
+            .iter()
+            .find(|w| w.text == text && w.last_used > 0)
     }
 
     /// Records a unigram choice; returns the word as it now stands.
@@ -789,6 +1114,34 @@ impl LearnedRecord {
 /// Learned records (entries and tombstones) read from a file, and the 1-based lines skipped.
 type LearnedRecords = (Vec<LearnedRecord>, Loaded);
 
+#[derive(Debug, Clone)]
+enum EnglishLearnedRecord {
+    Live { word: UserWord },
+    Tombstone { text: String, deleted_at: u64 },
+}
+
+impl EnglishLearnedRecord {
+    fn time(&self) -> u64 {
+        match self {
+            EnglishLearnedRecord::Live { word } => word.last_used,
+            EnglishLearnedRecord::Tombstone { deleted_at, .. } => *deleted_at,
+        }
+    }
+
+    fn to_line(&self) -> String {
+        match self {
+            EnglishLearnedRecord::Live { word } => {
+                english_record_line(&word.text, word.count, word.last_used)
+            }
+            EnglishLearnedRecord::Tombstone { text, deleted_at } => {
+                english_record_line(text, 0, *deleted_at)
+            }
+        }
+    }
+}
+
+type EnglishLearnedRecords = (Vec<EnglishLearnedRecord>, Loaded);
+
 impl UserDictionary {
     /// A dictionary in memory only, for tests and for frontends with no te.ime folder.
     pub fn new() -> Self {
@@ -862,11 +1215,26 @@ impl UserDictionary {
             }
             log_loaded("custom", &loaded);
         }
+        if let Some(text) = &contents.custom_english
+            && let Ok((custom, loaded)) = parse_custom_english_text(text)
+        {
+            for word in custom {
+                next.add_custom_english(&word);
+            }
+            log_loaded("custom_english", &loaded);
+        }
         let mut file_records = Vec::new();
         for (_, text) in &contents.learned {
             if let Ok((records, loaded)) = parse_learned_text(text) {
                 file_records.push(records);
                 log_loaded("learned", &loaded);
+            }
+        }
+        let mut en_file_records = Vec::new();
+        for (_, text) in &contents.learned_english {
+            if let Ok((records, loaded)) = parse_learned_english_text(text) {
+                en_file_records.push(records);
+                log_loaded("learned_english", &loaded);
             }
         }
         {
@@ -884,9 +1252,19 @@ impl UserDictionary {
                     }
                 }
             }
+            for records in &en_file_records {
+                for record in records {
+                    if let EnglishLearnedRecord::Tombstone { text, deleted_at } = record {
+                        next.apply_english_tombstone(text, *deleted_at);
+                    }
+                }
+            }
             if !forgotten {
                 for ((prev, reading, text), &deleted_at) in &current.tombstones {
                     next.apply_tombstone(prev.as_deref(), reading, text, deleted_at);
+                }
+                for (text, &deleted_at) in &current.en_tombstones {
+                    next.apply_english_tombstone(text, deleted_at);
                 }
             }
             for records in &file_records {
@@ -901,6 +1279,13 @@ impl UserDictionary {
                     }
                 }
             }
+            for records in &en_file_records {
+                for record in records {
+                    if let EnglishLearnedRecord::Live { word } = record {
+                        next.apply_english_live(word.clone());
+                    }
+                }
+            }
             if !forgotten {
                 // Words this process learned but could not save, or saved after the files
                 // were read.
@@ -910,6 +1295,13 @@ impl UserDictionary {
                         ..word.clone()
                     };
                     next.apply_live(prev, reading, word);
+                }
+                for word in current.english_learned_entries() {
+                    let word = UserWord {
+                        custom: false,
+                        ..word.clone()
+                    };
+                    next.apply_english_live(word);
                 }
             }
             // Words learned from now on come after every word forgotten.
@@ -926,9 +1318,13 @@ impl UserDictionary {
         }
         store.packs_stale = false;
         next.trim();
+        next.trim_english();
         *self.words_mut() = next;
         if store.files.wants_compaction() {
             compact(&mut store.files);
+        }
+        if store.files.wants_english_compaction() {
+            compact_english(&mut store.files);
         }
         true
     }
@@ -1087,6 +1483,66 @@ impl UserDictionary {
         Ok(loaded)
     }
 
+    /// Records that the user chose English `word` from candidates or completion and committed it.
+    pub fn learn_english(&self, word: &str) {
+        if !valid_english_word(word) {
+            return;
+        }
+        let saved = self.words_mut().learn_english(word);
+        if let Some(store) = self.store().as_mut() {
+            store.files.record_english(english_record_line(
+                &saved.text,
+                saved.count,
+                saved.last_used,
+            ));
+        }
+    }
+
+    /// Deletes a learned English word, recording a `count = 0` tombstone so other processes and
+    /// synced devices forget it too. Custom English words are left untouched.
+    pub fn forget_english_word(&self, word: &str) -> bool {
+        if !valid_english_word(word) {
+            return false;
+        }
+        let Some(line) = self.words_mut().forget_english_word(word) else {
+            return false;
+        };
+        if let Some(store) = self.store().as_mut() {
+            store.files.record_english(line);
+        }
+        true
+    }
+
+    /// Adds custom English words (`user-english.txt`), one word per line, `#` for comments.
+    pub fn load_custom_english(&self, text: &str) -> Result<Loaded, LoadError> {
+        let (custom, loaded) = parse_custom_english_text(text)?;
+        let mut words = self.words_mut();
+        for word in custom {
+            words.add_custom_english(&word);
+        }
+        words.revision += 1;
+        drop(words);
+        log_loaded("custom_english", &loaded);
+        Ok(loaded)
+    }
+
+    /// Adds learned English words written by [`UserDictionary::learned_english_text`].
+    pub fn load_learned_english(&self, text: &str) -> Result<Loaded, LoadError> {
+        let (records, loaded) = parse_learned_english_text(text)?;
+        let mut words = self.words_mut();
+        words.apply_english_records(&records);
+        words.trim_english();
+        words.revision += 1;
+        drop(words);
+        log_loaded("learned_english", &loaded);
+        Ok(loaded)
+    }
+
+    /// The learned English words in the format [`UserDictionary::load_learned_english`] reads.
+    pub fn learned_english_text(&self) -> String {
+        self.words().learned_english_text()
+    }
+
     /// The learned words in the file format [`UserDictionary::load_learned`] reads, oldest
     /// first. Custom words never chosen are left to their own file.
     pub fn learned_text(&self) -> String {
@@ -1132,17 +1588,20 @@ pub struct Forgotten {
     pub words: usize,
 }
 
-/// Forgets the learned words of the te.ime folder `dir` last used up to `through`, or all of
-/// them with `None`, and writes a new reset marker, so that every process drops its copies at
-/// its next refresh. Custom words stay. Fails, changing nothing, when the base file is of a
-/// format this version cannot read.
+/// Forgets the learned words (Chinese and English) of the te.ime folder `dir` last used up to
+/// `through`, or all of them with `None`, and writes a new reset marker, so that every process
+/// drops its copies at its next refresh. Custom words stay. Fails, changing nothing, when a base
+/// file is of a format this version cannot read.
 pub fn forget_learned(dir: &Path, through: Option<u64>) -> io::Result<Forgotten> {
     let mut files = Files::new(dir, true);
     let _lock = files.lock_exclusive()?;
     let base = files.base();
+    let en_base = files.english_base();
     let mut words = UserWords::default();
     let mut merged = Vec::new();
+    let mut en_merged = Vec::new();
     let mut parsed = Vec::new();
+    let mut en_parsed = Vec::new();
     for (path, text) in files.read_learned() {
         match parse_learned_text(&text) {
             Ok((records, _)) => {
@@ -1153,27 +1612,49 @@ pub fn forget_learned(dir: &Path, through: Option<u64>) -> io::Result<Forgotten>
             Err(_) => {}
         }
     }
+    for (path, text) in files.read_learned_english() {
+        match parse_learned_english_text(&text) {
+            Ok((records, _)) => {
+                en_parsed.push(records);
+                en_merged.push(path);
+            }
+            Err(_) if path == en_base => return Err(io::ErrorKind::InvalidData.into()),
+            Err(_) => {}
+        }
+    }
     for records in &parsed {
         words.apply_records(records);
+    }
+    for records in &en_parsed {
+        words.apply_english_records(records);
     }
     let previous = files.reset().map_or(0, |r| r.through);
     let through = through.unwrap_or(words.clock).max(previous);
     let kept = words.learned_after(through);
+    let kept_en = words.learned_english_after(through);
     if kept.learned_count() > 0 || !kept.tombstones.is_empty() {
         files.replace_base(&kept.learned_text())?;
         merged.retain(|path| *path != base);
     }
+    if kept_en.english_learned_count() > 0 || !kept_en.en_tombstones.is_empty() {
+        files.replace_english_base(&kept_en.learned_english_text())?;
+        en_merged.retain(|path| *path != en_base);
+    }
     files.remove(&merged);
+    files.remove(&en_merged);
     files.write_reset(Reset {
         id: new_reset_id(),
         through,
     })?;
-    let removed = words.learned_count().saturating_sub(kept.learned_count());
+    let removed = words.learned_count().saturating_sub(kept.learned_count())
+        + words
+            .english_learned_count()
+            .saturating_sub(kept_en.english_learned_count());
     log::info!(
         target: log_target::DICT,
         "learned words forgotten count={} kept={}",
         removed,
-        kept.learned_count()
+        kept.learned_count() + kept_en.english_learned_count()
     );
     Ok(Forgotten {
         through,
@@ -1181,12 +1662,15 @@ pub fn forget_learned(dir: &Path, through: Option<u64>) -> io::Result<Forgotten>
     })
 }
 
-/// The learned words of a te.ime folder as one learned words file, for the sync plugin.
+/// The learned words of a te.ime folder as learned words files, for the sync plugin.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LearnedState {
-    /// Every learned word, merged and within [`MAX_LEARNED`], oldest first.
+    /// Every learned Chinese word, merged and within [`MAX_LEARNED`], oldest first.
     pub text: String,
     pub words: usize,
+    /// Every learned English word, merged and within [`MAX_LEARNED`], oldest first.
+    pub english_text: String,
+    pub english_words: usize,
     /// Learned words used up to this were forgotten (0 if never).
     pub forgotten_through: u64,
 }
@@ -1203,11 +1687,56 @@ pub fn read_learned_state(dir: &Path) -> LearnedState {
     }
     words.apply_records(&all_records);
     words.trim();
+    let mut en_records = Vec::new();
+    for (_, text) in files.read_learned_english() {
+        if let Ok((records, _)) = parse_learned_english_text(&text) {
+            en_records.extend(records);
+        }
+    }
+    words.apply_english_records(&en_records);
+    words.trim_english();
     LearnedState {
         text: words.learned_text(),
         words: words.learned_count(),
+        english_text: words.learned_english_text(),
+        english_words: words.english_learned_count(),
         forgotten_through: files.reset().map_or(0, |r| r.through),
     }
+}
+
+/// Adds the English words of a learned English file from elsewhere (another device) that are new
+/// or newer here, through [`SYNC_ENGLISH_JOURNAL`]; words used no later than what was forgotten
+/// here are left out. Returns how many were added.
+pub fn import_learned_english(dir: &Path, text: &str) -> io::Result<usize> {
+    let (remote, _) = parse_learned_english_text(text)
+        .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
+    let state = read_learned_state(dir);
+    let mut local = UserWords::default();
+    if let Ok((records, _)) = parse_learned_english_text(&state.english_text) {
+        local.apply_english_records(&records);
+    }
+    let lines: Vec<String> = remote
+        .iter()
+        .filter(|record| record.time() > state.forgotten_through)
+        .filter(|record| match record {
+            EnglishLearnedRecord::Live { word } => {
+                word.last_used > local.english_tombstone_at(&word.text)
+                    && local
+                        .lookup_english_entry(&word.text)
+                        .is_none_or(|w| word.count > w.count || word.last_used > w.last_used)
+            }
+            EnglishLearnedRecord::Tombstone { text, deleted_at } => {
+                *deleted_at > local.english_tombstone_at(text)
+            }
+        })
+        .map(EnglishLearnedRecord::to_line)
+        .collect();
+    if lines.is_empty() {
+        return Ok(0);
+    }
+    let added = lines.len();
+    Files::with_english_journal(dir, true, SYNC_ENGLISH_JOURNAL).append_english_now(lines)?;
+    Ok(added)
 }
 
 /// Adds the words of a learned words file from elsewhere (another device) that are new or
@@ -1291,6 +1820,123 @@ fn compact(files: &mut Files) {
             log::warn!(target: log_target::DICT, "learned words not merged: {}", error.kind());
         }
     }
+}
+
+fn compact_english(files: &mut Files) {
+    let Ok(_lock) = files.lock_exclusive() else {
+        return;
+    };
+    let base = files.english_base();
+    let mut words = UserWords::default();
+    let mut merged: Vec<PathBuf> = Vec::new();
+    let mut all_records = Vec::new();
+    for (path, text) in files.read_learned_english() {
+        match parse_learned_english_text(&text) {
+            Ok((records, _)) => {
+                all_records.extend(records);
+                if path != base {
+                    merged.push(path);
+                }
+            }
+            Err(_) if path == base => return,
+            Err(_) => {}
+        }
+    }
+    words.apply_english_records(&all_records);
+    words.trim_english();
+    match files.replace_english_base(&words.learned_english_text()) {
+        Ok(()) => {
+            files.remove(&merged);
+            log::info!(
+                target: log_target::DICT,
+                "learned English words merged journals={} count={}",
+                merged.len(),
+                words.english_learned_count()
+            );
+        }
+        Err(error) => {
+            log::warn!(target: log_target::DICT, "learned English words not merged: {}", error.kind());
+        }
+    }
+}
+
+fn parse_custom_english_text(text: &str) -> Result<(Vec<String>, Loaded), LoadError> {
+    if text.len() > MAX_FILE_BYTES {
+        log::warn!(target: log_target::DICT, "custom English file too large bytes={}", text.len());
+        return Err(LoadError::TooLarge);
+    }
+    let mut loaded = Loaded::default();
+    let mut words = Vec::new();
+    for (number, line) in lines(text) {
+        let word = line.trim();
+        if valid_english_word(word) {
+            words.push(word.to_owned());
+            loaded.words += 1;
+        } else {
+            loaded.skipped.push(number);
+        }
+    }
+    Ok((words, loaded))
+}
+
+fn parse_learned_english_text(text: &str) -> Result<EnglishLearnedRecords, LoadError> {
+    if text.len() > MAX_LEARNED_FILE_BYTES {
+        log::warn!(target: log_target::DICT, "learned English file too large bytes={}", text.len());
+        return Err(LoadError::TooLarge);
+    }
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let header = text.lines().next().map(|l| l.trim_end_matches('\r'));
+    if header != Some(ENGLISH_LEARNED_HEADER) {
+        log::warn!(target: log_target::DICT, "learned English file has an unknown format");
+        return Err(LoadError::UnknownFormat);
+    }
+    let mut loaded = Loaded::default();
+    let mut learned = Vec::new();
+    for (number, line) in lines(text) {
+        match parse_learned_english(line) {
+            Some(entry) => {
+                learned.push(entry);
+                loaded.words += 1;
+            }
+            None => loaded.skipped.push(number),
+        }
+    }
+    Ok((learned, loaded))
+}
+
+fn parse_learned_english(line: &str) -> Option<EnglishLearnedRecord> {
+    let fields: Vec<&str> = line.split('\t').collect();
+    let [text, count, time] = fields.as_slice() else {
+        return None;
+    };
+    if !valid_english_word(text) {
+        return None;
+    }
+    let count = count.parse::<u32>().ok()?;
+    let time = time.parse::<u64>().ok().filter(|&t| t > 0)?;
+    if count == 0 {
+        Some(EnglishLearnedRecord::Tombstone {
+            text: (*text).to_owned(),
+            deleted_at: time,
+        })
+    } else {
+        Some(EnglishLearnedRecord::Live {
+            word: UserWord {
+                text: (*text).to_owned(),
+                count,
+                last_used: time,
+                custom: false,
+            },
+        })
+    }
+}
+
+fn english_record_line(text: &str, count: u32, time: u64) -> String {
+    format!("{text}\t{count}\t{time}\n")
+}
+
+fn valid_english_word(word: &str) -> bool {
+    !word.is_empty() && word.len() <= MAX_ENGLISH_WORD_CHARS && english::is_word(word)
 }
 
 fn parse_custom_text(text: &str) -> Result<CustomWords, LoadError> {
@@ -2064,5 +2710,54 @@ mod tests {
         let again = UserDictionary::open(&dir, true);
         assert!(again.words().lookup_in_context("<s>", &ta).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn english_learned_and_custom_words_round_trip_and_sync() {
+        let dir = temp_dir("en-words");
+        let other = temp_dir("en-words-other");
+        std::fs::write(
+            dir.join(CUSTOM_ENGLISH_FILE),
+            "# custom English\nmyLib\nbad word\nmyApp\n",
+        )
+        .unwrap();
+        let a = UserDictionary::open(&dir, true);
+        let b = UserDictionary::open(&dir, true);
+        assert_eq!(a.words().english_matches("my", false), ["myApp", "myLib"]);
+
+        a.learn_english("apple");
+        a.learn_english("iPhone");
+        assert!(b.refresh());
+        assert_eq!(b.words().english_matches("app", false), ["apple"]);
+        assert_eq!(b.words().english_matches("iph", false), ["iPhone"]);
+
+        // Single-word tombstone reaches other processes and does not remove custom words.
+        assert!(!a.forget_english_word("myLib"));
+        assert!(a.forget_english_word("apple"));
+        assert!(b.refresh());
+        assert!(b.words().english_matches("app", false).is_empty());
+        assert_eq!(b.words().english_matches("iph", false), ["iPhone"]);
+
+        // Sync import copies live words and tombstones into another folder.
+        let state = read_learned_state(&dir);
+        assert_eq!(state.english_words, 1);
+        assert!(import_learned_english(&other, &state.english_text).unwrap() >= 2);
+        assert_eq!(
+            import_learned_english(&other, &state.english_text).unwrap(),
+            0
+        );
+        let imported = UserDictionary::open(&other, false);
+        assert_eq!(imported.words().english_matches("iph", false), ["iPhone"]);
+        assert!(imported.words().english_matches("app", false).is_empty());
+
+        // Global forget counts and removes English learned words while keeping custom English.
+        let forgotten = forget_learned(&dir, None).unwrap();
+        assert_eq!(forgotten.words, 1);
+        assert!(b.refresh());
+        assert!(b.words().english_matches("iph", false).is_empty());
+        assert_eq!(b.words().english_matches("my", false), ["myApp", "myLib"]);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&other).unwrap();
     }
 }

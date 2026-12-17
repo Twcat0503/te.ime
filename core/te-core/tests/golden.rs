@@ -2725,3 +2725,243 @@ fn golden_commit_raw() {
     assert_eq!(doc, "up ");
     assert_eq!(engine.preedit(), "");
 }
+
+/// ADR-0038 decision 6: English learning, `user-english.txt`, Shift+Delete forgetting, and
+/// `forget_learned` across Chinese and English learned words.
+#[test]
+fn golden_english_learning_and_custom_words() {
+    use te_core::user_dict::{CUSTOM_ENGLISH_FILE, forget_learned};
+
+    let dir = std::env::temp_dir().join(format!("te-golden-en-learn-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join(CUSTOM_ENGLISH_FILE),
+        "# custom English\nmyCustomWord\n",
+    )
+    .unwrap();
+
+    let make = || {
+        let mut engine = english_engine();
+        engine.set_user_dictionary(Some(Arc::new(UserDictionary::open(&dir, true))));
+        engine
+    };
+
+    // Custom English word appears in tier 1 candidates & completion and is never forgotten.
+    let (_, engine) = run_on(make(), "mycu");
+    assert_eq!(engine.completion().as_deref(), Some("myCustomWord"));
+    let (_, mut engine) = run_on(make(), "mycu{down}");
+    assert_eq!(shown_candidates(&engine), "[myCustomWord]");
+    assert!(engine.process_key(KeyEvent::press(Key::Delete).with_modifiers(Modifiers::SHIFT)));
+    assert_eq!(shown_candidates(&engine), "[myCustomWord]");
+
+    // Choosing an English candidate and committing learns it; next time it ranks first.
+    let (doc, _) = run_on(make(), "app{down}2{enter}");
+    assert_eq!(doc, "apple");
+    let (_, engine) = run_on(make(), "app{down}");
+    assert!(
+        shown_candidates(&engine).starts_with("apple "),
+        "got {}",
+        shown_candidates(&engine)
+    );
+    let (_, engine) = run_on(make(), "app");
+    assert_eq!(engine.completion().as_deref(), Some("apple"));
+
+    // Accepting a completion and committing with Space also learns it.
+    let (doc, _) = run_on(make(), "hel{tab} ");
+    assert_eq!(doc, "hello ");
+
+    // Cancelling with Esc, committing raw, or turning off english_learning does not learn.
+    let _ = run_on(make(), "app{down}3{esc}");
+    let _ = run_on(make(), "app{down}3{CS-enter}");
+    let mut no_en_learn = make();
+    no_en_learn
+        .apply_settings(&Settings::parse("english_learning = off", Platform::Linux).settings);
+    let (doc, _) = run_on(no_en_learn, "app{down}3{enter}");
+    assert_eq!(doc, "apply");
+    let (_, engine) = run_on(make(), "app{down}");
+    assert!(
+        shown_candidates(&engine).starts_with("apple "),
+        "apply should not have been learned: {}",
+        shown_candidates(&engine)
+    );
+
+    // Shift+Delete forgets the highlighted learned English word immediately.
+    let (_, engine) = run_on(make(), "app{down}{up}{S-del}");
+    // After moving highlight to `apple` (index 0) and forgetting it, built-in order returns.
+    assert!(
+        shown_candidates(&engine).starts_with("[app] apple"),
+        "got {}",
+        shown_candidates(&engine)
+    );
+    // Re-learn `apple` and verify `forget_learned` counts and clears it while keeping custom.
+    let (doc, _) = run_on(make(), "app{down}2{enter}");
+    assert_eq!(doc, "apple");
+    let forgotten = forget_learned(&dir, None).unwrap();
+    assert!(
+        forgotten.words >= 2,
+        "expected >= 2 forgotten, got {}",
+        forgotten.words
+    );
+    let (_, engine) = run_on(make(), "app{down}");
+    assert_eq!(
+        shown_candidates(&engine),
+        "[app] apple apply apples application"
+    );
+    let (_, engine) = run_on(make(), "mycu");
+    assert_eq!(engine.completion().as_deref(), Some("myCustomWord"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ADR-0038 decision 4: `english_popup_auto = on` opens English candidates automatically,
+/// Space commits/inserts space instead of paging, and letter select keys fall back to digits.
+#[test]
+fn golden_english_popup_auto() {
+    let make = |settings: &str| with_settings(english_engine(), settings);
+
+    // Opens automatically once `english_min_chars` (default 2) is reached in an English stretch
+    // (`he` is immediately English: ㄘ + ㄍ cannot form a syllable).
+    let (_, engine) = run_on(make("english_popup_auto = on"), "he");
+    assert!(
+        shown_candidates(&engine).contains("hello"),
+        "expected auto popup, got {:?}",
+        shown_candidates(&engine)
+    );
+    // Space does not page an auto-opened popup; it commits the typed English + space.
+    let (doc, engine) = run_on(make("english_popup_auto = on"), "app ");
+    assert_eq!(doc, "app ");
+    assert_eq!(engine.preedit(), "");
+    assert!(engine.candidates().is_none());
+
+    // With letter select keys, auto popup uses digits 1-9 so letters keep typing.
+    let settings = "english_popup_auto = on\ncandidate_select_keys = asdfghjkl";
+    let (_, engine) = run_on(make(settings), "appl");
+    assert_eq!(engine.preedit(), "appl");
+    let page = engine.candidates().expect("auto popup open");
+    assert_eq!(page.labels.first().copied(), Some('1'));
+    // Choosing with digit `1` works in auto popup.
+    let (doc, _) = run_on(make(settings), "appl1{enter}");
+    assert_eq!(doc, "apple");
+    // Explicit ↓ still uses the configured letter select keys.
+    let (_, engine) = run_on(make(settings), "app{esc}{down}");
+    let page = engine.candidates().expect("manual popup open");
+    assert_eq!(page.labels.first().copied(), Some('a'));
+
+    // Pressing Esc dismisses auto popup until more typing occurs.
+    let (_, engine) = run_on(make("english_popup_auto = on"), "app{esc}");
+    assert!(engine.candidates().is_none());
+    assert_eq!(engine.preedit(), "app");
+
+    // Suppressed in Code mode.
+    let mut code = make("english_popup_auto = on");
+    code.set_code_mode(true);
+    let (_, engine) = run_on(code, "app");
+    assert!(engine.candidates().is_none());
+}
+
+/// ADR-0038 decision 7: `english_select_append_space` (`off`, `smart`, `on`).
+#[test]
+fn golden_english_select_append_space() {
+    let make = |settings: &str| with_settings(english_engine(), settings);
+
+    // `on`: appends a space immediately after choosing or accepting completion.
+    let (doc, _) = run_on(make("english_select_append_space = on"), "hel{tab}{enter}");
+    assert_eq!(doc, "hello ");
+    let (doc, _) = run_on(
+        make("english_select_append_space = on"),
+        "app{down}2{enter}",
+    );
+    assert_eq!(doc, "apple ");
+
+    // `smart`: inserts space when the next token becomes English, not before Chinese/punctuation/space.
+    let (doc, _) = run_on(
+        make("english_select_append_space = smart"),
+        "hel{tab}apple ",
+    );
+    assert_eq!(doc, "hello apple ");
+    let (doc, _) = run_on(
+        make("english_select_append_space = smart"),
+        "hel{tab}{S-A}pple ",
+    );
+    assert_eq!(doc, "hello Apple ");
+    let (doc, _) = run_on(
+        make("english_select_append_space = smart"),
+        "hel{tab}su3cl3{enter}",
+    );
+    assert_eq!(doc, "hello你好");
+    let (doc, _) = run_on(make("english_select_append_space = smart"), "hel{tab} ");
+    assert_eq!(doc, "hello ");
+    let (doc, _) = run_on(
+        make("english_select_append_space = smart"),
+        "hel{tab}{S-<}{enter}",
+    );
+    assert_eq!(doc, "hello，");
+}
+
+/// ADR-0038 decision 7: `english_in_english_mode = on` composes and offers candidates/completion
+/// in English mode (suppressed in Code mode).
+#[test]
+fn golden_english_in_english_mode() {
+    let make = || {
+        let mut engine = with_settings(english_engine(), "english_in_english_mode = on");
+        engine.set_mode(Mode::English);
+        engine
+    };
+
+    let (_, engine) = run_on(make(), "hel");
+    assert_eq!(engine.preedit(), "hel");
+    assert_eq!(engine.completion().as_deref(), Some("hello"));
+    let (doc, engine) = run_on(make(), "hel{tab} ");
+    assert_eq!(doc, "hello ");
+    assert_eq!(engine.preedit(), "");
+
+    let (doc, _) = run_on(make(), "app{down}2{enter}");
+    assert_eq!(doc, "apple");
+
+    // Non-letter passes through after committing the composed English.
+    let (doc, engine) = run_on(make(), "hel!");
+    assert_eq!(doc, "hel!");
+    assert_eq!(engine.preedit(), "");
+
+    // In Code mode, English mode stays pass-through.
+    let mut code = make();
+    code.set_code_mode(true);
+    let (doc, engine) = run_on(code, "hel");
+    assert_eq!(doc, "hel");
+    assert_eq!(engine.preedit(), "");
+}
+
+/// ADR-0038 decision 8: `smart_english = off` disables automatic English detection and
+/// English-before-Zhuyin splitting; Zhuyin keys replace the same slot as in McBopomofo/libchewing,
+/// invalid readings clear on completion, and Shift+letter still starts capitalized English.
+#[test]
+fn golden_smart_english_off() {
+    let make = || with_settings(english_engine(), "smart_english = off");
+
+    // Same-slot replacement (`1` ㄅ then `q` ㄆ -> ㄆ), no switch to English.
+    let (_, engine) = run_on(make(), "1q");
+    assert_eq!(engine.preedit(), "q");
+    assert_eq!(engine.reading(), "ㄆ");
+
+    // Normal Chinese works as usual.
+    let (doc, _) = run_on(make(), "su3cl3{enter}");
+    assert_eq!(doc, "你好");
+
+    // Invalid reading clears on Space/tone rather than becoming English.
+    let (doc, engine) = run_on(make(), "12 ");
+    assert_eq!(doc, "");
+    assert_eq!(engine.preedit(), "");
+
+    // Shift+letter still types English, but English-before-Zhuyin splitting is off.
+    let (doc, _) = run_on(make(), "{S-H}i ");
+    assert_eq!(doc, "Hi ");
+    let (doc, _) = run_on(make(), "{S-S}ession1u/4{enter}");
+    assert_eq!(doc, "Session1u/4");
+
+    // `bare_initial = zhuyin` works through Settings as well.
+    let mut bare_zhuyin = symbol_dictionary_engine();
+    bare_zhuyin.apply_settings(&Settings::parse("bare_initial = zhuyin", Platform::Linux).settings);
+    let (_, engine) = run_on(bare_zhuyin, "a ");
+    assert_eq!(engine.preedit(), "ㄇ");
+}
