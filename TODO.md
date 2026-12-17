@@ -146,7 +146,7 @@
   - [ ] 詞庫編輯器、匯入微軟注音／小麥注音／新酷音使用者片語（獨立程式外掛）
   - [ ] 官方科技開發者詞表資料包；評估破音字注音變體（IVS）資料包（[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
   - [ ] 設定程式的外掛管理（[ADR-0043](docs/adr/0043-plugin-distribution-and-management.md) 已接受）
-    - [ ] Phase 0（離線管理與資料包擴充）：`plugin.ini` 擴充 `author`、`homepage`、`english_phrases`（支援英文詞表資料包與候選／補全整合）、`te-core` 離線資料夾檢視／白名單原子安裝／安全移除、C ABI 擴充與 `te_ime.h` 重生、三平台設定視窗顯示授權／作者／說明／首頁並支援從資料夾安裝、重新整理與移除、Windows 解除 12 個顯示上限（2026-12-17 已實作：`te-core`／`te-capi`／`te-windows-settings` 單元與 golden 測試、macOS 建置與 `swift test`、Linux 容器完整驗證與 `te-data` 效能評測通過；Windows MSVC 建置與三平台實機 GUI／打字未驗證：ISSUE-0002／0010／0015）
+    - [ ] Phase 0（離線管理與資料包擴充）：`plugin.ini` 擴充 `author`、`homepage`、`english_phrases`（支援英文詞表資料包與候選／補全整合）、`te-core` 離線資料夾檢視／白名單原子安裝／安全移除、C ABI 擴充與 `te_ime.h` 重生、三平台設定視窗顯示授權／作者／說明／首頁並支援從資料夾安裝、重新整理與移除、Windows 解除 12 個顯示上限（2026-12-17 已實作：`te-core`／`te-capi`／`te-windows-settings` 單元與 golden 測試、macOS 建置安裝與 `swift test`、維護者 macOS 實機確認設定視窗可用、Linux 容器完整驗證與 `te-data` 效能評測通過；Windows MSVC 建置、Windows／Linux 桌面 GUI 與英文資料包實機打字未驗證：ISSUE-0002／0010／0015）
     - [ ] Phase 1（標準封裝）：`release.yml` 產出標準外掛 `.zip`（含三平台 `te-sync` 封裝與 `SHA256SUMS`，Windows 自動寫 `program = te-sync.exe`）
     - [ ] Phase 2（官方外掛目錄 Repo 與獨立下載工具）：建立獨立公開 Git repo（`Twcat0503/te.ime-plugins`）存放官方資料包與外掛目錄索引（含自動驗證 CI），並實作獨立 CLI `te-plugin`（系統 `curl`、SHA-256、Zip Slip／Zip Bomb 防護，支援官方目錄、第三方目錄與 `github:<owner>/<repo>`）
     - [ ] Phase 3（設定視窗線上外掛瀏覽）：三平台設定視窗透過呼叫子行程 `te-plugin` 提供瀏覽目錄、一鍵安裝／檢查更新與第三方來源安全確認（輸入法本體維持零連網）

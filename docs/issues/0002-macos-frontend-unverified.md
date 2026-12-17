@@ -207,5 +207,5 @@
   - `Info.plist` 新增 `CFBundleIconFile`（`AppIcon`），`make-icon.swift` 與 `build.sh` 建置時產出 10 種尺寸的 `AppIcon.icns`（393 KB）；設定視窗「詞庫與英文」分頁補齊全部 10 個英文與智慧判斷選項（含 `bare_initial`）。經維護者同意執行 `sh frontends/macos/build.sh --install`、`diff -rq`、`codesign --verify --deep --strict`、`lsregister -f`、`NSWorkspace.shared.icon(forFile:)` 解析驗證與 `swift test`（40 個，含 `SettingsModelTests` 10 個）通過（**已驗證**）。
   - 待實機驗證：Finder／Launchpad／系統設定裡的 `TeIME.app` 顯示深色圓角方塊「te」圖示（必要時重啟 Finder 或登出重登清除圖示快取）；英文選詞／補全送出後學習寫入 `learned/en-journal-*.txt`、`user-english.txt` 排第 1 層、`Shift+Delete`／`⇧⌫` 忘掉英文學習詞、「清除記住的詞…」一併清除英文學習詞、`english_popup_auto`（Space 不翻頁、字母選字鍵退回 1–9）、`english_select_append_space`（`smart`/`on`）、`english_in_english_mode`、`smart_english = off`、`bare_initial = zhuyin` 以及設定視窗「詞庫與英文」分頁操作均**未驗證**。
 - 2026-12-17（外掛管理 Phase 0 與英文資料包，[ADR-0043](../adr/0043-plugin-distribution-and-management.md)）：
-  - 設定視窗「外掛」分頁更新為顯示授權／作者／說明／首頁，新增「從資料夾安裝外掛…」（`NSOpenPanel`＋確認／覆蓋／獨立程式安全警語）、Finder 拖放資料夾、「重新整理」與「移除…」；`sh frontends/macos/build.sh`（無 `--install`）與 `swift test`（41 個，含 `SettingsModelTests` 11 個）通過（**已驗證**）。
-  - 待實機驗證：安裝新建置後，在設定視窗「外掛」分頁驗證授權／說明顯示、從資料夾安裝與拖放安裝（含覆蓋與 `kind = program` 確認對話框）、重新整理、移除，以及英文詞表資料包（`english_phrases`）實機候選與 Tab 補全（**未驗證**）。
+  - 設定視窗「外掛」分頁更新為顯示授權／作者／說明／首頁，新增「從資料夾安裝外掛…」（`NSOpenPanel`＋確認／覆蓋／獨立程式安全警語）、Finder 拖放資料夾、「重新整理」與「移除…」；`sh frontends/macos/build.sh --install`、`diff -rq`、`codesign --verify --deep --strict` 與 `swift test`（41 個，含 `SettingsModelTests` 11 個）通過，維護者於本機實機確認新版設定視窗外掛管理可用（**已驗證**）。
+  - 英文詞表資料包（`english_phrases`）實機候選與 Tab 補全仍待專項確認（**未驗證**）。
