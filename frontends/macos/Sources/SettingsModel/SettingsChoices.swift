@@ -25,6 +25,11 @@ public enum SettingKey {
     public static let fontScale = "font_scale"
     public static let modeSwitchComposition = "mode_switch_composition"
     public static let switchNotice = "switch_notice"
+    public static let codeModeAutoIde = "code_mode_auto_ide"
+    public static let codeModeEntry = "code_mode_entry"
+    public static let codeVimMode = "code_vim_mode"
+    public static let codeModeApps = "code_mode_apps"
+    public static let codeModeExcludeApps = "code_mode_exclude_apps"
     public static let preset = "preset"
     public static let zhuyinLayout = "zhuyin_layout"
     public static let candidateSelectKeys = "candidate_select_keys"
@@ -34,7 +39,8 @@ public enum SettingKey {
     public static let all = [
         shiftToggle, shiftTapTimeout, capsLock, modeScope, defaultMode, punctuationPreset,
         chinesePunctuation, punctuationToggleKey, ctrlPunctuation, learning, fontScale,
-        modeSwitchComposition, switchNotice, preset, zhuyinLayout, candidateSelectKeys,
+        modeSwitchComposition, switchNotice, codeModeAutoIde, codeModeEntry, codeVimMode,
+        codeModeApps, codeModeExcludeApps, preset, zhuyinLayout, candidateSelectKeys,
         candidateAnchor, cursorAfterChoose,
     ]
 }
@@ -89,6 +95,37 @@ public enum SettingsChoices {
         Choice("stay", "留在原處（預設）"),
         Choice("after_word", "移到選中的詞後面"),
     ]
+    public static let codeModeEntries = [
+        Choice("smart", "Code 智慧模式（可中英混打，半形標點）"),
+        Choice("english", "進 IDE 自動切純英文（離開後還原）"),
+    ]
+
+    private static func trim(_ text: Substring) -> String {
+        var slice = text
+        while let first = slice.first, first.isWhitespace || first.isNewline {
+            slice = slice.dropFirst()
+        }
+        while let last = slice.last, last.isWhitespace || last.isNewline {
+            slice = slice.dropLast()
+        }
+        return String(slice)
+    }
+
+    /// Appends `app` to a comma-separated app list when it is not already present (case-insensitive).
+    public static func appendingApp(_ app: String, to list: String) -> String {
+        let trimmed = trim(app[...])
+        guard !trimmed.isEmpty else { return list }
+        let target = trimmed.lowercased()
+        var items = list
+            .split(separator: ",")
+            .map { trim($0) }
+            .filter { !$0.isEmpty }
+        if items.contains(where: { $0.lowercased() == target }) {
+            return items.joined(separator: ", ")
+        }
+        items.append(trimmed)
+        return items.joined(separator: ", ")
+    }
 
     /// The digits, then the home row as other Zhuyin input methods offer it; the first is the
     /// default.

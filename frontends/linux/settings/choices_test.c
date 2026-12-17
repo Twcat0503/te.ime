@@ -48,6 +48,12 @@ static void core_takes_every_value(TeFramework framework) {
             CHECK(te_settings_editor_set(editor, row->name, "on"), "%s on", row->name);
             continue;
         }
+        if (row->kind == TE_ROW_ENTRY) {
+            CHECK(te_settings_editor_set(editor, row->name, "com.example.Test"), "%s sample",
+                  row->name);
+            CHECK(te_settings_editor_set(editor, row->name, ""), "%s empty", row->name);
+            continue;
+        }
         TeEntries entries;
         te_row_entries(editor, row, current, &entries);
         CHECK(entries.count > 1u, "%s has %zu entries", row->name, entries.count);

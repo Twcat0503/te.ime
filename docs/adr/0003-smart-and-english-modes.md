@@ -32,7 +32,7 @@
 
 ## 決策
 
-- 核心的模式是 `Mode::{Smart, English}`，預設 Smart；不提供純注音模式。
+- 核心的模式是 `Mode::{Smart, English}`，預設 Smart；不提供純注音模式。（2026-12-17 [ADR-0042](0042-code-mode.md) 另於此雙態模型之上加入開發者環境疊加層 `code_mode: bool`，不改變單按 Shift 的雙態切換循環。）
 - 「模式」與「組字緩衝區」分開管理：緩衝區由片段組成（注音音節、英文文字），切換模式不影響既有片段。
 - 單按 Shift 的判定在核心：Shift 按下時記錄、期間有其他按鍵按下則取消、同側 Shift 在時間門檻內放開才切換。門檻預設 250 ms（同 Fcitx5），經 `te_engine_set_shift_tap_timeout` 設定，0 為不限（[ISSUE-0009](../issues/0009-lone-shift-hold-threshold.md)）。前端只負責送出左右 Shift 的按下與放開事件（`TE_KEY_SHIFT_LEFT`／`TE_KEY_SHIFT_RIGHT`）及時間 `time_ms`，Shift 事件一律不攔截。
 - 使用者設定 `ShiftToggle::{Both, Left, Right, Off}`（預設 Both），經 `te_engine_set_shift_toggle` 開放給前端。

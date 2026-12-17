@@ -37,12 +37,18 @@
 //! next key edits that selection instead of a composition the user no longer looks at.
 
 use std::cell::{Cell, RefCell};
+use std::ffi::OsString;
 use std::ops::Range;
+use std::os::windows::ffi::OsStringExt;
+use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Mutex, OnceLock};
 
+use te_core::code_mode::{CodeModeEntry, CodeModeTracker};
 use te_core::{CandidatePage, Engine, Key, KeyEvent, Mode, ModeScope};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
@@ -82,6 +88,26 @@ const NOTICE_MS: u32 = 1200;
 
 /// With `mode_scope = app`: the mode of this process, -1 until a text service starts it.
 static PROCESS_MODE: AtomicI32 = AtomicI32::new(-1);
+/// Basename of the host process executable for developer Code mode matching.
+static HOST_EXE: OnceLock<Option<String>> = OnceLock::new();
+/// In-process Code mode tracker for manual overrides and `code_mode_entry = english`.
+static CODE_TRACKER: Mutex<CodeModeTracker> = Mutex::new(CodeModeTracker::new());
+
+fn host_exe_name() -> Option<&'static str> {
+    HOST_EXE
+        .get_or_init(|| {
+            let mut buffer = vec![0u16; 1024];
+            // SAFETY: the buffer is writable for its whole length.
+            let length = unsafe { GetModuleFileNameW(None, &mut buffer) } as usize;
+            if length == 0 || length >= buffer.len() {
+                return None;
+            }
+            let path = PathBuf::from(OsString::from_wide(&buffer[..length]));
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        })
+        .as_deref()
+}
 
 /// Bits of the punctuation compartment: the width now, and the `chinese_punctuation` setting
 /// it was stored under. A service that starts later keeps a width the toggle key chose; one
@@ -318,6 +344,11 @@ fn punctuation_notice(full_width: bool) -> &'static str {
     if full_width { "全" } else { "半" }
 }
 
+/// One character, like 中／英, shown when a key toggles developer Code mode.
+fn code_notice(on: bool) -> &'static str {
+    if on { "碼" } else { "常" }
+}
+
 /// Saves the engine's width of punctuation in the shared compartment, which notifies every
 /// text service; the button's menu shows it.
 fn publish_punctuation(state: &RefCell<State>) {
@@ -358,6 +389,7 @@ fn switch_punctuation(state: &RefCell<State>) {
 struct Changes {
     mode: bool,
     punctuation: bool,
+    code_mode: bool,
 }
 
 /// What one key leaves to show in the document.
@@ -463,6 +495,24 @@ fn run_command(state: &Weak<RefCell<State>>, command: Command) {
         switch_punctuation(&state);
         return;
     }
+    if let Command::ToggleCodeMode = command {
+        let on = {
+            let mut state = state.borrow_mut();
+            let on = !state.engine.code_mode();
+            log::debug!(target: APP, "command code mode -> {on}");
+            state.engine.set_code_mode(on);
+            on
+        };
+        CODE_TRACKER
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .record_manual_toggle(host_exe_name(), false, on);
+        let button = state.borrow().button.clone();
+        if let Some(button) = button {
+            button.set_code_mode(on);
+        }
+        return;
+    }
     let (shared, open, client_id, mode, scope) = {
         let state = state.borrow();
         (
@@ -478,7 +528,7 @@ fn run_command(state: &Weak<RefCell<State>>, command: Command) {
         Command::Toggle if closed => Mode::Smart,
         Command::Toggle => other_mode(mode),
         Command::Set(mode) => mode,
-        Command::OpenSettings | Command::TogglePunctuation => return,
+        Command::OpenSettings | Command::TogglePunctuation | Command::ToggleCodeMode => return,
     };
     log::debug!(target: APP, "command {command:?} closed={closed} mode={mode:?} -> {target:?}");
     // The engine first, so the notifications the writes below trigger already show `target`.
@@ -509,10 +559,12 @@ impl TextService_Impl {
         let mut state = self.state.borrow_mut();
         let mode = state.engine.mode();
         let full_width = state.engine.full_width_punctuation();
+        let code_mode = state.engine.code_mode();
         let result = body(&mut state.engine);
         let changes = Changes {
             mode: state.engine.mode() != mode,
             punctuation: state.engine.full_width_punctuation() != full_width,
+            code_mode: state.engine.code_mode() != code_mode,
         };
         (result, changes)
     }
@@ -680,6 +732,85 @@ impl TextService_Impl {
         );
     }
 
+    /// A key toggled developer Code mode: remember the per-process override, keep the menu
+    /// checkbox in sync, and flash a short badge when `switch_notice` is on.
+    fn code_mode_changed(&self, context: Option<&ITfContext>) {
+        let (code_mode, switch_notice, button) = {
+            let state = self.state.borrow();
+            (
+                state.engine.code_mode(),
+                state.engine.switch_notice(),
+                state.button.clone(),
+            )
+        };
+        log::debug!(target: APP, "code mode changed by a key -> {code_mode}");
+        CODE_TRACKER
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .record_manual_toggle(host_exe_name(), false, code_mode);
+        if let Some(button) = button {
+            button.set_code_mode(code_mode);
+        }
+        if !switch_notice {
+            return;
+        }
+        let anchor = context.and_then(|context| self.caret_anchor(context));
+        self.ui
+            .notice
+            .flash(code_notice(code_mode), anchor, Placement::Above, NOTICE_MS);
+    }
+
+    fn app_mode_uninitialized(&self) -> bool {
+        self.state.borrow().mode_scope == ModeScope::App && PROCESS_MODE.load(Ordering::Relaxed) < 0
+    }
+
+    /// Updates developer Code mode (and optional `code_mode_entry = english`) from the host
+    /// `.exe` name and current settings.
+    fn follow_code_mode(&self, app_mode_uninitialized: bool, prev_mode: Option<Mode>) {
+        let settings = settings::current();
+        let (current_mode, app_scope, button) = {
+            let state = self.state.borrow();
+            (
+                state.engine.mode(),
+                state.mode_scope == ModeScope::App,
+                state.button.clone(),
+            )
+        };
+        let decision = CODE_TRACKER
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .focus_app(
+                host_exe_name(),
+                false,
+                settings.code_mode_auto_ide,
+                settings.code_mode_entry,
+                &settings.code_mode_apps,
+                &settings.code_mode_exclude_apps,
+                current_mode,
+                app_scope,
+                app_mode_uninitialized,
+            );
+        self.state
+            .borrow_mut()
+            .engine
+            .set_code_mode(decision.code_mode);
+        if let Some(mode) = decision.force_mode {
+            self.state.borrow_mut().engine.set_mode(mode);
+            if app_scope {
+                self.publish_mode();
+            }
+        } else if !app_scope
+            && decision.code_mode
+            && settings.code_mode_entry == CodeModeEntry::English
+        {
+            let kept = prev_mode.unwrap_or(Mode::English);
+            self.state.borrow_mut().engine.set_mode(kept);
+        }
+        if let Some(button) = button {
+            button.set_code_mode(decision.code_mode);
+        }
+    }
+
     /// The caret position in `context`. Synchronous sessions are granted while a key is
     /// handled; otherwise the popup falls back to the system caret.
     fn caret_anchor(&self, context: &ITfContext) -> Option<Anchor> {
@@ -733,6 +864,9 @@ impl TextService_Impl {
         });
         if changed.punctuation {
             self.punctuation_changed(context);
+        }
+        if changed.code_mode {
+            self.code_mode_changed(context);
         }
         if !changed.mode {
             return;
@@ -788,6 +922,9 @@ impl TextService_Impl {
             if changed.punctuation {
                 self.punctuation_changed(context);
             }
+            if changed.code_mode {
+                self.code_mode_changed(context);
+            }
         } else {
             self.track_shift_only(event, context, gate);
         }
@@ -801,15 +938,23 @@ impl TextService_Impl {
             return;
         }
         self.apply_settings();
+        let prev_mode = self.state.borrow().engine.mode();
+        let app_mode_uninitialized = self.app_mode_uninitialized();
         self.follow_stored_mode();
+        self.follow_code_mode(app_mode_uninitialized, Some(prev_mode));
         self.follow_stored_punctuation();
-        let (button, thread_mgr) = {
+        let (button, code_mode, thread_mgr) = {
             let state = self.state.borrow();
-            (state.button.clone(), state.thread_mgr.clone())
+            (
+                state.button.clone(),
+                state.engine.code_mode(),
+                state.thread_mgr.clone(),
+            )
         };
         match (button, thread_mgr) {
             (Some(button), _) => {
                 button.set_indicator(self.indicator());
+                button.set_code_mode(code_mode);
                 button.resend();
             }
             (None, Some(thread_mgr)) => self.add_button(&thread_mgr),
@@ -1089,6 +1234,7 @@ impl TextService_Impl {
         let button = ComObject::new(ModeButton::new(self.indicator(), move |command| {
             run_command(&weak, command)
         }));
+        button.set_code_mode(self.state.borrow().engine.code_mode());
         let item: ITfLangBarItem = button.to_interface();
         // SAFETY: live objects; the item is removed in Deactivate.
         let added = unsafe {
@@ -1135,7 +1281,9 @@ impl TextService_Impl {
         }
         self.watch_punctuation(thread_mgr, &compartment_sink);
         self.apply_settings();
+        let app_mode_uninitialized = self.app_mode_uninitialized();
         self.follow_stored_mode();
+        self.follow_code_mode(app_mode_uninitialized, None);
         self.open_keyboard(thread_mgr, client_id, &compartment_sink);
         // SAFETY: a live thread manager; no document focus comes back as an error.
         let focus = unsafe { thread_mgr.GetFocus() }.ok();
@@ -1310,6 +1458,9 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             if changed.punctuation {
                 self.punctuation_changed(context.as_ref());
             }
+            if changed.code_mode {
+                self.code_mode_changed(context.as_ref());
+            }
             Ok(BOOL::from(wanted))
         })
     }
@@ -1337,6 +1488,9 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             }
             if changed.punctuation {
                 self.punctuation_changed(context.as_ref());
+            }
+            if changed.code_mode {
+                self.code_mode_changed(context.as_ref());
             }
             Ok(BOOL::from(handled))
         })

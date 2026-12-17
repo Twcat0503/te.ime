@@ -23,8 +23,8 @@ use std::sync::{Arc, OnceLock};
 use te_core::dict::{Builder, Dictionary};
 use te_core::{
     BareInitial, BuiltInLayout, CANDIDATES_PER_PAGE, CapsLockCase, Engine, EnglishWords, Hotkey,
-    Key, KeyEvent, MarkSet, Modifiers, Platform, PunctuationPreset, Settings, Side, UserDictionary,
-    WordList, ZhuyinLayout,
+    Key, KeyEvent, MarkSet, Mode, Modifiers, Platform, PunctuationPreset, Settings, Side,
+    UserDictionary, WordList, ZhuyinLayout,
 };
 
 struct Case {
@@ -1167,6 +1167,14 @@ fn parse(keys: &str) -> Vec<Step> {
             "shift-down" => timeline.push(shift(Side::Left, false, lock)),
             "shift-up" => timeline.push(shift(Side::Left, true, lock)),
             "blur" => timeline.steps.push(Step::Blur),
+            "CS-enter" => {
+                timeline.push(shift(Side::Left, false, lock));
+                timeline.push(
+                    KeyEvent::press(Key::Enter)
+                        .with_modifiers(Modifiers::CONTROL | Modifiers::SHIFT | lock),
+                );
+                timeline.push(shift(Side::Left, true, lock));
+            }
             "S-space" | "S-left" | "S-right" | "S-del" | "S-bs" | "S-enter" => {
                 let key = match token {
                     "S-space" => Key::Space,
@@ -2560,4 +2568,160 @@ fn golden_mac_punctuation_and_custom_maps() {
         },
     ];
     check_keymap(custom_cases);
+}
+
+#[test]
+fn golden_code_mode_punctuation_and_identifiers() {
+    let code_engine = || {
+        let mut engine = english_engine();
+        engine.apply_settings(
+            &Settings::parse(
+                "punctuation_preset = mac\nctrl_punctuation = on",
+                Platform::MacOs,
+            )
+            .settings,
+        );
+        engine.set_code_mode(true);
+        engine
+    };
+
+    // Standard keys and Shift+symbols output raw ASCII (not Chinese punctuation or `<` -> `,`),
+    // while non-connector punctuation commits English and passes through for IDE auto-closing.
+    let (doc, engine) = run_on(
+        code_engine(),
+        "{S-<}{S->}{S-:}'{S-\"}[]{S-(}{S-)}{S-{}{S-}}\\`{S-?}{S-!} foo, bar;",
+    );
+    assert_eq!(doc, "<>:'\"[](){}\\`?! foo, bar;");
+    assert_eq!(engine.preedit(), "");
+
+    // Modifier punctuation still types Chinese marks inside comments.
+    let (doc, _) = run_on(code_engine(), "{A--}{A-;}{AS-<}{AS->}{C-,}");
+    assert_eq!(doc, "—；《》，");
+
+    // Code identifiers, paths, flags, operators, numbers, and camelCase stay ASCII.
+    for (input, expected) in [
+        ("user_id ", "user_id "),
+        ("std{S-:}{S-:}vec ", "std::vec "),
+        ("src/main.rs ", "src/main.rs "),
+        ("foo.bar ", "foo.bar "),
+        ("--flag ", "--flag "),
+        ("a-{S->>}b ", "a->b "),
+        ("v1.2 ", "v1.2 "),
+        ("gpt4 ", "gpt4 "),
+        ("k8s ", "k8s "),
+        ("arr[10] ", "arr[10] "),
+        ("fn foo{S-(}x{S-:} i32{S-)} ", "fn foo(x: i32) "),
+        ("get{S-U}{S-R}{S-L} ", "getURL "),
+    ] {
+        let (doc, eng) = run_on(code_engine(), input);
+        assert_eq!(doc, expected, "input: {input}");
+        assert_eq!(eng.preedit(), "", "input: {input}");
+    }
+
+    // Comments after spaces, `//`, `#`, or quotes type Chinese normally; digit syllables like
+    // `284` (大) still work when not inside an identifier token.
+    let (doc, _) = run_on(code_engine(), "// su3cl3{enter}");
+    assert_eq!(doc, "// 你好");
+    let (doc, _) = run_on(code_engine(), "//su3cl3{enter}");
+    assert_eq!(doc, "//你好");
+    let (doc, _) = run_on(code_engine(), "{S-#}su3cl3{enter}");
+    assert_eq!(doc, "#你好");
+    let (doc, _) = run_on(code_engine(), "{S-\"}su3cl3{S-\"}{enter}");
+    assert_eq!(doc, "\"你好\"");
+    let (doc, _) = run_on(code_engine(), "284{enter}");
+    assert_eq!(doc, "大");
+
+    // Autocomplete Tab is suppressed in Code mode (does not fight IDE LSP/Copilot), while
+    // explicit ↓ English candidates remain available.
+    let (_, engine) = run_on(code_engine(), "hel");
+    assert_eq!(engine.completion(), None);
+    let (_, engine) = run_on(code_engine(), "hel{tab}");
+    assert_eq!(engine.preedit(), "hel");
+    let (_, engine) = run_on(code_engine(), "app{down}");
+    assert_eq!(
+        shown_candidates(&engine),
+        "[app] apple apply apples application"
+    );
+}
+
+#[test]
+fn golden_code_vim_mode_and_toggle() {
+    let mut engine = english_engine();
+    engine.apply_settings(
+        &Settings::parse("key.global.toggle_code_mode = alt+shift+c", Platform::Linux).settings,
+    );
+    assert!(!engine.code_mode());
+
+    // Without code_mode, idle Esc does not switch to English.
+    assert!(!engine.process_key(KeyEvent::press(Key::Escape)));
+    assert_eq!(engine.mode(), Mode::Smart);
+
+    // Toggle into Code Smart mode; idle Esc passes through and switches to Mode::English.
+    assert!(engine.process_key(
+        KeyEvent::press(Key::Char('c')).with_modifiers(Modifiers::ALT | Modifiers::SHIFT)
+    ));
+    assert!(engine.code_mode());
+    assert_eq!(engine.mode(), Mode::Smart);
+    assert!(!engine.process_key(KeyEvent::press(Key::Escape)));
+    assert_eq!(engine.mode(), Mode::English);
+    assert!(engine.code_mode());
+
+    // Switch back to Code Smart mode; Ctrl+[ also passes through and switches to English.
+    engine.set_mode(Mode::Smart);
+    assert!(
+        !engine.process_key(KeyEvent::press(Key::Char('[')).with_modifiers(Modifiers::CONTROL))
+    );
+    assert_eq!(engine.mode(), Mode::English);
+
+    // While composing or candidates are open, Esc cancels/closes and stays in Mode::Smart.
+    engine.set_mode(Mode::Smart);
+    let (_, mut composing) = run_on(engine.clone(), "su3");
+    assert!(composing.process_key(KeyEvent::press(Key::Escape)));
+    assert_eq!(composing.preedit(), "");
+    assert_eq!(composing.mode(), Mode::Smart);
+
+    let (_, mut cand_open) = run_on(engine.clone(), "w8 {down}");
+    assert!(cand_open.process_key(KeyEvent::press(Key::Escape)));
+    assert!(cand_open.candidates().is_none());
+    assert_eq!(cand_open.preedit(), "他");
+    assert_eq!(cand_open.mode(), Mode::Smart);
+
+    // Disabling code_vim_mode keeps idle Esc from changing mode.
+    engine.set_code_vim_mode(false);
+    assert!(!engine.process_key(KeyEvent::press(Key::Escape)));
+    assert_eq!(engine.mode(), Mode::Smart);
+
+    // Toggle off stays toggleable in English mode too.
+    engine.set_mode(Mode::English);
+    assert!(engine.process_key(
+        KeyEvent::press(Key::Char('c')).with_modifiers(Modifiers::ALT | Modifiers::SHIFT)
+    ));
+    assert!(!engine.code_mode());
+    assert_eq!(engine.mode(), Mode::English);
+}
+
+#[test]
+fn golden_commit_raw() {
+    // Ctrl+Shift+Enter commits raw typed keys without Zhuyin conversion and without learning.
+    let (doc, engine) = run_on(english_engine(), "up {CS-enter}");
+    assert_eq!(doc, "up ");
+    assert_eq!(engine.preedit(), "");
+
+    let (doc, engine) = run_on(english_engine(), "su3cl3{CS-enter}");
+    assert_eq!(doc, "su3cl3");
+    assert_eq!(engine.preedit(), "");
+
+    // Works with unfinished reading too.
+    let (doc, engine) = run_on(english_engine(), "su{CS-enter}");
+    assert_eq!(doc, "su");
+    assert_eq!(engine.preedit(), "");
+
+    // Custom binding `shift+enter` overrides default fallback when configured.
+    let mut custom = english_engine();
+    custom.apply_settings(
+        &Settings::parse("key.comp.commit_raw = shift+enter", Platform::Linux).settings,
+    );
+    let (doc, engine) = run_on(custom, "up {S-enter}");
+    assert_eq!(doc, "up ");
+    assert_eq!(engine.preedit(), "");
 }

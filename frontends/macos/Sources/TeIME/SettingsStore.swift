@@ -68,6 +68,7 @@ final class SettingsStore: ObservableObject {
         return Choice(String(cString: preset.name), String(cString: preset.label))
     }
     @Published private(set) var customZhuyinLayouts: [String] = []
+    @Published private(set) var recentApps: [String] = []
     @Published private(set) var plugins: [Plugin] = []
     /// Keys of the marks typed half-width while punctuation is full-width.
     @Published private(set) var halfWidthMarks: Set<UInt32> = []
@@ -107,6 +108,7 @@ final class SettingsStore: ObservableObject {
     private func readDerived() {
         marks = editor.readMarks()
         customZhuyinLayouts = editor.customLayouts()
+        recentApps = editor.recentApps()
         halfWidthMarks = Set(marks.map(\.key).filter { editor.halfWidth($0) })
         let findings = Dictionary(grouping: editor.checkAll(), by: { $0.action })
         actions = editor.actions().map { action in
@@ -342,6 +344,12 @@ private final class SettingsEditor {
     func customLayouts() -> [String] {
         (0..<te_settings_editor_custom_layout_count(handle)).compactMap { index in
             te_settings_editor_custom_layout(handle, index).map { String(cString: $0) }
+        }
+    }
+
+    func recentApps() -> [String] {
+        (0..<te_settings_editor_recent_app_count(handle)).compactMap { index in
+            te_settings_editor_recent_app(handle, index).map { String(cString: $0) }
         }
     }
 

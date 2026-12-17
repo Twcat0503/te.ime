@@ -71,3 +71,6 @@ IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙�
 - 2026-12-15（英文補全，ADR-0038 第二部分）：IBus 的 auxiliary text、Fcitx5 的 `setAuxUp` 在讀音是空的時候顯示 `te_engine_completion`（`frontends/ibus/src/engine.c`、`frontends/fcitx5/src/teime.cpp`），Tab 照原本的按鍵轉換送進核心。檢查清單加上「英文補全」。這台 Windows 的 Docker 卡住，IBus／Fcitx5 還沒編譯，**未驗證**；實機**未驗證**。
 - 2026-12-17（注音鍵盤配置與標點風格，ADR-0037、ADR-0041）：核心實作 `zhuyin_layout`（`standard`、`eten41`、`ibm` 附字母聲調鍵保護、`custom:<名稱>`）、`punctuation_preset`（Linux 預設 `standard`、可選 `mac`）與 `punct.*`／`mod_punct.*`；GTK 設定視窗於「按鍵與快捷鍵」新增注音配置與「打開鍵位資料夾」、「標點」新增標點風格、動態重建符號核取方塊與 `alt+shift+h` 下拉選項。容器建置與 `choices_test` 驗證狀態見今日 devlog；桌面與 IBus／Fcitx5 實機打字與設定視窗操作**未驗證**。
 - 2026-12-17（英文補全合併後的容器驗證）：`docker compose run --rm linux` 最後是 `==> OK`，包括 `cbindgen --verify`、IBus 與 Fcitx5 的編譯、ctest 2/2（**已驗證**，容器）；桌面與實機打字**未驗證**。
+- 2026-12-17（開發者 Code 模式，[ADR-0042](../adr/0042-code-mode.md)）：
+  - IBus（`te_ibus_engine_constructor` 強制設定 `has-focus-id = TRUE` 並經 `focus_in_id`、`IBUS_INPUT_PURPOSE_TERMINAL` 回報，加上 `code-mode` 屬性）、Fcitx5（`ic_->program()`、`codeModeAction_`、`[Code]` 狀態與通知）與 Linux GTK 4 設定視窗「Code 模式（開發者）」分頁欄位已實作。
+  - 桌面環境下實機驗證：`focus_in_id` 在 Wayland／X11（VS Code、GNOME Terminal／Console、Kate）能否取得正確 client 名或 Terminal content type、選單「Code 模式」、Vim `Esc` 與 `CommitRaw`（`ctrl+shift+enter`）、GTK 設定視窗 `GtkEntry` 逗號分隔清單儲存均**未驗證**。

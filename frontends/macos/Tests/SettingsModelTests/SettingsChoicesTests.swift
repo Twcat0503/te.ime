@@ -7,6 +7,7 @@ final class SettingsChoicesTests: XCTestCase {
             SettingsChoices.shiftToggles, SettingsChoices.capsLock, SettingsChoices.modeScopes,
             SettingsChoices.defaultModes, SettingsChoices.modeSwitchCompositions,
             SettingsChoices.candidateAnchors, SettingsChoices.cursorsAfterChoose,
+            SettingsChoices.codeModeEntries,
         ]
         for list in lists {
             XCTAssertEqual(Set(list.map(\.value)).count, list.count)
@@ -79,6 +80,17 @@ final class SettingsChoicesTests: XCTestCase {
         XCTAssertTrue(SettingKey.all.contains(SettingKey.cursorAfterChoose))
         XCTAssertTrue(SettingKey.all.contains(SettingKey.zhuyinLayout))
         XCTAssertTrue(SettingKey.all.contains(SettingKey.punctuationPreset))
+        XCTAssertTrue(SettingKey.all.contains(SettingKey.codeModeAutoIde))
+        XCTAssertTrue(SettingKey.all.contains(SettingKey.codeModeEntry))
+        XCTAssertTrue(SettingKey.all.contains(SettingKey.codeVimMode))
+        XCTAssertTrue(SettingKey.all.contains(SettingKey.codeModeApps))
+        XCTAssertTrue(SettingKey.all.contains(SettingKey.codeModeExcludeApps))
+        XCTAssertEqual(
+            SettingsChoices.appendingApp("com.example.App", to: "org.foo, COM.EXAMPLE.APP"),
+            "org.foo, COM.EXAMPLE.APP")
+        XCTAssertEqual(
+            SettingsChoices.appendingApp("dev.zed.Zed", to: "com.microsoft.VSCode"),
+            "com.microsoft.VSCode, dev.zed.Zed")
     }
 
     func testPagesFollowTheSectionsOfAnExport() {

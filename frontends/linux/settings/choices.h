@@ -23,6 +23,8 @@ typedef enum {
     TE_ROW_LIST,
     TE_ROW_NUMBERS,
     TE_ROW_SWITCH,
+    /* A single-line text field. */
+    TE_ROW_ENTRY,
     TE_ROW_FORGET,
     /* A list of keys that also shows a key typed into the file. */
     TE_ROW_SHORTCUT,

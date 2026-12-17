@@ -384,6 +384,27 @@ bool te_engine_set_punctuation(struct TeEngine *engine, uint32_t width);
 // NUL-terminated string.
 bool te_engine_set_app(struct TeEngine *engine, const char *app);
 
+// Whether developer Code mode is active on this engine. Returns false for NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+bool te_engine_code_mode(const struct TeEngine *engine);
+
+// Sets developer Code mode on this engine (e.g. from a menu) and remembers the override for the
+// current application in this session. Returns false for NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+bool te_engine_set_code_mode(struct TeEngine *engine, bool on);
+
+// Tells the engine whether the focused input widget is a terminal (e.g. IBus
+// `IBUS_INPUT_PURPOSE_TERMINAL`) so `code_mode_auto_ide` can treat it as a Code app. Returns
+// false for NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+bool te_engine_set_terminal(struct TeEngine *engine, bool is_terminal);
+
 // Reads the user's settings file again if it appeared, disappeared or changed since the last
 // call (docs/adr/0023-user-settings.md), and likewise the files of the user's words, which
 // other processes may have added to (docs/adr/0025-user-dictionary-and-learning.md), and of
@@ -737,6 +758,19 @@ size_t te_settings_editor_custom_layout_count(const struct TeSettingsEditor *edi
 // # Safety
 // `editor` must be NULL or a live pointer from `te_settings_editor_new`.
 const char *te_settings_editor_custom_layout(const struct TeSettingsEditor *editor, size_t index);
+
+// Number of recently seen non-generic applications in memory; 0 for NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+size_t te_settings_editor_recent_app_count(const struct TeSettingsEditor *editor);
+
+// Identifier of recently seen application `index` (UTF-8, valid until `te_settings_editor_free`).
+// NULL if out of bounds or for NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+const char *te_settings_editor_recent_app(const struct TeSettingsEditor *editor, size_t index);
 
 // Checks the keys of every action in the edited settings for conflicts, keys the system takes
 // first and keys taken from elsewhere (docs/adr/0035-keymap-actions-and-presets.md decision 6),

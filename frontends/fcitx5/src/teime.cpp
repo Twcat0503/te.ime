@@ -160,6 +160,12 @@ const char *modeLabel(uint32_t mode) { return mode == TE_MODE_ENGLISH ? "英" : 
 const char *modeName(uint32_t mode) {
     return mode == TE_MODE_ENGLISH ? "英文模式" : "智慧模式";
 }
+std::string subModeText(uint32_t mode, bool codeMode) {
+    std::string name = modeName(mode);
+    if (codeMode)
+        name += " [Code]";
+    return name;
+}
 
 class Candidate final : public fcitx::CandidateWord {
 public:
@@ -207,6 +213,7 @@ void State::keyEvent(fcitx::KeyEvent &event) {
     const TeKeyEvent key = toTeKey(event);
     const uint32_t before = mode();
     const uint32_t width = punctuation();
+    const bool wasCode = codeMode();
     const bool handled = te_engine_process_key(engine_, key);
     // A lone Shift or Ctrl tap acts on its release, and switching the mode may commit or clear
     // the composition (mode_switch_composition).
@@ -216,6 +223,8 @@ void State::keyEvent(fcitx::KeyEvent &event) {
         owner_->modeChanged(ic_);
     if (punctuation() != width)
         owner_->punctuationChanged(ic_);
+    if (codeMode() != wasCode)
+        owner_->codeModeChanged(ic_);
     if (handled)
         event.filterAndAccept();
 }
@@ -244,6 +253,10 @@ void State::setMode(uint32_t mode) { te_engine_set_mode(engine_, mode); }
 uint32_t State::punctuation() const { return te_engine_punctuation(engine_); }
 
 void State::setPunctuation(uint32_t width) { te_engine_set_punctuation(engine_, width); }
+
+bool State::codeMode() const { return te_engine_code_mode(engine_); }
+
+void State::setCodeMode(bool on) { te_engine_set_code_mode(engine_, on); }
 
 // The program name lets mode_scope = app keep one mode per program; without one the input
 // context keeps its own (docs/adr/0023-user-settings.md).
@@ -310,6 +323,12 @@ Engine::Engine(fcitx::Instance *instance)
     punctuationAction_.connect<fcitx::SimpleAction::Activated>(
         [this](fcitx::InputContext *ic) { togglePunctuation(ic); });
     instance_->userInterfaceManager().registerAction("teime-punctuation", &punctuationAction_);
+    codeModeAction_.setShortText("Code 模式");
+    codeModeAction_.setLongText("開發者 Code 模式（半形標點、識別字保護與 Vim Esc）");
+    codeModeAction_.setCheckable(true);
+    codeModeAction_.connect<fcitx::SimpleAction::Activated>(
+        [this](fcitx::InputContext *ic) { toggleCodeMode(ic); });
+    instance_->userInterfaceManager().registerAction("teime-code-mode", &codeModeAction_);
     // The settings window runs on its own (docs/adr/0030-linux-settings-window.md).
     settingsAction_.setShortText("te.ime 設定…");
     settingsAction_.connect<fcitx::SimpleAction::Activated>(
@@ -328,8 +347,10 @@ void Engine::activate(const fcitx::InputMethodEntry & /*entry*/, fcitx::InputCon
     ic->propertyFor(&factory_)->applySettings();
     updateModeAction(ic);
     updatePunctuationAction(ic);
+    updateCodeModeAction(ic);
     ic->statusArea().addAction(fcitx::StatusGroup::InputMethod, &modeAction_);
     ic->statusArea().addAction(fcitx::StatusGroup::InputMethod, &punctuationAction_);
+    ic->statusArea().addAction(fcitx::StatusGroup::InputMethod, &codeModeAction_);
     ic->statusArea().addAction(fcitx::StatusGroup::InputMethod, &settingsAction_);
 }
 
@@ -353,7 +374,8 @@ void Engine::reset(const fcitx::InputMethodEntry & /*entry*/, fcitx::InputContex
 }
 
 std::string Engine::subMode(const fcitx::InputMethodEntry & /*entry*/, fcitx::InputContext &ic) {
-    return modeName(ic.propertyFor(&factory_)->mode());
+    State *state = ic.propertyFor(&factory_);
+    return subModeText(state->mode(), state->codeMode());
 }
 
 std::string Engine::subModeLabelImpl(const fcitx::InputMethodEntry & /*entry*/,
@@ -406,6 +428,29 @@ void Engine::togglePunctuation(fcitx::InputContext *ic) {
                               ? TE_PUNCTUATION_HALF_WIDTH
                               : TE_PUNCTUATION_FULL_WIDTH);
     updatePunctuationAction(ic);
+    ic->updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
+}
+
+void Engine::updateCodeModeAction(fcitx::InputContext *ic) {
+    codeModeAction_.setChecked(ic->propertyFor(&factory_)->codeMode());
+    codeModeAction_.update(ic);
+}
+
+void Engine::codeModeChanged(fcitx::InputContext *ic) {
+    updateCodeModeAction(ic);
+    ic->updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
+    auto &panel = ic->inputPanel();
+    if (!panel.auxUp().empty() || !ic->propertyFor(&factory_)->switchNotice())
+        return;
+    const bool code = ic->propertyFor(&factory_)->codeMode();
+    panel.setAuxUp(fcitx::Text(code ? "Code 模式" : "一般模式"));
+    ic->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
+}
+
+void Engine::toggleCodeMode(fcitx::InputContext *ic) {
+    State *state = ic->propertyFor(&factory_);
+    state->setCodeMode(!state->codeMode());
+    updateCodeModeAction(ic);
     ic->updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
 }
 

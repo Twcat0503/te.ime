@@ -5,6 +5,9 @@
 ## [Unreleased]
 
 ### Added
+- Support developer **Code mode** as an overlay above Smart/English modes with automatic switching on built-in IDEs/editors/terminals (`code_mode_auto_ide`), entry mode choice (`code_mode_entry = smart | english` with leave-restore), Vim-friendly `Esc` / `Ctrl+[` switch to English (`code_vim_mode`), and custom include/exclude wildcard app lists (`code_mode_apps`, `code_mode_exclude_apps`) (ADR-0042).
+- Add `key.global.toggle_code_mode` (default unbound) and `key.comp.commit_raw` (default `ctrl+shift+enter`) to commit the exact typed keys of a composition without learning (ADR-0042).
+- Export `te_engine_code_mode`, `te_engine_set_code_mode`, `te_engine_set_terminal`, `te_settings_editor_recent_app_count`, and `te_settings_editor_recent_app` in the C ABI, plus Code mode menus and settings UI across macOS (including in-memory recent-app quick-add chips), IBus (`has-focus-id` + `IBUS_INPUT_PURPOSE_TERMINAL`), Fcitx5, Linux GTK 4 settings, and Windows TSF/settings.
 - Support 41-key Zhuyin layouts (`standard`, `eten41`, `ibm`, and `custom:<name>` under `<dir>/keymaps/<name>.ini`) via `zhuyin_layout` and Smart-mode letter-tone key deferral/protection (e.g. IBM `m`) against `word_list` collisions (ADR-0037, ADR-0041).
 - Support `punctuation_preset` (`standard` and `mac`, with `mac` as the macOS default: `\`→`、`, `'`/`"` ASCII, `Option+;`→`；`, `Option+-`→`—`, `Option+Shift+,/.`→`《》`) plus `punct.<key>` and `mod_punct.<combo>` custom punctuation overrides (ADR-0037, ADR-0041).
 - Add `Option+Shift+H` (`alt+shift+h`) to the punctuation width toggle dropdown in the macOS, Linux GTK 4, and Windows settings windows (default remains off).

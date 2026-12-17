@@ -451,9 +451,11 @@ pub fn parse_list(text: &str) -> Option<Vec<KeyTrigger>> {
 pub enum Action {
     ToggleMode,
     TogglePunctuation,
+    ToggleCodeMode,
     /// Takes the key only while a phrase is marked; otherwise the key goes on to [`Action::Commit`].
     AddPhrase,
     Commit,
+    CommitRaw,
     Cancel,
     Backspace,
     Delete,
@@ -478,7 +480,7 @@ pub enum Action {
     CandidateForget,
 }
 
-const ACTION_COUNT: usize = 24;
+const ACTION_COUNT: usize = 26;
 
 struct Entry {
     action: Action,
@@ -498,9 +500,11 @@ struct Entry {
 const ACTIONS: [Entry; ACTION_COUNT] = [
     Entry { action: Action::ToggleMode, name: "key.global.toggle_mode", context: Context::Global, keys: &[], label: "切換智慧注音／英文" },
     Entry { action: Action::TogglePunctuation, name: "key.global.toggle_punctuation", context: Context::Global, keys: &[], label: "切換全形／半形標點（智慧模式）" },
+    Entry { action: Action::ToggleCodeMode, name: "key.global.toggle_code_mode", context: Context::Global, keys: &[], label: "切換 Code 模式" },
     // Before Commit: while a phrase is marked, the same Enter adds it.
     Entry { action: Action::AddPhrase, name: "key.comp.add_phrase", context: Context::Composing, keys: &["enter"], label: "把標記的片段加入自訂詞" },
     Entry { action: Action::Commit, name: "key.comp.commit", context: Context::Composing, keys: &["enter"], label: "送出組字" },
+    Entry { action: Action::CommitRaw, name: "key.comp.commit_raw", context: Context::Composing, keys: &["ctrl+shift+enter"], label: "以原始按鍵送出組字（反悔轉英）" },
     Entry { action: Action::Cancel, name: "key.comp.cancel", context: Context::Composing, keys: &["escape"], label: "清除標記，沒有標記時清除組字" },
     Entry { action: Action::Backspace, name: "key.comp.backspace", context: Context::Composing, keys: &["backspace"], label: "刪除游標前的字" },
     Entry { action: Action::Delete, name: "key.comp.delete", context: Context::Composing, keys: &["delete"], label: "刪除游標後的字" },

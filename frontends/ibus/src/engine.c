@@ -1,11 +1,13 @@
 #include "engine.h"
 
+#include <string.h>
 #include <te_ime.h>
 
 /* GNOME Shell shows the symbol of the property with this key in its input source indicator,
  * as it does for other engines with modes of their own. */
 #define TE_IBUS_MODE_PROPERTY "InputMode"
 #define TE_IBUS_PUNCTUATION_PROPERTY "punctuation"
+#define TE_IBUS_CODE_MODE_PROPERTY "code-mode"
 #define TE_IBUS_SETUP_PROPERTY "setup"
 
 typedef struct {
@@ -14,9 +16,11 @@ typedef struct {
     IBusPropList *properties;
     IBusProperty *mode_property;
     IBusProperty *punctuation_property;
+    IBusProperty *code_mode_property;
     IBusProperty *setup_property;
     uint32_t shown_mode;
     uint32_t shown_punctuation;
+    gboolean shown_code_mode;
     gboolean preedit_shown;
     gboolean hint_shown;
     gboolean candidates_shown;
@@ -285,6 +289,29 @@ static void te_ibus_engine_show_punctuation(TeIbusEngine *self) {
     self->hint_shown = TRUE;
 }
 
+static void te_ibus_engine_set_code_mode_state(TeIbusEngine *self, gboolean code_mode) {
+    ibus_property_set_state(self->code_mode_property,
+                            code_mode ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED);
+    self->shown_code_mode = code_mode;
+}
+
+static void te_ibus_engine_update_code_mode(TeIbusEngine *self) {
+    gboolean code_mode = te_engine_code_mode(self->core);
+    if (code_mode == self->shown_code_mode)
+        return;
+    te_ibus_engine_set_code_mode_state(self, code_mode);
+    ibus_engine_update_property(IBUS_ENGINE(self), self->code_mode_property);
+}
+
+static void te_ibus_engine_show_code_mode(TeIbusEngine *self) {
+    if (self->hint_shown || !te_engine_switch_notice(self->core))
+        return;
+    const char *text = te_engine_code_mode(self->core) ? "Code 模式" : "一般模式";
+    ibus_engine_update_auxiliary_text(IBUS_ENGINE(self), ibus_text_new_from_static_string(text),
+                                      TRUE);
+    self->hint_shown = TRUE;
+}
+
 static gboolean te_ibus_engine_process_key_event(IBusEngine *engine, guint keyval, guint keycode,
                                                  guint modifiers) {
     (void)keycode;
@@ -292,6 +319,7 @@ static gboolean te_ibus_engine_process_key_event(IBusEngine *engine, guint keyva
     TeKeyEvent event = to_te_key(keyval, modifiers);
     uint32_t width = te_engine_punctuation(self->core);
     uint32_t mode = te_engine_mode(self->core);
+    gboolean was_code = te_engine_code_mode(self->core);
     gboolean handled = te_engine_process_key(self->core, event);
     /* A lone Shift or Ctrl tap acts on its release, and switching the mode may commit or clear
      * the composition (mode_switch_composition). */
@@ -299,7 +327,10 @@ static gboolean te_ibus_engine_process_key_event(IBusEngine *engine, guint keyva
         te_ibus_engine_sync(self);
     te_ibus_engine_update_mode(self);
     te_ibus_engine_update_punctuation(self);
-    if (te_engine_punctuation(self->core) != width)
+    te_ibus_engine_update_code_mode(self);
+    if (te_engine_code_mode(self->core) != was_code)
+        te_ibus_engine_show_code_mode(self);
+    else if (te_engine_punctuation(self->core) != width)
         te_ibus_engine_show_punctuation(self);
     return handled;
 }
@@ -330,6 +361,12 @@ static void te_ibus_engine_property_activate(IBusEngine *engine, const gchar *na
         te_ibus_engine_update_punctuation(self);
         return;
     }
+    if (g_strcmp0(name, TE_IBUS_CODE_MODE_PROPERTY) == 0) {
+        gboolean next = state == PROP_STATE_CHECKED;
+        te_engine_set_code_mode(self->core, next);
+        te_ibus_engine_update_code_mode(self);
+        return;
+    }
     if (g_strcmp0(name, TE_IBUS_MODE_PROPERTY) != 0)
         return;
     uint32_t mode = te_engine_mode(self->core) == TE_MODE_ENGLISH ? TE_MODE_SMART : TE_MODE_ENGLISH;
@@ -338,21 +375,50 @@ static void te_ibus_engine_property_activate(IBusEngine *engine, const gchar *na
 }
 
 /* The settings file is read again only if it changed (docs/adr/0023-user-settings.md). IBus
- * does not tell the engine which application it serves, so with mode_scope = app each input
- * context keeps its own mode. */
+ * provides the client string via focus_in_id (when has-focus-id = TRUE) and widget content type
+ * (such as IBUS_INPUT_PURPOSE_TERMINAL). */
 static void te_ibus_engine_apply_settings(TeIbusEngine *self) {
     te_settings_refresh();
     te_engine_apply_settings(self->core);
 }
 
-/* Properties belong to the focused engine, so each one registers its own on focus in. */
-static void te_ibus_engine_focus_in(IBusEngine *engine) {
-    TeIbusEngine *self = (TeIbusEngine *)engine;
+static void te_ibus_engine_sync_focus(TeIbusEngine *self, IBusEngine *engine, const gchar *client) {
+    guint purpose = IBUS_INPUT_PURPOSE_FREE_FORM;
+    guint hints = IBUS_INPUT_HINT_NONE;
+    ibus_engine_get_content_type(engine, &purpose, &hints);
+    te_engine_set_app(self->core, client);
+    te_engine_set_terminal(self->core, purpose == IBUS_INPUT_PURPOSE_TERMINAL);
     te_ibus_engine_apply_settings(self);
     te_ibus_engine_set_mode_texts(self, te_engine_mode(self->core));
     te_ibus_engine_set_punctuation_state(self, te_engine_punctuation(self->core));
+    te_ibus_engine_set_code_mode_state(self, te_engine_code_mode(self->core));
     ibus_engine_register_properties(engine, self->properties);
+}
+
+/* Properties belong to the focused engine, so each one registers its own on focus in. */
+static void te_ibus_engine_focus_in(IBusEngine *engine) {
+    TeIbusEngine *self = (TeIbusEngine *)engine;
+    te_ibus_engine_sync_focus(self, engine, NULL);
     IBUS_ENGINE_CLASS(te_ibus_engine_parent_class)->focus_in(engine);
+}
+
+static void te_ibus_engine_focus_in_id(IBusEngine *engine, const gchar *object_path,
+                                       const gchar *client) {
+    (void)object_path;
+    TeIbusEngine *self = (TeIbusEngine *)engine;
+    te_ibus_engine_sync_focus(self, engine, client);
+    if (IBUS_ENGINE_CLASS(te_ibus_engine_parent_class)->focus_in_id != NULL)
+        IBUS_ENGINE_CLASS(te_ibus_engine_parent_class)->focus_in_id(engine, object_path, client);
+}
+
+static void te_ibus_engine_set_content_type(IBusEngine *engine, guint purpose, guint hints) {
+    TeIbusEngine *self = (TeIbusEngine *)engine;
+    te_engine_set_terminal(self->core, purpose == IBUS_INPUT_PURPOSE_TERMINAL);
+    te_ibus_engine_apply_settings(self);
+    te_ibus_engine_update_mode(self);
+    te_ibus_engine_update_code_mode(self);
+    if (IBUS_ENGINE_CLASS(te_ibus_engine_parent_class)->set_content_type != NULL)
+        IBUS_ENGINE_CLASS(te_ibus_engine_parent_class)->set_content_type(engine, purpose, hints);
 }
 
 /* The index is within the open page because the table never holds more than that page. */
@@ -379,6 +445,12 @@ static void te_ibus_engine_focus_out(IBusEngine *engine) {
     IBUS_ENGINE_CLASS(te_ibus_engine_parent_class)->focus_out(engine);
 }
 
+static void te_ibus_engine_focus_out_id(IBusEngine *engine, const gchar *object_path) {
+    te_ibus_engine_discard(engine);
+    if (IBUS_ENGINE_CLASS(te_ibus_engine_parent_class)->focus_out_id != NULL)
+        IBUS_ENGINE_CLASS(te_ibus_engine_parent_class)->focus_out_id(engine, object_path);
+}
+
 static void te_ibus_engine_reset(IBusEngine *engine) {
     te_ibus_engine_discard(engine);
     IBUS_ENGINE_CLASS(te_ibus_engine_parent_class)->reset(engine);
@@ -395,6 +467,7 @@ static void te_ibus_engine_destroy(IBusObject *object) {
     g_clear_object(&self->properties);
     g_clear_object(&self->mode_property);
     g_clear_object(&self->punctuation_property);
+    g_clear_object(&self->code_mode_property);
     g_clear_object(&self->setup_property);
     IBUS_OBJECT_CLASS(te_ibus_engine_parent_class)->destroy(object);
 }
@@ -418,6 +491,13 @@ static void te_ibus_engine_init(TeIbusEngine *self) {
     g_object_ref_sink(self->punctuation_property);
     te_ibus_engine_set_punctuation_state(self, te_engine_punctuation(self->core));
     ibus_prop_list_append(self->properties, self->punctuation_property);
+    self->code_mode_property = ibus_property_new(
+        TE_IBUS_CODE_MODE_PROPERTY, PROP_TYPE_TOGGLE, ibus_text_new_from_static_string("Code 模式"),
+        "", ibus_text_new_from_static_string("開發者 Code 模式（半形標點、識別字保護與 Vim Esc）"),
+        TRUE, TRUE, PROP_STATE_UNCHECKED, NULL);
+    g_object_ref_sink(self->code_mode_property);
+    te_ibus_engine_set_code_mode_state(self, te_engine_code_mode(self->core));
+    ibus_prop_list_append(self->properties, self->code_mode_property);
     self->setup_property = ibus_property_new(
         TE_IBUS_SETUP_PROPERTY, PROP_TYPE_NORMAL, ibus_text_new_from_static_string("te.ime 設定…"),
         "", ibus_text_new_from_static_string("打開 te.ime 的設定視窗"), TRUE, TRUE,
@@ -429,16 +509,53 @@ static void te_ibus_engine_init(TeIbusEngine *self) {
     self->candidates_shown = FALSE;
 }
 
+static GObject *te_ibus_engine_constructor(GType type, guint n_construct_properties,
+                                            GObjectConstructParam *construct_properties) {
+    /* Force construct-only `has-focus-id` to TRUE so IBusFactory-created engines receive client
+     * names via `focus_in_id` (docs/adr/0042-code-mode.md). Because IBusEngine marks it
+     * G_PARAM_CONSTRUCT_ONLY without G_PARAM_CONSTRUCT, append it if IBusFactory omitted it. */
+    for (guint i = 0; i < n_construct_properties; i++) {
+        if (g_strcmp0(construct_properties[i].pspec->name, "has-focus-id") == 0) {
+            g_value_set_boolean(construct_properties[i].value, TRUE);
+            return G_OBJECT_CLASS(te_ibus_engine_parent_class)
+                ->constructor(type, n_construct_properties, construct_properties);
+        }
+    }
+    GParamSpec *pspec = g_object_class_find_property(G_OBJECT_CLASS(te_ibus_engine_parent_class),
+                                                      "has-focus-id");
+    if (pspec == NULL) {
+        return G_OBJECT_CLASS(te_ibus_engine_parent_class)
+            ->constructor(type, n_construct_properties, construct_properties);
+    }
+    GObjectConstructParam *extended = g_new(GObjectConstructParam, n_construct_properties + 1);
+    for (guint i = 0; i < n_construct_properties; i++)
+        extended[i] = construct_properties[i];
+    GValue val = G_VALUE_INIT;
+    g_value_init(&val, G_TYPE_BOOLEAN);
+    g_value_set_boolean(&val, TRUE);
+    extended[n_construct_properties] = (GObjectConstructParam){.pspec = pspec, .value = &val};
+    GObject *obj = G_OBJECT_CLASS(te_ibus_engine_parent_class)
+                       ->constructor(type, n_construct_properties + 1, extended);
+    g_value_unset(&val);
+    g_free(extended);
+    return obj;
+}
+
 static void te_ibus_engine_class_init(TeIbusEngineClass *klass) {
+    GObjectClass *gobject_class = G_OBJECT_CLASS(klass);
     IBusObjectClass *object_class = IBUS_OBJECT_CLASS(klass);
     IBusEngineClass *engine_class = IBUS_ENGINE_CLASS(klass);
 
+    gobject_class->constructor = te_ibus_engine_constructor;
     object_class->destroy = te_ibus_engine_destroy;
     engine_class->process_key_event = te_ibus_engine_process_key_event;
     engine_class->candidate_clicked = te_ibus_engine_candidate_clicked;
     engine_class->property_activate = te_ibus_engine_property_activate;
     engine_class->focus_in = te_ibus_engine_focus_in;
+    engine_class->focus_in_id = te_ibus_engine_focus_in_id;
     engine_class->focus_out = te_ibus_engine_focus_out;
+    engine_class->focus_out_id = te_ibus_engine_focus_out_id;
+    engine_class->set_content_type = te_ibus_engine_set_content_type;
     engine_class->reset = te_ibus_engine_reset;
     engine_class->disable = te_ibus_engine_disable;
 }

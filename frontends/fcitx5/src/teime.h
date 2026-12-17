@@ -35,6 +35,8 @@ public:
     // The width of punctuation (`TE_PUNCTUATION_*`), shared by every input context.
     uint32_t punctuation() const;
     void setPunctuation(uint32_t width);
+    bool codeMode() const;
+    void setCodeMode(bool on);
     // Whether a switch of the mode or the width shows next to the cursor.
     bool switchNotice() const;
     // Reads the settings file again if it changed and applies it.
@@ -66,17 +68,22 @@ public:
     void modeChanged(fcitx::InputContext *ic);
     // Shows the width of punctuation after the toggle key changed it in `ic`.
     void punctuationChanged(fcitx::InputContext *ic);
+    // Updates and announces Code mode changes in `ic`.
+    void codeModeChanged(fcitx::InputContext *ic);
 
 private:
     void toggleMode(fcitx::InputContext *ic);
     void updateModeAction(fcitx::InputContext *ic);
     void togglePunctuation(fcitx::InputContext *ic);
     void updatePunctuationAction(fcitx::InputContext *ic);
+    void toggleCodeMode(fcitx::InputContext *ic);
+    void updateCodeModeAction(fcitx::InputContext *ic);
 
     fcitx::Instance *instance_;
     fcitx::FactoryFor<State> factory_;
     fcitx::SimpleAction modeAction_;
     fcitx::SimpleAction punctuationAction_;
+    fcitx::SimpleAction codeModeAction_;
     fcitx::SimpleAction settingsAction_;
     Config config_;
 };

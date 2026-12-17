@@ -58,6 +58,9 @@ final class InputController: IMKInputController {
         let punctuation = menu.addItem(
             withTitle: "全形標點", action: #selector(togglePunctuation(_:)), keyEquivalent: "")
         punctuation.state = engine.fullWidthPunctuation ? .on : .off
+        let codeMode = menu.addItem(
+            withTitle: "Code 模式", action: #selector(toggleCodeMode(_:)), keyEquivalent: "")
+        codeMode.state = engine.isCodeMode ? .on : .off
         menu.addItem(.separator())
         menu.addItem(withTitle: "te.ime 設定…", action: #selector(showSettings(_:)), keyEquivalent: "")
         return menu
@@ -66,6 +69,10 @@ final class InputController: IMKInputController {
     @objc func togglePunctuation(_ sender: Any?) {
         engine.fullWidthPunctuation.toggle()
         showPunctuationInSettings()
+    }
+
+    @objc func toggleCodeMode(_ sender: Any?) {
+        engine.isCodeMode.toggle()
     }
 
     /// The core saved the new width as the setting; an open settings window shows it.
@@ -104,16 +111,22 @@ final class InputController: IMKInputController {
         }
         let wasEnglish = engine.isEnglish
         let wasFullWidth = engine.fullWidthPunctuation
+        let wasCodeMode = engine.isCodeMode
         let handled = engine.process(key)
         // A lone Shift or Ctrl tap acts on its release, and the switch may commit or clear the
         // composition (`mode_switch_composition`).
         let switched = engine.isEnglish != wasEnglish
+        let codeSwitched = engine.isCodeMode != wasCodeMode
         if !key.released || switched {
             render(client)
         }
         if switched {
             if engine.switchNotice {
                 showNotice(engine.isEnglish ? "英" : "中", client)
+            }
+        } else if codeSwitched {
+            if engine.switchNotice {
+                showNotice(engine.isCodeMode ? "碼" : "常", client)
             }
         } else if engine.fullWidthPunctuation != wasFullWidth {
             // The badge holds one character (HintLayout.badgeSize), like 中／英.

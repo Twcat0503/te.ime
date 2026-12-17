@@ -118,7 +118,10 @@
   - [ ] 實機打字：ADR-0019 的切分，以及 ADR-0021（2026-12-10）的 Shift 開頭的字接注音、切分後 Backspace 刪掉中文字、英文段的讀音提示（IBus、Fcitx5 未驗證。macOS 已確認：2026-12-10，ISSUE-0008；Windows 記事本已確認：2026-12-10，ISSUE-0010 的「中英混打」與「英文後接注音」）
   - [x] 維護者決定：ADR-0019 決策 7 採 V7、決策 8 等華碩實測（2026-12-08）
   - [x] 單一字母加 Space 是英文還是注音符號（ADR-0019 決策 8）：維護者 2026-12-15 決定英文，保留之後做成設定的空間（核心的 `BareInitial::Zhuyin`）；golden 測試與核心，混打評測的英文從 24／28 到 26／28（實機未驗證，ISSUE-0002／0010／0015 的「中英混打」）
-- [ ] 數字／時間／版號混打保護（`1945`、`3:30`、`v1.2`）、bigram `<NUM>`／`<ENG>` 虛擬前詞，與猜錯時一鍵強制轉英反悔機制（[ISSUE-0017](docs/issues/0017-mixed-number-misconversion-and-escape.md)，待開 ADR）
+- [ ] 數字／時間／版號混打保護（`1945`、`3:30`、`v1.2`）、bigram `<NUM>`／`<ENG>` 虛擬前詞，與猜錯時一鍵強制轉英反悔機制（[ISSUE-0017](docs/issues/0017-mixed-number-misconversion-and-escape.md)，待開 ADR；一鍵原始按鍵送出 `key.comp.commit_raw` 已隨 [ADR-0042](docs/adr/0042-code-mode.md) 實作）
+- [ ] Code 模式（開發者友善輸入與 App 自動切換，[ADR-0042](docs/adr/0042-code-mode.md)）
+  - [x] 研究 21、`te-core`（`code_mode.rs`、`engine.rs`、`keymap.rs`、`settings.rs`、`golden.rs`）、C ABI（`te_engine_code_mode` 等）、macOS／IBus／Fcitx5／Windows 前端選單與 App／Terminal 偵測、三平台設定介面（2026-12-17；單元、golden、C ABI 測試通過）
+  - [ ] 實機建置與驗證：Windows MSVC（`build.ps1`、`#[cfg(windows)]` `tip.rs`/`langbar.rs` 與 `code_mode_entry = english` 分行程行為）與四平台 IDE／終端機／Vim `Esc`／`CommitRaw` 實機打字（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)）
 - [ ] 下一字建議（灰框，→／Tab 接受）（M3）；英文的自動完成與選詞照 ADR-0038（客製化第四期）
 - [ ] 聯想詞：送出後列出以該字開頭的詞，從內建詞庫推導（不需新資料來源）、預設關閉，與下一字建議／英文補全一起設計（M3；[研究 12](docs/research/12-advanced-features-reference.md)、[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
 - [ ] 中英自動加空格（盤古之白，預設關閉；待開 ADR，[研究 17](docs/research/17-project-review-and-ime-landscape.md)）

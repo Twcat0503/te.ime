@@ -35,6 +35,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
+use te_core::code_mode::CodeModeTracker;
 use te_core::keycheck::{self, Finding, Issue};
 use te_core::keymap::{self, Action, Context, Preset};
 use te_core::plugins::{self, Kind, Listed};
@@ -223,6 +224,8 @@ static SCOPE: AtomicU32 = AtomicU32::new(TE_MODE_SCOPE_GLOBAL);
 static DEFAULT_MODE: AtomicU32 = AtomicU32::new(TE_MODE_SMART);
 /// With `TE_MODE_SCOPE_APP`: the mode of each application named by `te_engine_set_app`.
 static APP_MODES: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new());
+/// In-memory per-app manual Code mode overrides, recent apps, and save/restore state.
+static CODE_TRACKER: Mutex<CodeModeTracker> = Mutex::new(CodeModeTracker::new());
 /// The width of punctuation, shared by every engine in the process: the toggle key in one
 /// window switches all of them.
 static PUNCTUATION: AtomicU32 = AtomicU32::new(TE_PUNCTUATION_FULL_WIDTH);
@@ -271,6 +274,10 @@ fn with_settings<T>(body: impl FnOnce(&mut SettingsFile) -> T) -> T {
 
 fn app_modes() -> MutexGuard<'static, BTreeMap<String, u32>> {
     APP_MODES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn code_tracker() -> MutexGuard<'static, CodeModeTracker> {
+    CODE_TRACKER.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Where an engine's mode is kept.
@@ -397,8 +404,10 @@ pub struct TeEngine {
     completion: CString,
     commit: Option<CString>,
     candidates: Option<Candidates>,
-    /// The application the engine types into, for `TE_MODE_SCOPE_APP`.
+    /// The application the engine types into, for `TE_MODE_SCOPE_APP` and Code mode.
     app: Option<String>,
+    /// Whether the focused widget is a terminal (e.g. IBus `IBUS_INPUT_PURPOSE_TERMINAL`).
+    is_terminal: bool,
     /// The first `te_engine_apply_settings` starts an engine with its own mode at the default.
     settings_applied: bool,
 }
@@ -431,6 +440,7 @@ impl TeEngine {
             commit: None,
             candidates: None,
             app: None,
+            is_terminal: false,
             settings_applied: false,
         }
     }
@@ -513,7 +523,12 @@ pub unsafe extern "C" fn te_engine_process_key(engine: *mut TeEngine, event: TeK
     };
     engine.load_mode();
     engine.load_punctuation();
+    let was_code = engine.engine.code_mode();
     let handled = engine.engine.process_key(event.to_core());
+    let now_code = engine.engine.code_mode();
+    if now_code != was_code {
+        code_tracker().record_manual_toggle(engine.app.as_deref(), engine.is_terminal, now_code);
+    }
     engine.store_mode();
     engine.store_punctuation();
     engine.sync();
@@ -660,6 +675,48 @@ pub unsafe extern "C" fn te_engine_set_app(engine: *mut TeEngine, app: *const c_
     true
 }
 
+/// Whether developer Code mode is active on this engine. Returns false for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_code_mode(engine: *const TeEngine) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { engine.as_ref() }.is_some_and(|engine| engine.engine.code_mode())
+}
+
+/// Sets developer Code mode on this engine (e.g. from a menu) and remembers the override for the
+/// current application in this session. Returns false for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_set_code_mode(engine: *mut TeEngine, on: bool) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(engine) = (unsafe { engine.as_mut() }) else {
+        return false;
+    };
+    engine.engine.set_code_mode(on);
+    code_tracker().record_manual_toggle(engine.app.as_deref(), engine.is_terminal, on);
+    true
+}
+
+/// Tells the engine whether the focused input widget is a terminal (e.g. IBus
+/// `IBUS_INPUT_PURPOSE_TERMINAL`) so `code_mode_auto_ide` can treat it as a Code app. Returns
+/// false for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_set_terminal(engine: *mut TeEngine, is_terminal: bool) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(engine) = (unsafe { engine.as_mut() }) else {
+        return false;
+    };
+    engine.is_terminal = is_terminal;
+    true
+}
+
 /// Reads the user's settings file again if it appeared, disappeared or changed since the last
 /// call (docs/adr/0023-user-settings.md), and likewise the files of the user's words, which
 /// other processes may have added to (docs/adr/0025-user-dictionary-and-learning.md), and of
@@ -716,6 +773,39 @@ pub unsafe extern "C" fn te_engine_apply_settings(engine: *mut TeEngine) -> bool
     if !engine.settings_applied {
         engine.settings_applied = true;
         engine.engine.set_mode(settings.default_mode);
+    }
+    let app_scope = settings.mode_scope == ModeScope::App;
+    let (current_mode, app_mode_uninitialized) = match engine.mode_home() {
+        ModeHome::Process => (
+            mode_from_c(MODE.load(Ordering::Relaxed)).unwrap_or(settings.default_mode),
+            false,
+        ),
+        ModeHome::App(app) => {
+            let stored = app_modes().get(app).copied();
+            (
+                stored
+                    .and_then(mode_from_c)
+                    .unwrap_or(settings.default_mode),
+                stored.is_none(),
+            )
+        }
+        ModeHome::Engine => (engine.engine.mode(), false),
+    };
+    let decision = code_tracker().focus_app(
+        engine.app.as_deref(),
+        engine.is_terminal,
+        settings.code_mode_auto_ide,
+        settings.code_mode_entry,
+        &settings.code_mode_apps,
+        &settings.code_mode_exclude_apps,
+        current_mode,
+        app_scope,
+        app_mode_uninitialized,
+    );
+    engine.engine.set_code_mode(decision.code_mode);
+    if let Some(mode) = decision.force_mode {
+        engine.engine.set_mode(mode);
+        engine.store_mode();
     }
     true
 }
@@ -1087,6 +1177,8 @@ pub struct TeSettingsEditor {
     marks: Vec<EditorMark>,
     /// Valid custom `.ini` layout names under `<dir>/keymaps/`.
     custom_layouts: Vec<CString>,
+    /// Recently focused non-generic app identifiers seen in memory.
+    recent_apps: Vec<CString>,
     value: CString,
 }
 
@@ -1289,6 +1381,11 @@ pub extern "C" fn te_settings_editor_new() -> *mut TeSettingsEditor {
     let settings = file.settings().clone();
     let marks = TeSettingsEditor::rebuild_marks(&settings);
     let custom_layouts = TeSettingsEditor::read_custom_layouts(path.as_deref());
+    let recent_apps = code_tracker()
+        .recent_apps()
+        .iter()
+        .map(|app| to_c_string(app))
+        .collect();
     Box::into_raw(Box::new(TeSettingsEditor {
         path,
         platform,
@@ -1299,6 +1396,7 @@ pub extern "C" fn te_settings_editor_new() -> *mut TeSettingsEditor {
         findings: Vec::new(),
         marks,
         custom_layouts,
+        recent_apps,
         value: CString::default(),
     }))
 }
@@ -1844,6 +1942,34 @@ pub unsafe extern "C" fn te_settings_editor_custom_layout(
         .map_or(std::ptr::null(), |name| name.as_ptr())
 }
 
+/// Number of recently seen non-generic applications in memory; 0 for NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_recent_app_count(
+    editor: *const TeSettingsEditor,
+) -> usize {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { editor.as_ref() }.map_or(0, |editor| editor.recent_apps.len())
+}
+
+/// Identifier of recently seen application `index` (UTF-8, valid until `te_settings_editor_free`).
+/// NULL if out of bounds or for NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_recent_app(
+    editor: *const TeSettingsEditor,
+    index: usize,
+) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { editor.as_ref() }
+        .and_then(|editor| editor.recent_apps.get(index))
+        .map_or(std::ptr::null(), |app| app.as_ptr())
+}
+
 /// One thing a check found about a key, as `te_settings_editor_finding` reports it. The
 /// strings are UTF-8 and valid until the next check or until the editor is freed.
 #[repr(C)]
@@ -2294,6 +2420,7 @@ mod tests {
         SCOPE.store(TE_MODE_SCOPE_GLOBAL, Ordering::Relaxed);
         DEFAULT_MODE.store(TE_MODE_SMART, Ordering::Relaxed);
         app_modes().clear();
+        *code_tracker() = CodeModeTracker::new();
         guard
     }
 
@@ -2528,6 +2655,7 @@ mod tests {
             platform: Platform::Linux,
             marks: TeSettingsEditor::rebuild_marks(&linux_defaults),
             custom_layouts: Vec::new(),
+            recent_apps: Vec::new(),
             settings: linux_defaults.clone(),
             base: linux_defaults,
             plugins: Vec::new(),
@@ -3718,6 +3846,73 @@ mod tests {
             assert!(te_settings_editor_punctuation_mark(editor, 2, &mut mark));
             assert_ne!(mark.key, u32::from('\''));
             te_settings_editor_free(editor);
+        }
+        *SETTINGS.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn code_mode_auto_switches_and_reports_recent_apps() {
+        let dir = std::env::temp_dir().join(format!("te-capi-code-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(settings::FILE_NAME);
+        std::fs::write(&path, "code_mode_entry = english\n").unwrap();
+        let _mode = exclusive_smart_mode();
+        *SETTINGS.lock().unwrap() = Some(SettingsFile::new(Some(path), Platform::MacOs));
+
+        // SAFETY: engines and editor are live until freed; NULL calls check NULL contracts.
+        unsafe {
+            assert!(!te_engine_code_mode(std::ptr::null()));
+            assert!(!te_engine_set_code_mode(std::ptr::null_mut(), true));
+            assert!(!te_engine_set_terminal(std::ptr::null_mut(), true));
+            assert_eq!(te_settings_editor_recent_app_count(std::ptr::null()), 0);
+            assert!(te_settings_editor_recent_app(std::ptr::null(), 0).is_null());
+
+            let ide = te_engine_new();
+            let browser = te_engine_new();
+            let term = te_engine_new();
+            assert!(te_settings_refresh());
+
+            assert!(te_engine_set_app(ide, c"com.microsoft.VSCode".as_ptr()));
+            assert!(te_engine_apply_settings(ide));
+            assert!(te_engine_code_mode(ide));
+            assert_eq!(te_engine_mode(ide), TE_MODE_ENGLISH);
+
+            // Leaving IDE for a browser disables Code mode and restores Smart mode.
+            assert!(te_engine_set_app(browser, c"com.apple.Safari".as_ptr()));
+            assert!(te_engine_apply_settings(browser));
+            assert!(!te_engine_code_mode(browser));
+            assert_eq!(te_engine_mode(browser), TE_MODE_SMART);
+
+            // Manual toggle in browser sticks when applied again.
+            assert!(te_engine_set_code_mode(browser, true));
+            assert!(te_engine_code_mode(browser));
+            assert!(te_engine_apply_settings(browser));
+            assert!(te_engine_code_mode(browser));
+
+            // Terminal flag triggers Code mode even with a generic client name.
+            assert!(te_engine_set_app(term, c"gtk3-im:xim".as_ptr()));
+            assert!(te_engine_set_terminal(term, true));
+            assert!(te_engine_apply_settings(term));
+            assert!(te_engine_code_mode(term));
+
+            let editor = te_settings_editor_new();
+            assert_eq!(te_settings_editor_recent_app_count(editor), 2);
+            assert_eq!(
+                read(te_settings_editor_recent_app(editor, 0)).as_deref(),
+                Some("com.apple.Safari")
+            );
+            assert_eq!(
+                read(te_settings_editor_recent_app(editor, 1)).as_deref(),
+                Some("com.microsoft.VSCode")
+            );
+            assert!(te_settings_editor_recent_app(editor, 2).is_null());
+
+            te_settings_editor_free(editor);
+            te_engine_free(ide);
+            te_engine_free(browser);
+            te_engine_free(term);
         }
         *SETTINGS.lock().unwrap() = None;
         let _ = std::fs::remove_dir_all(&dir);

@@ -28,3 +28,4 @@
 ## 處理紀錄
 
 - 2026-12-13：依 [研究 17](../research/17-project-review-and-ime-landscape.md) 盤點結果建立，列入 [TODO](../../TODO.md) M3。
+- 2026-12-17：[ADR-0042](../adr/0042-code-mode.md)（`feat/code-mode`）先行實作組字中一鍵以原始按鍵送出且不學習之動作 `key.comp.commit_raw`（預設 `ctrl+shift+enter`），以及 Code 模式下對識別字／含數字字串之不誤切保護；一般智慧模式下無明確中文語境的純數字／時間保護與 `<NUM>`／`<ENG>` bigram 仍待後續專題 ADR 定案。

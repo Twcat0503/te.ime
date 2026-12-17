@@ -113,6 +113,29 @@ static void on_switch_changed(GObject *object, GParamSpec *pspec, gpointer user_
               gtk_switch_get_active(GTK_SWITCH(object)) ? "on" : "off");
 }
 
+static void save_entry_widget(GtkWidget *entry) {
+    if (edited_state(entry) == NULL)
+        return;
+    const char *name = g_object_get_data(G_OBJECT(entry), "te-name");
+    const char *text = gtk_editable_get_text(GTK_EDITABLE(entry));
+    State *state = edited_state(entry);
+    if (name == NULL || state == NULL)
+        return;
+    const char *current = te_settings_editor_get(state->editor, name);
+    if (g_strcmp0(current, text) != 0)
+        set_value(entry, name, text);
+}
+
+static void on_entry_activate(GtkEntry *entry, gpointer user_data) {
+    (void)user_data;
+    save_entry_widget(GTK_WIDGET(entry));
+}
+
+static void on_entry_leave(GtkEventControllerFocus *controller, gpointer user_data) {
+    (void)user_data;
+    save_entry_widget(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(controller)));
+}
+
 static void on_mark_toggled(GtkCheckButton *button, gpointer user_data) {
     (void)user_data;
     GtkWidget *widget = GTK_WIDGET(button);
@@ -456,6 +479,19 @@ static GtkWidget *switch_new(State *state, const TeRow *row) {
     return toggle;
 }
 
+static GtkWidget *entry_new(State *state, const TeRow *row) {
+    GtkWidget *entry = gtk_entry_new();
+    const char *value = te_settings_editor_get(state->editor, row->name);
+    gtk_editable_set_text(GTK_EDITABLE(entry), value != NULL ? value : "");
+    gtk_widget_set_hexpand(entry, TRUE);
+    g_object_set_data(G_OBJECT(entry), "te-name", (gpointer)row->name);
+    g_signal_connect(entry, "activate", G_CALLBACK(on_entry_activate), NULL);
+    GtkEventController *focus = gtk_event_controller_focus_new();
+    g_signal_connect(focus, "leave", G_CALLBACK(on_entry_leave), NULL);
+    gtk_widget_add_controller(entry, focus);
+    return entry;
+}
+
 static void populate_marks(State *state) {
     if (state->marks_grid == NULL)
         return;
@@ -663,6 +699,9 @@ static void add_pages(State *state) {
         case TE_ROW_SWITCH:
             section_add(section, row_new(row->label, NULL, switch_new(state, row)));
             break;
+        case TE_ROW_ENTRY:
+            section_add(section, row_new(row->label, NULL, entry_new(state, row)));
+            break;
         case TE_ROW_FORGET:
             add_button(section, row->label, G_CALLBACK(on_forget_clicked));
             break;
@@ -766,6 +805,9 @@ static void show_values(GtkWidget *widget, TeSettingsEditor *editor) {
     } else if (GTK_IS_SWITCH(widget) && name != NULL) {
         gtk_switch_set_active(GTK_SWITCH(widget),
                               g_strcmp0(te_settings_editor_get(editor, name), "on") == 0);
+    } else if (GTK_IS_ENTRY(widget) && name != NULL) {
+        const char *value = te_settings_editor_get(editor, name);
+        gtk_editable_set_text(GTK_EDITABLE(widget), value != NULL ? value : "");
     } else if (GTK_IS_SWITCH(widget) && plugin != NULL) {
         if (plugin_enabled(editor, plugin, &enabled))
             gtk_switch_set_active(GTK_SWITCH(widget), enabled);

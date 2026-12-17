@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use crate::code_mode::{CodeModeEntry, format_app_list, matches_app, parse_app_list};
 use crate::engine::{
     CandidateAnchor, CapsLockCase, CursorAfterChoose, DEFAULT_ENGLISH_MIN_CHARS,
     DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode, ModeSwitchComposition, ShiftToggle,
@@ -215,6 +216,17 @@ pub struct Settings {
     pub english_autocomplete: bool,
     pub english_min_chars: u32,
     pub english_case_variants: CaseVariants,
+    /// Automatically turns on Code mode in known IDEs, editors, and terminals
+    /// (docs/adr/0042-code-mode.md).
+    pub code_mode_auto_ide: bool,
+    /// Mode set when automatically entering a Code application (`smart` or `english`).
+    pub code_mode_entry: CodeModeEntry,
+    /// Switches back to English on idle Esc / Ctrl+[ in Code Smart mode.
+    pub code_vim_mode: bool,
+    /// Additional apps that turn on Code mode (bundle IDs, `.exe`, program names, trailing `*`).
+    pub code_mode_apps: Vec<String>,
+    /// Apps excluded from automatic Code mode.
+    pub code_mode_exclude_apps: Vec<String>,
 }
 
 impl Settings {
@@ -257,6 +269,11 @@ impl Settings {
             english_autocomplete: true,
             english_min_chars: DEFAULT_ENGLISH_MIN_CHARS as u32,
             english_case_variants: CaseVariants::Canonical,
+            code_mode_auto_ide: true,
+            code_mode_entry: CodeModeEntry::Smart,
+            code_vim_mode: true,
+            code_mode_apps: Vec::new(),
+            code_mode_exclude_apps: Vec::new(),
         }
     }
 
@@ -281,6 +298,17 @@ impl Settings {
             &self.punct_overrides,
             &self.mod_punct_overrides,
             self.ctrl_punctuation,
+        )
+    }
+
+    /// Whether `app_id` or `is_terminal` should enable Code mode under the current settings.
+    pub fn matches_code_app(&self, app_id: Option<&str>, is_terminal: bool) -> bool {
+        matches_app(
+            app_id,
+            is_terminal,
+            self.code_mode_auto_ide,
+            &self.code_mode_apps,
+            &self.code_mode_exclude_apps,
         )
     }
 
@@ -732,6 +760,7 @@ impl Engine {
         self.set_english_autocomplete(settings.english_autocomplete);
         self.set_english_min_chars(settings.english_min_chars as usize);
         self.set_english_case_variants(settings.english_case_variants);
+        self.set_code_vim_mode(settings.code_vim_mode);
     }
 }
 
@@ -1022,6 +1051,11 @@ pub(crate) enum Field {
     EnglishAutocomplete,
     EnglishMinChars,
     EnglishCaseVariants,
+    CodeModeAutoIde,
+    CodeModeEntry,
+    CodeVimMode,
+    CodeModeApps,
+    CodeModeExcludeApps,
     Key(Action),
     Punct(char),
     ModPunct(ModPunctKey),
@@ -1030,7 +1064,7 @@ pub(crate) enum Field {
 /// The settings a new file lists, each with its comment. Keys of actions and `punct.*` /
 /// `mod_punct.*` overrides are written only where set
 /// (docs/adr/0035-keymap-actions-and-presets.md decision 2).
-const LISTED: [Field; 24] = [
+const LISTED: [Field; 29] = [
     Field::ShiftToggle,
     Field::ShiftTapTimeout,
     Field::CapsLock,
@@ -1055,6 +1089,11 @@ const LISTED: [Field; 24] = [
     Field::EnglishAutocomplete,
     Field::EnglishMinChars,
     Field::EnglishCaseVariants,
+    Field::CodeModeAutoIde,
+    Field::CodeModeEntry,
+    Field::CodeVimMode,
+    Field::CodeModeApps,
+    Field::CodeModeExcludeApps,
 ];
 
 pub(crate) fn all_fields_for(a: &Settings, b: Option<&Settings>) -> Vec<Field> {
@@ -1106,7 +1145,12 @@ impl Field {
             | Field::DefaultMode
             | Field::FontScale
             | Field::ModeSwitchComposition
-            | Field::SwitchNotice => Section::General,
+            | Field::SwitchNotice
+            | Field::CodeModeAutoIde
+            | Field::CodeModeEntry
+            | Field::CodeVimMode
+            | Field::CodeModeApps
+            | Field::CodeModeExcludeApps => Section::General,
             Field::Preset
             | Field::ZhuyinLayout
             | Field::CandidateSelectKeys
@@ -1179,6 +1223,11 @@ impl Field {
             Field::EnglishAutocomplete => "english_autocomplete",
             Field::EnglishMinChars => "english_min_chars",
             Field::EnglishCaseVariants => "english_case_variants",
+            Field::CodeModeAutoIde => "code_mode_auto_ide",
+            Field::CodeModeEntry => "code_mode_entry",
+            Field::CodeVimMode => "code_vim_mode",
+            Field::CodeModeApps => "code_mode_apps",
+            Field::CodeModeExcludeApps => "code_mode_exclude_apps",
             Field::Key(action) => action.name(),
             Field::Punct(key) => return Cow::Owned(format!("punct.{}", format_punct_key(key))),
             Field::ModPunct(key) => return Cow::Owned(format!("mod_punct.{}", key.to_text())),
@@ -1251,6 +1300,17 @@ impl Field {
             Field::EnglishCaseVariants => {
                 "# 英文候選的大小寫：canonical（詞表的寫法，如 iPhone）、all（再加開頭大寫與全大寫）、off（照打的大小寫）"
             }
+            Field::CodeModeAutoIde => {
+                "# 切換到常見的 IDE、程式編輯器或終端機時自動開啟 Code 模式：on、off"
+            }
+            Field::CodeModeEntry => {
+                "# 自動進入 Code 模式時的起始模式：smart（Code 智慧模式）、english（先切純英文，離開後還原）"
+            }
+            Field::CodeVimMode => "# Code 智慧模式無組字時按 Esc（或 Ctrl+[）切回純英文：on、off",
+            Field::CodeModeApps => {
+                "# 額外自動開啟 Code 模式的 app（以逗號分隔，如 com.example.Editor、foo*）"
+            }
+            Field::CodeModeExcludeApps => "# 不要自動開啟 Code 模式的 app 例外清單（以逗號分隔）",
             Field::Key(action) => {
                 return Cow::Owned(format!(
                     "# {}的按鍵，以逗號分隔，例如 ctrl+m, f2；none 是不用按鍵",
@@ -1349,6 +1409,11 @@ impl Field {
                 CaseVariants::Off => "off",
             }
             .to_owned(),
+            Field::CodeModeAutoIde => on_off(settings.code_mode_auto_ide).to_owned(),
+            Field::CodeModeEntry => settings.code_mode_entry.name().to_owned(),
+            Field::CodeVimMode => on_off(settings.code_vim_mode).to_owned(),
+            Field::CodeModeApps => format_app_list(&settings.code_mode_apps),
+            Field::CodeModeExcludeApps => format_app_list(&settings.code_mode_exclude_apps),
             Field::Key(action) => list_to_text(settings.keymap().keys(action)),
             Field::Punct(key) => settings
                 .punct_overrides
@@ -1489,6 +1554,15 @@ impl Field {
                     _ => None,
                 },
             ),
+            Field::CodeModeAutoIde => assign(&mut settings.code_mode_auto_ide, on_off),
+            Field::CodeModeEntry => {
+                assign(&mut settings.code_mode_entry, CodeModeEntry::parse(value))
+            }
+            Field::CodeVimMode => assign(&mut settings.code_vim_mode, on_off),
+            Field::CodeModeApps => assign(&mut settings.code_mode_apps, parse_app_list(raw)),
+            Field::CodeModeExcludeApps => {
+                assign(&mut settings.code_mode_exclude_apps, parse_app_list(raw))
+            }
             Field::Key(action) => match parse_list(value).filter(|keys| action.takes(keys)) {
                 Some(keys) => {
                     settings.keys.set(action, keys);
@@ -1579,7 +1653,9 @@ mod tests {
                     candidate_anchor = before\ncursor_after_choose = after_word\n\
                     mode_switch_composition = commit\n\
                     switch_notice = off\nenglish_candidates = off\nenglish_autocomplete = off\n\
-                    english_min_chars = 4\nenglish_case_variants = all\n";
+                    english_min_chars = 4\nenglish_case_variants = all\n\
+                    code_mode_auto_ide = off\ncode_mode_entry = english\ncode_vim_mode = off\n\
+                    code_mode_apps = com.example.Editor, foo*\ncode_mode_exclude_apps = bar\n";
         let parsed = parse(text);
         assert_eq!(parsed.problems, []);
         assert_eq!(
@@ -1613,6 +1689,11 @@ mod tests {
                 english_autocomplete: false,
                 english_min_chars: 4,
                 english_case_variants: CaseVariants::All,
+                code_mode_auto_ide: false,
+                code_mode_entry: CodeModeEntry::English,
+                code_vim_mode: false,
+                code_mode_apps: vec!["com.example.Editor".to_owned(), "foo*".to_owned()],
+                code_mode_exclude_apps: vec!["bar".to_owned()],
             }
         );
         assert!(parse("disabled_plugins =\n").problems.is_empty());
@@ -2317,6 +2398,8 @@ mod tests {
              cursor_after_choose = after_word\nmode_switch_composition = clear\n\
              switch_notice = off\nenglish_candidates = off\nenglish_autocomplete = off\n\
              english_min_chars = 3\nenglish_case_variants = off\n\
+             code_mode_auto_ide = off\ncode_mode_entry = english\ncode_vim_mode = off\n\
+             code_mode_apps = a\ncode_mode_exclude_apps = b\n\
              key.cand.page_next = minus\nkey.comp.commit = ctrl+m\n";
         let parsed = parse(text);
         assert_eq!(parsed.problems, []);

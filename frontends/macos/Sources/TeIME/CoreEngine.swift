@@ -87,6 +87,11 @@ final class CoreEngine {
         te_engine_mode(handle) == UInt32(TE_MODE_ENGLISH)
     }
 
+    var isCodeMode: Bool {
+        get { te_engine_code_mode(handle) }
+        set { _ = te_engine_set_code_mode(handle, newValue) }
+    }
+
     /// Whether a key that switches the mode or the width shows it next to the cursor.
     var switchNotice: Bool {
         te_engine_switch_notice(handle)

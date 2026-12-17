@@ -136,6 +136,9 @@ struct Behavior {
     english_autocomplete: bool,
     /// Letters the English needs before it gets a completion.
     english_min_chars: usize,
+    /// Switches back to English on unmodified Esc or Ctrl+[ while idle in Code Smart mode
+    /// (docs/adr/0042-code-mode.md).
+    code_vim_mode: bool,
 }
 
 impl Default for Behavior {
@@ -167,6 +170,7 @@ impl Default for Behavior {
             english_case_variants: CaseVariants::default(),
             english_autocomplete: true,
             english_min_chars: DEFAULT_ENGLISH_MIN_CHARS,
+            code_vim_mode: true,
         }
     }
 }
@@ -184,7 +188,7 @@ pub const CANDIDATES_PER_PAGE: usize = 9;
 /// commits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Unit {
-    Syllable(Syllable),
+    Syllable { syllable: Syllable, raw: String },
     Char(char),
 }
 
@@ -279,6 +283,8 @@ pub struct Engine {
     /// Smart mode types every mark half-width, by the setting or the toggle key
     /// (docs/adr/0034-punctuation-width.md).
     half_width: bool,
+    /// Developer Code mode overlay (docs/adr/0042-code-mode.md).
+    code_mode: bool,
     dictionary: Option<Arc<Dictionary>>,
     user_dictionary: Option<Arc<UserDictionary>>,
     word_list: Option<Arc<WordList>>,
@@ -523,6 +529,23 @@ impl Engine {
         self.behavior.english_min_chars = letters.max(1);
     }
 
+    pub fn code_mode(&self) -> bool {
+        self.code_mode
+    }
+
+    /// Enables or disables developer Code mode without clearing composition or changing Mode.
+    pub fn set_code_mode(&mut self, on: bool) {
+        self.code_mode = on;
+    }
+
+    pub fn code_vim_mode(&self) -> bool {
+        self.behavior.code_vim_mode
+    }
+
+    pub fn set_code_vim_mode(&mut self, on: bool) {
+        self.behavior.code_vim_mode = on;
+    }
+
     /// The word Tab would put in place of the English at the cursor, longer than it, shown in
     /// the hint popup while [`Engine::reading`] is empty (docs/adr/0038-english-word-selection.md
     /// decision 3): the English being typed, or English in the composition right before the
@@ -667,7 +690,7 @@ impl Engine {
                     });
                     i += 1;
                 }
-                Unit::Syllable(_) => {
+                Unit::Syllable { .. } => {
                     let (_, end) = self.run_bounds(i);
                     self.convert_run(i, end, &mut pieces);
                     i = end;
@@ -682,7 +705,7 @@ impl Engine {
         let syllables: Vec<&Syllable> = self.units[start..end]
             .iter()
             .filter_map(|unit| match unit {
-                Unit::Syllable(syllable) => Some(syllable),
+                Unit::Syllable { syllable, .. } => Some(syllable),
                 Unit::Char(_) => None,
             })
             .collect();
@@ -724,7 +747,7 @@ impl Engine {
 
     /// The run of syllables around unit `i`, as `start..end`.
     fn run_bounds(&self, i: usize) -> (usize, usize) {
-        let is_syllable = |unit: &Unit| matches!(unit, Unit::Syllable(_));
+        let is_syllable = |unit: &Unit| matches!(unit, Unit::Syllable { .. });
         let start = self.units[..i]
             .iter()
             .rposition(|u| !is_syllable(u))
@@ -906,6 +929,10 @@ impl Engine {
                 self.half_width = !self.half_width;
                 log::debug!(target: log_target::ENGINE, "half-width punctuation={}", self.half_width);
             }
+            Action::ToggleCodeMode => {
+                self.code_mode = !self.code_mode;
+                log::debug!(target: log_target::ENGINE, "code_mode={}", self.code_mode);
+            }
             _ => {}
         }
     }
@@ -931,17 +958,46 @@ impl Engine {
                 .keymap
                 .find(Context::Composing, event, |action| self.usable(action))
         {
-            if !matches!(action, Action::Backspace | Action::Cancel) {
+            if !matches!(
+                action,
+                Action::Backspace | Action::Cancel | Action::CommitRaw
+            ) {
                 self.flush_pending_tone();
             }
             self.run_composing(action);
             return true;
+        }
+        if self.code_mode
+            && self.behavior.code_vim_mode
+            && self.mode == Mode::Smart
+            && !self.is_composing()
+            && self.candidates.is_none()
+            && event.key == Key::Escape
+            && !event.modifiers.has_shortcut_modifier()
+            && !event.modifiers.contains(Modifiers::SHIFT)
+        {
+            self.mode = Mode::English;
+            log::debug!(target: log_target::ENGINE, "code vim escape -> English");
+            return false;
         }
         if event.modifiers.has_shortcut_modifier() {
             if let Some(mark) = self.mod_punctuation(event).map(str::to_owned) {
                 self.flush_pending_tone();
                 self.candidates = None;
                 return self.input_punctuation(&mark);
+            }
+            let ctrl_only = event.modifiers.bits() & HOTKEY_MODIFIERS == Modifiers::CONTROL.bits();
+            if self.code_mode
+                && self.behavior.code_vim_mode
+                && self.mode == Mode::Smart
+                && !self.is_composing()
+                && self.candidates.is_none()
+                && ctrl_only
+                && matches!(event.key, Key::Char('['))
+            {
+                self.mode = Mode::English;
+                log::debug!(target: log_target::ENGINE, "code vim ctrl+[ -> English");
+                return false;
             }
             let commit = if event.key.is_modifier() {
                 self.behavior.commit_on_super_press && event.modifiers.contains(Modifiers::SUPER)
@@ -993,6 +1049,28 @@ impl Engine {
             }
             Key::Char(c) if self.english => {
                 self.mark = None;
+                if self.code_mode {
+                    if c == '>' && (self.keys.ends_with('-') || self.keys.ends_with('=')) {
+                        self.keys.push('>');
+                        return true;
+                    }
+                    if c == '/' && self.keys == "/" && !self.has_chinese_syllable() {
+                        return self.commit_and_pass_through();
+                    }
+                    if is_code_passthrough_punct(c) && !self.has_chinese_syllable() {
+                        return self.commit_and_pass_through();
+                    }
+                    let keep_token =
+                        (c.is_ascii_alphanumeric() || c == '_') && self.in_code_token();
+                    if !keep_token
+                        && let Some(Symbol::Tone(tone)) = self.layout(c)
+                        && self.split_english(tone, Some(c))
+                    {
+                        return true;
+                    }
+                    self.keys.push(shown(c));
+                    return true;
+                }
                 if let Some(Symbol::Tone(tone)) = self.layout(c)
                     && self.split_english(tone, Some(c))
                 {
@@ -1003,6 +1081,9 @@ impl Engine {
             }
             Key::Char(c) => {
                 self.mark = None;
+                if self.code_mode && c == '/' && self.keys == "/" && !self.has_chinese_syllable() {
+                    return self.commit_and_pass_through();
+                }
                 let punct = self.punctuation(c).map(str::to_owned);
                 match (self.layout(c), punct.as_deref()) {
                     (Some(symbol), _) => self.input_symbol(shown(c), symbol),
@@ -1014,6 +1095,15 @@ impl Engine {
                     }
                     (None, Some(mark)) if mark != c.encode_utf8(&mut [0; 4]) => {
                         self.input_punctuation(mark)
+                    }
+                    (None, _)
+                        if self.code_mode
+                            && !self.keys.is_empty()
+                            && matches!(c, '\'' | '_' | '$' | '@' | '-' | '/') =>
+                    {
+                        self.keys.push(c);
+                        self.become_english();
+                        true
                     }
                     // The key's own character is the application's, as in English mode.
                     (None, _) => self.commit_and_pass_through(),
@@ -1069,6 +1159,9 @@ impl Engine {
         match action {
             Action::Commit => {
                 self.flush();
+            }
+            Action::CommitRaw => {
+                self.commit_raw();
             }
             Action::AddPhrase => {
                 self.add_marked_phrase();
@@ -1176,7 +1269,7 @@ impl Engine {
             }
             return;
         }
-        let syllable_after = matches!(self.units.get(self.cursor), Some(Unit::Syllable(_)));
+        let syllable_after = matches!(self.units.get(self.cursor), Some(Unit::Syllable { .. }));
         let english_first =
             self.behavior.candidate_anchor == CandidateAnchor::Before || !syllable_after;
         if english_first
@@ -1220,7 +1313,7 @@ impl Engine {
             .iter()
             .filter_map(|unit| match unit {
                 Unit::Char(c) => Some(*c),
-                Unit::Syllable(_) => None,
+                Unit::Syllable { .. } => None,
             })
             .collect()
     }
@@ -1265,7 +1358,7 @@ impl Engine {
         let Some(dictionary) = self.dictionary.as_deref() else {
             return;
         };
-        let syllable_at = |i: usize| matches!(self.units.get(i), Some(Unit::Syllable(_)));
+        let syllable_at = |i: usize| matches!(self.units.get(i), Some(Unit::Syllable { .. }));
         let after = syllable_at(self.cursor);
         let before = self.cursor > 0 && syllable_at(self.cursor - 1);
         // Words from `at` onwards, or else words ending at `at`.
@@ -1284,7 +1377,7 @@ impl Engine {
         let codes: Option<Vec<u16>> = self.units[run_start..run_end]
             .iter()
             .map(|unit| match unit {
-                Unit::Syllable(syllable) => syllable.code(),
+                Unit::Syllable { syllable, .. } => syllable.code(),
                 Unit::Char(_) => None,
             })
             .collect();
@@ -1438,7 +1531,7 @@ impl Engine {
             .get(start..end)?
             .iter()
             .map(|unit| match unit {
-                Unit::Syllable(syllable) => syllable.code(),
+                Unit::Syllable { syllable, .. } => syllable.code(),
                 Unit::Char(_) => None,
             })
             .collect();
@@ -1535,6 +1628,7 @@ impl Engine {
     /// The completion and the English it replaces; see [`Engine::completion`].
     fn completion_target(&self) -> Option<(String, Target)> {
         if !self.behavior.english_autocomplete
+            || self.code_mode
             || self.mode != Mode::Smart
             || self.candidates.is_some()
             || self.mark.is_some()
@@ -1623,6 +1717,7 @@ impl Engine {
                     self.pending_tone = Some(tone);
                     return true;
                 }
+                self.keys.push(c);
                 self.complete_reading(tone);
                 return true;
             }
@@ -1635,6 +1730,11 @@ impl Engine {
             .extended(symbol)
             .filter(|reading| self.can_become_known(reading))
         {
+            if self.code_mode && self.in_code_token() {
+                self.keys.push(c);
+                self.become_english();
+                return true;
+            }
             self.keys.push(c);
             self.reading = reading;
             return true;
@@ -1652,6 +1752,7 @@ impl Engine {
             let english_initial = self.behavior.bare_initial == BareInitial::English
                 && self.reading.is_bare_initial();
             if !english_initial && self.completes(Tone::First) {
+                self.keys.push(' ');
                 self.complete_reading(Tone::First);
                 return true;
             }
@@ -1660,7 +1761,7 @@ impl Engine {
         if !self.keys.is_empty() && self.split_english(Tone::First, None) {
             return true;
         }
-        if !self.units.iter().any(|u| matches!(u, Unit::Syllable(_))) {
+        if !self.has_chinese_syllable() {
             return self.commit_and_pass_through();
         }
         self.close_reading();
@@ -1683,6 +1784,28 @@ impl Engine {
         {
             return self.input_punctuation(&mark);
         }
+        if self.code_mode {
+            if c == '>' && self.english && (self.keys.ends_with('-') || self.keys.ends_with('=')) {
+                self.keys.push('>');
+                return true;
+            }
+            if c == ':' && !self.keys.is_empty() && !self.has_chinese_syllable() {
+                self.keys.push(':');
+                self.become_english();
+                return true;
+            }
+            if !c.is_ascii_alphabetic()
+                && !self.has_chinese_syllable()
+                && (self.keys.is_empty() || is_code_passthrough_punct(c))
+            {
+                return self.commit_and_pass_through();
+            }
+            if matches!(c, '_' | '$' | '@') {
+                self.keys.push(c);
+                self.become_english();
+                return true;
+            }
+        }
         if !c.is_ascii_alphabetic() {
             return self.input_english(c, modifiers);
         }
@@ -1701,6 +1824,9 @@ impl Engine {
     /// The mark the punctuation key `c` types in Smart mode: full-width, or half-width while
     /// punctuation is or the user keeps this mark so (docs/adr/0034-punctuation-width.md).
     fn punctuation(&self, c: char) -> Option<&str> {
+        if self.code_mode {
+            return None;
+        }
         self.behavior
             .punctuation_map
             .lookup(c, !self.half_width, self.behavior.half_width_marks)
@@ -1778,9 +1904,11 @@ impl Engine {
         };
         let keys = std::mem::take(&mut self.keys);
         let word: String = keys.chars().take(at).collect();
+        let mut raw: String = keys.chars().skip(at).collect();
+        raw.push(tone_key.unwrap_or(' '));
         self.shifted.clear();
         self.push_latin(&word);
-        self.insert(Unit::Syllable(syllable));
+        self.insert(Unit::Syllable { syllable, raw });
         self.reading = Syllable::default();
         self.pending_tone = None;
         self.english = false;
@@ -1822,6 +1950,12 @@ impl Engine {
         allow_word: bool,
         tail_syllable: impl Fn(&[char]) -> Option<Syllable>,
     ) -> Option<(usize, Syllable)> {
+        if self.code_mode
+            && (!self.keys.chars().all(|c| c.is_ascii_alphabetic())
+                || self.shifted.iter().any(|&p| p > 0))
+        {
+            return None;
+        }
         let words = self.word_list.as_deref()?;
         if words.contains(&self.keys) {
             return None;
@@ -1917,8 +2051,8 @@ impl Engine {
     fn complete_reading(&mut self, tone: Tone) {
         self.reading.push(Symbol::Tone(tone));
         let syllable = std::mem::take(&mut self.reading);
-        self.insert(Unit::Syllable(syllable));
-        self.keys.clear();
+        let raw = std::mem::take(&mut self.keys);
+        self.insert(Unit::Syllable { syllable, raw });
         self.pending_tone = None;
         self.english = false;
         self.shifted.clear();
@@ -2025,6 +2159,68 @@ impl Engine {
         false
     }
 
+    /// Commits every unit and unfinished key in the composition using its original typed ASCII
+    /// keys without Zhuyin conversion and without learning (docs/adr/0042-code-mode.md).
+    fn commit_raw(&mut self) {
+        if !self.is_composing() {
+            return;
+        }
+        let mut text = String::new();
+        for unit in &self.units {
+            match unit {
+                Unit::Syllable { raw, .. } => text.push_str(raw),
+                Unit::Char(c) => text.push(*c),
+            }
+        }
+        text.push_str(&self.keys);
+        self.clear_composition();
+        self.commit = Some(text);
+    }
+
+    fn has_chinese_syllable(&self) -> bool {
+        self.units
+            .iter()
+            .any(|u| matches!(u, Unit::Syllable { .. }))
+    }
+
+    /// Whether `self.keys` currently ends inside an English/code token rather than unfinished
+    /// Zhuyin keys or after a comment opener (`//`, `#`), whitespace, or delimiter.
+    fn in_code_token(&self) -> bool {
+        if !self.english {
+            return false;
+        }
+        let mut rev = self.keys.chars().rev();
+        let Some(last) = rev.next() else {
+            return false;
+        };
+        if last.is_ascii_alphanumeric() || matches!(last, '_' | '$' | '@') {
+            return true;
+        }
+        match last {
+            '.' => rev
+                .next()
+                .is_some_and(|p| p.is_ascii_alphanumeric() || p == '_'),
+            '/' => rev
+                .next()
+                .is_some_and(|p| p.is_ascii_alphanumeric() || matches!(p, '_' | ':' | '.')),
+            ':' => {
+                self.keys.ends_with("::")
+                    || rev
+                        .next()
+                        .is_some_and(|p| p.is_ascii_alphanumeric() || p == '_')
+            }
+            '-' => {
+                self.keys.ends_with("--")
+                    || rev
+                        .next()
+                        .is_some_and(|p| p.is_ascii_alphanumeric() || p == '_')
+            }
+            '>' => self.keys.ends_with("->") || self.keys.ends_with("=>"),
+            '\'' => rev.next().is_some_and(|p| p.is_ascii_alphabetic()),
+            _ => false,
+        }
+    }
+
     fn clear_composition(&mut self) {
         self.reading = Syllable::default();
         self.pending_tone = None;
@@ -2037,6 +2233,35 @@ impl Engine {
         self.choices.clear();
         self.candidates = None;
     }
+}
+
+fn is_code_passthrough_punct(c: char) -> bool {
+    matches!(
+        c,
+        '(' | ')'
+            | '['
+            | ']'
+            | '{'
+            | '}'
+            | '<'
+            | '>'
+            | '"'
+            | '?'
+            | '!'
+            | '+'
+            | '*'
+            | '|'
+            | '&'
+            | '^'
+            | '%'
+            | '#'
+            | '~'
+            | '='
+            | ';'
+            | ','
+            | '`'
+            | '\\'
+    )
 }
 
 fn phrase_text_for_span(pieces: &[Piece], start: usize, end: usize) -> Option<String> {

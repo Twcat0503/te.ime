@@ -35,6 +35,10 @@ static const TeChoice DEFAULT_MODES[] = {
     {"smart", "智慧注音"},
     {"english", "英文"},
 };
+static const TeChoice CODE_MODE_ENTRIES[] = {
+    {"smart", "Code 智慧模式（可中英混打，半形標點）"},
+    {"english", "進 IDE 自動切純英文（離開後還原）"},
+};
 static const TeChoice CANDIDATE_ANCHORS[] = {
     {"auto", "游標後是注音就往後，否則到游標為止（預設）"},
     {"after", "從游標往後"},
@@ -77,6 +81,13 @@ static const long DEFAULT_SHIFT_TAP_TIMEOUT = 250;
         HEADING("模式"),                                                                          \
         LIST("中英模式", "mode_scope", mode_scopes),                                              \
         LIST("開始時的模式", "default_mode", DEFAULT_MODES),                                      \
+        HEADING("Code 模式（開發者）"),                                                           \
+        ROW(TE_ROW_SWITCH, "自動在常見 IDE 與終端機開啟 Code 模式", "code_mode_auto_ide"),        \
+        LIST("進入 Code App 時的起始模式", "code_mode_entry", CODE_MODE_ENTRIES),                 \
+        ROW(TE_ROW_SWITCH, "Vim 友善：Code 智慧模式無組字按 Esc（或 Ctrl+[）切回純英文",          \
+            "code_vim_mode"),                                                                     \
+        ROW(TE_ROW_ENTRY, "額外加入 Code 模式的 App（逗號分隔）", "code_mode_apps"),              \
+        ROW(TE_ROW_ENTRY, "排除的 App 例外清單（逗號分隔）", "code_mode_exclude_apps"),           \
         HEADING("設定檔"),                                                                        \
         ROW(TE_ROW_RESET_ALL, "全部重設…", NULL),                                                 \
         PAGE("按鍵與快捷鍵", "keys"),                                                             \

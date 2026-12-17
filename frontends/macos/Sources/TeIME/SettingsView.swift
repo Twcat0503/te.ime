@@ -50,10 +50,18 @@ struct SettingsView: View {
         KeyGroup(id: UInt32(TE_CONTEXT_CANDIDATES), heading: "候選窗開著時"),
     ]
 
+    private enum CodeAppField: Hashable {
+        case apps
+        case excludeApps
+    }
+
     @ObservedObject var store: SettingsStore
     @State private var page = SettingsPage.general
     @State private var confirming: Confirmation?
     @State private var showingProblems = false
+    @State private var codeModeAppsDraft = ""
+    @State private var codeModeExcludeAppsDraft = ""
+    @FocusState private var focusedCodeField: CodeAppField?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -102,6 +110,31 @@ struct SettingsView: View {
         } message: { message in
             Text(verbatim: message.detail)
         }
+        .onAppear {
+            syncCodeAppDrafts()
+        }
+        .onChange(of: store.values[SettingKey.codeModeApps]) { _ in
+            if focusedCodeField != .apps {
+                codeModeAppsDraft = value(SettingKey.codeModeApps)
+            }
+        }
+        .onChange(of: store.values[SettingKey.codeModeExcludeApps]) { _ in
+            if focusedCodeField != .excludeApps {
+                codeModeExcludeAppsDraft = value(SettingKey.codeModeExcludeApps)
+            }
+        }
+        .onChange(of: focusedCodeField) { next in
+            if next != .apps {
+                commitCodeAppField(.apps)
+            }
+            if next != .excludeApps {
+                commitCodeAppField(.excludeApps)
+            }
+        }
+        .onDisappear {
+            commitCodeAppField(.apps)
+            commitCodeAppField(.excludeApps)
+        }
     }
 
     @ViewBuilder
@@ -133,6 +166,41 @@ struct SettingsView: View {
                 picker("開始時的模式", SettingKey.defaultMode, SettingsChoices.defaultModes)
             } header: {
                 Text(verbatim: "模式")
+            }
+            Section {
+                toggle("自動在常見 IDE 與終端機開啟 Code 模式", SettingKey.codeModeAutoIde)
+                picker("進入 Code App 時的起始模式", SettingKey.codeModeEntry, SettingsChoices.codeModeEntries)
+                toggle("Vim 友善：Code 智慧模式無組字按 Esc（或 Ctrl+[）切回純英文", SettingKey.codeVimMode)
+                TextField("額外加入 Code 模式的 App（逗號分隔）", text: $codeModeAppsDraft)
+                    .focused($focusedCodeField, equals: .apps)
+                    .onSubmit { commitCodeAppField(.apps) }
+                TextField("排除的 App 例外清單（逗號分隔）", text: $codeModeExcludeAppsDraft)
+                    .focused($focusedCodeField, equals: .excludeApps)
+                    .onSubmit { commitCodeAppField(.excludeApps) }
+                if !store.recentApps.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(verbatim: "最近使用過的 App（點按加入）：")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(store.recentApps, id: \.self) { app in
+                                    Button {
+                                        let next = SettingsChoices.appendingApp(app, to: codeModeAppsDraft)
+                                        store.text(SettingKey.codeModeApps).wrappedValue = next
+                                        codeModeAppsDraft = value(SettingKey.codeModeApps)
+                                    } label: {
+                                        Text(verbatim: "+ \(app)")
+                                            .font(.caption)
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text(verbatim: "Code 模式（開發者）")
             }
             Section {
                 picker(
@@ -334,6 +402,22 @@ struct SettingsView: View {
 
     private func value(_ key: String) -> String {
         store.values[key] ?? ""
+    }
+
+    private func syncCodeAppDrafts() {
+        codeModeAppsDraft = value(SettingKey.codeModeApps)
+        codeModeExcludeAppsDraft = value(SettingKey.codeModeExcludeApps)
+    }
+
+    private func commitCodeAppField(_ field: CodeAppField) {
+        switch field {
+        case .apps:
+            store.text(SettingKey.codeModeApps).wrappedValue = codeModeAppsDraft
+            codeModeAppsDraft = value(SettingKey.codeModeApps)
+        case .excludeApps:
+            store.text(SettingKey.codeModeExcludeApps).wrappedValue = codeModeExcludeAppsDraft
+            codeModeExcludeAppsDraft = value(SettingKey.codeModeExcludeApps)
+        }
     }
 
     private func button(_ title: String, action: @escaping () -> Void) -> some View {

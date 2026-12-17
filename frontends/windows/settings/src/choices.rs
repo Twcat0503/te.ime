@@ -7,9 +7,9 @@ use te_core::plugins::{Kind, Listed};
 use te_core::punctuation::PunctMark;
 use te_core::settings::{ImportPreview, Problem, Section};
 use te_core::{
-    BuiltInLayout, CandidateAnchor, CapsLockCase, CursorAfterChoose, DEFAULT_SHIFT_TAP_TIMEOUT_MS,
-    Hotkey, Mode, ModeScope, ModeSwitchComposition, Platform, PunctuationPreset, Settings,
-    ShiftToggle, ZhuyinLayoutSpec,
+    BuiltInLayout, CandidateAnchor, CapsLockCase, CodeModeEntry, CursorAfterChoose,
+    DEFAULT_SHIFT_TAP_TIMEOUT_MS, Hotkey, Mode, ModeScope, ModeSwitchComposition, Platform,
+    PunctuationPreset, Settings, ShiftToggle, ZhuyinLayoutSpec,
 };
 
 pub const TITLE: &str = "te.ime 設定";
@@ -107,6 +107,19 @@ pub const PAGES: [Page; 5] = [
             Row::Heading("模式"),
             Row::List("中英模式(&M)：", List::ModeScope),
             Row::List("開始時的模式(&D)：", List::DefaultMode),
+            Row::Heading("Code 模式（開發者）"),
+            Row::Check(
+                "自動在常見 IDE 與終端機開啟 Code 模式(&K)",
+                Check::CodeModeAutoIde,
+            ),
+            Row::List("進入 Code App 時的起始模式(&P)：", List::CodeModeEntry),
+            Row::Check(
+                "Vim 友善：Code 智慧模式無組字按 Esc（或 Ctrl+[）切回純英文(&B)",
+                Check::CodeVimMode,
+            ),
+            Row::Note(
+                "額外加入或排除 Code 模式的 App（code_mode_apps / code_mode_exclude_apps）請用設定檔設定。",
+            ),
             Row::Heading("外觀"),
             Row::List("提示框與候選窗的字級(&F)：", List::FontScale),
             Row::Heading("設定檔"),
@@ -185,6 +198,7 @@ pub enum List {
     ModeSwitchComposition,
     ModeScope,
     DefaultMode,
+    CodeModeEntry,
     PunctuationToggleKey,
     FontScale,
     Preset,
@@ -201,6 +215,8 @@ pub enum Check {
     ChinesePunctuation,
     CtrlPunctuation,
     Learning,
+    CodeModeAutoIde,
+    CodeVimMode,
 }
 
 /// What one entry of a list sets.
@@ -212,6 +228,7 @@ pub enum Value {
     ModeSwitchComposition(ModeSwitchComposition),
     ModeScope(ModeScope),
     DefaultMode(Mode),
+    CodeModeEntry(CodeModeEntry),
     PunctuationToggleKey(Option<Hotkey>),
     PunctuationPreset(PunctuationPreset),
     FontScale(u32),
@@ -252,6 +269,13 @@ const MODE_SCOPES: [(ModeScope, &str); 2] = [
     (ModeScope::App, "每個程式各自記住"),
 ];
 const DEFAULT_MODES: [(Mode, &str); 2] = [(Mode::Smart, "智慧注音"), (Mode::English, "英文")];
+const CODE_MODE_ENTRIES: [(CodeModeEntry, &str); 2] = [
+    (
+        CodeModeEntry::Smart,
+        "Code 智慧模式（可中英混打，半形標點）",
+    ),
+    (CodeModeEntry::English, "進 IDE 自動切純英文（離開後還原）"),
+];
 const FONT_SCALES: [u32; 7] = [75, 90, 100, 125, 150, 175, 200];
 const DEFAULT_FONT_SCALE: u32 = 100;
 /// After "none"; keys that are no common Windows shortcut in text fields.
@@ -327,6 +351,11 @@ impl List {
             ),
             List::ModeScope => fixed(&MODE_SCOPES, settings.mode_scope, Value::ModeScope),
             List::DefaultMode => fixed(&DEFAULT_MODES, settings.default_mode, Value::DefaultMode),
+            List::CodeModeEntry => fixed(
+                &CODE_MODE_ENTRIES,
+                settings.code_mode_entry,
+                Value::CodeModeEntry,
+            ),
             List::PunctuationPreset => {
                 let presets: Vec<(PunctuationPreset, &str)> = PunctuationPreset::ALL
                     .into_iter()
@@ -389,6 +418,7 @@ impl Value {
             Value::ModeSwitchComposition(value) => settings.mode_switch_composition = *value,
             Value::ModeScope(value) => settings.mode_scope = *value,
             Value::DefaultMode(value) => settings.default_mode = *value,
+            Value::CodeModeEntry(value) => settings.code_mode_entry = *value,
             Value::PunctuationToggleKey(value) => settings.punctuation_toggle_key = *value,
             Value::PunctuationPreset(value) => settings.punctuation_preset = *value,
             Value::FontScale(value) => settings.font_scale = *value,
@@ -408,6 +438,8 @@ impl Check {
             Check::ChinesePunctuation => settings.chinese_punctuation,
             Check::CtrlPunctuation => settings.ctrl_punctuation,
             Check::Learning => settings.learning,
+            Check::CodeModeAutoIde => settings.code_mode_auto_ide,
+            Check::CodeVimMode => settings.code_vim_mode,
         }
     }
 
@@ -417,6 +449,8 @@ impl Check {
             Check::ChinesePunctuation => settings.chinese_punctuation = on,
             Check::CtrlPunctuation => settings.ctrl_punctuation = on,
             Check::Learning => settings.learning = on,
+            Check::CodeModeAutoIde => settings.code_mode_auto_ide = on,
+            Check::CodeVimMode => settings.code_vim_mode = on,
         }
     }
 }
@@ -955,6 +989,8 @@ mod tests {
             Check::ChinesePunctuation,
             Check::CtrlPunctuation,
             Check::Learning,
+            Check::CodeModeAutoIde,
+            Check::CodeVimMode,
         ] {
             let before = check.get(&settings);
             check.set(&mut settings, !before);
@@ -962,6 +998,7 @@ mod tests {
         }
         assert!(!settings.chinese_punctuation && settings.ctrl_punctuation && !settings.learning);
         assert!(!settings.switch_notice);
+        assert!(!settings.code_mode_auto_ide && !settings.code_vim_mode);
     }
 
     #[test]

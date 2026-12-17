@@ -1,0 +1,81 @@
+# ADR-0042: Code 模式（開發者友善輸入與 App 自動切換）
+
+- 狀態：已接受
+- 日期：2026-12-17
+- 範圍：core, macos, windows, ibus, fcitx5
+- 取代：—
+- 依據：[研究 21](../research/21-developer-code-mode-and-app-detection.md)、[ADR-0003](0003-smart-and-english-modes.md)、[ADR-0020](0020-chinese-punctuation.md)、[ADR-0034](0034-punctuation-width.md)、[ADR-0038](0038-english-word-selection.md)、[ISSUE-0017](../issues/0017-mixed-number-misconversion-and-escape.md)
+
+## 背景
+
+開發者在 IDE、程式編輯器或終端機（含 Python IDLE 等工具）同時撰寫程式碼、指令、Markdown 文件與中文註解／AI prompt 時，常遭遇四類輸入摩擦：
+
+1. 一般輸入法輸出全形標點或 `<` → `，` 等對應會直接破壞程式碼語法；
+2. 智慧混打容易把包含注音／聲調鍵字元的識別字（`user_id`、`std::vec`、`src/main.rs`、`v1.2`、`gpt4`、`k8s`）或短識別字（`up`、`1945`）誤轉成注音或自中間切開；
+3. Vim／Modal 編輯使用者打完中文註解按 `Esc` 回 Normal 模式時，若未自動切回英文會誤把 `hjkl` 打成注音；
+4. 手動反覆切換輸入法或靠外部工具寫 YAML／Hammerspoon 規則在跨平台間行為不一致。
+
+維護者於 2026-12-17 確認 Code 模式的設計定位：作為疊加層與現有雙態模式協同運作、進入 IDE／自訂 App 預設切入「Code 智慧模式」（可設定改為進 IDE 先切純英文）、內建 Vim 友善 `Esc` 切換且於 Code 模式下預設開啟。
+
+## 決策
+
+### 1. 疊加狀態層（不改變單按 Shift 雙態循環）
+
+- `code_mode: bool` 作為**環境疊加層**獨立存在於 `Mode::{Smart, English}` 之外：
+  - 單按 Shift（`Action::ToggleMode`）仍只在「智慧 ↔ 純英文」之間切換，完全保留 [ADR-0003](0003-smart-and-english-modes.md) 的肌肉記憶，不增加第三種模式循環。
+  - Code 模式僅在 `Mode::Smart` 下啟用開發者輔助規則（半形標點、識別字鎖定、關閉英文 Tab 自動補全、Vim `Esc` 自動切英）；處於 `Mode::English` 時維持純英文透傳，但仍記住 `code_mode = true`，單按 Shift 切回智慧時即為 Code 智慧模式。
+  - 新增全域可綁定動作 `key.global.toggle_code_mode`（`Action::ToggleCodeMode`，預設無快捷鍵，可於設定檔自訂）與四平台選單切換項目；切換通知啟用時（`switch_notice = on`）顯示單字徽章「碼」（開啟）／「常」（關閉）。
+
+### 2. 進入 IDE 或自訂 App 自動開啟與還原
+
+- 設定檔新增 5 個 `[general]` 選項：
+
+  | 設定鍵 | 值 | 預設 | 說明 |
+  | --- | --- | --- | --- |
+  | `code_mode_auto_ide` | `on`、`off` | `on` | 切換至內建常見 IDE／編輯器／終端機（或 IBus 偵測到 Terminal）時自動開啟 Code 模式 |
+  | `code_mode_entry` | `smart`、`english` | `smart` | 自動進入 Code App 時的起始模式：`smart`（Code 智慧模式）或 `english`（切至純英文，離開時還原先前模式） |
+  | `code_vim_mode` | `on`、`off` | `on` | 在 Code 智慧模式且無組字／無候選窗時，按 `Esc`（或 `Ctrl+[`）透傳給編輯器並切為純英文 |
+  | `code_mode_apps` | 逗號分隔清單（支援字尾 `*`） | 空白 | 額外自動開啟 Code 模式的 App 清單（bundle ID、`.exe` 名或程式名，不分大小寫） |
+  | `code_mode_exclude_apps` | 逗號分隔清單（支援字尾 `*`） | 空白 | 不自動開啟 Code 模式的例外 App 清單（優先於 `code_mode_apps` 與 `code_mode_auto_ide`） |
+
+- **比對規則（`te_core::code_mode::matches_app`）**：先正規化（去掉 `gtk3-im:`／`gtk4-im:`／`gtk-im:` 前綴），先檢查 `code_mode_exclude_apps`；未排除時若符合 `code_mode_apps`，或 `code_mode_auto_ide = on` 且符合 `is_terminal` 或內建 `BUILTIN_IDE_APPS` 清單（涵蓋 VS Code、Cursor、Windsurf、Zed、Xcode、JetBrains 全系列 `com.jetbrains.*`/`jetbrains-*`、Sublime Text、Neovide、Vim/MacVim、Terminal、iTerm2、Ghostty、Alacritty、Kitty、WezTerm、Windows Terminal、PowerShell、IDLE 等），即判定為 Code App。比對時同時比對完整識別字與路徑最後一段（basename）。
+- **手動覆寫與離場還原**：在某個 App 中透過選單或快捷鍵手動開／關 Code 模式，會暫存為該 App 的工作階段覆寫，切換視窗再回來不會被覆寫回去（直到重新設定相關選項或重啟程序）；當 `code_mode_entry = english` 時，首次自動進入 Code App 記住離開前的非 Code 模式並切到英文，離開切回非 Code App 時還原該模式（`mode_scope = app` 下以該 App 各自紀錄為準）。
+- **最近使用過的 App（記憶體限定）**：C ABI 的 `CodeModeTracker` 僅於記憶體中保存最多 10 個最近聚焦的非泛用 App ID（過濾 `xim`、`qibusinputcontext` 等泛用字元，絕不寫入 log 或磁碟），供同行程設定介面（如 macOS 設定視窗）提供一鍵加入 `code_mode_apps`。
+
+### 3. Code 智慧模式輸入與編輯器協作規則
+
+1. **一般標點全半形保護**：`code_mode = true` 時，`Engine::punctuation` 一律不對一般單鍵／Shift 符號套用中文全形標點或 `ADR-0034` 轉碼，輸出原始 ASCII 標點；但顯式修飾鍵標點（`mod_punct.*`、`ctrl_punctuation`、Mac `Option+-`／`Option+;` 等）不受影響，方便在註解內隨時打出 `，。、「」—；`。
+2. **不阻塞 IDE 自動補全括號／引號**：在 Code 智慧模式下，未含已定案中文音節時按下 `(` `)` `[` `]` `{` `}` `<` `>` `"` `?` `!` `+` `*` `|` `&` `^` `%` `#` `~` `=` `;` `,` `` ` `` 等非識別字連接符號，會先就地送出當前純英文組字並直接**放行原鍵**給編輯器，確保 VS Code／JetBrains／Xcode 原生的成對括號補全與快捷觸發正常運作（IME 不主動產生配對右括號）。
+3. **識別字 token 鎖定（`in_code_token`）**：若正在輸入的英文段屬於程式碼 token 語境——結尾或段內剛打過英數字母、或緊接在識別字連接符號（`_`、`$`、`@`、`.`、`:`、`/`、單個 `-`、`->`、`=>`）之後且其前為英數或對應前綴（例如 `std::`、`foo.`、`src/`、`--flag`、`a->`）——後續英數字與 `_` 直接維持英文段、不啟動注音；反之在空白、`//`、`#`、引號或括號之後（如 `// 你好`、`//你好`、`#你好`、`print("你好")`），照常啟動智慧注音。
+4. **抑制程式碼識別字與數字誤切（`find_split`）**：Code 模式下若當前 `keys` 含有任何非英文字母（如 `gpt4`、`k8s`、`v1.2`、`user_id`）或在第一個字元之後曾用 Shift（如 `getURL`、`camelCase`），禁止 `split_english` 切出注音；註解中以純數字與聲調打中文（如 `284` 大、`204` 但、`94` 愛）因仍屬合法讀音前綴路徑，照常成詞。
+5. **關閉英文 Tab 自動補全**：Code 模式下 `Engine::completion_target()` 回傳 `None`，避免 `Tab` 與行尾 `→` 干擾 IDE 的 LSP／Copilot／Snippet；手動按 `↓` 仍可開啟英文單字候選清單。
+
+### 4. 一鍵原始按鍵送出（`Action::CommitRaw`）
+
+- 新增 `Context::Composing` 動作 `key.comp.commit_raw`（`Action::CommitRaw`，預設 `ctrl+shift+enter`，可於按鍵檢查與設定檔自訂），並讓 `Unit::Syllable` 保存該音節原本按下的鍵盤字元序列。
+- 在任何智慧組字（一般智慧模式或 Code 智慧模式）中觸發 `CommitRaw`，立即把所有單位與未完成讀音依原始輸入按鍵串接送出（例：`up `「因」→ `"up "`、`1945`「敗5」→ `"1945"`、`su3cl3` → `"su3cl3"`），且**不寫入學習詞庫**，同時推進 [ISSUE-0017](../issues/0017-mixed-number-misconversion-and-escape.md) 的一鍵反悔機制。
+
+### 5. Vim 友善 `Esc` 切換（`code_vim_mode`）
+
+- 當 `code_mode = true` 且 `code_vim_mode = true`（預設開啟）：
+  - 若 `mode == Mode::Smart` 且**沒有組字也沒有開著候選窗**，按下無修飾鍵的 `Esc`（或未被全域快捷鍵／`mod_punct` 佔用的 `Ctrl+[`）時，核心將 `mode` 設為 `Mode::English` 並回傳 `false`（讓 `Esc` / `Ctrl+[` 照常送進編輯器退回 Normal 模式）。
+  - 若正在組字中或候選窗開啟時按 `Esc`，仍執行原本的 `Action::Cancel` 或 `Action::CandidateClose`，維持在 `Mode::Smart`。
+
+### 6. 四平台前端 App 與 Terminal 來源
+
+- **macOS**：沿用 [InputController.swift](../../frontends/macos/Sources/TeIME/InputController.swift) 傳遞 `client?.bundleIdentifier()`。
+- **Fcitx5**：沿用 [teime.cpp](../../frontends/fcitx5/src/teime.cpp) 傳遞 `ic_->program()`。
+- **Windows**：[tip.rs](../../frontends/windows/src/tip.rs) 以既有的 `GetModuleFileNameW(None, ...)` 取得宿主執行檔路徑。
+- **IBus**：[engine.c](../../frontends/ibus/src/engine.c) 啟用 `has-focus-id = TRUE`，由 `focus_in_id` 取得 client 名稱，並由 `set_content_type`／`ibus_engine_get_content_type` 偵測 `IBUS_INPUT_PURPOSE_TERMINAL` 呼叫新 C ABI `te_engine_set_terminal`。
+
+## 考慮過的選項
+
+- **新增 `Mode::Code` 作為第三種主模式**：單按 Shift 會變成「智慧 → Code → 英文」三態循環，違反 ADR-0003 且打斷一般文書切換習慣；因此採用獨立的環境疊加層。
+- **進 IDE 時一律強制切換系統輸入法（如呼叫外部 `macism`）或自動補右括號**：前者破壞核心統一管理且在沙盒／AppContainer 不可靠；後者會與所有現代 IDE 的自動成對括號雙重輸入。
+- **由前端各自實作 Vim `Esc` 與 App 清單比對**：違反「所有輸入行為只在核心」原則；前端只負責回報 App／Terminal 識別資訊與顯示選單／設定介面。
+
+## 後果
+
+- 使用者在一般文件（瀏覽器、通訊軟體）的預設輸入行為完全不變；`Engine::default()` 預設 `code_mode = false`。
+- C ABI（[core/te-capi/src/lib.rs](../../core/te-capi/src/lib.rs) 與 [te_ime.h](../../core/te-capi/include/te_ime.h)）新增 `te_engine_code_mode`、`te_engine_set_code_mode`、`te_engine_set_terminal`、`te_settings_editor_recent_app_count`、`te_settings_editor_recent_app`；設定檔新增 5 個 `[general]` 鍵與 2 個 `key.*` 動作。
+- [ISSUE-0017](../issues/0017-mixed-number-misconversion-and-escape.md) 的「一鍵強制轉英反悔機制」由此 ADR 提供核心實作基礎；數字／時間／版號在一般智慧模式中的誤轉與 `<NUM>`／`<ENG>` bigram 仍留待後續專題處理。

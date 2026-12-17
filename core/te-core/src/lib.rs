@@ -5,6 +5,7 @@
 //! [`Engine::commit_text`]. All input behaviour lives here so every platform behaves the same.
 //! With a [`Dictionary`] attached, completed Zhuyin readings convert to text ([`convert`]).
 
+pub mod code_mode;
 pub mod convert;
 pub mod dict;
 mod engine;
@@ -21,6 +22,7 @@ mod user_files;
 pub mod wordlist;
 pub mod zhuyin;
 
+pub use code_mode::CodeModeEntry;
 pub use dict::Dictionary;
 pub use english::{CaseVariants, EnglishWords};
 pub use user_dict::UserDictionary;

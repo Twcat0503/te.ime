@@ -52,4 +52,5 @@
 | [ADR-0039](0039-keymap-default-preset-and-shift.md) | 按鍵對照的補充：預設風格的名稱、Shift 的比對與動作的順序 | 已接受 | 2026-12-14 |
 | [ADR-0040](0040-mac-keyboard-preset.md) | Mac 鍵盤的按鍵風格與 macOS 的預設風格 | 已接受 | 2026-12-16 |
 | [ADR-0041](0041-mac-punctuation-preset-and-letter-tone-protection.md) | Mac 標點風格（macOS 預設）、字母聲調鍵保護與非 ANSI 鍵碼對應 | 已接受 | 2026-12-17 |
+| [ADR-0042](0042-code-mode.md) | Code 模式（開發者友善輸入與 App 自動切換） | 已接受 | 2026-12-17 |
 <!-- logtool:index:end -->
