@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use crate::engine::{
-    CandidateAnchor, CapsLockCase, CursorAfterChoose, DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode,
-    ModeSwitchComposition, ShiftToggle,
+    CandidateAnchor, CapsLockCase, CursorAfterChoose, DEFAULT_ENGLISH_MIN_CHARS,
+    DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode, ModeSwitchComposition, ShiftToggle,
 };
 use crate::english::CaseVariants;
 use crate::key::Hotkey;
@@ -48,6 +48,7 @@ pub const BACKUP_EXTENSION: &str = "ini.bak";
 pub const MAX_FILE_BYTES: u64 = 64 * 1024;
 pub const SHIFT_TAP_TIMEOUT_RANGE_MS: RangeInclusive<u32> = 0..=5000;
 pub const FONT_SCALE_RANGE: RangeInclusive<u32> = 50..=300;
+pub const ENGLISH_MIN_CHARS_RANGE: RangeInclusive<u32> = 1..=5;
 
 const HEADER: &str = "# te.ime 設定：一行一個「名稱 = 值」，# 開頭的是註解。\n\
 # 存檔後切換到其他視窗再切回來就會生效。\n\
@@ -210,6 +211,9 @@ pub struct Settings {
     /// ↓ lists English words for English in the composition
     /// (docs/adr/0038-english-word-selection.md).
     pub english_candidates: bool,
+    /// One completion for English, accepted with Tab (docs/adr/0038-english-word-selection.md).
+    pub english_autocomplete: bool,
+    pub english_min_chars: u32,
     pub english_case_variants: CaseVariants,
 }
 
@@ -250,6 +254,8 @@ impl Settings {
             mode_switch_composition: ModeSwitchComposition::Keep,
             switch_notice: true,
             english_candidates: true,
+            english_autocomplete: true,
+            english_min_chars: DEFAULT_ENGLISH_MIN_CHARS as u32,
             english_case_variants: CaseVariants::Canonical,
         }
     }
@@ -723,6 +729,8 @@ impl Engine {
         self.set_mode_switch_composition(settings.mode_switch_composition);
         self.set_switch_notice(settings.switch_notice);
         self.set_english_candidates(settings.english_candidates);
+        self.set_english_autocomplete(settings.english_autocomplete);
+        self.set_english_min_chars(settings.english_min_chars as usize);
         self.set_english_case_variants(settings.english_case_variants);
     }
 }
@@ -1011,6 +1019,8 @@ pub(crate) enum Field {
     ModeSwitchComposition,
     SwitchNotice,
     EnglishCandidates,
+    EnglishAutocomplete,
+    EnglishMinChars,
     EnglishCaseVariants,
     Key(Action),
     Punct(char),
@@ -1020,7 +1030,7 @@ pub(crate) enum Field {
 /// The settings a new file lists, each with its comment. Keys of actions and `punct.*` /
 /// `mod_punct.*` overrides are written only where set
 /// (docs/adr/0035-keymap-actions-and-presets.md decision 2).
-const LISTED: [Field; 22] = [
+const LISTED: [Field; 24] = [
     Field::ShiftToggle,
     Field::ShiftTapTimeout,
     Field::CapsLock,
@@ -1042,6 +1052,8 @@ const LISTED: [Field; 22] = [
     Field::ModeSwitchComposition,
     Field::SwitchNotice,
     Field::EnglishCandidates,
+    Field::EnglishAutocomplete,
+    Field::EnglishMinChars,
     Field::EnglishCaseVariants,
 ];
 
@@ -1108,9 +1120,11 @@ impl Field {
             | Field::CtrlPunctuation
             | Field::Punct(_)
             | Field::ModPunct(_) => Section::Punctuation,
-            Field::Learning | Field::EnglishCandidates | Field::EnglishCaseVariants => {
-                Section::Dictionary
-            }
+            Field::Learning
+            | Field::EnglishCandidates
+            | Field::EnglishAutocomplete
+            | Field::EnglishMinChars
+            | Field::EnglishCaseVariants => Section::Dictionary,
             Field::DisabledPlugins => Section::Plugins,
         }
     }
@@ -1162,6 +1176,8 @@ impl Field {
             Field::ModeSwitchComposition => "mode_switch_composition",
             Field::SwitchNotice => "switch_notice",
             Field::EnglishCandidates => "english_candidates",
+            Field::EnglishAutocomplete => "english_autocomplete",
+            Field::EnglishMinChars => "english_min_chars",
             Field::EnglishCaseVariants => "english_case_variants",
             Field::Key(action) => action.name(),
             Field::Punct(key) => return Cow::Owned(format!("punct.{}", format_punct_key(key))),
@@ -1228,6 +1244,10 @@ impl Field {
             Field::EnglishCandidates => {
                 "# 在組字中的英文按 ↓ 列出英文單字：on、off（不列出，英文照樣保留）"
             }
+            Field::EnglishAutocomplete => {
+                "# 打英文時在讀音提示框顯示一個補全，按 Tab 或在組字結尾按 → 接受：on、off"
+            }
+            Field::EnglishMinChars => "# 英文打到幾個字母才顯示補全，1–5",
             Field::EnglishCaseVariants => {
                 "# 英文候選的大小寫：canonical（詞表的寫法，如 iPhone）、all（再加開頭大寫與全大寫）、off（照打的大小寫）"
             }
@@ -1321,6 +1341,8 @@ impl Field {
             .to_owned(),
             Field::SwitchNotice => on_off(settings.switch_notice).to_owned(),
             Field::EnglishCandidates => on_off(settings.english_candidates).to_owned(),
+            Field::EnglishAutocomplete => on_off(settings.english_autocomplete).to_owned(),
+            Field::EnglishMinChars => settings.english_min_chars.to_string(),
             Field::EnglishCaseVariants => match settings.english_case_variants {
                 CaseVariants::Canonical => "canonical",
                 CaseVariants::All => "all",
@@ -1453,6 +1475,11 @@ impl Field {
             ),
             Field::SwitchNotice => assign(&mut settings.switch_notice, on_off),
             Field::EnglishCandidates => assign(&mut settings.english_candidates, on_off),
+            Field::EnglishAutocomplete => assign(&mut settings.english_autocomplete, on_off),
+            Field::EnglishMinChars => assign(
+                &mut settings.english_min_chars,
+                number(ENGLISH_MIN_CHARS_RANGE),
+            ),
             Field::EnglishCaseVariants => assign(
                 &mut settings.english_case_variants,
                 match value {
@@ -1551,7 +1578,8 @@ mod tests {
                     preset = Mac\nzhuyin_layout = eten41\ncandidate_select_keys = ASDFghjkl\n\
                     candidate_anchor = before\ncursor_after_choose = after_word\n\
                     mode_switch_composition = commit\n\
-                    switch_notice = off\nenglish_candidates = off\nenglish_case_variants = all\n";
+                    switch_notice = off\nenglish_candidates = off\nenglish_autocomplete = off\n\
+                    english_min_chars = 4\nenglish_case_variants = all\n";
         let parsed = parse(text);
         assert_eq!(parsed.problems, []);
         assert_eq!(
@@ -1582,6 +1610,8 @@ mod tests {
                 mode_switch_composition: ModeSwitchComposition::Commit,
                 switch_notice: false,
                 english_candidates: false,
+                english_autocomplete: false,
+                english_min_chars: 4,
                 english_case_variants: CaseVariants::All,
             }
         );
@@ -1601,10 +1631,11 @@ mod tests {
         let parsed = parse(
             "candidate_select_keys = aab\ncandidate_anchor = left\ncursor_after_choose = end\n\
              mode_switch_composition = send\nswitch_notice = maybe\nenglish_candidates = maybe\n\
-             english_case_variants = upper\n",
+             english_case_variants = upper\nenglish_autocomplete = maybe\nenglish_min_chars = 0\n\
+             english_min_chars = 6\n",
         );
         let skipped: Vec<_> = parsed.problems.iter().map(|p| p.kind).collect();
-        assert_eq!(skipped, [ProblemKind::InvalidValue; 7]);
+        assert_eq!(skipped, [ProblemKind::InvalidValue; 10]);
         assert_eq!(parsed.settings, Settings::defaults(Platform::Windows));
         let written = parse("candidate_select_keys = JKL\n")
             .settings
@@ -2284,7 +2315,8 @@ mod tests {
              font_scale = 150\nlearning = off\ndisabled_plugins = a\nzhuyin_layout = ibm\n\
              candidate_select_keys = asdf\ncandidate_anchor = before\n\
              cursor_after_choose = after_word\nmode_switch_composition = clear\n\
-             switch_notice = off\nenglish_candidates = off\nenglish_case_variants = off\n\
+             switch_notice = off\nenglish_candidates = off\nenglish_autocomplete = off\n\
+             english_min_chars = 3\nenglish_case_variants = off\n\
              key.cand.page_next = minus\nkey.comp.commit = ctrl+m\n";
         let parsed = parse(text);
         assert_eq!(parsed.problems, []);

@@ -29,8 +29,8 @@ pub use zhuyin::{BuiltInLayout, CustomLayoutError, ZhuyinLayout, ZhuyinLayoutSpe
 
 pub use engine::{
     BareInitial, CANDIDATES_PER_PAGE, CandidateAnchor, CandidatePage, CapsLockCase,
-    CursorAfterChoose, DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode, ModeSwitchComposition,
-    ShiftToggle,
+    CursorAfterChoose, DEFAULT_ENGLISH_MIN_CHARS, DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode,
+    ModeSwitchComposition, ShiftToggle,
 };
 pub use key::{Hotkey, Key, KeyEvent, Modifiers, Side};
 pub use punctuation::{

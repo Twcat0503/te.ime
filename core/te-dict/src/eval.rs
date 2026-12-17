@@ -306,6 +306,35 @@ pub fn run_english_candidates(
     typist.latencies
 }
 
+/// Times typing English with its completion (docs/adr/0038-english-word-selection.md
+/// decision 3): every key of each input, typed with Shift on its first letter so that it is
+/// English, then Tab; the composition is then discarded.
+pub fn run_english_typing(
+    dictionary: &Arc<Dictionary>,
+    word_list: Option<&Arc<WordList>>,
+    english_words: &Arc<EnglishWords>,
+    inputs: &[String],
+) -> Latencies {
+    let mut typist = Typist::new(dictionary);
+    typist.engine.set_word_list(word_list.cloned());
+    typist
+        .engine
+        .set_english_words(Some(Arc::clone(english_words)));
+    for input in inputs {
+        for (i, c) in input.chars().enumerate() {
+            let event = if i == 0 {
+                KeyEvent::press(Key::Char(c.to_ascii_uppercase())).with_modifiers(Modifiers::SHIFT)
+            } else {
+                KeyEvent::press(Key::Char(c))
+            };
+            typist.press_event(event);
+        }
+        typist.press(Key::Tab);
+        typist.engine.reset();
+    }
+    typist.latencies
+}
+
 struct Typist {
     engine: Engine,
     latencies: Latencies,
@@ -324,13 +353,17 @@ impl Typist {
     /// Windows asks whether the engine wants a key before delivering it, and every frontend
     /// reads the whole state back after a key; all of that counts as the key's time.
     fn press(&mut self, key: Key) {
-        let event = KeyEvent::press(key);
+        self.press_event(KeyEvent::press(key));
+    }
+
+    fn press_event(&mut self, event: KeyEvent) {
         let start = Instant::now();
         black_box(self.engine.wants_key(event));
         black_box(self.engine.process_key(event));
         black_box(self.engine.commit_text().map(str::len));
         black_box(self.engine.preedit_with_cursor());
         black_box(self.engine.reading());
+        black_box(self.engine.completion());
         black_box(self.engine.candidates().map(|page| page.texts.len()));
         self.latencies.0.push(start.elapsed());
     }

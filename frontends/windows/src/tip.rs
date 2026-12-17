@@ -817,11 +817,11 @@ impl TextService_Impl {
         }
     }
 
-    /// Shows the engine's commit text, preedit and reading or candidate list, in that order
-    /// (AGENTS.md). The engine has already given up the commit text, so when the application
+    /// Shows the engine's commit text, preedit and reading (or completion) or candidate list, in
+    /// that order (AGENTS.md). The engine has already given up the commit text, so when the application
     /// refuses a synchronous session the update is queued instead of dropped.
     fn render(&self, context: &ITfContext) -> Result<()> {
-        let (update, reading, candidates, client_id, font_scale) = {
+        let (update, hint, candidates, client_id, font_scale) = {
             let state = self.state.borrow();
             let (preedit, caret) = state.engine.preedit_with_cursor();
             let update = Update {
@@ -840,9 +840,15 @@ impl TextService_Impl {
                     atoms: state.atoms,
                 },
             };
+            let reading = state.engine.reading();
+            let hint = if reading.is_empty() {
+                state.engine.completion().unwrap_or_default()
+            } else {
+                reading
+            };
             (
                 update,
-                state.engine.reading(),
+                hint,
                 state.engine.candidates().map(candidate_view),
                 state.client_id,
                 state.font_scale,
@@ -850,7 +856,7 @@ impl TextService_Impl {
         };
         let anchor = Rc::new(Cell::new(None));
         let ran = Rc::new(Cell::new(false));
-        let found = (!reading.is_empty() || candidates.is_some()).then(|| Rc::clone(&anchor));
+        let found = (!hint.is_empty() || candidates.is_some()).then(|| Rc::clone(&anchor));
         let action = self.edit_action(context, update.clone(), found, Rc::clone(&ran));
         let mut result = edit::request(context, client_id, TF_ES_SYNC | TF_ES_READWRITE, action);
         if result.is_err() && !ran.get() {
@@ -871,11 +877,11 @@ impl TextService_Impl {
                 Placement::Below,
                 self.chooser(),
             ),
-            None if reading.is_empty() => self.ui.composition.hide(),
+            None if hint.is_empty() => self.ui.composition.hide(),
             None => self
                 .ui
                 .composition
-                .show(&reading, anchor.get(), Placement::Below),
+                .show(&hint, anchor.get(), Placement::Below),
         }
         result
     }

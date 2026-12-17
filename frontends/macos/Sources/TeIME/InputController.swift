@@ -125,7 +125,8 @@ final class InputController: IMKInputController {
         return handled
     }
 
-    /// Commit text, then the composition, then the reading or the candidate list (AGENTS.md).
+    /// Commit text, then the composition, then the reading (or the completion) or the candidate
+    /// list (AGENTS.md).
     /// Marked text is touched only while composing or when clearing it: setting empty marked
     /// text with none present replaces the client's selection (e.g. on Cmd+C).
     private func render(_ client: IMKTextInput) {
@@ -162,12 +163,13 @@ final class InputController: IMKInputController {
             return
         }
         let reading = engine.reading
-        if reading.isEmpty {
+        let hint = reading.isEmpty ? engine.completion : reading
+        if hint.isEmpty {
             compositionPanel?.hide()
         } else {
             let lineSize = Self.readingFontSize * fontScale
             Self.panel(&compositionPanel, fontSize: lineSize).showLine(
-                reading, near: caretRect(client, composition), placement: .below)
+                hint, near: caretRect(client, composition), placement: .below)
         }
     }
 

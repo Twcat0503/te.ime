@@ -473,6 +473,14 @@ const char *te_engine_preedit(const struct TeEngine *engine);
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 const char *te_engine_reading(const struct TeEngine *engine);
 
+// The word Tab would put in place of the English being typed (e.g. "apple" while the preedit
+// ends in "appl"); show it in the hint popup while `te_engine_reading` is empty
+// (docs/adr/0038-english-word-selection.md decision 3). Never NULL; "" when there is none.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+const char *te_engine_completion(const struct TeEngine *engine);
+
 // Text to commit after the last `te_engine_process_key` / `te_engine_flush`, or NULL.
 //
 // # Safety

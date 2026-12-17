@@ -284,8 +284,12 @@ void State::sync() {
         else
             panel.setPreedit(text);
     }
-    if (const std::string reading = te_engine_reading(engine_); !reading.empty())
-        panel.setAuxUp(fcitx::Text(reading));
+    // The completion only while there is no reading: they share the popup.
+    std::string hint = te_engine_reading(engine_);
+    if (hint.empty())
+        hint = te_engine_completion(engine_);
+    if (!hint.empty())
+        panel.setAuxUp(fcitx::Text(hint));
     if (te_engine_candidates_open(engine_))
         panel.setCandidateList(candidatePage(this, engine_));
     ic_->updatePreedit();

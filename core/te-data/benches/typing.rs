@@ -1,7 +1,7 @@
 //! Release-build report for the built-in dictionary: conversion accuracy over the evaluation
 //! set and per-key latency against the target
 //! (docs/adr/0015-conversion-evaluation-and-latency.md), also with a full user dictionary
-//! (docs/adr/0025-user-dictionary-and-learning.md), and ↓ on English
+//! (docs/adr/0025-user-dictionary-and-learning.md), and English with its completion and ↓
 //! (docs/adr/0038-english-word-selection.md). Fails when the 99th percentile misses the target.
 
 use std::process::ExitCode;
@@ -52,6 +52,7 @@ fn main() -> ExitCode {
     let mut long = Latencies::default();
     let mut with_user = Latencies::default();
     let mut english = Latencies::default();
+    let mut english_typing = Latencies::default();
     for _ in 0..ROUNDS {
         sentences.extend(eval::run(&dictionary, &samples).latencies);
         long.extend(eval::run_long(&dictionary, &samples, LONG_SYLLABLES));
@@ -62,6 +63,12 @@ fn main() -> ExitCode {
             LONG_SYLLABLES,
         ));
         english.extend(eval::run_english_candidates(
+            &dictionary,
+            Some(&word_list),
+            &english_words,
+            &english_inputs,
+        ));
+        english_typing.extend(eval::run_english_typing(
             &dictionary,
             Some(&word_list),
             &english_words,
@@ -78,12 +85,16 @@ fn main() -> ExitCode {
         "↓ on English of {} one- and two-letter inputs, {ROUNDS} rounds: {english}",
         english_inputs.len()
     );
+    println!(
+        "keys and Tab of the same inputs with their completion, {ROUNDS} rounds: {english_typing}"
+    );
 
     let worst = sentences
         .percentile(99.0)
         .max(long.percentile(99.0))
         .max(with_user.percentile(99.0))
-        .max(english.percentile(99.0));
+        .max(english.percentile(99.0))
+        .max(english_typing.percentile(99.0));
     if worst > TARGET_P99 {
         eprintln!("p99 {worst:?} misses the {TARGET_P99:?} target");
         return ExitCode::FAILURE;
@@ -92,7 +103,8 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Every input of one or two letters: the shortest start the most words, so ↓ sorts the most.
+/// Every input of one or two letters: the shortest start the most words, so ↓ sorts the most
+/// and a completion looks through the most.
 fn short_english_inputs() -> Vec<String> {
     let letters = || (b'a'..=b'z').map(char::from);
     letters()

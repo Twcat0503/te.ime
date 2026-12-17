@@ -46,7 +46,7 @@
 | `core/te-core/src/engine.rs` | 輸入狀態機：模式、單按 Shift 與 Ctrl 判斷、依 `Keymap` 分派按鍵（全域、候選窗、組字；ADR-0035）、CapsLock、組字單位與游標／編輯（ADR-0014、ADR-0032）、固定選字與就地加刪詞（`selection`、`Shift+←/→+Enter`、`Shift+Delete`；ADR-0033）、左文脈候選重排、掛上詞庫時的轉換顯示、`preedit_with_cursor`（ISSUE-0018）、智慧模式的注音／英文判斷與切分（ADR-0017、ADR-0019、ADR-0021；IBM 等字母聲調鍵的前瞻暫存保護，ADR-0041）、中文標點與動態標點表（ADR-0020、ADR-0023、ADR-0037、ADR-0041）、掛上使用者詞庫的轉換與學習（ADR-0025、ADR-0026、ADR-0027、ADR-0033） |
 | `core/te-core/src/zhuyin.rs` | 注音符號、聲調、三套內建 41 鍵注音配置（`standard`、`eten41`、`ibm`）與 `keymaps/<名稱>.ini` 自訂鍵位檔解析／驗證／列舉（ADR-0037）、標準中文標點對照（ADR-0020）與半形對照（ADR-0034）、Ctrl＋符號的全形標點（ADR-0023）、音節組字、音節編碼（`u16`）與字串解析 |
 | `core/te-core/src/dict.rs` | 唯讀二進位詞庫：載入時驗證、依讀音查詞、分數；`Builder` 把來源文字與詞對建成詞庫（ADR-0011）。格式第 2 版（相同文字共用詞編號、詞對區段、代名詞併計；格式說明在檔頭）與詞對分數，第 1 版的檔案當成沒有詞對（ADR-0031） |
-| `core/te-core/src/english.rs` | 英文候選的詞表 `EnglishWords`（ADR-0038）：一行一個「層級數字＋詞」，依比對鍵（小寫、去掉撇號）、層級、詞排序，原地二分搜尋前綴範圍；`from_tiers` 從常用到少用的詞表建立，`from_stored` 驗證建置時產生的詞表；`candidates` 依決策 2 合併同一個字的寫法、比較長的字與大小寫變化（`CaseVariants`），最多 `MAX_ENGLISH_CANDIDATES` 個 |
+| `core/te-core/src/english.rs` | 英文候選的詞表 `EnglishWords`（ADR-0038）：一行一個「層級數字＋詞」，依比對鍵（小寫、去掉撇號）、層級、詞排序，原地二分搜尋前綴範圍；`from_tiers` 從常用到少用的詞表建立，`from_stored` 驗證建置時產生的詞表；`candidates` 依決策 2 合併同一個字的寫法、比較長的字與大小寫變化（`CaseVariants`），最多 `MAX_ENGLISH_CANDIDATES` 個；`first` 只找第一個候選，給英文補全用 |
 | `core/te-core/src/wordlist.rs` | 英文詞表 `WordList`：小寫、排序、每行一字的文字，原地二分搜尋、查詢不分大小寫；`from_text` 整理任意文字，`from_static` 驗證建置時產生的詞表（ADR-0019） |
 | `core/te-core/src/convert.rs` | 音節 → 詞的最佳切分（unigram 動態規劃，查不到的音節保留注音；`convert_with` 保留使用者選定的詞；`convert_with_user` 結合使用者詞庫衰減權重與上下文覆寫，ADR-0025、ADR-0033；多音節使用者詞／資料包片語以左文脈詞對路徑比較，資料包只補內建詞庫沒有的讀音，ADR-0027）；詞庫有詞對或使用者有上下文覆寫時走每段前 16 個詞的詞圖（ADR-0031） |
 | `core/te-core/src/user_dict.rs` | 使用者詞庫 `UserDictionary`（ADR-0025）：一般學習詞與上下文覆寫 `(prev, reading)`（合計上限 10,000 筆）、二次邏輯時鐘衰減權重、`add_custom`（就地加自訂詞）與 `forget_word`（`count = 0` 墓碑；ADR-0033）、兩階段無關順序合併、自訂詞檔與學習詞檔格式（向下相容 `# te.ime user dictionary 1`）、`open`／`refresh`／`compact`；資料包載入與開關（ADR-0027）；給設定程式與同步外掛的 `forget_learned`、`read_learned_state`、`import_learned`（ADR-0026、ADR-0028） |
@@ -65,17 +65,17 @@
 | `core/te-dict/src/main.rs` | `te-dict` 指令：`build`（來源文字與詞對 → 詞庫）、`lookup`、`convert`、`eval`（評測集的準確度與每鍵延遲）、`import-mcbopomofo`、`count-pairs`（文字 → 詞對檔） |
 | `core/te-dict/src/pairs.rs` | 詞對計數：以來源文字的詞與次數做最大機率斷詞、每行開頭當句首、代名詞併計、加權差剪枝，輸出 `Builder::add_pairs` 讀的詞對檔（ADR-0031） |
 | `core/te-dict/src/mcbopomofo.rs` | 小麥注音資料檔 → 來源文字的匯入規則（`import`、讀目錄的 `import_dir`）與測試（ADR-0012） |
-| `core/te-dict/src/eval.rs` | 轉換評測：解析評測集、檢查讀音是否列在詞庫、以大千鍵位逐鍵輸入 `Engine`、整句與字錯誤率、每鍵延遲的百分位數（ADR-0015；可掛使用者詞庫，ADR-0026）；中英混打評測集的解析（全形標點反查按鍵）與分類計分，可掛英文詞表（ADR-0017、ADR-0019、ADR-0020）；英文段按 ↓ 的延遲（ADR-0038） |
+| `core/te-dict/src/eval.rs` | 轉換評測：解析評測集、檢查讀音是否列在詞庫、以大千鍵位逐鍵輸入 `Engine`、整句與字錯誤率、每鍵延遲的百分位數（ADR-0015；可掛使用者詞庫，ADR-0026）；中英混打評測集的解析（全形標點反查按鍵）與分類計分，可掛英文詞表（ADR-0017、ADR-0019、ADR-0020）；英文段按 ↓ 的延遲、打英文連同補全與 Tab 的延遲（ADR-0038） |
 | `core/te-data/Cargo.toml` | 內建詞庫 crate（建置依賴 `te-dict`、`te-core`；開發依賴 `te-dict`；`typing` bench；ADR-0013） |
 | `core/te-data/build.rs` | 建置時把 `data/mcbopomofo/` 與 `data/bigram/pairs.txt` 匯入並建成內建詞庫第 2 版（寫到 `OUT_DIR` 前先載入驗證）；把 `data/scowl/en_US-50.txt` 轉成小寫、排序的英文詞表；把 size 35／50／60 合成保留大小寫與撇號、以 size 當層級的英文候選詞表 `english.txt`（ADR-0013、ADR-0019、ADR-0031、ADR-0038） |
 | `core/te-data/src/lib.rs` | 嵌入詞庫、英文詞表與英文候選詞表；`dictionary()`、`word_list()`、`english_words()` 第一次呼叫時驗證，同一行程共用；以真實資料抽查轉換、同音字選字、智慧模式判斷與切分、中文標點、英文候選的測試 |
 | `core/te-data/eval/sentences.tsv` | 轉換評測集：專案自寫的 140 行常用句與詞（`文字<TAB>讀音`，本調、一字一音節；ADR-0015） |
 | `core/te-data/eval/mixed.tsv` | 中英混打評測集：專案自寫的英文、中英夾雜、數字、標點共 92 行（`類別<TAB>輸入`，中文寫成 `{文字\|讀音}`，標點以按鍵輸入；ADR-0017、ADR-0020） |
 | `core/te-data/tests/eval.rs` | 兩個評測集對內建詞庫：讀音都列在詞庫裡、準確度不低於記錄的數字（中英混打依類別） |
-| `core/te-data/benches/typing.rs` | `cargo bench -p te-data`：release 建置的準確度、轉錯的句子、中英混打各類別的結果、每鍵延遲（一般句子、100 音節長組字、掛 10,000 個學習詞與 10,000 個資料包詞的長組字、所有 1～2 個字母的英文段按 ↓），P99 超過 5 ms 就失敗 |
+| `core/te-data/benches/typing.rs` | `cargo bench -p te-data`：release 建置的準確度、轉錯的句子、中英混打各類別的結果、每鍵延遲（一般句子、100 音節長組字、掛 10,000 個學習詞與 10,000 個資料包詞的長組字、所有 1～2 個字母的英文段按 ↓，以及逐鍵打這些英文連同補全再按 Tab），P99 超過 5 ms 就失敗 |
 | `core/te-capi/Cargo.toml` | C ABI crate（staticlib `te_ime`） |
 | `core/te-capi/cbindgen.toml` | header 產生設定 |
-| `core/te-capi/src/lib.rs` | C ABI 實作：常數（含 `TE_KEY_DELETE`～`TE_KEY_PAGE_DOWN`、ADR-0035 的 `TE_KEY_INSERT`～`TE_KEY_CAPS_LOCK`）、`TeKeyEvent`、`TeEngine`（掛上內建詞庫、英文詞表與共用使用者詞庫，ADR-0025；組字區、讀音、送出文字、候選與選字鍵標籤、切換通知的開關）、使用者設定（重讀並套用 `disabled_plugins`、套用到引擎、app 身分與模式範圍、前端處理的值；ADR-0023、ADR-0027）、設定視窗用的設定編輯器 `TeSettingsEditor` 與外掛清單 `TePluginInfo`、設定編輯器的按鍵（ADR-0035 決策 6、8、10：動作與風格清單 `te_action`、`te_preset`，按鍵檢查 `te_settings_editor_check_all`／`check_keys`／`finding`，顯示標籤 `te_settings_editor_key_label`，設定問題 `te_settings_editor_problem`，重設 `te_settings_editor_reset`／`reset_keys`／`reset_all`）、清除記住的詞（ADR-0029）、log callback |
+| `core/te-capi/src/lib.rs` | C ABI 實作：常數（含 `TE_KEY_DELETE`～`TE_KEY_PAGE_DOWN`、ADR-0035 的 `TE_KEY_INSERT`～`TE_KEY_CAPS_LOCK`）、`TeKeyEvent`、`TeEngine`（掛上內建詞庫、英文詞表與共用使用者詞庫，ADR-0025；組字區、讀音、英文補全、送出文字、候選與選字鍵標籤、切換通知的開關）、使用者設定（重讀並套用 `disabled_plugins`、套用到引擎、app 身分與模式範圍、前端處理的值；ADR-0023、ADR-0027）、設定視窗用的設定編輯器 `TeSettingsEditor` 與外掛清單 `TePluginInfo`、設定編輯器的按鍵（ADR-0035 決策 6、8、10：動作與風格清單 `te_action`、`te_preset`，按鍵檢查 `te_settings_editor_check_all`／`check_keys`／`finding`，顯示標籤 `te_settings_editor_key_label`，設定問題 `te_settings_editor_problem`，重設 `te_settings_editor_reset`／`reset_keys`／`reset_all`）、清除記住的詞（ADR-0029）、log callback |
 | `core/te-capi/include/te_ime.h` | cbindgen 產生的 header（不可手改） |
 
 ## 前端
@@ -86,14 +86,14 @@
 | `frontends/ibus/data/teime.xml.in` | IBus component 描述（安裝到 `share/ibus/component`；含圖示與設定程式 `<setup>` 的路徑） |
 | `frontends/ibus/src/main.c` | 程式進入點：`--ibus`、`--version`、註冊 factory |
 | `frontends/ibus/src/engine.h` | `TeIbusEngine` GObject 宣告 |
-| `frontends/ibus/src/engine.c` | IBus 按鍵轉換、組字顯示、讀音提示（auxiliary text）、送出、取得焦點時讀設定、屬性選單（中英模式、「te.ime 設定…」啟動設定程式）、log 轉接 |
+| `frontends/ibus/src/engine.c` | IBus 按鍵轉換、組字顯示、讀音提示與英文補全（auxiliary text）、送出、取得焦點時讀設定、屬性選單（中英模式、「te.ime 設定…」啟動設定程式）、log 轉接 |
 | `frontends/fcitx5/CMakeLists.txt` | Fcitx5 addon 建置與安裝（隱藏核心符號；含圖示 `fcitx-teime.svg`）、設定描述的測試（`add_test`） |
 | `frontends/fcitx5/teime-addon.conf.in` | addon 設定範本（`Configurable=True`） |
 | `frontends/fcitx5/teime.conf` | 輸入法項目設定（`Configurable=True`） |
 | `frontends/fcitx5/src/teime.h` | addon 類別宣告；`getConfig` 回傳 `config.h` 的設定 |
 | `frontends/fcitx5/src/config.h` | 給 Fcitx5 設定工具的設定：只有一個 `ExternalOption`，按「設定」執行 te.ime 的設定程式（ADR-0030 決策 4） |
 | `frontends/fcitx5/src/config_test.cpp` | 檢查設定工具經 D-Bus 讀到的描述：只有一個 External 選項、指向設定程式 |
-| `frontends/fcitx5/src/teime.cpp` | Fcitx5 按鍵轉換、每個輸入情境的引擎、組字顯示、讀音提示（`setAuxUp`）、啟用時讀設定（以程式名稱當 app 身分）、狀態區的中英模式與「te.ime 設定…」（`fcitx::startProcess` 啟動設定程式）、log 轉接 |
+| `frontends/fcitx5/src/teime.cpp` | Fcitx5 按鍵轉換、每個輸入情境的引擎、組字顯示、讀音提示與英文補全（`setAuxUp`）、啟用時讀設定（以程式名稱當 app 身分）、狀態區的中英模式與「te.ime 設定…」（`fcitx::startProcess` 啟動設定程式）、log 轉接 |
 | `frontends/linux/te-ime.svg` | IBus 與 Fcitx5 的輸入法圖示（深色圓角方塊上的白色「te」，幾何同 Windows 的 `build/icon.rs`）；兩個套件各以不同檔名安裝到 `share/icons/hicolor/scalable/apps` |
 | `frontends/linux/settings/CMakeLists.txt` | Linux 設定程式（GTK ≥ 4.10）、選項表的靜態函式庫與測試（`add_test`）；IBus 套件裝成 `libexec/ibus-setup-teime` 加上 `ibus-setup-teime.desktop`，Fcitx5 套件裝成 `libexec/te-ime-fcitx5-settings`（ADR-0030） |
 | `frontends/linux/settings/choices.h` | 選項表的介面：列的種類（分頁、標題、清單、按鍵列、重設等）、選項、`te_settings_rows`、`te_row_entries`、`te_finding_text`、`te_problem_line`、`te_plugin_title` |
@@ -112,12 +112,12 @@
 | `frontends/macos/Sources/CTeIME/module.modulemap` | 把 `te_ime.h` 匯入 Swift |
 | `frontends/macos/Sources/TeIME/main.swift` | 啟動 `IMKServer` |
 | `frontends/macos/Sources/HintLayout/HintLayout.swift` | 不依賴 AppKit 的彈出視窗幾何：候選頁的列標（核心給的選字鍵）、UTF-8 游標換成 UTF-16、靠近文字的位置與螢幕夾限、候選清單的版面（列、強調色膠囊、分隔線、捲動指示）與點選列 |
-| `frontends/macos/Sources/TeIME/InputController.swift` | IMK 控制器：按鍵處理、組字與游標、讀音提示框、候選窗與滑鼠點選、模式切換通知、送出、啟用時讀設定（以 bundle ID 當 app 身分，字級乘上 `font_scale`）、輸入法選單的「te.ime 設定…」 |
+| `frontends/macos/Sources/TeIME/InputController.swift` | IMK 控制器：按鍵處理、組字與游標、讀音提示框（沒有讀音時顯示英文補全）、候選窗與滑鼠點選、模式切換通知、送出、啟用時讀設定（以 bundle ID 當 app 身分，字級乘上 `font_scale`）、輸入法選單的「te.ime 設定…」 |
 | `frontends/macos/Sources/TeIME/HintPanel.swift` | 讀音提示框、候選窗、模式切換徽章的浮動面板，樣式照 macOS 的注音輸入法（系統毛玻璃材質、淡入淡出；不搶焦點、系統動態色、限制在螢幕可見範圍） |
 | `frontends/macos/Sources/KeyMapping/AnsiKeyMap.swift` | 47 個 `kVK_ANSI_*` 實體鍵碼對 US ANSI 字元的直接對照，修正非 ANSI（如 JIS）Mac 鍵盤上的符號錯位（ADR-0041） |
 | `frontends/macos/Tests/KeyMappingTests/AnsiKeyMapTests.swift` | `AnsiKeyMap` 與 `Carbon.HIToolbox` 常數的 XCTest（`swift test`） |
 | `frontends/macos/Sources/TeIME/KeyMapper.swift` | `NSEvent` → `TeKeyEvent`（經 `AnsiKeyMap` 對齊實體鍵位、含所有修飾鍵與左右邊的 `flagsChanged`、F1–F20、Help 鍵當 Insert） |
-| `frontends/macos/Sources/TeIME/CoreEngine.swift` | 核心引擎的 Swift 包裝（組字與 UTF-16 游標、讀音、候選頁、模式、讀設定） |
+| `frontends/macos/Sources/TeIME/CoreEngine.swift` | 核心引擎的 Swift 包裝（組字與 UTF-16 游標、讀音、英文補全、候選頁、模式、讀設定） |
 | `frontends/macos/Sources/TeIME/Log.swift` | os_log 轉接 |
 | `frontends/macos/Tests/HintLayoutTests/HintLayoutTests.swift` | `HintLayout` 的 XCTest（`swift test`，CI 的 macOS job） |
 | `frontends/macos/Sources/SettingsModel/SettingsChoices.swift` | 不依賴 AppKit 的設定視窗選項：設定檔的名稱、五個分頁、每個清單的文字與值、設定檔寫了不在清單裡的數字或選字鍵時插入清單、檢查結果與設定問題的文字（ADR-0029、ADR-0036） |
@@ -139,7 +139,7 @@
 | `frontends/windows/src/guids.rs` | CLSID、profile、模式 compartment、組字顯示屬性的 GUID 與語言代碼 |
 | `frontends/windows/src/register.rs` | `regsvr32` 註冊：COM 伺服器、TSF profile、類別 |
 | `frontends/windows/src/edit.rs` | edit session 與組字操作（送出、顯示、清除、結束、組字底線）、組字與游標的螢幕位置 |
-| `frontends/windows/src/tip.rs` | TSF text service：引擎（掛上內建詞庫與英文詞表）、取得焦點時套用設定（模式範圍、預設模式、字級）、啟用、按鍵過濾與處理、焦點、組字終止、模式與開關 compartment、顯示屬性 provider、`ITfFnConfigure`（交給 `launch.rs`） |
+| `frontends/windows/src/tip.rs` | TSF text service：引擎（掛上內建詞庫與英文詞表）、取得焦點時套用設定（模式範圍、預設模式、字級）、啟用、按鍵過濾與處理、讀音提示（沒有讀音時顯示英文補全）、焦點、組字終止、模式與開關 compartment、顯示屬性 provider、`ITfFnConfigure`（交給 `launch.rs`） |
 | `frontends/windows/src/compartment.rs` | 整數 compartment 的讀寫（模式、鍵盤開關、停用旗標） |
 | `frontends/windows/src/variant.rs` | `VT_I4` VARIANT 的建立與讀取 |
 | `frontends/windows/src/display.rs` | 組字底線的顯示屬性（info、列舉、atom、套用與清除） |

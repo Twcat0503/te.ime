@@ -121,10 +121,7 @@ impl EnglishWords {
         }
         let key: Vec<u8> = word_key(input).collect();
         let style = Style::of(input);
-        let render = |word: &str| match variants {
-            CaseVariants::Canonical | CaseVariants::All => style.canonical(word),
-            CaseVariants::Off => style.plain(word, input),
-        };
+        let render = |word: &str| style.render(word, input, variants);
         let mut exact = Vec::new();
         let mut longer = Vec::new();
         for (tier, word) in self.prefixed(&key) {
@@ -140,7 +137,7 @@ impl EnglishWords {
             .map(|(tier, word)| (tier, render(word), word))
             .collect();
         exact.sort_by(|a, b| {
-            (a.0, a.1 != input, has_upper(a.2), a.2).cmp(&(b.0, b.1 != input, has_upper(b.2), b.2))
+            exact_order(a.0, &a.1, a.2, input).cmp(&exact_order(b.0, &b.1, b.2, input))
         });
         let mut out: Vec<String> = Vec::new();
         let push = |out: &mut Vec<String>, text: String| {
@@ -163,14 +160,7 @@ impl EnglishWords {
         };
         // The case forms come last but still get a place when the longer words would fill it.
         let room = max.saturating_sub(out.len() + case_forms.len());
-        longer.sort_by(|a, b| {
-            let a_key = word_key(a.1);
-            let b_key = word_key(b.1);
-            (a.0, a_key.clone().count())
-                .cmp(&(b.0, b_key.clone().count()))
-                .then_with(|| a_key.cmp(b_key))
-                .then_with(|| (has_upper(a.1), a.1).cmp(&(has_upper(b.1), b.1)))
-        });
+        longer.sort_by(|&a, &b| longer_order(a, b));
         let before = out.len();
         for (_, word) in longer {
             if out.len() - before >= room {
@@ -182,6 +172,44 @@ impl EnglishWords {
             push(&mut out, text);
         }
         out
+    }
+
+    /// The first of [`EnglishWords::candidates`], found without listing the rest: the completion
+    /// asked for on every key (docs/adr/0038-english-word-selection.md decisions 3 and 11).
+    pub fn first(&self, input: &str, variants: CaseVariants) -> Option<String> {
+        if !is_word(input) {
+            return None;
+        }
+        let key: Vec<u8> = word_key(input).collect();
+        let style = Style::of(input);
+        let mut exact: Option<(u8, String, &str)> = None;
+        let mut longer: Option<(u8, &str)> = None;
+        for (tier, word) in self.prefixed(&key) {
+            if word_key(word).count() == key.len() {
+                let text = style.render(word, input, variants);
+                let better = exact
+                    .as_ref()
+                    .is_none_or(|(best_tier, best_text, best_word)| {
+                        exact_order(tier, &text, word, input)
+                            < exact_order(*best_tier, best_text, best_word, input)
+                    });
+                if better {
+                    exact = Some((tier, text, word));
+                }
+            } else if exact.is_some() {
+                // Stored order puts every spelling of the input before the longer words.
+                break;
+            } else if !word.ends_with("'s")
+                && longer.is_none_or(|best| longer_order((tier, word), best) == Ordering::Less)
+            {
+                longer = Some((tier, word));
+            }
+        }
+        match (exact, longer) {
+            (Some((_, text, _)), _) => Some(text),
+            (None, Some((_, word))) => Some(style.render(word, input, variants)),
+            (None, None) => None,
+        }
     }
 
     /// Words whose key starts with `prefix`, in stored order (so those whose key is `prefix`
@@ -253,6 +281,13 @@ impl Style {
         }
     }
 
+    fn render(self, word: &str, input: &str, variants: CaseVariants) -> String {
+        match variants {
+            CaseVariants::Canonical | CaseVariants::All => self.canonical(word),
+            CaseVariants::Off => self.plain(word, input),
+        }
+    }
+
     /// The listed spelling: kept in lowercase input, capitalized only where it is all
     /// lowercase (`iPhone` and `CIA` stay), in capitals for capitals.
     fn canonical(self, word: &str) -> String {
@@ -282,6 +317,21 @@ impl Style {
             })
             .collect()
     }
+}
+
+/// Listed spellings of the input: commoner first, then the one as typed, then without capitals.
+fn exact_order<'a>(tier: u8, text: &str, word: &'a str, input: &str) -> (u8, bool, bool, &'a str) {
+    (tier, text != input, has_upper(word), word)
+}
+
+/// Longer words: commoner first, then shorter, by key, then without capitals.
+fn longer_order(a: (u8, &str), b: (u8, &str)) -> Ordering {
+    let a_key = word_key(a.1);
+    let b_key = word_key(b.1);
+    (a.0, a_key.clone().count())
+        .cmp(&(b.0, b_key.clone().count()))
+        .then_with(|| a_key.cmp(b_key))
+        .then_with(|| (has_upper(a.1), a.1).cmp(&(has_upper(b.1), b.1)))
 }
 
 fn capitalized(word: &str) -> String {
@@ -347,6 +397,52 @@ mod tests {
         words()
             .candidates(input, variants, MAX_ENGLISH_CANDIDATES)
             .join(" ")
+    }
+
+    #[test]
+    fn first_is_the_first_candidate() {
+        let list = words();
+        let mut inputs = vec!["", "x", "win10", "jpg", "dOnt", "aPP", "McD"];
+        let prefixes: Vec<String> = list
+            .text()
+            .lines()
+            .flat_map(|line| {
+                let word = &line[1..];
+                (1..=word.len()).map(move |end| word[..end].to_owned())
+            })
+            .collect();
+        let styled: Vec<String> = prefixes
+            .iter()
+            .flat_map(|p| {
+                [
+                    p.to_ascii_lowercase(),
+                    capitalized(p),
+                    p.to_ascii_uppercase(),
+                ]
+            })
+            .collect();
+        inputs.extend(styled.iter().map(String::as_str));
+        for input in inputs {
+            for variants in [
+                CaseVariants::Canonical,
+                CaseVariants::All,
+                CaseVariants::Off,
+            ] {
+                assert_eq!(
+                    list.first(input, variants),
+                    list.candidates(input, variants, 1).into_iter().next(),
+                    "{input} {variants:?}"
+                );
+            }
+        }
+        assert_eq!(
+            list.first("appl", CaseVariants::Canonical).as_deref(),
+            Some("apple")
+        );
+        assert_eq!(
+            list.first("cat", CaseVariants::Canonical).as_deref(),
+            Some("cat")
+        );
     }
 
     #[test]

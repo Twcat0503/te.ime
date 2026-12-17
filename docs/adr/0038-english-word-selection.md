@@ -36,6 +36,7 @@
    - 按 Tab，或游標在組字結尾時按 →，接受補全並取代英文段；繼續打字時補全跟著更新或消失，不攔其他按鍵。
    - 顯示：第一版放在讀音提示框（Windows、macOS 自己畫的提示框，IBus 的 auxiliary text、Fcitx5 的 `auxUp`），只在提示框沒有讀音、拆字提示或「標記」時顯示。直接畫在游標後的灰字要寫進組字區，Windows TSF 的組字文字在文件裡，失焦時會留下，所以等各平台查證過再做。
    - `english_autocomplete = off` 時不提供補全，Tab 照舊。
+   （2026-12-15 實作時補充，`core/te-core/src/engine.rs`：英文段是正在打、已判斷成英文的按鍵，或游標緊接在後面的組字區英文（游標在英文中間時沒有補全，免得接受後留下後半段）；只在智慧模式、候選窗沒開、沒有標記片段、讀音提示是空的時候提供。「比輸入長」以字元數比較，所以 `dont` 的補全是 `don't`。補全是 `EnglishWords::first`，只找第一個候選、不排序整份清單。Tab 做成按鍵表的動作 `key.comp.accept_completion`（預設 `tab`，可以改鍵），只在有補全時接下按鍵，沒有補全時 Tab 照舊被組字吃掉；組字結尾的 → 由「游標右移」在已經沒有地方可移時接受。接受補全和選英文候選一樣定案，後面接著打的注音從頭判斷。四個前端都在讀音提示的位置顯示補全的整個詞，沒有另外標示 Tab。延遲：`cargo bench -p te-data` 以所有 1～2 個字母的輸入（第一個字母按 Shift）逐鍵打字再按 Tab，每鍵連同讀回補全，Windows release 的 p50 0.9 µs、p99 22.1 µs、最大 167 µs。）
 
 4. **自動跳出候選**（`english_popup_auto = on`，預設關）：英文段達到 `english_min_chars` 時自動開英文候選。
    - 這時 Space 不翻頁：照 ADR-0017 決策 4、8 加入空白或連同空白送出；翻頁用 PageDown、PageUp。
@@ -107,5 +108,6 @@
 - `te-data` 多一份保留大小寫的候選詞表，安裝檔變大（實作後量測）；中英判斷用的詞表不變。
 - 使用者資料夾多了 `user-english.txt` 與 `learned/en-*.txt`；`docs/settings.md` 的檔案表、「清除記住的詞」的說明、`te-sync` 的同步清單（ADR-0028）都要更新。
 - 修掉英文段按 ↓ 會被切斷的現有問題；在本 ADR 實作前，這個問題照舊存在。
-- 2026-12-15 實作第一部分（決策 1、2、5，決策 7 的選詞後定案，決策 9 的 `english_candidates`、`english_case_variants`）：英文候選沿用 `te_engine_candidate*`，C ABI 介面與 `te_ime.h` 不變；C ABI 的 `te_engine_new` 與 Windows 前端掛上內建的候選詞表。設定視窗還沒有這兩個選項。還沒做的：決策 3（補全與 `te_engine_completion`）、4、6（含第 2 層之前的英文學習詞與 `user-english.txt`）、7 的其他部分、8，以及決策 9 其他的設定。
+- 2026-12-15 實作第二部分（決策 3，決策 9 的 `english_autocomplete`、`english_min_chars`）：C ABI 新增 `te_engine_completion`，四個前端在讀音提示的位置顯示補全；按鍵表多了 `key.comp.accept_completion`。設定視窗還沒有這兩個選項。
+- 2026-12-15 實作第一部分（決策 1、2、5，決策 7 的選詞後定案，決策 9 的 `english_candidates`、`english_case_variants`）：英文候選沿用 `te_engine_candidate*`，C ABI 介面與 `te_ime.h` 不變；C ABI 的 `te_engine_new` 與 Windows 前端掛上內建的候選詞表。設定視窗還沒有這兩個選項。還沒做的（第二部分完成決策 3 之後）：決策 4、6（含第 2 層之前的英文學習詞與 `user-english.txt`）、7 的其他部分、8，以及決策 9 其他的設定。
 - 未驗證、要實機確認的：四個前端的補全顯示位置、Tab 在各 app 裡是否被 app 先拿走（例如表單的 Tab 換欄位：只有組字中才攔）、自動跳出候選時的打字手感。

@@ -133,6 +133,9 @@ struct Behavior {
     switch_notice: bool,
     english_candidates: bool,
     english_case_variants: CaseVariants,
+    english_autocomplete: bool,
+    /// Letters the English needs before it gets a completion.
+    english_min_chars: usize,
 }
 
 impl Default for Behavior {
@@ -162,9 +165,15 @@ impl Default for Behavior {
             switch_notice: true,
             english_candidates: true,
             english_case_variants: CaseVariants::default(),
+            english_autocomplete: true,
+            english_min_chars: DEFAULT_ENGLISH_MIN_CHARS,
         }
     }
 }
+
+/// Letters the English needs before it gets a completion, unless the settings say otherwise
+/// (docs/adr/0038-english-word-selection.md decision 9).
+pub const DEFAULT_ENGLISH_MIN_CHARS: usize = 2;
 
 /// The most candidates a page holds, as the default select keys 1–9 do
 /// (docs/adr/0014-candidates-and-correction.md); `candidate_select_keys` may choose fewer.
@@ -502,6 +511,24 @@ impl Engine {
 
     pub fn set_english_case_variants(&mut self, variants: CaseVariants) {
         self.behavior.english_case_variants = variants;
+    }
+
+    /// Off, English gets no completion and Tab does what it did without one.
+    pub fn set_english_autocomplete(&mut self, on: bool) {
+        self.behavior.english_autocomplete = on;
+    }
+
+    /// Letters the English needs before it gets a completion; at least 1.
+    pub fn set_english_min_chars(&mut self, letters: usize) {
+        self.behavior.english_min_chars = letters.max(1);
+    }
+
+    /// The word Tab would put in place of the English at the cursor, longer than it, shown in
+    /// the hint popup while [`Engine::reading`] is empty (docs/adr/0038-english-word-selection.md
+    /// decision 3): the English being typed, or English in the composition right before the
+    /// cursor, in Smart mode with no candidate list open and no phrase being marked.
+    pub fn completion(&self) -> Option<String> {
+        self.completion_target().map(|(text, _)| text)
     }
 
     pub fn is_composing(&self) -> bool {
@@ -858,6 +885,7 @@ impl Engine {
         match action {
             Action::TogglePunctuation => self.mode == Mode::Smart,
             Action::AddPhrase => self.mark.is_some(),
+            Action::AcceptCompletion => self.completion_target().is_some(),
             _ => true,
         }
     }
@@ -1007,6 +1035,12 @@ impl Engine {
     fn run_composing(&mut self, action: Action) {
         // A shortcut bound here ends the list as any key the list does not take.
         self.candidates = None;
+        // → at the end of the composition has nowhere to move, so it accepts the completion.
+        let at_end = action == Action::Right && self.cursor == self.units.len();
+        if (action == Action::AcceptCompletion || at_end) && self.accept_completion() {
+            self.mark = None;
+            return;
+        }
         // English is settled, so unlike an unfinished reading it does not hold the cursor back;
         // ↓ lists candidates for the English as typed, so it keeps the keys
         // (docs/adr/0038-english-word-selection.md decision 1).
@@ -1149,13 +1183,7 @@ impl Engine {
             && self.behavior.english_candidates
             && let Some((start, end)) = self.english_run()
         {
-            let text: String = self.units[start..end]
-                .iter()
-                .filter_map(|unit| match unit {
-                    Unit::Char(c) => Some(*c),
-                    Unit::Syllable(_) => None,
-                })
-                .collect();
+            let text = self.letters(start, end);
             let target = Target::EnglishUnits {
                 start,
                 len: end - start,
@@ -1184,6 +1212,17 @@ impl Engine {
             .last()
             .map_or(self.cursor, |i| i + 1);
         Some((start, end))
+    }
+
+    /// The characters of the units `start..end`, which [`Engine::english_run`] found.
+    fn letters(&self, start: usize, end: usize) -> String {
+        self.units[start..end]
+            .iter()
+            .filter_map(|unit| match unit {
+                Unit::Char(c) => Some(*c),
+                Unit::Syllable(_) => None,
+            })
+            .collect()
     }
 
     /// Lists the English words for `text`; with none, nothing changes.
@@ -1463,20 +1502,9 @@ impl Engine {
             return;
         };
         let choice = candidate.choice;
-        match target {
-            Target::Chinese => {}
-            Target::EnglishKeys => {
-                self.keys.clear();
-                self.reading = Syllable::default();
-                self.english = false;
-                self.shifted.clear();
-                self.push_latin(&choice.text);
-                return;
-            }
-            Target::EnglishUnits { start, len } => {
-                self.replace_english(start, len, &choice.text);
-                return;
-            }
+        if target != Target::Chinese {
+            self.put_english(target, &choice.text);
+            return;
         }
         let end = choice.start + choice.len;
         self.choices
@@ -1486,6 +1514,66 @@ impl Engine {
         if self.behavior.cursor_after_choose == CursorAfterChoose::AfterWord {
             self.cursor = end;
         }
+    }
+
+    /// Puts the English word `text` in place of `target`'s English, settled: keys typed next
+    /// start afresh (docs/adr/0038-english-word-selection.md decision 7).
+    fn put_english(&mut self, target: Target, text: &str) {
+        match target {
+            Target::Chinese => {}
+            Target::EnglishKeys => {
+                self.keys.clear();
+                self.reading = Syllable::default();
+                self.english = false;
+                self.shifted.clear();
+                self.push_latin(text);
+            }
+            Target::EnglishUnits { start, len } => self.replace_english(start, len, text),
+        }
+    }
+
+    /// The completion and the English it replaces; see [`Engine::completion`].
+    fn completion_target(&self) -> Option<(String, Target)> {
+        if !self.behavior.english_autocomplete
+            || self.mode != Mode::Smart
+            || self.candidates.is_some()
+            || self.mark.is_some()
+        {
+            return None;
+        }
+        let words = self.english_words.as_deref()?;
+        let (input, target) = if self.keys.is_empty() {
+            let (start, end) = self.english_run()?;
+            // Not in the middle of the English, whose rest would be left over.
+            if end != self.cursor {
+                return None;
+            }
+            let target = Target::EnglishUnits {
+                start,
+                len: end - start,
+            };
+            (self.letters(start, end), target)
+        } else if self.english {
+            (self.keys.clone(), Target::EnglishKeys)
+        } else {
+            return None;
+        };
+        let letters = input.chars().count();
+        if letters < self.behavior.english_min_chars || !self.reading().is_empty() {
+            return None;
+        }
+        let first = words.first(&input, self.behavior.english_case_variants)?;
+        (first.chars().count() > letters).then_some((first, target))
+    }
+
+    /// Returns false, changing nothing, when there is no completion.
+    fn accept_completion(&mut self) -> bool {
+        let Some((text, target)) = self.completion_target() else {
+            return false;
+        };
+        log::debug!(target: log_target::ENGINE, "completion accepted");
+        self.put_english(target, &text);
+        true
     }
 
     /// Puts `text` in place of `len` English units from `start`. Like a chosen Chinese word, the

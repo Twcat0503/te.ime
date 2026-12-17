@@ -635,6 +635,60 @@ const ENGLISH_CASES: &[EnglishCase] = &[
     EnglishCase { settings: "english_case_variants = all", keys: "iphone{down}", document: "", preedit: "iphone", cursor: 6, candidates: "[iPhone] IPHONE" },
 ];
 
+/// The completion offered for the English at the cursor and accepting it
+/// (docs/adr/0038-english-word-selection.md decision 3), with the fixtures of [`EnglishCase`].
+struct CompletionCase {
+    settings: &'static str,
+    keys: &'static str,
+    document: &'static str,
+    preedit: &'static str,
+    /// Caret position in the preedit, in characters.
+    cursor: usize,
+    /// Empty when none is offered.
+    completion: &'static str,
+}
+
+#[rustfmt::skip]
+const COMPLETION_CASES: &[CompletionCase] = &[
+    // English of two letters or more whose first candidate is longer than it
+    CompletionCase { settings: "", keys: "appl", document: "", preedit: "appl", cursor: 4, completion: "apple" },
+    CompletionCase { settings: "", keys: "hel", document: "", preedit: "hel", cursor: 3, completion: "hello" },
+    CompletionCase { settings: "", keys: "win", document: "", preedit: "win", cursor: 3, completion: "window" },
+    CompletionCase { settings: "", keys: "{S-W}in", document: "", preedit: "Win", cursor: 3, completion: "Window" },
+    CompletionCase { settings: "", keys: "{S-W}{S-I}{S-N}", document: "", preedit: "WIN", cursor: 3, completion: "WINDOW" },
+    CompletionCase { settings: "", keys: "iph", document: "", preedit: "iph", cursor: 3, completion: "iPhone" },
+    CompletionCase { settings: "", keys: "dont", document: "", preedit: "dont", cursor: 4, completion: "don't" },
+    // None when the English is itself the first candidate or starts no word
+    CompletionCase { settings: "", keys: "app", document: "", preedit: "app", cursor: 3, completion: "" },
+    CompletionCase { settings: "", keys: "hello", document: "", preedit: "hello", cursor: 5, completion: "" },
+    CompletionCase { settings: "", keys: "jpg", document: "", preedit: "jpg", cursor: 3, completion: "" },
+    // Tab, or → at the end of the composition, accepts it, settled as a chosen candidate is
+    CompletionCase { settings: "", keys: "hel{tab}", document: "", preedit: "hello", cursor: 5, completion: "" },
+    CompletionCase { settings: "", keys: "hel{right}", document: "", preedit: "hello", cursor: 5, completion: "" },
+    CompletionCase { settings: "", keys: "hel{tab} ", document: "hello ", preedit: "", cursor: 0, completion: "" },
+    CompletionCase { settings: "", keys: "su3hel{tab}cl3", document: "", preedit: "你hello好", cursor: 7, completion: "" },
+    CompletionCase { settings: "", keys: "hel{tab}{bs}", document: "", preedit: "hell", cursor: 4, completion: "hello" },
+    // Without one Tab still does nothing
+    CompletionCase { settings: "", keys: "app{tab}", document: "", preedit: "app", cursor: 3, completion: "" },
+    // English already in the composition has one with the cursor right after it; → there
+    // moves the cursor, as it is not at the end of the composition
+    CompletionCase { settings: "", keys: "su3hel cl3{left}{left}", document: "", preedit: "你hel 好", cursor: 4, completion: "hello" },
+    CompletionCase { settings: "", keys: "su3hel cl3{left}{left}{tab}", document: "", preedit: "你hello 好", cursor: 6, completion: "" },
+    CompletionCase { settings: "", keys: "su3hel cl3{left}{left}{right}", document: "", preedit: "你hel 好", cursor: 5, completion: "" },
+    CompletionCase { settings: "", keys: "su3hel cl3{left}{left}{left}", document: "", preedit: "你hel 好", cursor: 3, completion: "" },
+    // Not while the candidate list is open
+    CompletionCase { settings: "", keys: "hel{down}", document: "", preedit: "hel", cursor: 3, completion: "" },
+    // Settings
+    CompletionCase { settings: "english_autocomplete = off", keys: "hel", document: "", preedit: "hel", cursor: 3, completion: "" },
+    CompletionCase { settings: "english_autocomplete = off", keys: "hel{tab}", document: "", preedit: "hel", cursor: 3, completion: "" },
+    CompletionCase { settings: "english_autocomplete = off", keys: "hel{right}", document: "", preedit: "hel", cursor: 3, completion: "" },
+    CompletionCase { settings: "", keys: "{S-C}", document: "", preedit: "C", cursor: 1, completion: "" },
+    CompletionCase { settings: "english_min_chars = 1", keys: "{S-C}", document: "", preedit: "C", cursor: 1, completion: "Cat" },
+    CompletionCase { settings: "english_min_chars = 4", keys: "hel", document: "", preedit: "hel", cursor: 3, completion: "" },
+    CompletionCase { settings: "english_min_chars = 4", keys: "appl", document: "", preedit: "appl", cursor: 4, completion: "apple" },
+    CompletionCase { settings: "english_case_variants = off", keys: "i{S-P}h", document: "", preedit: "iPh", cursor: 3, completion: "iPhone" },
+];
+
 /// Keys bound in the settings file over the `pc` preset: an action answers to its own keys
 /// only, a named key held with Shift is the key itself unless Shift has a binding of its own,
 /// and a line an action cannot take is skipped (docs/adr/0035-keymap-actions-and-presets.md,
@@ -1455,6 +1509,37 @@ fn golden_english_candidates() {
     // English words only add candidates: everything else stays as without them
     check(DICTIONARY_CASES, english_engine);
     check(WORD_LIST_CASES, english_engine);
+}
+
+#[test]
+fn golden_english_completion() {
+    for case in COMPLETION_CASES {
+        let mut engine = english_engine();
+        engine.apply_settings(&Settings::parse(case.settings, Platform::Linux).settings);
+        let (document, engine) = run_on(engine, case.keys);
+        assert_eq!(
+            (
+                document.as_str(),
+                engine.preedit().as_str(),
+                engine.cursor(),
+                engine.completion().unwrap_or_default().as_str()
+            ),
+            (case.document, case.preedit, case.cursor, case.completion),
+            "settings: {:?} keys: {}",
+            case.settings,
+            case.keys
+        );
+    }
+}
+
+/// Asking whether Tab or → is wanted accepts nothing.
+#[test]
+fn golden_english_completion_is_never_probed() {
+    let (_, engine) = run_on(english_engine(), "hel");
+    assert!(engine.wants_key(KeyEvent::press(Key::Tab)));
+    assert!(engine.wants_key(KeyEvent::press(Key::Right)));
+    assert_eq!(engine.preedit(), "hel");
+    assert_eq!(engine.completion().as_deref(), Some("hello"));
 }
 
 /// Asking about a key changes nothing, and Shift+Delete forgets no English word yet.

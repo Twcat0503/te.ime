@@ -183,14 +183,16 @@ static void te_ibus_engine_update_preedit(TeIbusEngine *self) {
     self->preedit_shown = length > 0;
 }
 
-/* The popup shows the phrase being marked, or else the reading. GNOME Shell on Wayland draws no
- * preedit attributes, so the underline alone would leave the mark unseen there. */
+/* The popup shows the phrase being marked, or else the reading, or else the completion. GNOME
+ * Shell on Wayland draws no preedit attributes, so the underline alone would leave the mark unseen
+ * there. */
 static void te_ibus_engine_update_hint(TeIbusEngine *self) {
     size_t start = 0;
     size_t end = 0;
     gboolean marked = te_engine_selection(self->core, &start, &end);
     const char *reading = te_engine_reading(self->core);
-    gboolean visible = marked || *reading != '\0';
+    const char *hint = *reading != '\0' ? reading : te_engine_completion(self->core);
+    gboolean visible = marked || *hint != '\0';
     if (!visible && !self->hint_shown)
         return;
     IBusText *text;
@@ -198,7 +200,7 @@ static void te_ibus_engine_update_hint(TeIbusEngine *self) {
         text = ibus_text_new_from_printf("標記：%.*s", (int)(end - start),
                                          te_engine_preedit(self->core) + start);
     else
-        text = ibus_text_new_from_string(reading);
+        text = ibus_text_new_from_string(hint);
     ibus_engine_update_auxiliary_text(IBUS_ENGINE(self), text, visible);
     self->hint_shown = visible;
 }

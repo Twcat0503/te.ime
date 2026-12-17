@@ -60,6 +60,8 @@ Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時�
 | `mode_switch_composition` | `keep`、`commit`、`clear` | `keep` | 用按鍵切換中英時，組字保留、先送出或清除 |
 | `switch_notice` | `on`、`off` | `on` | 切換中英或全形／半形時，游標旁的「中」「英」「全」「半」（IBus、Fcitx5 是讀音提示位置的文字與 Fcitx5 的輸入法名稱） |
 | `english_candidates` | `on`、`off` | `on` | 在組字中的英文按 ↓ 列出英文單字（見下方「英文候選」）。`off` 時不列出，英文照樣保留 |
+| `english_autocomplete` | `on`、`off` | `on` | 打英文時在讀音提示的位置顯示一個補全，按 Tab 或在組字結尾按 → 接受（見下方「英文補全」） |
+| `english_min_chars` | `1`–`5` | `2` | 英文打到幾個字母才顯示補全 |
 | `english_case_variants` | `canonical`、`all`、`off` | `canonical` | 英文候選的大小寫：`canonical` 是詞表的寫法（`iphone` 列出 `iPhone`）；`all` 再加開頭大寫與全大寫（本來就有大寫的詞只加全大寫）；`off` 每個打過的字母照打的大小寫（`iPhone` 照樣是 `iPhone`） |
 
 開關類的值也可以寫 `true`／`false`、`yes`／`no`、`1`／`0`。
@@ -142,6 +144,7 @@ key.global.toggle_mode = tap:ctrl_l
 | `key.comp.left`、`key.comp.right` | `left`、`right` | `ctrl+b`、`ctrl+f` | 游標左移、右移 |
 | `key.comp.mark_left`、`key.comp.mark_right` | `shift+left`、`shift+right` | | 往左、往右標記片段 |
 | `key.comp.open_candidates` | `down` | `ctrl+n` | 開候選窗 |
+| `key.comp.accept_completion` | `tab` | | 接受英文補全（只在有補全時接下按鍵） |
 | `key.cand.next` | `down, right` | `ctrl+n, ctrl+f` | 下一個候選 |
 | `key.cand.prev` | `up, left` | `ctrl+p, ctrl+b` | 上一個候選 |
 | `key.cand.first`、`key.cand.last` | `home`、`end` | `ctrl+a`、`ctrl+e` | 第一個、最後一個候選 |
@@ -229,6 +232,15 @@ Windows 的設定視窗「按鍵與快捷鍵」分頁，每個動作一列，列
 - 選字鍵、翻頁、Enter、Esc 和中文的候選窗相同。沒有可以列出的字時，↓ 不做事，英文也不會被切斷。
 - 選了英文以後，那段英文就定案：後面接著打的注音從頭判斷；組字只有英文時按 Space，連同空白送出。
 - 詞表是內建的 SCOWLv2 美式 size 35／50／60（[data-sources](data-sources.md)），size 越小越常用。還沒有記住選過的英文詞與自訂英文詞，`Shift+Delete` 在英文候選上不做事。
+
+### 英文補全
+
+智慧注音模式打英文時，讀音提示的位置會顯示一個以它開頭、比較長的英文字（[ADR-0038](adr/0038-english-word-selection.md) 決策 3），按 Tab，或在組字結尾按 →，就換成那個字。設定視窗還沒有這兩個選項，要在設定檔裡改。
+
+- 補全是 ↓ 列出的第一個英文候選，而且要比打的字長：打 `appl` 顯示 `apple`，打 `app` 時第一個候選就是 `app`，不顯示補全；`dont` 顯示 `don't`。大小寫的規則和英文候選相同（`english_case_variants`）。
+- 英文至少要有 `english_min_chars` 個字母（預設 2）；游標要在正在打的英文後面，或緊接在組字區裡的一段英文後面。候選窗開著、正在標記片段、讀音提示有注音時不顯示。
+- 接受以後和選了英文候選一樣定案。不想要補全就繼續打字，補全會跟著更新或消失；沒有補全時 Tab 和以前一樣不做事。
+- 接受補全的鍵可以在 `key.comp.accept_completion` 改，→ 一律只在組字結尾接受。
 
 ### 「每個程式各自記住」的「程式」
 

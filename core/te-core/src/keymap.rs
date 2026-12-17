@@ -464,6 +464,9 @@ pub enum Action {
     MarkLeft,
     MarkRight,
     OpenCandidates,
+    /// Takes the key only while English at the cursor has a completion
+    /// (docs/adr/0038-english-word-selection.md decision 3).
+    AcceptCompletion,
     CandidateNext,
     CandidatePrevious,
     CandidateFirst,
@@ -475,7 +478,7 @@ pub enum Action {
     CandidateForget,
 }
 
-const ACTION_COUNT: usize = 23;
+const ACTION_COUNT: usize = 24;
 
 struct Entry {
     action: Action,
@@ -508,6 +511,7 @@ const ACTIONS: [Entry; ACTION_COUNT] = [
     Entry { action: Action::MarkLeft, name: "key.comp.mark_left", context: Context::Composing, keys: &["shift+left"], label: "往左標記片段" },
     Entry { action: Action::MarkRight, name: "key.comp.mark_right", context: Context::Composing, keys: &["shift+right"], label: "往右標記片段" },
     Entry { action: Action::OpenCandidates, name: "key.comp.open_candidates", context: Context::Composing, keys: &["down"], label: "開候選窗" },
+    Entry { action: Action::AcceptCompletion, name: "key.comp.accept_completion", context: Context::Composing, keys: &["tab"], label: "接受英文補全" },
     Entry { action: Action::CandidateNext, name: "key.cand.next", context: Context::Candidates, keys: &["down", "right"], label: "下一個候選" },
     Entry { action: Action::CandidatePrevious, name: "key.cand.prev", context: Context::Candidates, keys: &["up", "left"], label: "上一個候選" },
     Entry { action: Action::CandidateFirst, name: "key.cand.first", context: Context::Candidates, keys: &["home"], label: "第一個候選" },
@@ -1324,8 +1328,11 @@ mod tests {
             find(Context::Candidates, Key::Enter, Modifiers::KEYPAD),
             Some(Action::CandidateChoose)
         );
+        assert_eq!(
+            find(Context::Composing, Key::Tab, none),
+            Some(Action::AcceptCompletion)
+        );
         // Keys no action takes, and characters, which Shift changes
-        assert_eq!(find(Context::Composing, Key::Tab, none), None);
         assert_eq!(find(Context::Composing, Key::Up, none), None);
         assert_eq!(find(Context::Candidates, Key::Char('a'), shift), None);
         assert_eq!(

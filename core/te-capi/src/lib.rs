@@ -10,8 +10,8 @@
 //! - After `te_engine_process_key` / `te_engine_flush` / `te_engine_choose_candidate`, commit
 //!   `te_engine_commit_text` (if not NULL) first, then render `te_engine_preedit` with the
 //!   caret at `te_engine_cursor` and, while `te_engine_selection` reports a marked phrase, that
-//!   phrase drawn apart from the rest, show `te_engine_reading` in a hint popup (hidden when
-//!   empty), and show the candidate window while `te_engine_candidates_open`
+//!   phrase drawn apart from the rest, show `te_engine_reading` in a hint popup (or, while it
+//!   is empty, `te_engine_completion`; hidden when both are empty), and show the candidate window while `te_engine_candidates_open`
 //!   (docs/adr/0014-candidates-and-correction.md). A key release that switches the mode may
 //!   commit or clear the composition too (the `mode_switch_composition` setting): when
 //!   `te_engine_mode` changed, do all of this after a release as well. Returned strings are
@@ -394,6 +394,7 @@ pub struct TeEngine {
     /// UTF-8 byte offsets in `preedit` of the phrase being marked with Shift+←/→.
     selection: Option<(usize, usize)>,
     reading: CString,
+    completion: CString,
     commit: Option<CString>,
     candidates: Option<Candidates>,
     /// The application the engine types into, for `TE_MODE_SCOPE_APP`.
@@ -426,6 +427,7 @@ impl TeEngine {
             cursor: 0,
             selection: None,
             reading: CString::default(),
+            completion: CString::default(),
             commit: None,
             candidates: None,
             app: None,
@@ -446,6 +448,7 @@ impl TeEngine {
             .map(|(start, end)| (byte_offset(&preedit, start), byte_offset(&preedit, end)))
             .filter(|&(start, end)| start < end && end <= self.preedit.as_bytes().len());
         self.reading = to_c_string(&self.engine.reading());
+        self.completion = to_c_string(&self.engine.completion().unwrap_or_default());
         self.commit = self.engine.commit_text().map(to_c_string);
         self.candidates = self.engine.candidates().map(|page| Candidates {
             texts: page.texts.into_iter().map(to_c_string).collect(),
@@ -876,6 +879,21 @@ pub unsafe extern "C" fn te_engine_reading(engine: *const TeEngine) -> *const c_
     // SAFETY: guaranteed by the caller contract above.
     match unsafe { engine.as_ref() } {
         Some(engine) => engine.reading.as_ptr(),
+        None => c"".as_ptr(),
+    }
+}
+
+/// The word Tab would put in place of the English being typed (e.g. "apple" while the preedit
+/// ends in "appl"); show it in the hint popup while `te_engine_reading` is empty
+/// (docs/adr/0038-english-word-selection.md decision 3). Never NULL; "" when there is none.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_completion(engine: *const TeEngine) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    match unsafe { engine.as_ref() } {
+        Some(engine) => engine.completion.as_ptr(),
         None => c"".as_ptr(),
     }
 }
@@ -3042,6 +3060,24 @@ mod tests {
         assert_eq!(te_settings_path(), te_settings_path());
     }
 
+    /// Engines come with the built-in English words attached.
+    #[test]
+    fn english_completion_through_c_abi() {
+        let _mode = exclusive_smart_mode();
+        let engine = te_engine_new();
+        // SAFETY: `engine` is live until te_engine_free below.
+        unsafe {
+            type_keys(engine, "appl");
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("appl"));
+            assert_eq!(read(te_engine_reading(engine)).as_deref(), Some(""));
+            assert_eq!(read(te_engine_completion(engine)).as_deref(), Some("apple"));
+            assert!(te_engine_process_key(engine, special(TE_KEY_TAB)));
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("apple"));
+            assert_eq!(read(te_engine_completion(engine)).as_deref(), Some(""));
+            te_engine_free(engine);
+        }
+    }
+
     /// Also shows that engines come with the built-in dictionary attached.
     #[test]
     fn round_trip_through_c_abi() {
@@ -3102,6 +3138,10 @@ mod tests {
             );
             assert_eq!(
                 read(te_engine_reading(std::ptr::null())).as_deref(),
+                Some("")
+            );
+            assert_eq!(
+                read(te_engine_completion(std::ptr::null())).as_deref(),
                 Some("")
             );
             assert_eq!(read(te_engine_commit_text(std::ptr::null())), None);

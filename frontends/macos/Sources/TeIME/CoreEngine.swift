@@ -74,6 +74,11 @@ final class CoreEngine {
         String(cString: te_engine_reading(handle))
     }
 
+    /// The word Tab puts in place of the English being typed; "" when there is none.
+    var completion: String {
+        String(cString: te_engine_completion(handle))
+    }
+
     var commitText: String? {
         te_engine_commit_text(handle).map { String(cString: $0) }
     }

@@ -229,6 +229,17 @@ mod tests {
         assert_eq!(canonical("lets", 2), ["lets", "let's"]);
         assert_eq!(canonical("app", 99).len(), 99);
         assert!(canonical("jpg", 45).is_empty());
+        for (input, first) in [
+            ("appl", Some("apple")),
+            ("iph", Some("iPhone")),
+            ("jpg", None),
+        ] {
+            assert_eq!(
+                words.first(input, CaseVariants::Canonical).as_deref(),
+                first,
+                "{input}"
+            );
+        }
 
         let mut engine = te_core::Engine::new();
         engine.set_dictionary(dictionary());
@@ -244,6 +255,14 @@ mod tests {
         );
         assert!(engine.choose_candidate(0));
         assert_eq!(engine.preedit(), "iPhone");
+
+        engine.reset();
+        for c in "appl".chars() {
+            engine.process_key(KeyEvent::press(Key::Char(c)));
+        }
+        assert_eq!(engine.completion().as_deref(), Some("apple"));
+        assert!(engine.process_key(KeyEvent::press(Key::Tab)));
+        assert_eq!(engine.preedit(), "apple");
     }
 
     /// The repository's McBopomofo data, end to end: import, build, embed, load, convert.

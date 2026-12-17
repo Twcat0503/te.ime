@@ -163,6 +163,16 @@
   9. `settings.ini` 寫 `english_candidates = off`，切到別的 app 再切回：`app` 按 ↓ 沒有候選窗、組字仍是 `app`。改成 `english_candidates = on` 並加上 `english_case_variants = all`：`hello` 按 ↓ 列出「hello hellos Hello HELLO」。測完刪掉這兩行。
 - 2026-12-15（英文候選 patch v2 的編譯）：Mac 上的另一個 session 以 `8285935` 加上這台給的 patch（SHA-256 與套用後的 tree 都和這台相同）的 worktree（環境同上）跑 `cargo test --workspace`（321 個，基準 312）、`build.sh`（清掉 `.build` 後完整重建，沒有警告，`codesign` 驗證通過，沒有安裝）、`swift test`（`SettingsModelTests` 9 個、`HintLayoutTests` 28 個，沒有警告）、`cargo bench -p te-data`（↓ 的 p99 1.19 ms），全部通過：上一項的步驟 1 **已驗證**；步驟 2–9 **未驗證**。之後依它讀 diff 的觀察改正 `english_case_variants` 的 `off`（大小寫混合的輸入被改成小寫）與 `all`（列出 `IPhone`），只改核心的 `english.rs` 與 golden 測試。改正後的 patch v3（套用後的 tree 和這台相同）在 Mac 上 `cargo test --workspace`（321 個）、`build.sh`（增量，沒有警告）、`swift test`（37 個，沒有警告）通過，以內建詞表實測 `off` 的 `iPhone` 列出「iPhone」、`all` 的 `iphone` 列出「iPhone IPHONE」：步驟 1 **已驗證**；步驟 2–9 仍**未驗證**。
 - 2026-12-15（英文候選的實測，Mac 上的 session 與維護者）：維護者同意後在 v3 的 worktree（程式和 commit `775bcd0` 相同，只差 devlog 的一句）跑 `build.sh --install`，安裝的執行檔和 `dist` 的 SHA-256 相同，log 有 `te.ime started` 與內建英文詞表載入（109,646 個詞）。打字由 session 在「文字編輯」送出模擬按鍵（CGEvent，一次一個鍵），候選窗用 `screencapture` 判讀，先打 `u` 確認是智慧模式。上面的步驟 2–9 全部**已驗證**：`iphone` 只列「iPhone」並反白，Enter、Space 送出「iPhone 」；`app` 列出「app（反白）apple apply appall appeal…」，按 `2` 是 apple；Shift＋`a`、`pp` 列出「App Apple Apply…」；`dont` 只列「don't」，`cia` 列出「CIA（反白）ciabatta ciabattas ciao」（步驟 5 原本寫「列出 CIA」，已改成「第一個是 CIA」，ISSUE-0010／0015 同步改正）；`jpg` 按 ↓ 沒有候選窗，再打 `g4` 是 `jpgg4`；「你apple好」；`su3app cl3` 按 ← 兩次再按 ↓ 選 apple 後是「你apple 好」，游標在 apple 後面；`english_candidates = off` 與 `english_case_variants = all` 在切回 app 後生效（log 的 `settings loaded`）。測完 `settings.ini` 以備份還原（SHA-256 相同），te.ime 資料夾每個檔案（含 `learned/`）的 SHA-256 都和測試前相同。現在安裝的仍是 v3 的建置，之前的 `e7046ee` 版本備份在 Mac 上。
+- 2026-12-15（英文補全，ADR-0038 第二部分）：`CoreEngine.swift` 加上 `completion`（`te_engine_completion`），`InputController.swift` 在讀音是空的時候把它顯示在讀音提示框；Tab 照原本的 `KeyMapper` 送進核心。這台 Windows 沒辦法編譯 Swift，**未驗證**。在 Mac 上（安裝要維護者同意），在「文字編輯」以智慧模式：
+  1. `sh frontends/macos/build.sh` 與 `swift test` 通過。
+  2. 打 `appl`：讀音提示框顯示「apple」；按 Tab 後組字是 `apple`，提示框消失。
+  3. `becau` 顯示「because」，`wedn` 顯示「Wednesday」，`githu` 顯示「GitHub」。
+  4. 打 `hel` 顯示「held」，按 → 後組字是 `held`。
+  5. 打 `app`：不顯示補全，按 Tab 組字不變。
+  6. 打 `su3becau`，按 Tab，再打 `cl3`：組字是「你because好」。
+  7. 打 `restau`：提示框是「ㄇㄧ」（讀音），不顯示補全。
+  8. 沒有組字時，在有多個欄位的對話框按 Tab，照常移到下一欄。
+  9. `settings.ini` 寫 `english_autocomplete = off`，切到別的 app 再切回：`appl` 不顯示補全、Tab 不做事。改成 `english_min_chars = 5`（拿掉前一行）：`appl` 不顯示、`becau` 顯示「because」。測完刪掉這兩行。
 - 2026-12-16（Mac 鍵盤的風格，[ADR-0040](../adr/0040-mac-keyboard-preset.md)）：核心把 `default` 改名 `pc`、加上 `mac`（`pc` 的鍵再加 macOS 文字欄位的 Control 編輯鍵與 ⇧⌫），macOS 的預設風格是 `mac`；macOS 的 Swift 程式沒有改。實機**未驗證**。在 Mac 上（`build.sh --install` 會取代已安裝的 TeIME.app，要維護者同意；測試前備份 te.ime 資料夾）：
   1. `sh frontends/macos/build.sh` 與 `swift test` 通過，`build.sh --install`。
   2. 沒寫 `preset` 時，設定視窗「按鍵與快捷鍵」的「按鍵的風格」是「Mac 鍵盤」，選單有「PC 鍵盤」「Mac 鍵盤」；按鍵頁的組字與候選窗各列多了 ⌃ 的鍵，沒有檢查結果。
@@ -189,3 +199,4 @@
   - `frontends/macos/Sources/KeyMapping/AnsiKeyMap.swift` 改以 47 個 `kVK_ANSI_*` 實體鍵碼對照核心鍵名；`Tests/KeyMappingTests/AnsiKeyMapTests.swift` 以 `Carbon.HIToolbox` 驗證全部鍵碼對應（不依賴 ANSI/ISO/JIS 或目前系統鍵盤配置），`SettingsModelTests` 驗證 `punctuation_preset = mac` 等設定模型：**已驗證**（`swift test`）。
   - 實機在 macOS 安裝（`build.sh --install`）並驗證 Mac 標點預設（`\`→`、`、`'`/`"` 半形、`Option+-`→`—`、`Option+;`→`；`、`Option+Shift+,/.`→`《》`）、`Option+Shift+H` 切換半全形、41 鍵配置（標準／倚天 41／IBM／自訂 keymap）與設定視窗選單／開啟 `keymaps` 資料夾：**未驗證**（需使用者於 Mac 實機打字確認）。
   - ISO／JIS 外接鍵盤實機測試：**未驗證**（待實機確認）。
+- 2026-12-17（英文補全合併後的編譯）：英文補全移到 `feat/zhuyin-layouts-and-punctuation` 之後，在 Mac 跑 `cargo test --workspace`（350 個）、`build.sh`（沒有 `--install`）、`swift test`（40 個）通過；「英文補全」的步驟 1 **已驗證**，步驟 2–9 **未驗證**。
