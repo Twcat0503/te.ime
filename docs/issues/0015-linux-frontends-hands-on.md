@@ -83,3 +83,7 @@ IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙�
 - 2026-12-17（`te-sync` Linux GTK 4「設定同步…」Modal 對話框與選擇性同步）：
   - 新增 `frontends/linux/settings/{sync_model.h,sync_model.c,sync_dialog.h,sync_dialog.c}` 並整合至 `CMakeLists.txt`、`window.c`（`sync` 外掛列「設定同步…」按鈕與關閉重讀設定）與 `choices_test.c`；`docker compose run --rm linux`（GTK 4／IBus／Fcitx5 零警告編譯、`ctest` 2/2 含 `sync_model_parses_json_and_local_settings`、`==> OK`）通過（**已驗證**，容器）。
   - Ubuntu 桌面環境下實機點擊「設定同步…」操作（`GtkFileDialog`、`GSubprocess` 呼叫解壓版 `te-sync`、Secret Service／systemd user timer 與跨裝置同步即時套用）皆**未驗證**。
+- 2026-12-17（外掛目錄與線上安裝，[ADR-0043](../adr/0043-plugin-distribution-and-management.md) Phase 2–3）：
+  - 新增 `frontends/linux/settings/{catalog_model.h,catalog_model.c,catalog_dialog.h,catalog_dialog.c}` 與「瀏覽官方與已驗證外掛…」按鈕；`te-plugin` 改名裝成 `libexec/ibus-teime-plugin`、`libexec/te-ime-fcitx5-plugin`，`linux-check.sh` 的煙霧測試執行兩者的 `--version`。這一版 `docker compose run --rm linux` 通過（`==> OK`，**已驗證**，容器）。
+  - 之後依審查修正：`catalog_model.c` 的字串欄位只在 UTF-8 字元邊界截斷（原本會留下半個中文字；`choices_test.c` 加上測試）、release（`NDEBUG`）建置不讀 `TE_PLUGIN_BIN` 也不搜尋 PATH、第三方確認文字。修正後 `docker compose run --rm linux` 通過（`==> OK`、三個 C 檔重新編譯沒有警告、ctest 2/2 含新的截斷測試、release 的設定程式不含 `TE_PLUGIN_BIN`；**已驗證**，容器）。
+  - 桌面環境下的對話框操作、`GSubprocess` 呼叫 `ibus-teime-plugin`／`te-ime-fcitx5-plugin`、從目錄安裝後外掛清單更新皆**未驗證**。

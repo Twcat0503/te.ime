@@ -148,8 +148,8 @@
   - [ ] 設定程式的外掛管理（[ADR-0043](docs/adr/0043-plugin-distribution-and-management.md) 已接受）
     - [ ] Phase 0（離線管理與資料包擴充）：`plugin.ini` 擴充 `author`、`homepage`、`english_phrases`（支援英文詞表資料包與候選／補全整合）、`te-core` 離線資料夾檢視／白名單原子安裝／安全移除、C ABI 擴充與 `te_ime.h` 重生、三平台設定視窗顯示授權／作者／說明／首頁並支援從資料夾安裝、重新整理與移除、Windows 解除 12 個顯示上限（2026-12-17 已實作：`te-core`／`te-capi`／`te-windows-settings` 單元與 golden 測試、macOS 建置安裝與 `swift test`、維護者 macOS 實機確認設定視窗可用、Linux 容器完整驗證與 `te-data` 效能評測通過；Windows MSVC 建置與重新安裝 2026-12-17 已通過，Windows／Linux 桌面 GUI 與英文資料包實機打字未驗證：ISSUE-0002／0010／0015）
     - [x] Phase 1（標準封裝）：`scripts/package-plugins.py`、`plugins/*/plugin.ini` 補齊 `author`/`homepage`，並由 `release.yml` 產出標準外掛 `.zip`（含三平台 `te-sync` 與 `example-pack`，納入 `SHA256SUMS`，Windows 自動寫 `program = te-sync.exe`）且於 `ci.yml` 執行 `self-test`（2026-12-17；實際 release workflow 執行待下次發佈驗證）
-    - [ ] Phase 2（官方外掛目錄 Repo 與獨立下載工具）：建立獨立公開 Git repo（`Twcat0503/te.ime-plugins`）存放官方資料包與外掛目錄索引（含自動驗證 CI），並實作獨立 CLI `te-plugin`（系統 `curl`、SHA-256、Zip Slip／Zip Bomb 防護，支援官方目錄、第三方目錄與 `github:<owner>/<repo>`）
-    - [ ] Phase 3（設定視窗線上外掛瀏覽）：三平台設定視窗透過呼叫子行程 `te-plugin` 提供瀏覽目錄、一鍵安裝／檢查更新與第三方來源安全確認（輸入法本體維持零連網）
+    - [ ] Phase 2（官方外掛目錄 Repo 與獨立下載工具）：建立獨立公開 Git repo（`Twcat0503/te.ime-plugins`）存放官方資料包與外掛目錄索引（含自動驗證 CI），並實作獨立 CLI `te-plugin`（系統 `curl`、SHA-256、Zip Slip／Zip Bomb 防護，支援官方目錄、第三方目錄與 `github:<owner>/<repo>`）（2026-12-17：主 repo 的 `te-plugin` 與 `scripts/build-catalog.py` 已實作，Windows 建置與測試、Linux 容器驗證通過；目錄 repo 尚未建立，要維護者決定）
+    - [ ] Phase 3（設定視窗線上外掛瀏覽）：三平台設定視窗透過呼叫子行程 `te-plugin` 提供瀏覽目錄、一鍵安裝／檢查更新與第三方來源安全確認（輸入法本體維持零連網）（2026-12-17 已實作三平台「瀏覽官方與已驗證外掛…」對話框；Windows 建置與單元測試、Linux 容器驗證通過，macOS Swift 未編譯驗證，三平台桌面操作未驗證：ISSUE-0002／0010／0015）
   - [x] 維護者接受 ADR-0026、ADR-0027、ADR-0029（2026-12-12；三份都已實作，macOS 實機確認了清除、外掛開關與設定視窗）
   - [x] 維護者接受 ADR-0028（2026-12-15；實際的雲端資料夾與部署後的 Worker 還沒跑過，見上面 te-sync 實機的那一項）
 - [ ] 上下文改選記憶、邏輯時鐘衰減權重（UOM／POM）與就地加詞（`Shift+←/→`＋`Enter`）／刪詞（`Shift+Delete`）快捷鍵（[ADR-0033](docs/adr/0033-context-override-and-decay-learning.md) 已接受；核心、golden、單元與同步測試通過；2026-12-14 四個前端畫出標記段（`te_engine_selection`），建置與測試通過；標記段的顯示 macOS 與 Windows 記事本已確認，IBus、Fcitx5 實機未驗證）

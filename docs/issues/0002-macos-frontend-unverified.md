@@ -212,3 +212,7 @@
 - 2026-12-17（`te-sync` 跨裝置同步「設定同步…」Modal 與選擇性同步）：
   - 新增 `Sources/SettingsModel/SyncModel.swift`、`Tests/SettingsModelTests/SyncModelTests.swift`、`Sources/TeIME/{SyncClient,SyncSettingsView}.swift`，更新 `SettingsStore.swift` 與 `SettingsView.swift`（讀取 `te_settings_editor_plugin_program_path`、在「外掛」分頁 `sync` 列加上「設定同步…」開啟 SwiftUI sheet、關閉後重讀設定）；在 Windows 環境無法編譯 Swift，**未驗證**。
   - 待 Mac／CI 驗證：`sh frontends/macos/build.sh` 與 `swift test --package-path frontends/macos -Xlinker -L"$PWD/target/release"`（含 `SyncModelTests`）無警告通過；安裝後實機確認「設定同步…」安裝／加入群組、Keychain 保存、`local_settings` 保留 `font_scale`/`preset`/`punctuation_preset`、四項開關與 LaunchAgent 排程。
+  - 補記：CI run `50043835108`（`5fa62d8`）的 macOS job 跑過 `build.sh` 與 `swift test`（含 `SyncModelTests`）並通過，建置與測試改為**已驗證**；安裝後的實機操作仍**未驗證**。
+- 2026-12-17（外掛目錄與線上安裝，[ADR-0043](../adr/0043-plugin-distribution-and-management.md) Phase 2–3）：
+  - 新增 `Sources/SettingsModel/CatalogModel.swift`、`Tests/SettingsModelTests/CatalogModelTests.swift`、`Sources/TeIME/{PluginCatalogClient,PluginCatalogView}.swift`，「外掛」分頁加上「瀏覽官方與已驗證外掛…」sheet；`build.sh` 把 `te-plugin` 放進 `Contents/Helpers/` 並簽章。之後依審查修正：release 建置不讀 `TE_PLUGIN_BIN`、第三方來源的確認文字改說 SHA-256 只確認下載完整。這台 Windows 無法編譯 Swift，**未驗證**。
+  - 待 Mac／CI 驗證：`build.sh` 無警告、`codesign --verify --deep --strict` 通過、`Contents/Helpers/te-plugin --version`、`swift test`（含 `CatalogModelTests`）。實機：打開 sheet 時官方目錄目前會顯示「還沒發布」的說明（目錄 repo 尚未建立）；改用自訂目錄網址時的清單、安裝與更新確認、第三方 `github:` 來源的檢視與安裝，裝完外掛清單出現新外掛。

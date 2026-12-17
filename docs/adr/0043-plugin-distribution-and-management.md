@@ -97,3 +97,18 @@
 - `TePluginInfo` 結構擴增欄位屬於 C ABI 介面變更，須在容器內以 `cbindgen` 重新產生 `core/te-capi/include/te_ime.h` 並通過 `--verify`。
 - Phase 1（2026-12-17 實作）：`scripts/package-plugins.py` 以 Python 標準函式庫實作 `te-sync` 三平台與資料包標準 `.zip` 打包及安全驗證（`self-test` 納入 `ci.yml`），`release.yml` 同步產出並驗證 `te-plugin-sync-<version>-<target>.zip` 與 `te-plugin-example-pack-<version>.zip` 納入 `SHA256SUMS`。
 - Phase 2–3 的具體索引欄位與 CLI 旗標若在實作時有微調，於本 ADR 補記或另開 ADR 說明。
+
+## 補記：Phase 2–3 的實作（2026-12-17）
+
+主 repo 這一側已實作，尚未發佈；官方目錄 repo `Twcat0503/te.ime-plugins` 還沒建立，所以官方目錄網址目前回 404（`te-plugin` 會說明官方目錄還沒發布，請改用從資料夾安裝或其他目錄）。
+
+1. **`te-plugin` 指令**（`core/te-plugin`，bin）：`catalog`、`install <id>`、`inspect-source <github:owner/repo[@tag]|https://...zip>`、`install-source`、`list`、`validate-catalog`、`--version`；旗標 `--ime-dir`、`--catalog`、`--overwrite`、`--sha256`、`--json`。安裝位置：Windows 是 `te-settings.exe` 旁的 `te-plugin.exe`；macOS 是 `TeIME.app/Contents/Helpers/te-plugin`；Linux 改名為 `libexec/ibus-teime-plugin` 與 `libexec/te-ime-fcitx5-plugin`，隨各自的套件安裝。
+2. **目錄格式 `catalog.ini`**：`format = 1`、選填 `updated`，每個外掛一節 `[plugin.<id>]`，必填 `name`、`version`、`kind`、`trust`（`official` 或 `verified`）、`license`，選填 `author`、`homepage`、`description`、`min_te_version`，每個平台 `url.<target>`、`sha256.<target>`、選填 `size.<target>`。`target` 是 `any`、`windows-x64`、`windows-arm64`、`linux-x64`、`linux-arm64`、`macos-arm64`、`macos-x64`；程式外掛不可用 `url.any`。不是官方網址的目錄，所有項目一律降為第三方來源。`scripts/build-catalog.py` 從各外掛的描述檔產生並檢查 `catalog.ini`。
+3. **安裝時的檢查**：下載完先比對 SHA-256，解壓時檢查路徑（Zip Slip、絕對路徑、反斜線、層數）、CRC32、項目數、大小與壓縮比，解壓後外掛的 `id`、`kind`、`version` 必須和目錄宣告的相同。下載與解壓都放在每次新建的私有暫存資料夾（Unix 上權限 0700，名稱已存在就換一個），讓其他帳號無法在檢查後換掉檔案。Windows 上裝完替 te.ime 資料夾加上 app container 的讀取權限（共用 `frontends/windows/src/acl.rs`）。
+4. **第三方來源**：設定視窗先執行 `inspect-source` 顯示內容，使用者確認後以同一個 SHA-256 執行 `install-source --sha256`，避免確認後下載到不同的檔案。這個雜湊通常和檔案來自同一個 release（asset 的 `digest` 或 `SHA256SUMS`），只能確認下載完整，不代表發布者可信；確認文字照這個意思寫。
+5. **可更新的判斷**：已安裝的版本比目錄舊才算可更新，依 SemVer 的順序比較（預先發佈版排在正式版之前）；不是版本號的文字只要不同就算可更新，讓使用者仍可重新安裝。不在背景檢查更新。
+6. **測試用的掛鉤**：`TE_PLUGIN_TRUST_TEST_CATALOG`、`TE_PLUGIN_ALLOW_HTTP_LOOPBACK`、`TE_PLUGIN_GITHUB_API_BASE`、`TE_PLUGIN_CATALOG_URL` 只在 debug 建置讀取；設定視窗只在 debug 建置讀 `TE_PLUGIN_BIN`（Linux 另有 PATH 搜尋），release 建置只執行和設定程式裝在一起的 `te-plugin`。
+7. **依賴**：新增 `miniz_oxide` 0.8（MIT OR Zlib OR Apache-2.0）與它的依賴 `adler2` 2（0BSD OR MIT OR Apache-2.0），只給 `te-plugin` 解 deflate 用，不進 `te-core` 與任何輸入法行程。兩者都是純 Rust 且 `#![forbid(unsafe_code)]`。維護者 2026-12-17 同意。考慮過的其他做法：
+   - 呼叫系統的解壓工具：Windows 的 `tar`、macOS 的 `ditto`、Linux 不一定有 `unzip`，三平台行為不同，也無法在寫入磁碟前檢查每個路徑與大小。
+   - `zip` crate：依賴多很多，用不到的格式（加密、bzip2、zstd 等）也要審。
+   - 自己寫 inflate：解壓器是處理不可信輸入的地方，自己寫的風險比用廣泛使用、禁止 unsafe 的實作高。
