@@ -9,10 +9,24 @@ import SwiftUI
 final class SettingsStore: ObservableObject {
     struct Plugin: Identifiable, Equatable {
         let id: String
+        let name: String
+        let version: String
+        let isProgram: Bool
+        let license: String
+        let author: String?
+        let homepage: String?
+        let description: String?
         let title: String
         /// Why it cannot be used; it cannot be turned on then.
         let problem: String?
         let enabled: Bool
+    }
+
+    struct InspectedPlugin: Identifiable, Equatable {
+        var id: String { "\(sourcePath)::\(plugin.id)" }
+        let sourcePath: String
+        let plugin: Plugin
+        let alreadyInstalled: Bool
     }
 
     /// A punctuation mark of te-core (docs/adr/0034-punctuation-width.md).
@@ -265,6 +279,51 @@ final class SettingsStore: ObservableObject {
         openFolder(pluginsURL, title: "外掛資料夾")
     }
 
+    func reloadPlugins() {
+        editor.reloadPlugins()
+        plugins = editor.plugins()
+    }
+
+    func inspectPluginFolder(_ url: URL) -> InspectedPlugin? {
+        switch editor.inspectPluginFolder(url.path) {
+        case .success(let (plugin, alreadyInstalled)):
+            return InspectedPlugin(
+                sourcePath: url.path, plugin: plugin, alreadyInstalled: alreadyInstalled)
+        case .failure(let error):
+            message = Message(title: "無法安裝外掛", detail: error.message)
+            return nil
+        }
+    }
+
+    func installPlugin(_ inspected: InspectedPlugin) {
+        let result = editor.installPluginFolder(
+            inspected.sourcePath, overwrite: inspected.alreadyInstalled)
+        plugins = editor.plugins()
+        if result == UInt32(TE_PLUGIN_INSTALL_OK) {
+            message = Message(
+                title: "已安裝「\(inspected.plugin.name)」",
+                detail: "正在使用的 app 切換視窗之後生效。")
+        } else {
+            let reason = editor.pluginError()
+            message = Message(
+                title: "無法安裝外掛",
+                detail: reason.isEmpty ? inspected.sourcePath : reason)
+        }
+    }
+
+    func removePlugin(_ plugin: Plugin) {
+        if editor.removePlugin(plugin.id) {
+            _ = save()
+            plugins = editor.plugins()
+        } else {
+            plugins = editor.plugins()
+            let reason = editor.pluginError()
+            message = Message(
+                title: "無法移除外掛",
+                detail: reason.isEmpty ? plugin.id : reason)
+        }
+    }
+
     func openKeymapsFolder() {
         openFolder(keymapsURL, title: "鍵位資料夾")
     }
@@ -427,17 +486,64 @@ private final class SettingsEditor {
         }
     }
 
+    struct PluginError: Error {
+        let message: String
+    }
+
+    func reloadPlugins() {
+        _ = te_settings_editor_reload_plugins(handle)
+    }
+
+    func pluginError() -> String {
+        te_settings_editor_plugin_error(handle).map { String(cString: $0) } ?? ""
+    }
+
+    func inspectPluginFolder(_ path: String) -> Result<(SettingsStore.Plugin, Bool), PluginError> {
+        var info = TePluginInfo()
+        var alreadyInstalled = false
+        guard te_settings_editor_inspect_plugin_folder(handle, path, &info, &alreadyInstalled)
+        else {
+            let reason = pluginError()
+            return .failure(PluginError(message: reason.isEmpty ? "資料夾不是有效的外掛。" : reason))
+        }
+        return .success((makePlugin(info), alreadyInstalled))
+    }
+
+    func installPluginFolder(_ path: String, overwrite: Bool) -> UInt32 {
+        te_settings_editor_install_plugin_folder(handle, path, overwrite)
+    }
+
+    func removePlugin(_ id: String) -> Bool {
+        te_settings_editor_remove_plugin(handle, id)
+    }
+
     func plugins() -> [SettingsStore.Plugin] {
         (0..<te_settings_editor_plugin_count(handle)).compactMap { index in
             var info = TePluginInfo()
             guard te_settings_editor_plugin(handle, index, &info) else { return nil }
-            let id = String(cString: info.id)
-            let name = String(cString: info.name)
-            let kind = info.kind == UInt32(TE_PLUGIN_PROGRAM) ? "程式" : "詞庫"
-            let title = name.isEmpty ? id : "\(name)（\(kind)，\(String(cString: info.version))）"
-            return SettingsStore.Plugin(
-                id: id, title: title, problem: info.problem.map { String(cString: $0) },
-                enabled: info.enabled)
+            return makePlugin(info)
         }
+    }
+
+    private func makePlugin(_ info: TePluginInfo) -> SettingsStore.Plugin {
+        let id = String(cString: info.id)
+        let name = String(cString: info.name)
+        let version = String(cString: info.version)
+        let license = String(cString: info.license)
+        let isProgram = info.kind == UInt32(TE_PLUGIN_PROGRAM)
+        let kind = isProgram ? "程式" : "詞庫"
+        let title = name.isEmpty ? id : "\(name)（\(kind)，\(version)）"
+        return SettingsStore.Plugin(
+            id: id,
+            name: name,
+            version: version,
+            isProgram: isProgram,
+            license: license,
+            author: info.author.map { String(cString: $0) },
+            homepage: info.homepage.map { String(cString: $0) },
+            description: info.description.map { String(cString: $0) },
+            title: title,
+            problem: info.problem.map { String(cString: $0) },
+            enabled: info.enabled)
     }
 }

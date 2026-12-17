@@ -91,3 +91,38 @@ func bundleIdentifier(fromDropProviders providers: [NSItemProvider], onFound: @e
     }
     return accepted
 }
+
+@MainActor
+func choosePluginFolderPanel() -> URL? {
+    let panel = NSOpenPanel()
+    panel.canChooseFiles = false
+    panel.canChooseDirectories = true
+    panel.allowsMultipleSelection = false
+    panel.prompt = "選擇外掛資料夾"
+    guard panel.runModal() == .OK else { return nil }
+    return panel.url
+}
+
+func folderURL(fromDropProviders providers: [NSItemProvider], onFound: @escaping @MainActor (URL) -> Void)
+    -> Bool
+{
+    guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) })
+    else { return false }
+    provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+        let url: URL? =
+            if let data = item as? Data {
+                URL(dataRepresentation: data, relativeTo: nil)
+            } else if let direct = item as? URL {
+                direct
+            } else if let nsurl = item as? NSURL {
+                nsurl as URL
+            } else {
+                nil
+            }
+        guard let url else { return }
+        Task { @MainActor in
+            onFound(url)
+        }
+    }
+    return true
+}

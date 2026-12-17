@@ -12,8 +12,8 @@ use windows::Win32::UI::Controls::{
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FileOpenDialog, FileSaveDialog, IFileDialog,
-    IFileOpenDialog, IFileSaveDialog, SIGDN_FILESYSPATH,
+    FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog,
+    IFileDialog, IFileOpenDialog, IFileSaveDialog, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, GetWindowRect, MF_GRAYED, MF_SEPARATOR, MF_STRING,
@@ -145,6 +145,29 @@ pub fn open_program_path(owner: HWND) -> Option<PathBuf> {
         w!("*.exe;*.lnk"),
         Some(w!("exe")),
     )
+}
+
+/// Picks a folder on the file system; `None` when cancelled.
+pub fn open_folder(owner: HWND, title: &str) -> Option<PathBuf> {
+    // SAFETY: COM is initialized on this thread by `window::run`.
+    let dialog: IFileOpenDialog =
+        unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) }.ok()?;
+    let title = HSTRING::from(title);
+    // SAFETY: a dialog just made; `title` outlives `SetTitle`; the returned path string is freed
+    // with the COM task allocator.
+    unsafe {
+        let options = dialog.GetOptions().ok()?;
+        dialog
+            .SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)
+            .ok()?;
+        dialog.SetTitle(&title).ok()?;
+        dialog.Show(Some(owner)).ok()?;
+        let item = dialog.GetResult().ok()?;
+        let path = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let text = path.to_string();
+        CoTaskMemFree(Some(path.0.cast()));
+        text.ok().map(PathBuf::from)
+    }
 }
 
 /// Shows a file dialog with `first_label` / `first_spec` and returns the chosen path.

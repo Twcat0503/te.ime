@@ -6,7 +6,7 @@ use te_core::code_mode::{
 };
 use te_core::keycheck::{Finding, Issue, Level};
 use te_core::keymap::{Action as KeyAction, Context, KeyTrigger, Preset, SelectKeys, TapKey};
-use te_core::plugins::{Kind, Listed};
+use te_core::plugins::{Kind, Listed, Plugin};
 use te_core::punctuation::PunctMark;
 use te_core::settings::{ImportPreview, Problem, Section};
 use te_core::{
@@ -22,7 +22,9 @@ pub const OK: &str = "確定";
 pub const CANCEL: &str = "取消";
 pub const APPLY: &str = "套用(&A)";
 pub const PROBLEMS_BUTTON: &str = "查看(&V)…";
-pub const NO_PLUGINS: &str = "還沒有安裝外掛。把外掛資料夾放進外掛資料夾後，重新開啟這個視窗。";
+pub const NO_PLUGINS: &str =
+    "還沒有安裝外掛。可點上方「從資料夾安裝外掛…」，或放入外掛資料夾後按「重新整理」。";
+pub const REMOVE_PLUGIN: &str = "移除…";
 pub const FORGET_QUESTION: &str = "要清除 te.ime 記住的所有詞嗎？\n\n\
 使用者詞庫（user-phrases.txt、user-english.txt）與設定都不會變。清除後無法復原；\
 有使用同步外掛時，其他裝置下次同步也會清除。";
@@ -115,8 +117,56 @@ pub fn windows_builtin_ide_apps() -> Vec<&'static str> {
         .collect()
 }
 
-pub fn more_plugins(count: usize) -> String {
-    format!("另外 {count} 個外掛請在設定檔的 disabled_plugins 開關。")
+pub fn plugin_install_summary(plugin: &Plugin, already_installed: bool) -> String {
+    let kind = match plugin.kind {
+        Kind::Data => "資料包",
+        Kind::Program => "獨立程式",
+    };
+    let title = if already_installed {
+        format!("要覆蓋安裝外掛「{}」嗎？", plugin.name)
+    } else {
+        format!("要安裝外掛「{}」嗎？", plugin.name)
+    };
+    let mut lines = vec![
+        title,
+        String::new(),
+        format!("{}（{kind}，{}）", plugin.name, plugin.version),
+        format!("ID：{}", plugin.id),
+    ];
+    let mut meta = vec![format!("授權：{}", plugin.license)];
+    if let Some(author) = &plugin.author {
+        meta.push(format!("作者：{author}"));
+    }
+    lines.push(meta.join("・"));
+    if let Some(description) = &plugin.description {
+        lines.push(description.clone());
+    }
+    if already_installed {
+        lines.push("已安裝相同 ID 的外掛，繼續將會覆蓋現有版本。".to_owned());
+    }
+    if plugin.kind == Kind::Program {
+        lines.push("注意：這是獨立程式外掛，包含可執行檔案。請只安裝你信任的來源。".to_owned());
+    }
+    lines.join("\n")
+}
+
+pub fn plugin_installed_notice(name: &str) -> String {
+    format!("已安裝外掛「{name}」。正在使用的程式切換視窗之後生效。")
+}
+
+pub fn plugin_remove_question(id: &str, name: &str, is_program: bool) -> String {
+    let display = if name.is_empty() { id } else { name };
+    if is_program {
+        format!(
+            "要移除外掛「{display}」嗎？\n\n\
+             會刪除外掛資料夾裡的「{id}」。此程式在輸入法資料夾外儲存的獨立設定（例如同步設定）不會被刪除。"
+        )
+    } else {
+        format!(
+            "要移除外掛「{display}」嗎？\n\n\
+             會刪除外掛資料夾裡的「{id}」，自訂詞與設定都不會變。"
+        )
+    }
 }
 
 pub fn forgotten(words: usize) -> String {
@@ -143,6 +193,8 @@ pub enum Row {
 pub enum Command {
     /// Forgets every learned word (docs/adr/0026-forgetting-and-the-shared-folder.md).
     ForgetLearned,
+    InstallPluginFolder,
+    ReloadPlugins,
     OpenPlugins,
     OpenKeymaps,
     ManageCodeApps,
@@ -281,8 +333,13 @@ pub const PAGES: [Page; 5] = [
     Page {
         section: Section::Plugins,
         rows: &[
-            Row::Plugins,
+            Row::Button("從資料夾安裝外掛(&I)…", Command::InstallPluginFolder),
+            Row::Button("重新整理(&R)", Command::ReloadPlugins),
             Row::Button("開啟外掛資料夾(&G)", Command::OpenPlugins),
+            Row::Plugins,
+            Row::Note(
+                "外掛資料包由 te.ime 離線讀取；獨立程式外掛由你自行執行，te.ime 本體不連網也不會自動啟動。",
+            ),
         ],
     },
 ];
@@ -619,31 +676,56 @@ impl Check {
     }
 }
 
-/// A plugin's check box: its label, whether it can be checked, and its ID.
+/// A plugin's check box: its label, metadata/problem detail, whether it can be checked, and its ID.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginCheck {
     pub label: String,
+    pub detail: String,
     pub id: String,
+    pub name: String,
+    pub is_program: bool,
     pub usable: bool,
 }
 
 impl PluginCheck {
     /// `&` in a plugin's name is shown, not taken as a mnemonic.
     pub fn new(listed: &Listed) -> Self {
-        let label = match &listed.plugin {
+        match &listed.plugin {
             Ok(plugin) => {
                 let kind = match plugin.kind {
                     Kind::Data => "詞庫",
                     Kind::Program => "程式",
                 };
-                format!("{}（{kind}，{}）", plugin.name, plugin.version)
+                let label = format!("{}（{kind}，{}）", plugin.name, plugin.version);
+                let mut detail_lines = Vec::new();
+                let mut meta = vec![format!("授權：{}", plugin.license)];
+                if let Some(author) = &plugin.author {
+                    meta.push(format!("作者：{author}"));
+                }
+                detail_lines.push(meta.join("・"));
+                if let Some(description) = &plugin.description {
+                    detail_lines.push(description.clone());
+                }
+                if let Some(homepage) = &plugin.homepage {
+                    detail_lines.push(homepage.clone());
+                }
+                Self {
+                    label: label.replace('&', "&&"),
+                    detail: detail_lines.join("\n"),
+                    id: listed.folder.clone(),
+                    name: plugin.name.clone(),
+                    is_program: plugin.kind == Kind::Program,
+                    usable: true,
+                }
             }
-            Err(problem) => format!("{}：{problem}", listed.folder),
-        };
-        Self {
-            label: label.replace('&', "&&"),
-            id: listed.folder.clone(),
-            usable: listed.plugin.is_ok(),
+            Err(problem) => Self {
+                label: listed.folder.replace('&', "&&"),
+                detail: problem.to_string(),
+                id: listed.folder.clone(),
+                name: listed.folder.clone(),
+                is_program: false,
+                usable: false,
+            },
         }
     }
 
@@ -1285,13 +1367,16 @@ mod tests {
     fn plugin_checks_turn_plugins_on_and_off() {
         let folder = std::path::Path::new("plugins").join("places");
         let text = "id = places\nname = A&B\nversion = 1.0\nkind = data\nlicense = CC0-1.0\n\
-                    phrases = p.txt\n";
+                    author = 維護者\ndescription = 常用地名\nphrases = p.txt\n";
+        let parsed = te_core::plugins::parse(text, &folder, "places").unwrap();
         let listed = Listed {
             folder: "places".to_owned(),
-            plugin: te_core::plugins::parse(text, &folder, "places"),
+            plugin: Ok(parsed.clone()),
         };
         let check = PluginCheck::new(&listed);
         assert_eq!(check.label, "A&&B（詞庫，1.0）");
+        assert_eq!(check.detail, "授權：CC0-1.0・作者：維護者\n常用地名");
+        assert!(!check.is_program);
         let mut settings = Settings::defaults(Platform::Windows);
         settings.disabled_plugins = vec!["gone".to_owned()];
         assert!(check.get(&settings));
@@ -1300,12 +1385,21 @@ mod tests {
         assert!(!check.get(&settings));
         check.set(&mut settings, true);
         assert_eq!(settings.disabled_plugins, ["gone"]);
+
+        let summary = plugin_install_summary(&parsed, true);
+        assert!(summary.contains("覆蓋安裝"));
+        assert!(summary.contains("授權：CC0-1.0"));
+        assert!(plugin_remove_question("sync", "跨裝置同步", true).contains("獨立設定"));
+        assert!(plugin_remove_question("places", "A&B", false).contains("自訂詞"));
+        assert!(plugin_installed_notice("A&B").contains("A&B"));
+
         let broken = PluginCheck::new(&Listed {
             folder: "broken".to_owned(),
             plugin: Err(te_core::plugins::Problem::NoDescriptor),
         });
         assert!(!broken.usable && !broken.get(&settings));
-        assert!(broken.label.starts_with("broken："));
+        assert_eq!(broken.label, "broken");
+        assert!(broken.detail.contains("plugin.ini"));
         broken.set(&mut settings, false);
         assert_eq!(settings.disabled_plugins, ["gone"]);
     }

@@ -10,14 +10,38 @@ struct SettingsView: View {
     /// Asked first, as the window cannot undo it.
     private enum Confirmation: Identifiable {
         case forget, resetKeys, resetAll
+        case installPlugin(SettingsStore.InspectedPlugin)
+        case removePlugin(SettingsStore.Plugin)
 
-        var id: Self { self }
+        var id: String {
+            switch self {
+            case .forget: return "forget"
+            case .resetKeys: return "resetKeys"
+            case .resetAll: return "resetAll"
+            case .installPlugin(let inspected): return "install:\(inspected.id)"
+            case .removePlugin(let plugin): return "remove:\(plugin.id)"
+            }
+        }
+
+        var isDestructive: Bool {
+            switch self {
+            case .installPlugin: return false
+            case .forget, .resetKeys, .resetAll, .removePlugin: return true
+            }
+        }
 
         var title: String {
             switch self {
             case .forget: return "要清除 te.ime 記住的所有詞嗎？"
             case .resetKeys: return "要把所有按鍵與選字鍵還原成風格的預設嗎？"
             case .resetAll: return "要把所有設定還原成預設值嗎？"
+            case .installPlugin(let inspected):
+                return inspected.alreadyInstalled
+                    ? "要覆蓋安裝外掛「\(inspected.plugin.name)」嗎？"
+                    : "要安裝外掛「\(inspected.plugin.name)」嗎？"
+            case .removePlugin(let plugin):
+                let display = plugin.name.isEmpty ? plugin.id : plugin.name
+                return "要移除外掛「\(display)」嗎？"
             }
         }
 
@@ -27,6 +51,14 @@ struct SettingsView: View {
                 return "自訂詞（user-phrases.txt、user-english.txt）與設定都不會變。清除後無法復原；有使用同步外掛時，其他裝置下次同步也會清除。"
             case .resetKeys: return "設定檔裡 key. 開頭的設定會改成註解，其他設定不變。"
             case .resetAll: return "目前的設定檔會先複製一份備份，放在同一個資料夾。自訂詞、記住的詞與外掛都不會變。"
+            case .installPlugin(let inspected):
+                let p = inspected.plugin
+                return SettingsText.pluginInstallDetail(
+                    id: p.id, name: p.name, version: p.version, isProgram: p.isProgram,
+                    license: p.license, author: p.author, description: p.description,
+                    alreadyInstalled: inspected.alreadyInstalled)
+            case .removePlugin(let plugin):
+                return SettingsText.pluginRemoveDetail(id: plugin.id, isProgram: plugin.isProgram)
             }
         }
 
@@ -35,6 +67,8 @@ struct SettingsView: View {
             case .forget: return "清除"
             case .resetKeys: return "重設"
             case .resetAll: return "全部重設"
+            case .installPlugin(let inspected): return inspected.alreadyInstalled ? "覆蓋安裝" : "安裝"
+            case .removePlugin: return "移除"
             }
         }
     }
@@ -60,6 +94,7 @@ struct SettingsView: View {
     @State private var runningApps: [ResolvedAppInfo] = []
     @State private var showBuiltInApps = false
     @State private var isDropTargeted = false
+    @State private var isPluginDropTargeted = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -85,7 +120,7 @@ struct SettingsView: View {
             Text(verbatim: confirming?.title ?? ""), isPresented: confirmingShown,
             titleVisibility: .visible, presenting: confirming
         ) { confirmation in
-            Button(role: .destructive) {
+            Button(role: confirmation.isDestructive ? .destructive : nil) {
                 perform(confirmation)
             } label: {
                 Text(verbatim: confirmation.action)
@@ -272,25 +307,82 @@ struct SettingsView: View {
     private var plugins: some View {
         Form {
             Section {
+                HStack(spacing: 8) {
+                    button("從資料夾安裝外掛…") {
+                        if let url = choosePluginFolderPanel(),
+                            let inspected = store.inspectPluginFolder(url)
+                        {
+                            confirming = .installPlugin(inspected)
+                        }
+                    }
+                    button("重新整理") { store.reloadPlugins() }
+                    button("打開外掛資料夾") { store.openPluginsFolder() }
+                }
                 if store.plugins.isEmpty {
-                    Text(verbatim: "還沒有安裝外掛。把外掛資料夾放進外掛資料夾後，重新打開這個視窗。")
+                    Text(verbatim: "還沒有安裝外掛。可點上方「從資料夾安裝外掛…」，或將外掛資料夾拖放到這裡。")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(store.plugins) { plugin in
-                    Toggle(isOn: store.plugin(plugin.id)) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: plugin.title)
-                            if let problem = plugin.problem {
-                                Text(verbatim: problem).font(.caption).foregroundStyle(.secondary)
+                    HStack(alignment: .top, spacing: 12) {
+                        Toggle(isOn: store.plugin(plugin.id)) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: plugin.title)
+                                if let problem = plugin.problem {
+                                    Text(verbatim: problem)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    let meta = SettingsText.pluginMeta(
+                                        license: plugin.license, author: plugin.author)
+                                    if !meta.isEmpty {
+                                        Text(verbatim: meta)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    if let description = plugin.description {
+                                        Text(verbatim: description)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    if let homepage = plugin.homepage {
+                                        Text(verbatim: homepage)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .textSelection(.enabled)
+                                    }
+                                }
                             }
                         }
+                        .disabled(plugin.problem != nil)
+                        Button(role: .destructive) {
+                            confirming = .removePlugin(plugin)
+                        } label: {
+                            Text(verbatim: "移除…")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                     }
-                    .disabled(plugin.problem != nil)
                 }
-                button("打開外掛資料夾") { store.openPluginsFolder() }
+            } footer: {
+                Text(verbatim: "外掛資料包由 te.ime 離線讀取；獨立程式外掛由你自行執行，te.ime 本體不連網也不會自動啟動。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.accentColor, lineWidth: isPluginDropTargeted ? 2 : 0)
+                .padding(4)
+                .allowsHitTesting(false)
+        )
+        .onDrop(of: [UTType.fileURL], isTargeted: $isPluginDropTargeted) { providers in
+            folderURL(fromDropProviders: providers) { url in
+                if let inspected = store.inspectPluginFolder(url) {
+                    confirming = .installPlugin(inspected)
+                }
+            }
+        }
     }
 
     /// The core's findings under the action, as on Windows: those it cannot use or that conflict
@@ -367,6 +459,8 @@ struct SettingsView: View {
         case .forget: store.forgetLearned()
         case .resetKeys: store.resetKeys()
         case .resetAll: store.resetAll()
+        case .installPlugin(let inspected): store.installPlugin(inspected)
+        case .removePlugin(let plugin): store.removePlugin(plugin)
         }
     }
 

@@ -98,8 +98,7 @@ const FIRST_ID: u16 = 1000;
 const MENU_CLEAR: u32 = 1;
 const MENU_REMOVE: u32 = 100;
 const MENU_TAP: u32 = 200;
-/// Further plugins are turned on and off in the settings file, keeping the page short.
-const MAX_PLUGINS_SHOWN: usize = 12;
+const PLUGIN_NOTE_INDENT: i32 = 18;
 
 const STYLE: WINDOW_STYLE =
     WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0);
@@ -248,6 +247,13 @@ struct KeyRow {
     note: HWND,
 }
 
+struct PluginRow {
+    control: HWND,
+    remove: HWND,
+    note: HWND,
+    check: PluginCheck,
+}
+
 enum Item {
     Heading(HWND),
     List {
@@ -271,9 +277,9 @@ enum Item {
         marks: Vec<(char, HWND)>,
     },
     Note(HWND),
-    Plugin {
-        control: HWND,
-        check: PluginCheck,
+    Plugins {
+        empty_note: HWND,
+        rows: Vec<PluginRow>,
     },
     Keys(KeyRow),
 }
@@ -496,7 +502,6 @@ impl App {
         if let Some(dir) = &dir {
             share_folder(dir);
         }
-        let listed = dir.as_deref().map(plugins::list).unwrap_or_default();
         let custom_layouts = dir
             .as_deref()
             .map(ZhuyinLayout::list_custom_layouts)
@@ -537,7 +542,7 @@ impl App {
             let panel = create_panel(window, index == 0);
             let mut items = Vec::new();
             for row in page.rows {
-                create_row(panel, *row, &listed, &mut ids, &mut items);
+                create_row(panel, *row, &mut ids, &mut items);
             }
             pages.push(Page { panel, items });
         }
@@ -605,6 +610,7 @@ impl App {
         self.code_mode_apps = settings.code_mode_apps.clone();
         self.code_mode_exclude_apps = settings.code_mode_exclude_apps.clone();
         self.rebuild_marks(settings);
+        self.rebuild_plugins(settings);
         let custom_layouts = &self.custom_layouts;
         for item in self.pages.iter_mut().flat_map(|page| &mut page.items) {
             match item {
@@ -624,8 +630,7 @@ impl App {
                     *values = entries.values;
                 }
                 Item::Check { control, check } => set_check(*control, check.get(settings)),
-                Item::Marks { .. } => {}
-                Item::Plugin { control, check } => set_check(*control, check.get(settings)),
+                Item::Marks { .. } | Item::Plugins { .. } => {}
                 Item::Heading(_) | Item::Button { .. } | Item::Note(_) | Item::Keys(_) => {}
             }
         }
@@ -673,6 +678,72 @@ impl App {
         }
     }
 
+    /// Rebuilds the plugin rows on the Plugins page from `<dir>/plugins` and `settings`.
+    fn rebuild_plugins(&mut self, settings: &Settings) {
+        let Some(plugins_index) = PAGES
+            .iter()
+            .position(|page| page.section == Section::Plugins)
+        else {
+            return;
+        };
+        let listed = self
+            .dir()
+            .ok()
+            .map(|dir| plugins::list(&dir))
+            .unwrap_or_default();
+        let panel = self.pages[plugins_index].panel;
+        let mut rebuilt = false;
+        for item in &mut self.pages[plugins_index].items {
+            let Item::Plugins { empty_note, rows } = item else {
+                continue;
+            };
+            for row in rows.drain(..) {
+                // SAFETY: child controls created by this window.
+                unsafe {
+                    let _ = DestroyWindow(row.control);
+                    let _ = DestroyWindow(row.remove);
+                    let _ = DestroyWindow(row.note);
+                }
+            }
+            show(*empty_note, listed.is_empty());
+            for entry in &listed {
+                let check = PluginCheck::new(entry);
+                let disabled = if check.usable { 0 } else { WS_DISABLED.0 };
+                let control = child(
+                    panel,
+                    w!("BUTTON"),
+                    &check.label,
+                    WS_TABSTOP.0 | disabled | BS_AUTOCHECKBOX as u32,
+                    self.ids.next(),
+                );
+                let remove = child(
+                    panel,
+                    w!("BUTTON"),
+                    choices::REMOVE_PLUGIN,
+                    WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+                    self.ids.next(),
+                );
+                let note = child(panel, w!("STATIC"), &check.detail, SS_NOPREFIX.0, ID_NOTE);
+                if let Some(fonts) = &self.fonts {
+                    for ctrl in [control, remove, note] {
+                        send(ctrl, WM_SETFONT, fonts.text.0 as usize, 1);
+                    }
+                }
+                set_check(control, check.get(settings));
+                rows.push(PluginRow {
+                    control,
+                    remove,
+                    note,
+                    check,
+                });
+            }
+            rebuilt = true;
+        }
+        if rebuilt && self.fonts.is_some() {
+            self.relayout_window();
+        }
+    }
+
     /// The settings as the controls show them.
     fn read(&self) -> Settings {
         let mut settings = self.file.settings().clone();
@@ -692,7 +763,11 @@ impl App {
                         choices::set_mark_full_width(&mut settings, *key, checked(*control));
                     }
                 }
-                Item::Plugin { control, check } => check.set(&mut settings, checked(*control)),
+                Item::Plugins { rows, .. } => {
+                    for row in rows {
+                        row.check.set(&mut settings, checked(row.control));
+                    }
+                }
                 Item::Heading(_) | Item::Button { .. } | Item::Note(_) | Item::Keys(_) => {}
             }
         }
@@ -808,9 +883,39 @@ impl App {
                     );
                     y += px(ROW_HEIGHT);
                 }
-                Item::Check { control, .. } | Item::Plugin { control, .. } => {
+                Item::Check { control, .. } => {
                     place(*control, left, y, width, px(ROW_HEIGHT));
                     y += px(ROW_HEIGHT);
+                }
+                Item::Plugins { empty_note, rows } => {
+                    if rows.is_empty() {
+                        y += px(NOTE_GAP);
+                        let height = text_height(*empty_note, fonts.text, width);
+                        place(*empty_note, left, y, width, height);
+                        y += height + px(NOTE_GAP);
+                    } else {
+                        let check_width = width - px(SMALL_BUTTON_WIDTH + BUTTON_GAP);
+                        let remove_x = left + check_width + px(BUTTON_GAP);
+                        let note_left = left + px(PLUGIN_NOTE_INDENT);
+                        let note_width = width - px(PLUGIN_NOTE_INDENT);
+                        for row in rows {
+                            place(row.control, left, y, check_width, px(ROW_HEIGHT));
+                            place(
+                                row.remove,
+                                remove_x,
+                                button_top(y),
+                                px(SMALL_BUTTON_WIDTH),
+                                px(BUTTON_HEIGHT),
+                            );
+                            y += px(ROW_HEIGHT);
+                            let height = text_height(row.note, fonts.text, note_width);
+                            show(row.note, height > 0);
+                            place(row.note, note_left, y, note_width, height);
+                            if height > 0 {
+                                y += height + px(NOTE_GAP);
+                            }
+                        }
+                    }
                 }
                 Item::Button { control, .. } => {
                     place(
@@ -1046,8 +1151,15 @@ impl App {
                 }
                 Item::Check { control, .. }
                 | Item::Button { control, .. }
-                | Item::Note(control)
-                | Item::Plugin { control, .. } => set(*control, fonts.text),
+                | Item::Note(control) => set(*control, fonts.text),
+                Item::Plugins { empty_note, rows } => {
+                    set(*empty_note, fonts.text);
+                    for row in rows {
+                        for control in [row.control, row.remove, row.note] {
+                            set(control, fonts.text);
+                        }
+                    }
+                }
                 Item::Marks { note, marks } => {
                     set(*note, fonts.text);
                     for (_, control) in marks {
@@ -1166,8 +1278,10 @@ impl App {
                 let hit = match item {
                     Item::List { control: c, .. }
                     | Item::Check { control: c, .. }
-                    | Item::Button { control: c, .. }
-                    | Item::Plugin { control: c, .. } => *c == control,
+                    | Item::Button { control: c, .. } => *c == control,
+                    Item::Plugins { rows, .. } => rows
+                        .iter()
+                        .any(|row| row.control == control || row.remove == control),
                     Item::Marks { marks, .. } => marks.iter().any(|(_, c)| *c == control),
                     Item::Keys(row) => [row.record, row.more, row.restore].contains(&control),
                     Item::Heading(_) | Item::Note(_) => false,
@@ -1200,9 +1314,26 @@ impl App {
                 self.show_keys();
                 Ok(())
             }
-            Item::Check { .. } | Item::Marks { .. } | Item::Plugin { .. } if code == BN_CLICKED => {
+            Item::Check { .. } | Item::Marks { .. } if code == BN_CLICKED => {
                 self.set_dirty(true);
                 Ok(())
+            }
+            Item::Plugins { rows, .. } if code == BN_CLICKED => {
+                let remove_target = rows.iter().find_map(|row| {
+                    (row.remove == control).then(|| {
+                        (
+                            row.check.id.clone(),
+                            row.check.name.clone(),
+                            row.check.is_program,
+                        )
+                    })
+                });
+                if let Some((id, name, is_program)) = remove_target {
+                    self.remove_plugin(&id, &name, is_program)
+                } else {
+                    self.set_dirty(true);
+                    Ok(())
+                }
             }
             Item::Button { command, .. } if code == BN_CLICKED => self.run(*command),
             Item::Keys(row) if code == BN_CLICKED => {
@@ -1228,6 +1359,12 @@ impl App {
     fn run(&mut self, command: Command) -> Result<(), String> {
         match command {
             Command::ForgetLearned => self.forget_learned(),
+            Command::InstallPluginFolder => self.install_plugin_folder(),
+            Command::ReloadPlugins => {
+                let settings = self.read();
+                self.rebuild_plugins(&settings);
+                Ok(())
+            }
             Command::OpenPlugins => self.open_subfolder(PLUGINS_DIR, "外掛資料夾"),
             Command::OpenKeymaps => self.open_subfolder(KEYMAPS_DIR, "鍵位資料夾"),
             Command::ManageCodeApps => {
@@ -1566,6 +1703,69 @@ impl App {
         Ok(())
     }
 
+    /// Picks a local plugin folder, inspects it, asks confirmation, and installs into `plugins/<id>`.
+    fn install_plugin_folder(&mut self) -> Result<(), String> {
+        let dir = self.dir()?;
+        let Some(source) = dialogs::open_folder(self.window, "選擇外掛資料夾") else {
+            return Ok(());
+        };
+        let plugin = plugins::inspect_folder(&source)
+            .map_err(|error| format!("無法安裝外掛：\n{}\n\n{error}", source.display()))?;
+        let already_installed = dir.join(PLUGINS_DIR).join(&plugin.id).exists();
+        let summary = choices::plugin_install_summary(&plugin, already_installed);
+        if !message(self.window, &summary, MB_YESNO | MB_ICONQUESTION) {
+            return Ok(());
+        }
+        let installed = plugins::install_from_folder(&dir, &source, already_installed)
+            .map_err(|error| format!("無法安裝外掛：\n{}\n\n{error}", source.display()))?;
+        let settings = self.read();
+        self.rebuild_plugins(&settings);
+        message(
+            self.window,
+            &choices::plugin_installed_notice(&installed.name),
+            MB_OK | MB_ICONINFORMATION,
+        );
+        Ok(())
+    }
+
+    /// Asks confirmation, removes `<dir>/plugins/<id>/`, and clears any stale `disabled_plugins`
+    /// entry in the settings file without discarding unsaved edits on other pages.
+    fn remove_plugin(&mut self, id: &str, name: &str, is_program: bool) -> Result<(), String> {
+        let dir = self.dir()?;
+        if !ask(
+            self.window,
+            &choices::plugin_remove_question(id, name, is_program),
+        ) {
+            return Ok(());
+        }
+        let removed = plugins::remove(&dir, id)
+            .map_err(|error| format!("無法移除外掛「{id}」：\n{error}"))?;
+        if !removed {
+            let settings = self.read();
+            self.rebuild_plugins(&settings);
+            return Err(format!("找不到外掛資料夾「{id}」。"));
+        }
+        let mut settings = self.read();
+        settings.set_plugin_enabled(id, true);
+        if self
+            .file
+            .settings()
+            .disabled_plugins
+            .iter()
+            .any(|d| d == id)
+            && let Ok(path) = self.path().map(Path::to_path_buf)
+        {
+            let base = self.file.settings().clone();
+            let mut edited = base.clone();
+            edited.set_plugin_enabled(id, true);
+            if file::save_changes(&path, &edited, &base).is_ok() {
+                self.file.reload();
+            }
+        }
+        self.rebuild_plugins(&settings);
+        Ok(())
+    }
+
     /// Opens `subfolder` under the te.ime folder in Explorer, made first if there is none yet.
     fn open_subfolder(&mut self, subfolder: &str, name: &str) -> Result<(), String> {
         let folder = self.dir()?.join(subfolder);
@@ -1649,13 +1849,7 @@ impl App {
 }
 
 /// The controls of one row of `PAGES`, added to `items`.
-fn create_row(
-    panel: HWND,
-    row: Row,
-    listed: &[plugins::Listed],
-    ids: &mut Ids,
-    items: &mut Vec<Item>,
-) {
+fn create_row(panel: HWND, row: Row, ids: &mut Ids, items: &mut Vec<Item>) {
     let static_style = SS_NOPREFIX.0 | SS_CENTERIMAGE.0;
     let button = |text: &str, style: i32, id| {
         child(panel, w!("BUTTON"), text, WS_TABSTOP.0 | style as u32, id)
@@ -1703,32 +1897,17 @@ fn create_row(
             ID_NOTE,
         ))),
         Row::Plugins => {
-            for listed in listed.iter().take(MAX_PLUGINS_SHOWN) {
-                let check = PluginCheck::new(listed);
-                let disabled = if check.usable { 0 } else { WS_DISABLED.0 };
-                let control = child(
-                    panel,
-                    w!("BUTTON"),
-                    &check.label,
-                    WS_TABSTOP.0 | disabled | BS_AUTOCHECKBOX as u32,
-                    ids.next(),
-                );
-                items.push(Item::Plugin { control, check });
-            }
-            let note = match listed.len() {
-                0 => Some(choices::NO_PLUGINS.to_owned()),
-                n if n > MAX_PLUGINS_SHOWN => Some(choices::more_plugins(n - MAX_PLUGINS_SHOWN)),
-                _ => None,
-            };
-            if let Some(text) = note {
-                items.push(Item::Note(child(
-                    panel,
-                    w!("STATIC"),
-                    &text,
-                    SS_NOPREFIX.0,
-                    ID_NOTE,
-                )));
-            }
+            let empty_note = child(
+                panel,
+                w!("STATIC"),
+                choices::NO_PLUGINS,
+                SS_NOPREFIX.0,
+                ID_NOTE,
+            );
+            items.push(Item::Plugins {
+                empty_note,
+                rows: Vec::new(),
+            });
         }
         Row::Keys(context) => {
             for action in choices::actions(context) {

@@ -19,6 +19,7 @@ typedef struct {
     GtkWidget *marks_grid;
     GtkWidget *code_apps_list;
     GtkWidget *code_app_entry;
+    GtkWidget *plugins_list;
 } State;
 
 static void state_free(gpointer data) {
@@ -911,17 +912,21 @@ static void show_keys(GtkWidget *widget, TeSettingsEditor *editor) {
     }
 }
 
+static void populate_plugins(State *state);
+
 static void show_derived(GtkWindow *window) {
     State *state = state_of(window);
     GtkWidget *root = gtk_window_get_child(window);
     if (state == NULL)
         return;
     if (root != NULL) {
-        if (state->marks_grid != NULL || state->code_apps_list != NULL) {
+        if (state->marks_grid != NULL || state->code_apps_list != NULL ||
+            state->plugins_list != NULL) {
             gboolean was = state->showing;
             state->showing = TRUE;
             populate_marks(state);
             populate_code_apps(state);
+            populate_plugins(state);
             state->showing = was;
         }
         te_settings_editor_check_all(state->editor);
@@ -936,13 +941,189 @@ static void show_derived(GtkWindow *window) {
     gtk_widget_set_visible(state->bar, count > 0);
 }
 
-static void add_plugins(State *state, GtkWidget *content, const char *open_label) {
-    GtkWidget *section = section_new(content, NULL);
+typedef struct {
+    GtkWindow *window;
+    char *path;
+    char *name;
+    gboolean overwrite;
+} PluginInstallCtx;
+
+typedef struct {
+    GtkWindow *window;
+    char *id;
+} PluginRemoveCtx;
+
+static void on_plugin_install_confirmed(GObject *source, GAsyncResult *result, gpointer user_data) {
+    PluginInstallCtx *ctx = user_data;
+    if (gtk_alert_dialog_choose_finish(GTK_ALERT_DIALOG(source), result, NULL) == 1) {
+        State *state = state_of(ctx->window);
+        if (state != NULL) {
+            uint32_t res = te_settings_editor_install_plugin_folder(state->editor, ctx->path,
+                                                                    ctx->overwrite);
+            gboolean was = state->showing;
+            state->showing = TRUE;
+            populate_plugins(state);
+            state->showing = was;
+            if (res == TE_PLUGIN_INSTALL_OK) {
+                char *title = g_strdup_printf("已安裝「%s」", ctx->name);
+                show_message(ctx->window, title, "正在使用的程式切換視窗之後生效。");
+                g_free(title);
+            } else {
+                const char *err = te_settings_editor_plugin_error(state->editor);
+                show_message(ctx->window, "無法安裝外掛",
+                             (err != NULL && *err != '\0') ? err : "無法複製外掛檔案。");
+            }
+        }
+    }
+    g_object_unref(ctx->window);
+    g_free(ctx->path);
+    g_free(ctx->name);
+    g_free(ctx);
+}
+
+static void on_plugin_folder_selected(GObject *source, GAsyncResult *result, gpointer user_data) {
+    GtkWindow *window = user_data;
+    GFile *folder = gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(source), result, NULL);
+    if (folder != NULL) {
+        char *path = g_file_get_path(folder);
+        State *state = state_of(window);
+        if (path != NULL && state != NULL) {
+            TePluginInfo info;
+            bool exists = false;
+            if (!te_settings_editor_inspect_plugin_folder(state->editor, path, &info, &exists)) {
+                const char *err = te_settings_editor_plugin_error(state->editor);
+                show_message(window, "無法安裝外掛",
+                             (err != NULL && *err != '\0') ? err : "資料夾不是有效的外掛。");
+            } else {
+                bool is_program = info.kind == TE_PLUGIN_PROGRAM;
+                char *question = g_strdup_printf(
+                    exists ? "要覆蓋安裝外掛「%s」嗎？" : "要安裝外掛「%s」嗎？", info.name);
+                GString *detail = g_string_new(NULL);
+                g_string_append_printf(detail, "%s（%s，%s）\nID：%s", info.name,
+                                       is_program ? "獨立程式" : "資料包", info.version, info.id);
+                if (info.license != NULL && *info.license != '\0')
+                    g_string_append_printf(detail, "\n授權：%s", info.license);
+                if (info.author != NULL && *info.author != '\0')
+                    g_string_append_printf(detail, "・作者：%s", info.author);
+                if (info.description != NULL && *info.description != '\0')
+                    g_string_append_printf(detail, "\n%s", info.description);
+                if (exists)
+                    g_string_append(detail, "\n已安裝相同 ID 的外掛，繼續將會覆蓋現有版本。");
+                if (is_program)
+                    g_string_append(detail,
+                                    "\n注意：這是獨立程式外掛，包含可執行檔案。請只安裝你信任的來源。");
+                PluginInstallCtx *ctx = g_new0(PluginInstallCtx, 1);
+                ctx->window = g_object_ref(window);
+                ctx->path = g_strdup(path);
+                ctx->name = g_strdup(info.name);
+                ctx->overwrite = exists;
+                GtkAlertDialog *dialog = gtk_alert_dialog_new("%s", question);
+                gtk_alert_dialog_set_detail(dialog, detail->str);
+                const char *buttons[] = {"取消", exists ? "覆蓋安裝" : "安裝", NULL};
+                gtk_alert_dialog_set_buttons(dialog, buttons);
+                gtk_alert_dialog_set_cancel_button(dialog, 0);
+                gtk_alert_dialog_set_default_button(dialog, 0);
+                gtk_alert_dialog_choose(dialog, window, NULL, on_plugin_install_confirmed, ctx);
+                g_object_unref(dialog);
+                g_string_free(detail, TRUE);
+                g_free(question);
+            }
+        }
+        g_free(path);
+        g_object_unref(folder);
+    }
+    g_object_unref(window);
+}
+
+static void on_install_plugin_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    GtkWindow *window = window_of(GTK_WIDGET(button));
+    GtkFileDialog *dialog = gtk_file_dialog_new();
+    gtk_file_dialog_set_title(dialog, "選擇外掛資料夾");
+    gtk_file_dialog_select_folder(dialog, window, NULL, on_plugin_folder_selected,
+                                  g_object_ref(window));
+    g_object_unref(dialog);
+}
+
+static void on_reload_plugins_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    GtkWindow *window = window_of(GTK_WIDGET(button));
+    State *state = state_of(window);
+    if (state == NULL)
+        return;
+    te_settings_editor_reload_plugins(state->editor);
+    gboolean was = state->showing;
+    state->showing = TRUE;
+    populate_plugins(state);
+    state->showing = was;
+}
+
+static void on_plugin_remove_confirmed(GObject *source, GAsyncResult *result, gpointer user_data) {
+    PluginRemoveCtx *ctx = user_data;
+    if (gtk_alert_dialog_choose_finish(GTK_ALERT_DIALOG(source), result, NULL) == 1) {
+        State *state = state_of(ctx->window);
+        if (state != NULL) {
+            if (te_settings_editor_remove_plugin(state->editor, ctx->id)) {
+                save(ctx->window);
+            } else {
+                const char *err = te_settings_editor_plugin_error(state->editor);
+                gboolean was = state->showing;
+                state->showing = TRUE;
+                populate_plugins(state);
+                state->showing = was;
+                show_message(ctx->window, "無法移除外掛",
+                             (err != NULL && *err != '\0') ? err : ctx->id);
+            }
+        }
+    }
+    g_object_unref(ctx->window);
+    g_free(ctx->id);
+    g_free(ctx);
+}
+
+static void on_plugin_remove_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    GtkWindow *window = window_of(GTK_WIDGET(button));
+    const char *id = g_object_get_data(G_OBJECT(button), "te-plugin-id");
+    const char *name = g_object_get_data(G_OBJECT(button), "te-plugin-name");
+    gboolean is_program = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "te-plugin-prog"));
+    if (id == NULL)
+        return;
+    const char *display = (name != NULL && *name != '\0') ? name : id;
+    char *question = g_strdup_printf("要移除外掛「%s」嗎？", display);
+    char *detail =
+        is_program
+            ? g_strdup_printf("會刪除外掛資料夾裡的「%s」。此程式在輸入法資料夾外儲存的獨立設定不會被刪除。",
+                              id)
+            : g_strdup_printf("會刪除外掛資料夾裡的「%s」，自訂詞與設定都不會變。", id);
+    PluginRemoveCtx *ctx = g_new0(PluginRemoveCtx, 1);
+    ctx->window = g_object_ref(window);
+    ctx->id = g_strdup(id);
+    GtkAlertDialog *dialog = gtk_alert_dialog_new("%s", question);
+    gtk_alert_dialog_set_detail(dialog, detail);
+    const char *buttons[] = {"取消", "移除", NULL};
+    gtk_alert_dialog_set_buttons(dialog, buttons);
+    gtk_alert_dialog_set_cancel_button(dialog, 0);
+    gtk_alert_dialog_set_default_button(dialog, 0);
+    gtk_alert_dialog_choose(dialog, window, NULL, on_plugin_remove_confirmed, ctx);
+    g_object_unref(dialog);
+    g_free(question);
+    g_free(detail);
+}
+
+static void populate_plugins(State *state) {
+    if (state->plugins_list == NULL)
+        return;
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(state->plugins_list)) != NULL)
+        gtk_box_remove(GTK_BOX(state->plugins_list), child);
     size_t count = te_settings_editor_plugin_count(state->editor);
-    if (count == 0)
-        section_add(section,
+    if (count == 0) {
+        section_add(state->plugins_list,
                     row_new(NULL, NULL,
-                            dim_label("還沒有安裝外掛。把外掛資料夾放進外掛資料夾後，重新打開這個視窗。")));
+                            dim_label("還沒有安裝外掛。可點上方「從資料夾安裝外掛…」，或將外掛資料夾放入外掛資料夾後按「重新整理」。")));
+        return;
+    }
     for (size_t i = 0; i < count; i++) {
         TePluginInfo info;
         if (!te_settings_editor_plugin(state->editor, i, &info))
@@ -950,14 +1131,46 @@ static void add_plugins(State *state, GtkWidget *content, const char *open_label
         char title[256];
         te_plugin_title(info.id, info.name, info.version, info.kind == TE_PLUGIN_PROGRAM, title,
                         sizeof(title));
+        char subtitle[1024];
+        te_plugin_subtitle(&info, subtitle, sizeof(subtitle));
+        GtkWidget *controls = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        gtk_widget_set_valign(controls, GTK_ALIGN_CENTER);
         GtkWidget *toggle = gtk_switch_new();
+        gtk_widget_set_valign(toggle, GTK_ALIGN_CENTER);
         gtk_switch_set_active(GTK_SWITCH(toggle), info.enabled);
         gtk_widget_set_sensitive(toggle, info.problem == NULL);
         g_object_set_data_full(G_OBJECT(toggle), "te-plugin", g_strdup(info.id), g_free);
         g_signal_connect(toggle, "notify::active", G_CALLBACK(on_plugin_changed), NULL);
-        section_add(section, row_new(title, info.problem, toggle));
+        gtk_box_append(GTK_BOX(controls), toggle);
+        GtkWidget *remove_btn = button_new("移除…", G_CALLBACK(on_plugin_remove_clicked));
+        g_object_set_data_full(G_OBJECT(remove_btn), "te-plugin-id", g_strdup(info.id), g_free);
+        g_object_set_data_full(G_OBJECT(remove_btn), "te-plugin-name",
+                               g_strdup(info.name != NULL ? info.name : ""), g_free);
+        g_object_set_data(G_OBJECT(remove_btn), "te-plugin-prog",
+                          GINT_TO_POINTER(info.kind == TE_PLUGIN_PROGRAM));
+        gtk_box_append(GTK_BOX(controls), remove_btn);
+        section_add(state->plugins_list,
+                    row_new(title, subtitle[0] != '\0' ? subtitle : NULL, controls));
     }
-    add_button(section, open_label, G_CALLBACK(on_open_plugins_clicked));
+}
+
+static void add_plugins(State *state, GtkWidget *content, const char *open_label) {
+    GtkWidget *toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_margin_top(toolbar, 6);
+    gtk_widget_set_margin_bottom(toolbar, 6);
+    gtk_box_append(GTK_BOX(toolbar),
+                   button_new("從資料夾安裝外掛…", G_CALLBACK(on_install_plugin_clicked)));
+    gtk_box_append(GTK_BOX(toolbar), button_new("重新整理", G_CALLBACK(on_reload_plugins_clicked)));
+    gtk_box_append(GTK_BOX(toolbar), button_new(open_label, G_CALLBACK(on_open_plugins_clicked)));
+    gtk_box_append(GTK_BOX(content), toolbar);
+
+    state->plugins_list = section_new(content, NULL);
+    populate_plugins(state);
+
+    GtkWidget *note =
+        dim_label("外掛資料包由 te.ime 離線讀取；獨立程式外掛由你自行執行，te.ime 本體不連網也不會自動啟動。");
+    gtk_widget_set_margin_top(note, 6);
+    gtk_box_append(GTK_BOX(content), note);
 }
 
 static GtkWidget *page_new(GtkWidget *stack, const TeRow *row) {

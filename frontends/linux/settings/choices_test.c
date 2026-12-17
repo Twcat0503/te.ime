@@ -304,6 +304,21 @@ static void plugin_titles(void) {
     CHECK(strcmp(title, "跨裝置同步（程式，0.1.0）") == 0, "%s", title);
     te_plugin_title("broken", "", "", false, title, sizeof(title));
     CHECK(strcmp(title, "broken") == 0, "%s", title);
+
+    char sub[512];
+    TePluginInfo ok = {
+        "places", "地名", "1.0", "CC0-1.0", "維護者", "https://example.com", "常用地名", NULL,
+        TE_PLUGIN_DATA, true,
+    };
+    te_plugin_subtitle(&ok, sub, sizeof(sub));
+    CHECK(strcmp(sub, "授權：CC0-1.0・作者：維護者\n常用地名\nhttps://example.com") == 0, "%s",
+          sub);
+
+    TePluginInfo bad = {
+        "broken", "", "", "", NULL, NULL, NULL, "沒有 plugin.ini", TE_PLUGIN_DATA, false,
+    };
+    te_plugin_subtitle(&bad, sub, sizeof(sub));
+    CHECK(strcmp(sub, "沒有 plugin.ini") == 0, "%s", sub);
 }
 
 int main(void) {

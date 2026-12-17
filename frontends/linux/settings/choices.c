@@ -394,3 +394,46 @@ void te_plugin_title(const char *id, const char *name, const char *version, bool
     snprintf(out, size, "%s（%s，%s）", name, program ? "程式" : "詞庫",
              version != NULL ? version : "");
 }
+
+static void append_text(char *out, size_t size, size_t *used, const char *text) {
+    if (text == NULL || *text == '\0' || *used + 1 >= size)
+        return;
+    int wrote = snprintf(out + *used, size - *used, "%s", text);
+    if (wrote > 0) {
+        size_t n = (size_t)wrote;
+        *used = (*used + n < size) ? (*used + n) : (size - 1);
+    }
+}
+
+void te_plugin_subtitle(const TePluginInfo *info, char *out, size_t size) {
+    if (size == 0)
+        return;
+    out[0] = '\0';
+    if (info == NULL)
+        return;
+    if (info->problem != NULL && *info->problem != '\0') {
+        snprintf(out, size, "%s", info->problem);
+        return;
+    }
+    size_t used = 0;
+    if (info->license != NULL && *info->license != '\0') {
+        append_text(out, size, &used, "授權：");
+        append_text(out, size, &used, info->license);
+    }
+    if (info->author != NULL && *info->author != '\0') {
+        if (used > 0)
+            append_text(out, size, &used, "・");
+        append_text(out, size, &used, "作者：");
+        append_text(out, size, &used, info->author);
+    }
+    if (info->description != NULL && *info->description != '\0') {
+        if (used > 0)
+            append_text(out, size, &used, "\n");
+        append_text(out, size, &used, info->description);
+    }
+    if (info->homepage != NULL && *info->homepage != '\0') {
+        if (used > 0)
+            append_text(out, size, &used, "\n");
+        append_text(out, size, &used, info->homepage);
+    }
+}

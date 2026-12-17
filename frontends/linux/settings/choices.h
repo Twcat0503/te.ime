@@ -102,3 +102,6 @@ void te_problem_line(const TeSettingsProblem *problem, char *out, size_t size);
 /* "名稱（詞庫，1.0）", or the ID when the plugin cannot be used and has no name. */
 void te_plugin_title(const char *id, const char *name, const char *version, bool program,
                      char *out, size_t size);
+
+/* License, author, description and homepage (or the problem text) under a plugin row. */
+void te_plugin_subtitle(const TePluginInfo *info, char *out, size_t size);

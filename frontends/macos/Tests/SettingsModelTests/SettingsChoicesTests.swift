@@ -130,4 +130,22 @@ final class SettingsChoicesTests: XCTestCase {
         XCTAssertEqual(SettingsText.problemsDetail(["a", "b"]), "a\nb")
         XCTAssertEqual(SettingsText.problemsSummary(count: 2), "設定檔有 2 處沒有使用，那些設定照預設值。")
     }
+
+    func testPluginMetadataAndConfirmations() {
+        XCTAssertEqual(
+            SettingsText.pluginMeta(license: "Apache-2.0", author: "維護者"),
+            "授權：Apache-2.0・作者：維護者")
+        XCTAssertEqual(
+            SettingsText.pluginMeta(license: "CC0-1.0", author: nil),
+            "授權：CC0-1.0")
+        let prog = SettingsText.pluginInstallDetail(
+            id: "sync", name: "跨裝置同步", version: "0.1.0", isProgram: true,
+            license: "Apache-2.0", author: nil, description: "端對端加密同步",
+            alreadyInstalled: true)
+        XCTAssertTrue(prog.contains("授權：Apache-2.0"))
+        XCTAssertTrue(prog.contains("覆蓋現有版本"))
+        XCTAssertTrue(prog.contains("可執行檔案"))
+        XCTAssertTrue(SettingsText.pluginRemoveDetail(id: "sync", isProgram: true).contains("獨立設定"))
+        XCTAssertTrue(SettingsText.pluginRemoveDetail(id: "pack", isProgram: false).contains("自訂詞"))
+    }
 }

@@ -283,4 +283,50 @@ public enum SettingsText {
         }
         return lines.joined(separator: "\n")
     }
+
+    public static func pluginMeta(license: String, author: String?) -> String {
+        var parts: [String] = []
+        if !license.isEmpty {
+            parts.append("授權：\(license)")
+        }
+        if let author, !author.isEmpty {
+            parts.append("作者：\(author)")
+        }
+        return parts.joined(separator: "・")
+    }
+
+    public static func pluginInstallDetail(
+        id: String,
+        name: String,
+        version: String,
+        isProgram: Bool,
+        license: String,
+        author: String?,
+        description: String?,
+        alreadyInstalled: Bool
+    ) -> String {
+        let kind = isProgram ? "獨立程式" : "資料包"
+        var lines = ["\(name)（\(kind)，\(version)）", "ID：\(id)"]
+        let meta = pluginMeta(license: license, author: author)
+        if !meta.isEmpty {
+            lines.append(meta)
+        }
+        if let description, !description.isEmpty {
+            lines.append(description)
+        }
+        if alreadyInstalled {
+            lines.append("已安裝相同 ID 的外掛，繼續將會覆蓋現有版本。")
+        }
+        if isProgram {
+            lines.append("注意：這是獨立程式外掛，包含可執行檔案。請只安裝你信任的來源。")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    public static func pluginRemoveDetail(id: String, isProgram: Bool) -> String {
+        if isProgram {
+            return "會刪除外掛資料夾裡的「\(id)」。此程式在輸入法資料夾外儲存的獨立設定（例如同步設定）不會被刪除。"
+        }
+        return "會刪除外掛資料夾裡的「\(id)」，自訂詞與設定都不會變。"
+    }
 }
