@@ -307,6 +307,7 @@ te.ime 本體只做基礎功能，其他功能可以自己選擇安裝外掛（[
 - **從資料夾安裝外掛…**：選擇下載或解壓後的外掛資料夾（資料夾名稱不必先改成 id），安裝前先檢查 `plugin.ini` 並顯示名稱、種類、版本、授權與說明；若為獨立程式外掛或覆蓋已安裝版本會先提醒確認。macOS 另支援從 Finder 直接拖放外掛資料夾到清單。
 - **顯示授權與說明**：每個外掛下方會顯示授權（`license`）、作者（`author`）、說明（`description`）與首頁（`homepage`）；描述檔有問題時顯示原因。
 - **開關、重新整理與移除…**：可即時切換啟用／停用、重新掃描外掛資料夾，或安全移除外掛資料夾（同時清理 `disabled_plugins`）。
+- **瀏覽官方與已驗證外掛…**：列出外掛目錄裡的外掛，確認後安裝或更新（目錄的版本較新時顯示可更新）。也可以改用其他 HTTPS 目錄網址，或從 `github:<owner>/<repo>[@tag]`、`https://….zip` 安裝第三方外掛；這些都會標成第三方並顯示警語，第三方外掛先列出內容，確認後才安裝。下載由另外執行的 `te-plugin` 經系統的 `curl` 進行，解壓前先檢查 SHA-256，輸入法本身不連網；Linux 沒有 `curl` 時要先安裝。SHA-256 只確認檔案下載完整，不代表發布者可信。官方目錄（[te.ime-plugins](https://github.com/Twcat0503/te.ime-plugins)）目前還沒有外掛，跨裝置同步與範例資料包會在下一版登錄；在那之前可以從資料夾安裝。
 
 | 種類 | 內容 |
 | --- | --- |
@@ -321,7 +322,12 @@ te.ime 本體只做基礎功能，其他功能可以自己選擇安裝外掛（[
 
 同步外掛 `te-sync` 在你的多台裝置之間同步設定、自訂詞與記住的詞（[ADR-0028](adr/0028-sync-plugin.md)）。資料經由你自己的雲端硬碟資料夾（OneDrive、iCloud Drive、Dropbox、Google Drive、Syncthing 等）或你自己架設的 hub 傳遞，上傳前以你設定的同步密碼加密；te.ime 沒有伺服器，也不需要帳號。輸入法本身不會連網。
 
-目前是命令列程式，還沒有放進安裝檔，用法見原始碼的 [`plugins/sync/README.md`](../plugins/sync/README.md)。各裝置的 `disabled_plugins` 不會被同步。
+同步外掛沒有放進 te.ime 的安裝檔。從 v0.1.0-beta.6 的下一版起，GitHub Release 會附上各平台的 `te-plugin-sync-<版本>-<平台>.zip`，解壓後在「外掛」分頁用「從資料夾安裝外掛…」安裝；也可以從原始碼建置，命令列用法見 [`plugins/sync/README.md`](../plugins/sync/README.md)。
+
+裝好之後，在三個平台設定視窗的「外掛」分頁，`sync` 那一列按「設定同步…」，可以建立或加入同步群組、立即同步、選擇同步的項目與只留在本機的設定，以及開關登入後的背景同步（Windows 工作排程器、macOS LaunchAgent、Linux systemd 的使用者 timer）。設定視窗另外執行 `te-sync` 來做這些事；同步金鑰與 hub 密碼存在作業系統的憑證庫（Windows DPAPI、macOS 鑰匙圈、Linux Secret Service）。
+
+- 同步的項目：設定（`settings.ini`）、自訂鍵位（`keymaps/`）、自訂詞（`user-phrases.txt`、`user-english.txt`）、記住的詞（`learned`），可以分別關掉。關掉的項目不上傳也不下載，不會刪掉其他裝置上的資料。
+- 只留在本機的設定（`local_settings`）：預設是 `font_scale`、`preset`、`punctuation_preset`，可以在對話框裡改。同步來的 `settings.ini` 不會蓋掉這些設定，改這些設定也不會上傳。`disabled_plugins` 一律只留在本機。
 
 ## 重設、匯出與匯入
 
