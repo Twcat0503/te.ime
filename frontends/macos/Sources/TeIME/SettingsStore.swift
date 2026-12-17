@@ -19,6 +19,7 @@ final class SettingsStore: ObservableObject {
         let title: String
         /// Why it cannot be used; it cannot be turned on then.
         let problem: String?
+        let programPath: String?
         let enabled: Bool
     }
 
@@ -105,6 +106,10 @@ final class SettingsStore: ObservableObject {
 
     var settingsURL: URL? {
         te_settings_path().map { URL(fileURLWithPath: String(cString: $0)) }
+    }
+
+    var imeDirURL: URL? {
+        settingsURL?.deletingLastPathComponent()
     }
 
     /// `PLUGINS_DIR` of te-core, beside the settings file.
@@ -533,6 +538,7 @@ private final class SettingsEditor {
         let isProgram = info.kind == UInt32(TE_PLUGIN_PROGRAM)
         let kind = isProgram ? "程式" : "詞庫"
         let title = name.isEmpty ? id : "\(name)（\(kind)，\(version)）"
+        let programPath = te_settings_editor_plugin_program_path(handle, id).map { String(cString: $0) }
         return SettingsStore.Plugin(
             id: id,
             name: name,
@@ -544,6 +550,7 @@ private final class SettingsEditor {
             description: info.description.map { String(cString: $0) },
             title: title,
             problem: info.problem.map { String(cString: $0) },
+            programPath: programPath,
             enabled: info.enabled)
     }
 }

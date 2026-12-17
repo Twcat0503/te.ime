@@ -114,6 +114,7 @@ const CONTENT_WIDTH: i32 = 572;
 const ACTION_WIDTH: i32 = 190;
 const KEYS_WIDTH: i32 = 170;
 const SMALL_BUTTON_WIDTH: i32 = 60;
+const SYNC_BUTTON_WIDTH: i32 = 92;
 const HEADING_HEIGHT: i32 = 30;
 const SECTION_GAP: i32 = 12;
 const ROW_HEIGHT: i32 = 32;
@@ -249,6 +250,7 @@ struct KeyRow {
 
 struct PluginRow {
     control: HWND,
+    configure: Option<HWND>,
     remove: HWND,
     note: HWND,
     check: PluginCheck,
@@ -701,6 +703,9 @@ impl App {
                 // SAFETY: child controls created by this window.
                 unsafe {
                     let _ = DestroyWindow(row.control);
+                    if let Some(configure) = row.configure {
+                        let _ = DestroyWindow(configure);
+                    }
                     let _ = DestroyWindow(row.remove);
                     let _ = DestroyWindow(row.note);
                 }
@@ -716,6 +721,18 @@ impl App {
                     WS_TABSTOP.0 | disabled | BS_AUTOCHECKBOX as u32,
                     self.ids.next(),
                 );
+                let configure = (check.id == "sync"
+                    && check.usable
+                    && check.program_path.is_some())
+                .then(|| {
+                    child(
+                        panel,
+                        w!("BUTTON"),
+                        choices::CONFIGURE_SYNC,
+                        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+                        self.ids.next(),
+                    )
+                });
                 let remove = child(
                     panel,
                     w!("BUTTON"),
@@ -725,13 +742,17 @@ impl App {
                 );
                 let note = child(panel, w!("STATIC"), &check.detail, SS_NOPREFIX.0, ID_NOTE);
                 if let Some(fonts) = &self.fonts {
-                    for ctrl in [control, remove, note] {
+                    for ctrl in [Some(control), configure, Some(remove), Some(note)]
+                        .into_iter()
+                        .flatten()
+                    {
                         send(ctrl, WM_SETFONT, fonts.text.0 as usize, 1);
                     }
                 }
                 set_check(control, check.get(settings));
                 rows.push(PluginRow {
                     control,
+                    configure,
                     remove,
                     note,
                     check,
@@ -894,11 +915,23 @@ impl App {
                         place(*empty_note, left, y, width, height);
                         y += height + px(NOTE_GAP);
                     } else {
-                        let check_width = width - px(SMALL_BUTTON_WIDTH + BUTTON_GAP);
-                        let remove_x = left + check_width + px(BUTTON_GAP);
+                        let remove_x = left + width - px(SMALL_BUTTON_WIDTH);
                         let note_left = left + px(PLUGIN_NOTE_INDENT);
                         let note_width = width - px(PLUGIN_NOTE_INDENT);
                         for row in rows {
+                            let check_width = if let Some(configure) = row.configure {
+                                let sync_x = remove_x - px(SYNC_BUTTON_WIDTH + BUTTON_GAP);
+                                place(
+                                    configure,
+                                    sync_x,
+                                    button_top(y),
+                                    px(SYNC_BUTTON_WIDTH),
+                                    px(BUTTON_HEIGHT),
+                                );
+                                width - px(SMALL_BUTTON_WIDTH + SYNC_BUTTON_WIDTH + BUTTON_GAP * 2)
+                            } else {
+                                width - px(SMALL_BUTTON_WIDTH + BUTTON_GAP)
+                            };
                             place(row.control, left, y, check_width, px(ROW_HEIGHT));
                             place(
                                 row.remove,
@@ -1319,20 +1352,36 @@ impl App {
                 Ok(())
             }
             Item::Plugins { rows, .. } if code == BN_CLICKED => {
-                let remove_target = rows.iter().find_map(|row| {
-                    (row.remove == control).then(|| {
-                        (
-                            row.check.id.clone(),
-                            row.check.name.clone(),
-                            row.check.is_program,
-                        )
-                    })
+                let configure_target = rows.iter().find_map(|row| {
+                    (row.configure == Some(control))
+                        .then(|| row.check.program_path.clone())
+                        .flatten()
                 });
-                if let Some((id, name, is_program)) = remove_target {
-                    self.remove_plugin(&id, &name, is_program)
+                if let Some(program_path) = configure_target {
+                    let dir = self.dir();
+                    dir.map(|dir| {
+                        let font = self.fonts.as_ref().map(|f| f.text);
+                        crate::sync_dialog::show(self.window, font, &program_path, &dir);
+                        if !self.dirty {
+                            self.reread();
+                        }
+                    })
                 } else {
-                    self.set_dirty(true);
-                    Ok(())
+                    let remove_target = rows.iter().find_map(|row| {
+                        (row.remove == control).then(|| {
+                            (
+                                row.check.id.clone(),
+                                row.check.name.clone(),
+                                row.check.is_program,
+                            )
+                        })
+                    });
+                    if let Some((id, name, is_program)) = remove_target {
+                        self.remove_plugin(&id, &name, is_program)
+                    } else {
+                        self.set_dirty(true);
+                        Ok(())
+                    }
                 }
             }
             Item::Button { command, .. } if code == BN_CLICKED => self.run(*command),

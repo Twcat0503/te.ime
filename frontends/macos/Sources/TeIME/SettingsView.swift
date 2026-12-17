@@ -85,6 +85,12 @@ struct SettingsView: View {
         KeyGroup(id: UInt32(TE_CONTEXT_CANDIDATES), heading: "候選窗開著時"),
     ]
 
+    private struct SyncSheetTarget: Identifiable {
+        let id = UUID()
+        let programURL: URL
+        let imeDirURL: URL
+    }
+
     @ObservedObject var store: SettingsStore
     @State private var page = SettingsPage.general
     @State private var confirming: Confirmation?
@@ -95,6 +101,7 @@ struct SettingsView: View {
     @State private var showBuiltInApps = false
     @State private var isDropTargeted = false
     @State private var isPluginDropTargeted = false
+    @State private var syncSheetTarget: SyncSheetTarget?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -142,6 +149,14 @@ struct SettingsView: View {
             }
         } message: { message in
             Text(verbatim: message.detail)
+        }
+        .sheet(
+            item: $syncSheetTarget,
+            onDismiss: {
+                store.reload()
+            }
+        ) { target in
+            SyncSettingsView(programURL: target.programURL, imeDirURL: target.imeDirURL)
         }
     }
 
@@ -354,6 +369,21 @@ struct SettingsView: View {
                             }
                         }
                         .disabled(plugin.problem != nil)
+                        if plugin.id == "sync",
+                            plugin.problem == nil,
+                            let programPath = plugin.programPath,
+                            let imeDir = store.imeDirURL
+                        {
+                            Button {
+                                syncSheetTarget = SyncSheetTarget(
+                                    programURL: URL(fileURLWithPath: programPath),
+                                    imeDirURL: imeDir)
+                            } label: {
+                                Text(verbatim: "設定同步…")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
                         Button(role: .destructive) {
                             confirming = .removePlugin(plugin)
                         } label: {

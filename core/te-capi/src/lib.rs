@@ -1494,11 +1494,19 @@ struct EditorPlugin {
     homepage: Option<CString>,
     description: Option<CString>,
     problem: Option<CString>,
+    program_path: Option<CString>,
     kind: u32,
 }
 
 impl EditorPlugin {
     fn from_plugin(plugin: &Plugin) -> Self {
+        let program_path = (plugin.kind == Kind::Program)
+            .then(|| plugin.program_path())
+            .flatten()
+            .filter(|path| {
+                std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file())
+            })
+            .and_then(|path| path.to_str().map(to_c_string));
         Self {
             id: plugin.id.clone(),
             c_id: to_c_string(&plugin.id),
@@ -1509,6 +1517,7 @@ impl EditorPlugin {
             homepage: plugin.homepage.as_deref().map(to_c_string),
             description: plugin.description.as_deref().map(to_c_string),
             problem: None,
+            program_path,
             kind: match plugin.kind {
                 Kind::Data => TE_PLUGIN_DATA,
                 Kind::Program => TE_PLUGIN_PROGRAM,
@@ -1529,6 +1538,7 @@ impl EditorPlugin {
                 homepage: None,
                 description: None,
                 problem: Some(to_c_string(&problem.to_string())),
+                program_path: None,
                 kind: TE_PLUGIN_DATA,
             },
         }
@@ -1971,6 +1981,31 @@ pub unsafe extern "C" fn te_settings_editor_plugin_error(
 ) -> *const c_char {
     // SAFETY: guaranteed by the caller contract above.
     unsafe { editor.as_ref() }.map_or(std::ptr::null(), |editor| editor.plugin_error.as_ptr())
+}
+
+/// Returns the validated regular executable path of an installed `TE_PLUGIN_PROGRAM` plugin
+/// with `id` (even when currently disabled in `disabled_plugins`), or NULL when `editor`/`id`
+/// is NULL, unknown, a data pack, has a descriptor problem, or its executable is missing or a
+/// symlink. Valid until the next plugin reload/install/remove call or until `editor` is freed.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `id` NULL or a
+/// NUL-terminated UTF-8 plugin ID.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_plugin_program_path(
+    editor: *const TeSettingsEditor,
+    id: *const c_char,
+) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(editor), Some(id)) = (unsafe { editor.as_ref() }, unsafe { c_text(id) }) else {
+        return std::ptr::null();
+    };
+    editor
+        .plugins
+        .iter()
+        .find(|plugin| plugin.id == id && plugin.problem.is_none())
+        .and_then(|plugin| plugin.program_path.as_ref())
+        .map_or(std::ptr::null(), |path| path.as_ptr())
 }
 
 /// Turns plugin `id` on or off in the edited settings (`disabled_plugins`). A plugin that is
@@ -3579,8 +3614,35 @@ mod tests {
             );
             assert_eq!(te_settings_editor_reload_plugins(editor), 0);
 
+            // Program plugin executable path check (NULL for missing executable or data packs).
+            let prog_dir = ime_dir.join("plugins").join("sync");
+            std::fs::create_dir_all(&prog_dir).unwrap();
+            std::fs::write(
+                prog_dir.join("plugin.ini"),
+                "format = 1\nid = sync\nname = 同步\nversion = 1.0\nkind = program\n\
+                 license = Apache-2.0\nprogram = te-sync\n",
+            )
+            .unwrap();
+            assert_eq!(te_settings_editor_reload_plugins(editor), 1);
+            assert!(te_settings_editor_plugin_program_path(editor, c"sync".as_ptr()).is_null());
+            let bin_path = prog_dir.join("te-sync");
+            std::fs::write(&bin_path, b"bin").unwrap();
+            assert_eq!(te_settings_editor_reload_plugins(editor), 1);
+            assert_eq!(
+                read(te_settings_editor_plugin_program_path(
+                    editor,
+                    c"sync".as_ptr()
+                ))
+                .as_deref(),
+                bin_path.to_str()
+            );
+            assert!(te_settings_editor_plugin_program_path(editor, c"tech".as_ptr()).is_null());
+            assert!(te_settings_editor_remove_plugin(editor, c"sync".as_ptr()));
+
             // NULL safety
             let null = std::ptr::null_mut();
+            assert!(te_settings_editor_plugin_program_path(null, c"sync".as_ptr()).is_null());
+            assert!(te_settings_editor_plugin_program_path(editor, std::ptr::null()).is_null());
             assert_eq!(te_settings_editor_reload_plugins(null), 0);
             assert!(!te_settings_editor_inspect_plugin_folder(
                 null,

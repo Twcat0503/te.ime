@@ -1,6 +1,8 @@
 //! What the window shows, page by page and row by row, what each entry of a drop-down list
 //! stands for, and what recording or removing a key does to the settings.
 
+use std::path::PathBuf;
+
 use te_core::code_mode::{
     BUILTIN_IDE_APPS, CodeAppRuleAction, apply_app_rule, matches_builtin_ide, parse_app_rule,
 };
@@ -24,6 +26,7 @@ pub const APPLY: &str = "套用(&A)";
 pub const PROBLEMS_BUTTON: &str = "查看(&V)…";
 pub const NO_PLUGINS: &str =
     "還沒有安裝外掛。可點上方「從資料夾安裝外掛…」，或放入外掛資料夾後按「重新整理」。";
+pub const CONFIGURE_SYNC: &str = "設定同步…";
 pub const REMOVE_PLUGIN: &str = "移除…";
 pub const FORGET_QUESTION: &str = "要清除 te.ime 記住的所有詞嗎？\n\n\
 使用者詞庫（user-phrases.txt、user-english.txt）與設定都不會變。清除後無法復原；\
@@ -684,6 +687,7 @@ pub struct PluginCheck {
     pub id: String,
     pub name: String,
     pub is_program: bool,
+    pub program_path: Option<PathBuf>,
     pub usable: bool,
 }
 
@@ -709,12 +713,19 @@ impl PluginCheck {
                 if let Some(homepage) = &plugin.homepage {
                     detail_lines.push(homepage.clone());
                 }
+                let program_path = (plugin.kind == Kind::Program)
+                    .then(|| plugin.program_path())
+                    .flatten()
+                    .filter(|p| {
+                        std::fs::symlink_metadata(p).is_ok_and(|meta| meta.file_type().is_file())
+                    });
                 Self {
                     label: label.replace('&', "&&"),
                     detail: detail_lines.join("\n"),
                     id: listed.folder.clone(),
                     name: plugin.name.clone(),
                     is_program: plugin.kind == Kind::Program,
+                    program_path,
                     usable: true,
                 }
             }
@@ -724,6 +735,7 @@ impl PluginCheck {
                 id: listed.folder.clone(),
                 name: listed.folder.clone(),
                 is_program: false,
+                program_path: None,
                 usable: false,
             },
         }

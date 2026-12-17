@@ -770,6 +770,17 @@ bool te_settings_editor_remove_plugin(struct TeSettingsEditor *editor, const cha
 // `editor` must be NULL or a live pointer from `te_settings_editor_new`.
 const char *te_settings_editor_plugin_error(const struct TeSettingsEditor *editor);
 
+// Returns the validated regular executable path of an installed `TE_PLUGIN_PROGRAM` plugin
+// with `id` (even when currently disabled in `disabled_plugins`), or NULL when `editor`/`id`
+// is NULL, unknown, a data pack, has a descriptor problem, or its executable is missing or a
+// symlink. Valid until the next plugin reload/install/remove call or until `editor` is freed.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `id` NULL or a
+// NUL-terminated UTF-8 plugin ID.
+const char *te_settings_editor_plugin_program_path(const struct TeSettingsEditor *editor,
+                                                   const char *id);
+
 // Turns plugin `id` on or off in the edited settings (`disabled_plugins`). A plugin that is
 // not installed keeps its place there. Returns false, changing nothing, for text that is not
 // a plugin ID or for NULL.

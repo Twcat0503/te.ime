@@ -1,4 +1,5 @@
 #include "choices.h"
+#include "sync_model.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -321,6 +322,98 @@ static void plugin_titles(void) {
     CHECK(strcmp(sub, "沒有 plugin.ini") == 0, "%s", sub);
 }
 
+static void sync_model_parses_json_and_local_settings(void) {
+    const char *status_json =
+        "{\"ok\":true,\"configured\":true,\"disabled\":false,\"device\":\"a1b2\","
+        "\"backend\":\"folder\",\"target\":\"/home/user/Syncthing\\n\\\"te\\\"\","
+        "\"ime_dir\":\"/home/user/.config/te-ime\",\"last_sync\":1700000000,"
+        "\"secret_storage\":\"linux-secret-service\","
+        "\"options\":{\"settings\":true,\"keymaps\":false,\"custom_words\":true,"
+        "\"learned\":false,\"local_settings\":[\"font_scale\",\"caps_lock\",\"ui.theme\"]},"
+        "\"autostart\":{\"enabled\":true,\"every\":900,\"mechanism\":\"systemd\","
+        "\"detail\":\"active every 900s\"}}";
+    TeSyncStatus st;
+    char err[256] = "";
+    CHECK(te_sync_parse_status_json(status_json, &st, err, sizeof(err)), "status: %s", err);
+    CHECK(st.configured && !st.disabled, "status flags");
+    CHECK(strcmp(st.device, "a1b2") == 0, "device");
+    CHECK(strcmp(st.backend, "folder") == 0, "backend");
+    CHECK(strcmp(st.target, "/home/user/Syncthing\n\"te\"") == 0, "escaped target: %s", st.target);
+    CHECK(st.last_sync == 1700000000u, "last_sync");
+    CHECK(st.options.settings && !st.options.keymaps && st.options.custom_words &&
+              !st.options.learned,
+          "options bools");
+    CHECK(strcmp(st.options.local_settings, "font_scale,caps_lock,ui.theme") == 0,
+          "local_settings: %s", st.options.local_settings);
+    CHECK(st.autostart.enabled && st.autostart.has_every && st.autostart.every == 900u,
+          "autostart");
+
+    bool quick[TE_SYNC_QUICK_LOCAL_COUNT];
+    char extra[256];
+    te_sync_split_local_settings(st.options.local_settings, quick, extra, sizeof(extra));
+    CHECK(quick[0] && !quick[1] && !quick[2] && quick[3] && !quick[4] && !quick[5], "quick bits");
+    CHECK(strcmp(extra, "ui.theme") == 0, "extra: %s", extra);
+
+    quick[5] = true;
+    char spec[256];
+    CHECK(te_sync_merge_local_settings(quick, "disabled_plugins, ui.theme, switch_notice", spec,
+                                       sizeof(spec), err, sizeof(err)),
+          "merge: %s", err);
+    CHECK(strcmp(spec, "font_scale,caps_lock,code_mode_apps,code_mode_exclude_apps,ui.theme,"
+                       "switch_notice") == 0,
+          "merged: %s", spec);
+
+    bool none_quick[TE_SYNC_QUICK_LOCAL_COUNT] = {false};
+    CHECK(te_sync_merge_local_settings(none_quick, "", spec, sizeof(spec), err, sizeof(err)),
+          "merge empty");
+    CHECK(strcmp(spec, "none") == 0, "none spec");
+    CHECK(!te_sync_merge_local_settings(none_quick, "bad key", spec, sizeof(spec), err, sizeof(err)),
+          "reject invalid key");
+
+    const char *setup_json =
+        "{\"ok\":true,\"made\":true,\"secret_storage\":\"linux-secret-service\","
+        "\"report\":{\"devices\":2,\"skipped\":0,\"words\":5,\"files\":[\"settings.ini\"],"
+        "\"forgot\":false,\"uploaded\":true}}";
+    TeSyncSetupResult setup;
+    CHECK(te_sync_parse_setup_json(setup_json, &setup, err, sizeof(err)), "setup: %s", err);
+    CHECK(setup.made && setup.report.devices == 2u && setup.report.words == 5u &&
+              setup.report.uploaded && setup.report.file_count == 1u,
+          "setup values");
+    char desc[256];
+    te_sync_describe_report(&setup.report, desc, sizeof(desc));
+    CHECK(strstr(desc, "settings.ini") != NULL, "desc: %s", desc);
+    CHECK(strcmp(te_sync_secret_storage_label("linux-secret-service"),
+                 "系統祕密服務（Secret Service / Keyring）") == 0,
+          "label");
+
+    bool exists = false;
+    CHECK(te_sync_parse_group_exists_json("{\"ok\":true,\"exists\":true}", &exists, err,
+                                          sizeof(err)) &&
+              exists,
+          "group-exists");
+    TeSyncOptions opts;
+    CHECK(te_sync_parse_options_json(
+              "{\"ok\":true,\"options\":{\"settings\":false,\"keymaps\":true,\"custom_words\":"
+              "true,\"learned\":true,\"local_settings\":[]}}",
+              &opts, err, sizeof(err)) &&
+              !opts.settings && opts.local_settings[0] == '\0',
+          "parse options");
+    TeSyncMessageResult msg;
+    CHECK(te_sync_parse_message_json(
+              "{\"ok\":true,\"message\":\"已設定 \\u540c\\u6b65\","
+              "\"autostart\":{\"enabled\":false,\"every\":null,\"mechanism\":\"systemd\","
+              "\"detail\":\"off\"}}",
+              &msg, err, sizeof(err)),
+          "parse msg");
+    CHECK(strcmp(msg.message, "已設定 同步") == 0 && msg.has_autostart && !msg.autostart.enabled &&
+              !msg.autostart.has_every,
+          "msg utf8 escape: %s", msg.message);
+    CHECK(!te_sync_parse_status_json("{\"ok\":false,\"error\":\"尚未設定同步\"}", &st, err,
+                                     sizeof(err)),
+          "error envelope");
+    CHECK(strcmp(err, "尚未設定同步") == 0, "error message: %s", err);
+}
+
 int main(void) {
     /* The editor reads the settings file; keep the user's out of the test. */
     char dir[] = "/tmp/te-ime-settings-test-XXXXXX";
@@ -342,6 +435,7 @@ int main(void) {
     marks_are_kept_half_width();
     ibus_names_the_input_field();
     plugin_titles();
+    sync_model_parses_json_and_local_settings();
     size_t all_count = 0;
     const TeRow *all_rows = te_settings_rows(TE_FRAMEWORK_FCITX5, &all_count);
     int found_code_apps = 0;

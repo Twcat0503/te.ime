@@ -1,4 +1,5 @@
 #include "window.h"
+#include "sync_dialog.h"
 
 #include <string.h>
 
@@ -1111,6 +1112,34 @@ static void on_plugin_remove_clicked(GtkButton *button, gpointer user_data) {
     g_free(detail);
 }
 
+static void on_sync_dialog_closed(GtkWindow *window) {
+    State *state = state_of(window);
+    if (state == NULL)
+        return;
+    te_settings_editor_free(state->editor);
+    state->editor = te_settings_editor_new();
+    show_all(window);
+    gboolean was = state->showing;
+    state->showing = TRUE;
+    populate_plugins(state);
+    state->showing = was;
+}
+
+static void on_plugin_configure_sync_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    GtkWindow *window = window_of(GTK_WIDGET(button));
+    const char *prog = g_object_get_data(G_OBJECT(button), "te-plugin-prog-path");
+    if (prog == NULL || *prog == '\0')
+        return;
+    char *dir = ime_dir();
+    if (dir == NULL) {
+        show_message(window, "無法開啟同步設定", "找不到存放設定的資料夾。");
+        return;
+    }
+    te_sync_dialog_show(window, prog, dir, on_sync_dialog_closed);
+    g_free(dir);
+}
+
 static void populate_plugins(State *state) {
     if (state->plugins_list == NULL)
         return;
@@ -1142,6 +1171,16 @@ static void populate_plugins(State *state) {
         g_object_set_data_full(G_OBJECT(toggle), "te-plugin", g_strdup(info.id), g_free);
         g_signal_connect(toggle, "notify::active", G_CALLBACK(on_plugin_changed), NULL);
         gtk_box_append(GTK_BOX(controls), toggle);
+        if (strcmp(info.id, "sync") == 0 && info.problem == NULL) {
+            const char *prog = te_settings_editor_plugin_program_path(state->editor, info.id);
+            if (prog != NULL && *prog != '\0') {
+                GtkWidget *sync_btn =
+                    button_new("設定同步…", G_CALLBACK(on_plugin_configure_sync_clicked));
+                g_object_set_data_full(G_OBJECT(sync_btn), "te-plugin-prog-path", g_strdup(prog),
+                                       g_free);
+                gtk_box_append(GTK_BOX(controls), sync_btn);
+            }
+        }
         GtkWidget *remove_btn = button_new("移除…", G_CALLBACK(on_plugin_remove_clicked));
         g_object_set_data_full(G_OBJECT(remove_btn), "te-plugin-id", g_strdup(info.id), g_free);
         g_object_set_data_full(G_OBJECT(remove_btn), "te-plugin-name",

@@ -24,6 +24,9 @@ mod file;
 mod keymap;
 #[cfg(windows)]
 mod record;
+mod sync_client;
+#[cfg(windows)]
+mod sync_dialog;
 #[cfg(windows)]
 mod window;
 

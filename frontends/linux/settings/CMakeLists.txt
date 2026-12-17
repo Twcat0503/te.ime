@@ -1,11 +1,11 @@
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GTK4 REQUIRED IMPORTED_TARGET gtk4>=4.10)
 
-add_library(teime_settings_choices STATIC choices.c)
+add_library(teime_settings_choices STATIC choices.c sync_model.c)
 target_link_libraries(teime_settings_choices PUBLIC teime_core)
 target_compile_options(teime_settings_choices PRIVATE -Wall -Wextra)
 
-add_executable(te-ime-settings main.c window.c)
+add_executable(te-ime-settings main.c window.c sync_dialog.c)
 target_link_libraries(te-ime-settings PRIVATE teime_settings_choices PkgConfig::GTK4)
 target_compile_definitions(te-ime-settings PRIVATE G_LOG_DOMAIN="teime-settings")
 target_compile_options(te-ime-settings PRIVATE -Wall -Wextra)
