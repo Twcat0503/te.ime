@@ -10,9 +10,9 @@ use te_core::plugins::{Kind, Listed};
 use te_core::punctuation::PunctMark;
 use te_core::settings::{ImportPreview, Problem, Section};
 use te_core::{
-    BuiltInLayout, CandidateAnchor, CapsLockCase, CodeModeEntry, CursorAfterChoose,
-    DEFAULT_SHIFT_TAP_TIMEOUT_MS, Hotkey, Mode, ModeScope, ModeSwitchComposition, Platform,
-    PunctuationPreset, Settings, ShiftToggle, ZhuyinLayoutSpec,
+    BareInitial, BuiltInLayout, CandidateAnchor, CapsLockCase, CaseVariants, CodeModeEntry,
+    CursorAfterChoose, DEFAULT_SHIFT_TAP_TIMEOUT_MS, EnglishAppendSpace, Hotkey, Mode, ModeScope,
+    ModeSwitchComposition, Platform, PunctuationPreset, Settings, ShiftToggle, ZhuyinLayoutSpec,
 };
 
 pub const TITLE: &str = "te.ime 設定";
@@ -24,7 +24,7 @@ pub const APPLY: &str = "套用(&A)";
 pub const PROBLEMS_BUTTON: &str = "查看(&V)…";
 pub const NO_PLUGINS: &str = "還沒有安裝外掛。把外掛資料夾放進外掛資料夾後，重新開啟這個視窗。";
 pub const FORGET_QUESTION: &str = "要清除 te.ime 記住的所有詞嗎？\n\n\
-使用者詞庫（user-phrases.txt）與設定都不會變。清除後無法復原；\
+使用者詞庫（user-phrases.txt、user-english.txt）與設定都不會變。清除後無法復原；\
 有使用同步外掛時，其他裝置下次同步也會清除。";
 pub const RESET_ALL_QUESTION: &str = "要把所有設定還原成預設值嗎？\n\n\
 目前的設定檔會先備份成同一個資料夾裡的 settings.ini.bak。自訂詞、記住的詞與外掛的檔案都不會變；\
@@ -248,7 +248,34 @@ pub const PAGES: [Page; 5] = [
         rows: &[
             Row::Heading("記住的詞"),
             Row::Check("記住在候選窗選過的詞，下次優先使用(&R)", Check::Learning),
+            Row::Check("記住選過與補全的英文詞(&L)", Check::EnglishLearning),
             Row::Button("清除記住的詞(&C)…", Command::ForgetLearned),
+            Row::Heading("智慧判斷"),
+            Row::Check(
+                "智慧模式自動判斷英文與英文後接注音(&S)",
+                Check::SmartEnglish,
+            ),
+            Row::List("只有單一聲母按 Space 時(&B)：", List::BareInitial),
+            Row::Heading("英文選詞與補全"),
+            Row::Check("英文段按 ↓ 列出英文候選(&D)", Check::EnglishCandidates),
+            Row::Check(
+                "打英文時在提示框顯示補全，按 Tab 或 → 接受(&T)",
+                Check::EnglishAutocomplete,
+            ),
+            Row::Check("打英文時自動跳出英文候選窗(&P)", Check::EnglishPopupAuto),
+            Row::List("補全與自動跳出所需字母數(&N)：", List::EnglishMinChars),
+            Row::List("英文候選的大小寫(&K)：", List::EnglishCaseVariants),
+            Row::List(
+                "選完英文詞後自動加空白(&U)：",
+                List::EnglishSelectAppendSpace,
+            ),
+            Row::Check(
+                "英文模式也組字並提供英文候選與補全(&E)",
+                Check::EnglishInEnglishMode,
+            ),
+            Row::Note(
+                "開啟「英文模式也組字」後，終端機與密碼欄等英文輸入場合的行為會改變（Code 模式下不受影響）。",
+            ),
         ],
     },
     Page {
@@ -277,6 +304,10 @@ pub enum List {
     SelectKeys,
     CandidateAnchor,
     CursorAfterChoose,
+    BareInitial,
+    EnglishMinChars,
+    EnglishCaseVariants,
+    EnglishSelectAppendSpace,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -285,6 +316,12 @@ pub enum Check {
     ChinesePunctuation,
     CtrlPunctuation,
     Learning,
+    EnglishLearning,
+    SmartEnglish,
+    EnglishCandidates,
+    EnglishAutocomplete,
+    EnglishPopupAuto,
+    EnglishInEnglishMode,
     CodeModeAutoIde,
     CodeVimMode,
 }
@@ -307,6 +344,10 @@ pub enum Value {
     SelectKeys(SelectKeys),
     CandidateAnchor(CandidateAnchor),
     CursorAfterChoose(CursorAfterChoose),
+    BareInitial(BareInitial),
+    EnglishMinChars(u32),
+    EnglishCaseVariants(CaseVariants),
+    EnglishSelectAppendSpace(EnglishAppendSpace),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -369,6 +410,27 @@ const CANDIDATE_ANCHORS: [(CandidateAnchor, &str); 3] = [
 const CURSORS_AFTER_CHOOSE: [(CursorAfterChoose, &str); 2] = [
     (CursorAfterChoose::Stay, "留在原處（預設）"),
     (CursorAfterChoose::AfterWord, "移到選中的詞後面"),
+];
+const BARE_INITIALS: [(BareInitial, &str); 2] = [
+    (BareInitial::English, "當成英文（預設）"),
+    (BareInitial::Zhuyin, "打出注音符號"),
+];
+const ENGLISH_MIN_CHARS: [(u32, &str); 5] = [
+    (1, "1 個字母"),
+    (2, "2 個字母（預設）"),
+    (3, "3 個字母"),
+    (4, "4 個字母"),
+    (5, "5 個字母"),
+];
+const ENGLISH_CASE_VARIANTS: [(CaseVariants, &str); 3] = [
+    (CaseVariants::Canonical, "詞表的寫法，如 iPhone（預設）"),
+    (CaseVariants::All, "加上開頭大寫與全大寫"),
+    (CaseVariants::Off, "照輸入的大小寫"),
+];
+const ENGLISH_SELECT_APPEND_SPACES: [(EnglishAppendSpace, &str); 3] = [
+    (EnglishAppendSpace::Off, "不加（預設）"),
+    (EnglishAppendSpace::Smart, "接著打英文時自動補"),
+    (EnglishAppendSpace::On, "一律加空白"),
 ];
 
 /// `ctrl+shift+.` as `Ctrl＋Shift＋.`.
@@ -466,6 +528,22 @@ impl List {
                 settings.cursor_after_choose,
                 Value::CursorAfterChoose,
             ),
+            List::BareInitial => fixed(&BARE_INITIALS, settings.bare_initial, Value::BareInitial),
+            List::EnglishMinChars => fixed(
+                &ENGLISH_MIN_CHARS,
+                settings.english_min_chars,
+                Value::EnglishMinChars,
+            ),
+            List::EnglishCaseVariants => fixed(
+                &ENGLISH_CASE_VARIANTS,
+                settings.english_case_variants,
+                Value::EnglishCaseVariants,
+            ),
+            List::EnglishSelectAppendSpace => fixed(
+                &ENGLISH_SELECT_APPEND_SPACES,
+                settings.english_select_append_space,
+                Value::EnglishSelectAppendSpace,
+            ),
         }
     }
 
@@ -497,6 +575,10 @@ impl Value {
             Value::SelectKeys(value) => settings.candidate_select_keys = *value,
             Value::CandidateAnchor(value) => settings.candidate_anchor = *value,
             Value::CursorAfterChoose(value) => settings.cursor_after_choose = *value,
+            Value::BareInitial(value) => settings.bare_initial = *value,
+            Value::EnglishMinChars(value) => settings.english_min_chars = *value,
+            Value::EnglishCaseVariants(value) => settings.english_case_variants = *value,
+            Value::EnglishSelectAppendSpace(value) => settings.english_select_append_space = *value,
         }
     }
 }
@@ -508,6 +590,12 @@ impl Check {
             Check::ChinesePunctuation => settings.chinese_punctuation,
             Check::CtrlPunctuation => settings.ctrl_punctuation,
             Check::Learning => settings.learning,
+            Check::EnglishLearning => settings.english_learning,
+            Check::SmartEnglish => settings.smart_english,
+            Check::EnglishCandidates => settings.english_candidates,
+            Check::EnglishAutocomplete => settings.english_autocomplete,
+            Check::EnglishPopupAuto => settings.english_popup_auto,
+            Check::EnglishInEnglishMode => settings.english_in_english_mode,
             Check::CodeModeAutoIde => settings.code_mode_auto_ide,
             Check::CodeVimMode => settings.code_vim_mode,
         }
@@ -519,6 +607,12 @@ impl Check {
             Check::ChinesePunctuation => settings.chinese_punctuation = on,
             Check::CtrlPunctuation => settings.ctrl_punctuation = on,
             Check::Learning => settings.learning = on,
+            Check::EnglishLearning => settings.english_learning = on,
+            Check::SmartEnglish => settings.smart_english = on,
+            Check::EnglishCandidates => settings.english_candidates = on,
+            Check::EnglishAutocomplete => settings.english_autocomplete = on,
+            Check::EnglishPopupAuto => settings.english_popup_auto = on,
+            Check::EnglishInEnglishMode => settings.english_in_english_mode = on,
             Check::CodeModeAutoIde => settings.code_mode_auto_ide = on,
             Check::CodeVimMode => settings.code_vim_mode = on,
         }
@@ -1059,6 +1153,12 @@ mod tests {
             Check::ChinesePunctuation,
             Check::CtrlPunctuation,
             Check::Learning,
+            Check::EnglishLearning,
+            Check::SmartEnglish,
+            Check::EnglishCandidates,
+            Check::EnglishAutocomplete,
+            Check::EnglishPopupAuto,
+            Check::EnglishInEnglishMode,
             Check::CodeModeAutoIde,
             Check::CodeVimMode,
         ] {
@@ -1067,6 +1167,14 @@ mod tests {
             assert_eq!(check.get(&settings), !before);
         }
         assert!(!settings.chinese_punctuation && settings.ctrl_punctuation && !settings.learning);
+        assert!(
+            !settings.english_learning
+                && !settings.smart_english
+                && !settings.english_candidates
+                && !settings.english_autocomplete
+                && settings.english_popup_auto
+                && settings.english_in_english_mode
+        );
         assert!(!settings.switch_notice);
         assert!(!settings.code_mode_auto_ide && !settings.code_vim_mode);
     }

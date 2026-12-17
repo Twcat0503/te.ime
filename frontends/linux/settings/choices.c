@@ -48,6 +48,27 @@ static const TeChoice CURSORS_AFTER_CHOOSE[] = {
     {"stay", "留在原處（預設）"},
     {"after_word", "移到選中的詞後面"},
 };
+static const TeChoice BARE_INITIALS[] = {
+    {"english", "當成英文（預設）"},
+    {"zhuyin", "打出注音符號"},
+};
+static const TeChoice ENGLISH_MIN_CHARS[] = {
+    {"1", "1 個字母"},
+    {"2", "2 個字母（預設）"},
+    {"3", "3 個字母"},
+    {"4", "4 個字母"},
+    {"5", "5 個字母"},
+};
+static const TeChoice ENGLISH_CASE_VARIANTS[] = {
+    {"canonical", "詞表的寫法，如 iPhone（預設）"},
+    {"all", "加上開頭大寫與全大寫"},
+    {"off", "照輸入的大小寫"},
+};
+static const TeChoice ENGLISH_SELECT_APPEND_SPACES[] = {
+    {"off", "不加（預設）"},
+    {"smart", "接著打英文時自動補"},
+    {"on", "一律加空白"},
+};
 /* None first: there is no key by default (docs/adr/0034-punctuation-width.md). The core labels
  * the keys. */
 static const TeChoice SHORTCUTS[] = {
@@ -124,7 +145,24 @@ static const long DEFAULT_SHIFT_TAP_TIMEOUT = 250;
         PAGE("詞庫與英文", "dictionary"),                                                         \
         HEADING("記住的詞"),                                                                      \
         ROW(TE_ROW_SWITCH, "記住在候選窗選過的詞，下次優先使用", "learning"),                     \
+        ROW(TE_ROW_SWITCH, "記住選過與補全的英文詞", "english_learning"),                         \
         ROW(TE_ROW_FORGET, "清除記住的詞…", NULL),                                                \
+        HEADING("智慧判斷"),                                                                      \
+        ROW(TE_ROW_SWITCH, "智慧模式自動判斷英文與英文後接注音", "smart_english"),                \
+        LIST("只有單一聲母按 Space 時", "bare_initial", BARE_INITIALS),                           \
+        HEADING("英文選詞與補全"),                                                                \
+        ROW(TE_ROW_SWITCH, "英文段按 ↓ 列出英文候選", "english_candidates"),                     \
+        ROW(TE_ROW_SWITCH, "打英文時在提示框顯示補全，按 Tab 或 → 接受", "english_autocomplete"), \
+        ROW(TE_ROW_SWITCH, "打英文時自動跳出英文候選窗", "english_popup_auto"),                   \
+        LIST("補全與自動跳出所需字母數", "english_min_chars", ENGLISH_MIN_CHARS),                 \
+        LIST("英文候選的大小寫", "english_case_variants", ENGLISH_CASE_VARIANTS),                 \
+        LIST("選完英文詞後自動加空白", "english_select_append_space",                             \
+             ENGLISH_SELECT_APPEND_SPACES),                                                       \
+        ROW(TE_ROW_SWITCH, "英文模式也組字並提供英文候選與補全", "english_in_english_mode"),      \
+        ROW(TE_ROW_NOTE,                                                                          \
+            "開啟「英文模式也組字」後，終端機與密碼欄等英文輸入場合的行為會改變（Code 模式下不"  \
+            "受影響）。",                                                                         \
+            NULL),                                                                                \
         PAGE("外掛", "plugins"),                                                                  \
         ROW(TE_ROW_PLUGINS, "打開外掛資料夾", NULL),                                              \
     }

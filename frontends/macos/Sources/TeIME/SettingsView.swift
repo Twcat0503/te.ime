@@ -24,7 +24,7 @@ struct SettingsView: View {
         var detail: String {
             switch self {
             case .forget:
-                return "自訂詞（user-phrases.txt）與設定都不會變。清除後無法復原；有使用同步外掛時，其他裝置下次同步也會清除。"
+                return "自訂詞（user-phrases.txt、user-english.txt）與設定都不會變。清除後無法復原；有使用同步外掛時，其他裝置下次同步也會清除。"
             case .resetKeys: return "設定檔裡 key. 開頭的設定會改成註解，其他設定不變。"
             case .resetAll: return "目前的設定檔會先複製一份備份，放在同一個資料夾。自訂詞、記住的詞與外掛都不會變。"
             }
@@ -237,9 +237,33 @@ struct SettingsView: View {
         Form {
             Section {
                 toggle("記住在候選窗選過的詞，下次優先使用", SettingKey.learning)
+                toggle("記住選過與補全的英文詞", SettingKey.englishLearning)
                 button("清除記住的詞…") { confirming = .forget }
             } header: {
                 Text(verbatim: "記住的詞")
+            }
+            Section {
+                toggle("智慧模式自動判斷英文與英文後接注音", SettingKey.smartEnglish)
+                picker("只有單一聲母按 Space 時", SettingKey.bareInitial, SettingsChoices.bareInitials)
+            } header: {
+                Text(verbatim: "智慧判斷")
+            }
+            Section {
+                toggle("英文段按 ↓ 列出英文候選", SettingKey.englishCandidates)
+                toggle("打英文時在提示框顯示補全，按 Tab 或 → 接受", SettingKey.englishAutocomplete)
+                toggle("打英文時自動跳出英文候選窗", SettingKey.englishPopupAuto)
+                picker("補全與自動跳出所需字母數", SettingKey.englishMinChars, SettingsChoices.englishMinChars)
+                picker("英文候選的大小寫", SettingKey.englishCaseVariants, SettingsChoices.englishCaseVariants)
+                picker(
+                    "選完英文詞後自動加空白", SettingKey.englishSelectAppendSpace,
+                    SettingsChoices.englishSelectAppendSpaces)
+                toggle("英文模式也組字並提供英文候選與補全", SettingKey.englishInEnglishMode)
+            } header: {
+                Text(verbatim: "英文選詞與補全")
+            } footer: {
+                Text(verbatim: "開啟「英文模式也組字」後，終端機與密碼欄等英文輸入場合的行為會改變（Code 模式下不受影響）。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

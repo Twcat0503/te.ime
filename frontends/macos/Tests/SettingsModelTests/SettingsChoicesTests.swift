@@ -8,6 +8,8 @@ final class SettingsChoicesTests: XCTestCase {
             SettingsChoices.defaultModes, SettingsChoices.modeSwitchCompositions,
             SettingsChoices.candidateAnchors, SettingsChoices.cursorsAfterChoose,
             SettingsChoices.codeModeEntries, SettingsChoices.codeAppRuleActions,
+            SettingsChoices.bareInitials, SettingsChoices.englishMinChars,
+            SettingsChoices.englishCaseVariants, SettingsChoices.englishSelectAppendSpaces,
         ]
         for list in lists {
             XCTAssertEqual(Set(list.map(\.value)).count, list.count)
@@ -77,6 +79,16 @@ final class SettingsChoicesTests: XCTestCase {
     func testEveryKeyIsListedOnce() {
         XCTAssertEqual(Set(SettingKey.all).count, SettingKey.all.count)
         XCTAssertTrue(SettingKey.all.contains(SettingKey.learning))
+        XCTAssertTrue(SettingKey.all.contains(SettingKey.englishLearning))
+        XCTAssertTrue(SettingKey.all.contains(SettingKey.smartEnglish))
+        XCTAssertTrue(SettingKey.all.contains(SettingKey.bareInitial))
+        XCTAssertTrue(SettingKey.all.contains(SettingKey.englishCandidates))
+        XCTAssertTrue(SettingKey.all.contains(SettingKey.englishAutocomplete))
+        XCTAssertTrue(SettingKey.all.contains(SettingKey.englishPopupAuto))
+        XCTAssertTrue(SettingKey.all.contains(SettingKey.englishMinChars))
+        XCTAssertTrue(SettingKey.all.contains(SettingKey.englishCaseVariants))
+        XCTAssertTrue(SettingKey.all.contains(SettingKey.englishSelectAppendSpace))
+        XCTAssertTrue(SettingKey.all.contains(SettingKey.englishInEnglishMode))
         XCTAssertTrue(SettingKey.all.contains(SettingKey.cursorAfterChoose))
         XCTAssertTrue(SettingKey.all.contains(SettingKey.zhuyinLayout))
         XCTAssertTrue(SettingKey.all.contains(SettingKey.punctuationPreset))

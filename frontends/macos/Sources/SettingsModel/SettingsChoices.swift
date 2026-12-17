@@ -22,6 +22,16 @@ public enum SettingKey {
     public static let punctuationToggleKey = "punctuation_toggle_key"
     public static let ctrlPunctuation = "ctrl_punctuation"
     public static let learning = "learning"
+    public static let englishLearning = "english_learning"
+    public static let smartEnglish = "smart_english"
+    public static let bareInitial = "bare_initial"
+    public static let englishCandidates = "english_candidates"
+    public static let englishAutocomplete = "english_autocomplete"
+    public static let englishPopupAuto = "english_popup_auto"
+    public static let englishMinChars = "english_min_chars"
+    public static let englishCaseVariants = "english_case_variants"
+    public static let englishSelectAppendSpace = "english_select_append_space"
+    public static let englishInEnglishMode = "english_in_english_mode"
     public static let fontScale = "font_scale"
     public static let modeSwitchComposition = "mode_switch_composition"
     public static let switchNotice = "switch_notice"
@@ -38,9 +48,11 @@ public enum SettingKey {
 
     public static let all = [
         shiftToggle, shiftTapTimeout, capsLock, modeScope, defaultMode, punctuationPreset,
-        chinesePunctuation, punctuationToggleKey, ctrlPunctuation, learning, fontScale,
-        modeSwitchComposition, switchNotice, codeModeAutoIde, codeModeEntry, codeVimMode,
-        codeModeApps, codeModeExcludeApps, preset, zhuyinLayout, candidateSelectKeys,
+        chinesePunctuation, punctuationToggleKey, ctrlPunctuation, learning, englishLearning,
+        smartEnglish, bareInitial, englishCandidates, englishAutocomplete, englishPopupAuto,
+        englishMinChars, englishCaseVariants, englishSelectAppendSpace, englishInEnglishMode,
+        fontScale, modeSwitchComposition, switchNotice, codeModeAutoIde, codeModeEntry,
+        codeVimMode, codeModeApps, codeModeExcludeApps, preset, zhuyinLayout, candidateSelectKeys,
         candidateAnchor, cursorAfterChoose,
     ]
 }
@@ -104,6 +116,27 @@ public enum SettingsChoices {
         Choice("smart", "Code 智慧"),
         Choice("english", "進場純英文"),
         Choice("exclude", "排除"),
+    ]
+    public static let bareInitials = [
+        Choice("english", "當成英文（預設）"),
+        Choice("zhuyin", "打出注音符號"),
+    ]
+    public static let englishMinChars = [
+        Choice("1", "1 個字母"),
+        Choice("2", "2 個字母（預設）"),
+        Choice("3", "3 個字母"),
+        Choice("4", "4 個字母"),
+        Choice("5", "5 個字母"),
+    ]
+    public static let englishCaseVariants = [
+        Choice("canonical", "詞表的寫法，如 iPhone（預設）"),
+        Choice("all", "加上開頭大寫與全大寫"),
+        Choice("off", "照輸入的大小寫"),
+    ]
+    public static let englishSelectAppendSpaces = [
+        Choice("off", "不加（預設）"),
+        Choice("smart", "接著打英文時自動補"),
+        Choice("on", "一律加空白"),
     ]
 
     private static func trim(_ text: Substring) -> String {
