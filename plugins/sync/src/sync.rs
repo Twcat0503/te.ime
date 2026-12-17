@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use te_core::settings::{self, FILE_NAME as SETTINGS_FILE};
-use te_core::user_dict::{forget_learned, import_learned, read_learned_state};
+use te_core::user_dict::{
+    forget_learned, import_learned, import_learned_english, read_learned_state,
+};
 use te_core::{Platform, Settings};
 
 use crate::crypto::{GroupKey, Kdf, SALT_LEN, hex, random, unhex};
@@ -211,6 +213,10 @@ pub fn sync_once(paths: &Paths, state: &mut State) -> Result<Report, String> {
     for remote in &remotes {
         report.words += import_learned(&paths.ime, &remote.learned)
             .map_err(|e| fail("無法加入其他裝置記住的詞", e))?;
+        if !remote.learned_english.is_empty() {
+            report.words += import_learned_english(&paths.ime, &remote.learned_english)
+                .map_err(|e| fail("無法加入其他裝置記住的英文詞", e))?;
+        }
     }
     for (name, max) in SYNCED_FILES {
         let best = remotes
@@ -268,12 +274,18 @@ pub fn sync_once(paths: &Paths, state: &mut State) -> Result<Report, String> {
             })
         })
         .collect();
+    let learned_english = if learned.english_text.lines().count() > 1 {
+        learned.english_text
+    } else {
+        String::new()
+    };
     let mut snapshot = Snapshot {
         device: state.device.clone(),
         time: 0,
         cleared: learned.forgotten_through,
         files,
         learned: learned.text,
+        learned_english,
     };
     // Every round would otherwise upload: a cloud drive syncing the file each time, a hub on a
     // free plan running out of writes.
@@ -683,6 +695,69 @@ mod tests {
             assert!(words.lookup_in_context("<s>", &ta).is_empty());
             assert!(words.lookup(&ta).iter().all(|w| w.text != "她"));
             assert_eq!(words.lookup_in_context("你", &ta)[0].text, "他");
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn english_words_and_custom_english_sync_between_devices() {
+        let root = root("english-sync");
+        let backend = Backend::Folder(root.join("drive"));
+        let a = Device::new(&root, "a");
+        let b = Device::new(&root, "b");
+        a.write("user-english.txt", "myCustomTerm\n");
+        a.setup(&backend).unwrap();
+        b.setup(&backend).unwrap();
+
+        {
+            let user_a = UserDictionary::open(&a.paths.ime, true);
+            user_a.learn_english("iPhone");
+            user_a.learn_english("apple");
+        }
+        a.sync();
+        let report = b.sync();
+        assert_eq!(report.files, ["user-english.txt"]);
+        assert_eq!(report.words, 2);
+        assert_eq!(
+            b.read("user-english.txt").as_deref(),
+            Some("myCustomTerm\n")
+        );
+        {
+            let user_b = UserDictionary::open(&b.paths.ime, true);
+            assert_eq!(user_b.words().english_matches("iph", false), ["iPhone"]);
+            assert_eq!(user_b.words().english_matches("app", false), ["apple"]);
+            assert_eq!(
+                user_b.words().english_matches("mycu", false),
+                ["myCustomTerm"]
+            );
+        }
+
+        // Single-word tombstone on A removes `apple` on B while keeping `iPhone` and custom.
+        {
+            let user_a = UserDictionary::open(&a.paths.ime, true);
+            assert!(user_a.forget_english_word("apple"));
+        }
+        a.sync();
+        b.sync();
+        {
+            let user_b = UserDictionary::open(&b.paths.ime, true);
+            assert!(user_b.words().english_matches("app", false).is_empty());
+            assert_eq!(user_b.words().english_matches("iph", false), ["iPhone"]);
+        }
+
+        // Global forget on B clears English learned words on A too, keeping custom words.
+        forget_learned(&b.paths.ime, None).unwrap();
+        b.sync();
+        let report = a.sync();
+        assert!(report.forgot);
+        assert_eq!(read_learned_state(&a.paths.ime).english_words, 0);
+        {
+            let user_a = UserDictionary::open(&a.paths.ime, true);
+            assert!(user_a.words().english_matches("iph", false).is_empty());
+            assert_eq!(
+                user_a.words().english_matches("mycu", false),
+                ["myCustomTerm"]
+            );
         }
         let _ = fs::remove_dir_all(&root);
     }

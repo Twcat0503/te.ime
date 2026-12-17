@@ -1,13 +1,13 @@
 # te-sync：te.ime 的跨裝置同步外掛
 
-在你的多台裝置之間同步 te.ime 的設定（`settings.ini`）、自訂詞（`user-phrases.txt`）與記住的詞，包括「清除記住的詞」。設計見 [ADR-0028](../../docs/adr/0028-sync-plugin.md)。
+在你的多台裝置之間同步 te.ime 的設定（`settings.ini`）、自訂詞（`user-phrases.txt`、`user-english.txt`）與記住的詞（中文與英文學習詞、就地遺忘墓碑，以及「清除記住的詞」）。設計見 [ADR-0028](../../docs/adr/0028-sync-plugin.md)。
 
 - **端對端加密**：資料離開裝置前，以你設定的同步密碼（Argon2id 導出金鑰、XChaCha20-Poly1305）加密。雲端硬碟或 hub 只看得到密文與隨機的裝置 ID。
 - **不需要 te.ime 的伺服器或帳號**：經由你自己的雲端硬碟資料夾，或你自己架設的 hub。
 - **輸入法本身不連網**：te-sync 是另外執行的程式，只讀寫 te.ime 資料夾裡的檔案。
 - 每台裝置的 `disabled_plugins` 不會被同步（外掛是每台各自安裝的）。
 
-> 狀態：命令列版，還沒有放進安裝檔，也還沒有在實際的雲端硬碟與 macOS／Linux 上試過。
+> 狀態：命令列版，還沒有放進安裝檔。已在 Windows 與 macOS 以本機資料夾及自建 hub（含系統 `curl` 路徑）跑過命令列端對端測試；實際的雲端硬碟同步、部署後的 Cloudflare Worker、Linux 命令列與執行中 te.ime 即時套用仍未驗證。自訂注音鍵位檔（`keymaps/`）目前不在同步範圍內。
 
 ## 安裝
 

@@ -3,8 +3,11 @@
 
 const HEADER: &str = "te-sync snapshot 1";
 /// Files of the te.ime folder that are synced, and the size te.ime itself reads them up to.
-pub const SYNCED_FILES: [(&str, usize); 2] =
-    [("settings.ini", 64 * 1024), ("user-phrases.txt", 1 << 20)];
+pub const SYNCED_FILES: [(&str, usize); 3] = [
+    ("settings.ini", 64 * 1024),
+    ("user-phrases.txt", 1 << 20),
+    ("user-english.txt", 1 << 20),
+];
 /// The learned words of a full user dictionary take well under this.
 pub const MAX_LEARNED_BYTES: usize = 8 << 20;
 
@@ -16,8 +19,10 @@ pub struct Snapshot {
     /// Learned words used up to this were forgotten on the device.
     pub cleared: u64,
     pub files: Vec<FileEntry>,
-    /// The device's learned words, in the learned words file format.
+    /// The device's learned Chinese words, in the learned words file format.
     pub learned: String,
+    /// The device's learned English words, in the learned English file format (empty when none).
+    pub learned_english: String,
 }
 
 /// A synced file as one device has it. The copy with the larger `(version, author)` wins.
@@ -66,7 +71,13 @@ impl Snapshot {
         }
         out.extend(format!("learned {}\n", self.learned.len()).bytes());
         out.extend_from_slice(self.learned.as_bytes());
-        out.extend_from_slice(b"\nend\n");
+        out.push(b'\n');
+        if !self.learned_english.is_empty() {
+            out.extend(format!("learned_en {}\n", self.learned_english.len()).bytes());
+            out.extend_from_slice(self.learned_english.as_bytes());
+            out.push(b'\n');
+        }
+        out.extend_from_slice(b"end\n");
         out
     }
 
@@ -82,6 +93,7 @@ impl Snapshot {
             cleared: 0,
             files: Vec::new(),
             learned: String::new(),
+            learned_english: String::new(),
         };
         loop {
             let line = reader.line()?;
@@ -115,6 +127,10 @@ impl Snapshot {
                 ["learned", len] => {
                     let body = reader.body(len.parse().ok()?, MAX_LEARNED_BYTES)?;
                     snapshot.learned = String::from_utf8(body.to_vec()).ok()?;
+                }
+                ["learned_en", len] => {
+                    let body = reader.body(len.parse().ok()?, MAX_LEARNED_BYTES)?;
+                    snapshot.learned_english = String::from_utf8(body.to_vec()).ok()?;
                 }
                 ["end"] => break,
                 _ => return None,
@@ -183,6 +199,7 @@ mod tests {
                 },
             ],
             learned: "# te.ime user dictionary 1\nw\tㄊㄚ\t1\t1\n".to_owned(),
+            learned_english: "# te.ime user english 1\napple\t1\t2\n".to_owned(),
         }
     }
 
