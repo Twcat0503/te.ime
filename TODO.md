@@ -68,6 +68,7 @@
 - [x] 逐字修正、候選清單（核心；[ADR-0014](docs/adr/0014-candidates-and-correction.md) 已接受，golden 測試）
 - [x] 前端載入詞庫：建置時嵌入二進位，`te_engine_new` 與 Windows 前端預設掛上（[ADR-0013](docs/adr/0013-builtin-dictionary.md) 已接受）
   - [ ] 實機打字確認轉換：Windows 已確認（2026-12-07 記事本，[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)）；剩 IBus、Fcitx5、macOS（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)）
+    - [ ] macOS 的 MacBook 注音鍵位：41 個鍵從實體位置（注音鍵帽、ANSI）經 US 配置、`KeyMapper` 到核心的對照已驗證（2026-12-16，模擬鍵碼，不經過 InputMethodKit）；在 app 裡實際按這 41 個鍵未驗證（ISSUE-0002）
   - [x] Docker 恢復後跑 `docker compose run --rm linux`（含 `cbindgen --verify` 與 IBus／Fcitx5 建置；2026-12-06 通過，詞庫在 Windows 與 Linux 的 SHA-256 相同）
 - [x] C ABI 候選清單與游標位置（`te_engine_candidate*`、`te_engine_cursor`，ADR-0014 決策 5）
 - [ ] 四個前端的候選窗與組字游標（含 Mac 筆電的翻頁鍵）；完成前前端按 ↓ 會打開看不見的清單（IBus、Fcitx5 已寫，容器建置與煙霧測試通過、實機未確認；Windows 已在記事本實機確認（2026-12-07；翻頁、縮放、高對比未測）；macOS 已於 2026-12-10／12-11 在 Mac 實機確認候選窗與滑鼠點選，翻頁、多 app 與多螢幕未測）

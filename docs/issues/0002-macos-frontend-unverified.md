@@ -180,3 +180,8 @@
   - 步驟 6：沒有組字時 ⌃A、⌃E 由 app 把游標移到行首、行尾（接著打的組字出現在行首、行尾）；在「她他」兩字之間打 `su3` 按 ⌃K，「你」先送出，再由 app 刪掉後面的「他」，成為「她你」：**已驗證**。
   - 步驟 7：設定檔寫入 `preset = pc`，切到「計算機」再切回（log 的 `settings loaded`）後，組字「你好」時按 ⌃A，「你好」先送出、游標到行首；刪掉那一行再切一次 app，組字時 ⌃A ⌃D 又是「好」：**已驗證**。設定視窗的「按鍵的風格」選單**未驗證**。
   - 測完：文字編輯的文件沒有存；`settings.ini` 與 `learned/` 以測試前的快照還原，te.ime 資料夾每個檔案的 SHA-256 都和測試前相同；還原時結束 TeIME 行程一次，下次打字由系統重新啟動。現在安裝的是這一版，之前的版本備份在 Mac 上。
+- 2026-12-16（MacBook 的注音鍵位，Mac 上的 session）：維護者要求確認 MacBook 鍵盤的注音鍵位。前端在 `activateServer` 對每個 client 呼叫 `overrideKeyboard(withKeyboardNamed: "com.apple.keylayout.US")`，`KeyMapper` 把 US 配置打出的字元交給核心的 `zhuyin::standard_layout`（大千；ADR-0037 的其他配置還沒做）。
+  - 測試用 Mac 的內建鍵盤：IORegistry 的 `KeyboardLanguage` 是 `Zhuyin Bopomofo`（鍵帽印注音），`KBGetLayoutType` 是 ANSI：**已驗證**。ISO、JIS 的鍵盤沒有測。
+  - 以這台的鍵盤類型呼叫 `UCKeyTranslate`：US 與 ABC 配置把 41 個鍵的實體位置（鍵帽上的 ㄅ…ㄦ 與 ˊˇˋ˙）都轉成大千表用的字元 `1qaz2wsxedcrfv5tgbyhnujm8ik,9ol.0p;/-6347`，沒有不符；Shift 不改字母的位置：**已驗證**。
+  - 把這些字元與鍵碼做成 `NSEvent`，經前端的 `KeyMapper.swift` 與核心的靜態庫（`HOME` 指到暫存資料夾，不讀寫使用者的資料）：37 個符號鍵的讀音提示都是鍵帽上的符號；`a8` 加 6、3、4、7、Space 是「麻」「馬」「罵」「嗎」「媽」；照鍵帽打 `su3cl3ji3ap7w961o32u04sl3`、`zo ru dk394-6fu,3vm,6vul4`、`b41p3y4ru3h0 ru8 g;4j3n0 `、`tj fm4xk75k4eo3su3q84`、`q/6u.3`，組字是「你好我們台北電腦」「飛機可愛而且學校」「日本自己參加上午三」「出去了這給你怕」「朋友」：**已驗證**（不經過 InputMethodKit）。
+  - 在「文字編輯」實際按這 41 個鍵**未驗證**：確認時螢幕鎖定，自動化工具不能操作；而且工具送出的 `.`、`/` 是數字鍵盤的鍵，ㄡ、ㄥ 要維護者自己按。步驟：智慧模式照鍵帽上的注音打上面 5 句，各按 Enter，送出的字應相同。
