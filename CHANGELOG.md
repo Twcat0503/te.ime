@@ -4,12 +4,16 @@
 
 ## [Unreleased]
 
+## [0.1.0-beta.7] - 2026-12-17
+
+第七個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.7.md)）。
+
 ### Added
 - Online plugin catalog and installer (ADR-0043 Phase 2–3):
   - Add the `te-plugin` command (`catalog`, `install`, `inspect-source`, `install-source`, `list`, `validate-catalog`, `--json`). It downloads with the system `curl` over HTTPS only, checks SHA-256 before extracting, extracts `.zip` packages with path, CRC32, size and expansion-ratio limits into a fresh private temporary folder, and refuses a package whose `id`, `kind` or `version` differs from the catalog. It ships next to the settings program on every platform (`te-plugin.exe`, `TeIME.app/Contents/Helpers/te-plugin`, `libexec/ibus-teime-plugin`, `libexec/te-ime-fcitx5-plugin`). New dependency: `miniz_oxide` (with `adler2`), used only by `te-plugin`.
   - Add `scripts/build-catalog.py` to build and validate `catalog.ini`, with a `self-test` in CI.
   - Add a **「瀏覽官方與已驗證外掛…」** dialog to the 「外掛」 tab on Windows, Linux GTK 4 and macOS. It lists the official or a custom catalog, asks before installing or updating, and installs a third-party `github:owner/repo[@tag]` or `https://...zip` source only after showing what it contains, using the same SHA-256. "Update available" now means the catalog version is newer by SemVer order, not just different.
-  - The official catalog ([Twcat0503/te.ime-plugins](https://github.com/Twcat0503/te.ime-plugins)) is published with no plugins yet; `te-sync` and the example data pack will be listed once a release attaches their `.zip` files. If the official catalog cannot be reached (HTTP 404), `te-plugin` says so and suggests installing from a folder or another catalog. Windows build and unit tests, the Linux container build and tests, and the macOS build and tests in CI verified; the dialogs on real desktops not yet verified.
+  - The official catalog ([Twcat0503/te.ime-plugins](https://github.com/Twcat0503/te.ime-plugins)) is published with no plugins yet; `te-sync` and the example data pack will be listed after this release attaches their `.zip` files. If the official catalog cannot be reached (HTTP 404), `te-plugin` says so and suggests installing from a folder or another catalog. Windows build and unit tests, the Linux container build and tests, and the macOS build and tests in CI verified; the dialogs on real desktops not yet verified.
 - Plugin standard `.zip` packaging (ADR-0043 Phase 1):
   - Add `scripts/package-plugins.py` (stdlib-only) to build and strictly verify standard `.zip` archives (`te-plugin-sync-<version>-<target>.zip` for `windows-x64`, `linux-x64`, `macos-arm64` with automatic `program = te-sync.exe` on Windows and `0755` executable mode on Unix, plus data-pack `.zip`s such as `te-plugin-example-pack-1.0.0.zip`).
   - Integrate `scripts/package-plugins.py self-test` into `ci.yml` and build/verify/attach platform `te-sync` plugin `.zip`s and `example-pack` `.zip` into `release.yml` (`SHA256SUMS` and GitHub Releases).
@@ -245,7 +249,8 @@
 - 專案授權：Apache-2.0（`LICENSE`、`NOTICE`）。
 - 社群文件：行為準則（Contributor Covenant 2.1 正體中文版）、安全政策（GitHub 私下回報）、issue 表單與 PR 範本；README 加上 CI 與授權徽章、英文簡介，以及與華碩無關的聲明。
 
-[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.6...HEAD
+[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.7...HEAD
+[0.1.0-beta.7]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.7
 [0.1.0-beta.6]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.6
 [0.1.0-beta.5]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.5
 [0.1.0-beta.4]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.4

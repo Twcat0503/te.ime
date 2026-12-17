@@ -322,7 +322,7 @@ te.ime 本體只做基礎功能，其他功能可以自己選擇安裝外掛（[
 
 同步外掛 `te-sync` 在你的多台裝置之間同步設定、自訂詞與記住的詞（[ADR-0028](adr/0028-sync-plugin.md)）。資料經由你自己的雲端硬碟資料夾（OneDrive、iCloud Drive、Dropbox、Google Drive、Syncthing 等）或你自己架設的 hub 傳遞，上傳前以你設定的同步密碼加密；te.ime 沒有伺服器，也不需要帳號。輸入法本身不會連網。
 
-同步外掛沒有放進 te.ime 的安裝檔。從 v0.1.0-beta.6 的下一版起，GitHub Release 會附上各平台的 `te-plugin-sync-<版本>-<平台>.zip`，解壓後在「外掛」分頁用「從資料夾安裝外掛…」安裝；也可以從原始碼建置，命令列用法見 [`plugins/sync/README.md`](../plugins/sync/README.md)。
+同步外掛沒有放進 te.ime 的安裝檔。從 v0.1.0-beta.7 起，GitHub Release 會附上各平台的 `te-plugin-sync-<版本>-<平台>.zip`，解壓後在「外掛」分頁用「從資料夾安裝外掛…」安裝；也可以從原始碼建置，命令列用法見 [`plugins/sync/README.md`](../plugins/sync/README.md)。
 
 裝好之後，在三個平台設定視窗的「外掛」分頁，`sync` 那一列按「設定同步…」，可以建立或加入同步群組、立即同步、選擇同步的項目與只留在本機的設定，以及開關登入後的背景同步（Windows 工作排程器、macOS LaunchAgent、Linux systemd 的使用者 timer）。設定視窗另外執行 `te-sync` 來做這些事；同步金鑰與 hub 密碼存在作業系統的憑證庫（Windows DPAPI、macOS 鑰匙圈、Linux Secret Service）。
 

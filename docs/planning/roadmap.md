@@ -21,7 +21,7 @@
 - 模式指示：每個前端都能看到目前模式
 - 讀音提示框：Windows 與 macOS 自繪浮動視窗
 - 確認失焦／切換輸入法時不遺失、不重複（[ISSUE-0005](../issues/0005-focus-out-commit-policy.md)）
-- 清償 beta.1–beta.6 實機下載安裝檢查，並將主流應用程式（Electron／VS Code、Chrome／Edge、Office、終端機）的基礎組字與送出相容性驗證前移至 M1 收斂
+- 清償 beta.1–beta.7 實機下載安裝檢查，並將主流應用程式（Electron／VS Code、Chrome／Edge、Office、終端機）的基礎組字與送出相容性驗證前移至 M1 收斂
 
 完成條件：四個前端（Windows、IBus、Fcitx5、macOS）各有一份完整實機驗證紀錄（devlog），golden 測試對應的行為在實機上一致。
 
