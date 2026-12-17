@@ -12,6 +12,8 @@
 mod acl;
 mod choices;
 #[cfg(windows)]
+mod code_apps;
+#[cfg(windows)]
 mod dialogs;
 #[cfg(windows)]
 mod file;

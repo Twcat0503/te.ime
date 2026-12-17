@@ -167,6 +167,24 @@ std::string subModeText(uint32_t mode, bool codeMode) {
     return name;
 }
 
+struct CodeAppPinInfo {
+    std::string label;
+    uint32_t action;
+};
+
+CodeAppPinInfo codeAppPinInfo(const char *app, uint32_t rule) {
+    if (app == nullptr || *app == '\0')
+        return {"", TE_CODE_APP_PIN_INCLUDE};
+    switch (rule) {
+    case TE_CODE_APP_RULE_INCLUDED:
+        return {std::string("取消「") + app + "」的 Code 模式規則", TE_CODE_APP_PIN_CLEAR};
+    case TE_CODE_APP_RULE_BUILTIN:
+        return {std::string("不要在「") + app + "」自動開啟 Code 模式", TE_CODE_APP_PIN_EXCLUDE};
+    default:
+        return {std::string("一律在「") + app + "」開啟 Code 模式", TE_CODE_APP_PIN_INCLUDE};
+    }
+}
+
 class Candidate final : public fcitx::CandidateWord {
 public:
     Candidate(State *state, size_t index, const char *text)
@@ -258,6 +276,12 @@ bool State::codeMode() const { return te_engine_code_mode(engine_); }
 
 void State::setCodeMode(bool on) { te_engine_set_code_mode(engine_, on); }
 
+const char *State::appId() const { return te_engine_app_id(engine_); }
+
+uint32_t State::codeAppRule() const { return te_engine_code_app_rule(engine_); }
+
+bool State::pinCodeApp(uint32_t action) { return te_engine_pin_code_app(engine_, action); }
+
 // The program name lets mode_scope = app keep one mode per program; without one the input
 // context keeps its own (docs/adr/0023-user-settings.md).
 void State::applySettings() {
@@ -329,6 +353,9 @@ Engine::Engine(fcitx::Instance *instance)
     codeModeAction_.connect<fcitx::SimpleAction::Activated>(
         [this](fcitx::InputContext *ic) { toggleCodeMode(ic); });
     instance_->userInterfaceManager().registerAction("teime-code-mode", &codeModeAction_);
+    codeAppPinAction_.connect<fcitx::SimpleAction::Activated>(
+        [this](fcitx::InputContext *ic) { pinCodeApp(ic); });
+    instance_->userInterfaceManager().registerAction("teime-code-app-pin", &codeAppPinAction_);
     // The settings window runs on its own (docs/adr/0030-linux-settings-window.md).
     settingsAction_.setShortText("te.ime 設定…");
     settingsAction_.connect<fcitx::SimpleAction::Activated>(
@@ -348,9 +375,12 @@ void Engine::activate(const fcitx::InputMethodEntry & /*entry*/, fcitx::InputCon
     updateModeAction(ic);
     updatePunctuationAction(ic);
     updateCodeModeAction(ic);
+    updateCodeAppPinAction(ic);
     ic->statusArea().addAction(fcitx::StatusGroup::InputMethod, &modeAction_);
     ic->statusArea().addAction(fcitx::StatusGroup::InputMethod, &punctuationAction_);
     ic->statusArea().addAction(fcitx::StatusGroup::InputMethod, &codeModeAction_);
+    if (ic->propertyFor(&factory_)->appId() != nullptr)
+        ic->statusArea().addAction(fcitx::StatusGroup::InputMethod, &codeAppPinAction_);
     ic->statusArea().addAction(fcitx::StatusGroup::InputMethod, &settingsAction_);
 }
 
@@ -451,6 +481,33 @@ void Engine::toggleCodeMode(fcitx::InputContext *ic) {
     State *state = ic->propertyFor(&factory_);
     state->setCodeMode(!state->codeMode());
     updateCodeModeAction(ic);
+    ic->updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
+}
+
+void Engine::updateCodeAppPinAction(fcitx::InputContext *ic) {
+    State *state = ic->propertyFor(&factory_);
+    const char *app = state->appId();
+    if (app == nullptr) {
+        codeAppPinAction_.setShortText("");
+        codeAppPinAction_.update(ic);
+        return;
+    }
+    const CodeAppPinInfo info = codeAppPinInfo(app, state->codeAppRule());
+    codeAppPinAction_.setShortText(info.label);
+    codeAppPinAction_.update(ic);
+}
+
+void Engine::pinCodeApp(fcitx::InputContext *ic) {
+    State *state = ic->propertyFor(&factory_);
+    const char *app = state->appId();
+    if (app == nullptr)
+        return;
+    const CodeAppPinInfo info = codeAppPinInfo(app, state->codeAppRule());
+    if (!state->pinCodeApp(info.action))
+        return;
+    updateModeAction(ic);
+    updateCodeModeAction(ic);
+    updateCodeAppPinAction(ic);
     ic->updateUserInterface(fcitx::UserInterfaceComponent::StatusArea);
 }
 

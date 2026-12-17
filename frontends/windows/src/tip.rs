@@ -45,8 +45,11 @@ use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use te_core::code_mode::{CodeModeEntry, CodeModeTracker};
-use te_core::{CandidatePage, Engine, Key, KeyEvent, Mode, ModeScope};
+use te_core::code_mode::{
+    CodeAppRuleAction, CodeAppRuleStatus, CodeModeEntry, CodeModeTracker, app_rule_status,
+    match_app_entry,
+};
+use te_core::{CandidatePage, Engine, Key, KeyEvent, Mode, ModeScope, Settings};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
 use windows::Win32::System::SystemInformation::GetTickCount64;
@@ -384,6 +387,110 @@ fn switch_punctuation(state: &RefCell<State>) {
     publish_punctuation(state);
 }
 
+fn code_app_pin_info(
+    exe: Option<&str>,
+    settings: &Settings,
+) -> Option<(String, CodeAppRuleAction)> {
+    let exe = exe.filter(|s| !s.is_empty())?;
+    let pair = match app_rule_status(
+        Some(exe),
+        false,
+        settings.code_mode_auto_ide,
+        &settings.code_mode_apps,
+        &settings.code_mode_exclude_apps,
+    ) {
+        CodeAppRuleStatus::Included(_) => (
+            format!("取消「{exe}」的 Code 模式規則"),
+            CodeAppRuleAction::Clear,
+        ),
+        CodeAppRuleStatus::BuiltIn => (
+            format!("不要在「{exe}」自動開啟 Code 模式"),
+            CodeAppRuleAction::Exclude,
+        ),
+        CodeAppRuleStatus::None | CodeAppRuleStatus::Excluded => (
+            format!("一律在「{exe}」開啟 Code 模式"),
+            CodeAppRuleAction::Include(None),
+        ),
+    };
+    Some(pair)
+}
+
+fn app_scope_should_publish(scope: ModeScope, forced: Option<Mode>) -> bool {
+    scope == ModeScope::App && forced.is_some()
+}
+
+fn apply_code_focus_decision(
+    state: &RefCell<State>,
+    settings: &Settings,
+    prev_mode: Option<Mode>,
+    app_mode_uninitialized: bool,
+) -> Option<Mode> {
+    let (current_mode, app_scope) = {
+        let s = state.borrow();
+        (s.engine.mode(), s.mode_scope == ModeScope::App)
+    };
+    let decision = CODE_TRACKER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .focus_app(
+            host_exe_name(),
+            false,
+            settings.code_mode_auto_ide,
+            settings.code_mode_entry,
+            &settings.code_mode_apps,
+            &settings.code_mode_exclude_apps,
+            current_mode,
+            app_scope,
+            app_mode_uninitialized,
+        );
+    let effective_entry = match_app_entry(
+        host_exe_name(),
+        false,
+        settings.code_mode_auto_ide,
+        &settings.code_mode_apps,
+        &settings.code_mode_exclude_apps,
+        settings.code_mode_entry,
+    );
+    {
+        let mut s = state.borrow_mut();
+        s.engine.set_code_mode(decision.code_mode);
+        if let Some(mode) = decision.force_mode {
+            s.engine.set_mode(mode);
+        } else if !app_scope
+            && decision.code_mode
+            && effective_entry == Some(CodeModeEntry::English)
+        {
+            s.engine.set_mode(prev_mode.unwrap_or(Mode::English));
+        }
+    }
+    decision.force_mode
+}
+
+fn sync_code_app_pin_button(state: &RefCell<State>, settings: &Settings) {
+    let (button, code_mode, mode, closed) = {
+        let s = state.borrow();
+        let closed = s.open_compartment.as_ref().and_then(compartment::read) == Some(0);
+        (
+            s.button.clone(),
+            s.engine.code_mode(),
+            s.engine.mode(),
+            closed,
+        )
+    };
+    if let Some(button) = button {
+        button.set_code_mode(code_mode);
+        button.set_indicator(if closed {
+            Indicator::Closed
+        } else {
+            mode_indicator(mode)
+        });
+        button.set_code_app_pin(
+            code_app_pin_info(host_exe_name(), settings)
+                .map(|(label, _)| (label, !launch::in_app_container())),
+        );
+    }
+}
+
 /// What a key event changed besides the composition.
 #[derive(Debug, Clone, Copy, Default)]
 struct Changes {
@@ -513,6 +620,38 @@ fn run_command(state: &Weak<RefCell<State>>, command: Command) {
         }
         return;
     }
+    if let Command::PinCodeApp = command {
+        let Some(exe) = host_exe_name() else {
+            return;
+        };
+        let current = settings::current();
+        let Some((_, action)) = code_app_pin_info(Some(exe), &current) else {
+            return;
+        };
+        if !settings::save_code_app_rule(exe, action) {
+            return;
+        }
+        CODE_TRACKER
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear_manual_override(Some(exe), false);
+        let updated = settings::current();
+        let (shared, client_id, scope) = {
+            let mut s = state.borrow_mut();
+            s.engine.apply_settings(&updated);
+            (s.mode_compartment.clone(), s.client_id, s.mode_scope)
+        };
+        let app_mode_uninitialized =
+            scope == ModeScope::App && PROCESS_MODE.load(Ordering::Relaxed) < 0;
+        let forced = apply_code_focus_decision(&state, &updated, None, app_mode_uninitialized);
+        if app_scope_should_publish(scope, forced)
+            && let Some(mode) = forced
+        {
+            store_mode(scope, shared.as_ref(), client_id, mode);
+        }
+        sync_code_app_pin_button(&state, &updated);
+        return;
+    }
     let (shared, open, client_id, mode, scope) = {
         let state = state.borrow();
         (
@@ -528,7 +667,10 @@ fn run_command(state: &Weak<RefCell<State>>, command: Command) {
         Command::Toggle if closed => Mode::Smart,
         Command::Toggle => other_mode(mode),
         Command::Set(mode) => mode,
-        Command::OpenSettings | Command::TogglePunctuation | Command::ToggleCodeMode => return,
+        Command::OpenSettings
+        | Command::TogglePunctuation
+        | Command::ToggleCodeMode
+        | Command::PinCodeApp => return,
     };
     log::debug!(target: APP, "command {command:?} closed={closed} mode={mode:?} -> {target:?}");
     // The engine first, so the notifications the writes below trigger already show `target`.
@@ -764,51 +906,17 @@ impl TextService_Impl {
         self.state.borrow().mode_scope == ModeScope::App && PROCESS_MODE.load(Ordering::Relaxed) < 0
     }
 
-    /// Updates developer Code mode (and optional `code_mode_entry = english`) from the host
-    /// `.exe` name and current settings.
+    /// Updates developer Code mode (and optional `code_mode_entry = english` / per-app entry) from
+    /// the host `.exe` name and current settings.
     fn follow_code_mode(&self, app_mode_uninitialized: bool, prev_mode: Option<Mode>) {
         let settings = settings::current();
-        let (current_mode, app_scope, button) = {
-            let state = self.state.borrow();
-            (
-                state.engine.mode(),
-                state.mode_scope == ModeScope::App,
-                state.button.clone(),
-            )
-        };
-        let decision = CODE_TRACKER
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .focus_app(
-                host_exe_name(),
-                false,
-                settings.code_mode_auto_ide,
-                settings.code_mode_entry,
-                &settings.code_mode_apps,
-                &settings.code_mode_exclude_apps,
-                current_mode,
-                app_scope,
-                app_mode_uninitialized,
-            );
-        self.state
-            .borrow_mut()
-            .engine
-            .set_code_mode(decision.code_mode);
-        if let Some(mode) = decision.force_mode {
-            self.state.borrow_mut().engine.set_mode(mode);
-            if app_scope {
-                self.publish_mode();
-            }
-        } else if !app_scope
-            && decision.code_mode
-            && settings.code_mode_entry == CodeModeEntry::English
-        {
-            let kept = prev_mode.unwrap_or(Mode::English);
-            self.state.borrow_mut().engine.set_mode(kept);
+        let scope = self.state.borrow().mode_scope;
+        let forced =
+            apply_code_focus_decision(&self.state, &settings, prev_mode, app_mode_uninitialized);
+        if app_scope_should_publish(scope, forced) {
+            self.publish_mode();
         }
-        if let Some(button) = button {
-            button.set_code_mode(decision.code_mode);
-        }
+        sync_code_app_pin_button(&self.state, &settings);
     }
 
     /// The caret position in `context`. Synchronous sessions are granted while a key is
@@ -1235,6 +1343,11 @@ impl TextService_Impl {
             run_command(&weak, command)
         }));
         button.set_code_mode(self.state.borrow().engine.code_mode());
+        let current = settings::current();
+        button.set_code_app_pin(
+            code_app_pin_info(host_exe_name(), &current)
+                .map(|(label, _)| (label, !launch::in_app_container())),
+        );
         let item: ITfLangBarItem = button.to_interface();
         // SAFETY: live objects; the item is removed in Deactivate.
         let added = unsafe {

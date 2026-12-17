@@ -23,8 +23,8 @@ typedef enum {
     TE_ROW_LIST,
     TE_ROW_NUMBERS,
     TE_ROW_SWITCH,
-    /* A single-line text field. */
-    TE_ROW_ENTRY,
+    /* Structured Code mode App rules manager (`code_mode_apps` / `code_mode_exclude_apps`). */
+    TE_ROW_CODE_APPS,
     TE_ROW_FORGET,
     /* A list of keys that also shows a key typed into the file. */
     TE_ROW_SHORTCUT,

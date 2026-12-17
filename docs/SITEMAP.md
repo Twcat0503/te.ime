@@ -123,7 +123,8 @@
 | `frontends/macos/Tests/HintLayoutTests/HintLayoutTests.swift` | `HintLayout` 的 XCTest（`swift test`，CI 的 macOS job） |
 | `frontends/macos/Sources/SettingsModel/SettingsChoices.swift` | 不依賴 AppKit 的設定視窗選項：設定檔的名稱、五個分頁、每個清單的文字與值、設定檔寫了不在清單裡的數字或選字鍵時插入清單、檢查結果與設定問題的文字（ADR-0029、ADR-0036） |
 | `frontends/macos/Sources/TeIME/SettingsStore.swift` | 設定視窗的資料：經 C ABI 的 `te_settings_editor_*` 讀寫設定（改了就存）、各動作的鍵（核心的標籤）與檢查結果、設定問題、只重設按鍵與全部重設、外掛清單與開關、清除記住的詞、用「文字編輯」開設定檔、打開外掛資料夾 |
-| `frontends/macos/Sources/TeIME/SettingsView.swift` | SwiftUI 的設定畫面：`TabView` 的五個分頁，每頁是分組表單（項目同 Windows 設定程式）、按鍵列、設定問題的提示列、清除記住的詞與兩種重設的確認、錯誤訊息（ADR-0036） |
+| `frontends/macos/Sources/TeIME/AppPickerSupport.swift` | macOS Code 模式 `.app` 選擇器與執行中 App 讀取工具（ADR-0042） |
+| `frontends/macos/Sources/TeIME/SettingsView.swift` | SwiftUI 的設定畫面：`TabView` 的分頁，每頁是分組表單（項目同 Windows 設定程式）、按鍵列、設定問題的提示列、清除記住的詞與兩種重設的確認、錯誤訊息（ADR-0036） |
 | `frontends/macos/Sources/TeIME/SettingsWindowController.swift` | 輸入法行程裡唯一的設定視窗：每次打開、取得焦點時，以及快捷鍵或選單切換全形／半形時重讀設定檔，移到最前面 |
 | `frontends/macos/Tests/SettingsModelTests/SettingsChoicesTests.swift` | `SettingsModel` 的 XCTest（`swift test`） |
 | `frontends/windows/Cargo.toml` | Windows TSF 前端 crate（cdylib `teime.dll`；windows-rs 只在 Windows 啟用） |
@@ -156,7 +157,8 @@
 | `frontends/windows/settings/te-settings.manifest` | common controls 6、Windows 10 相容性、per-monitor DPI v2 |
 | `frontends/windows/settings/src/main.rs` | 程式進入點（不開主控台視窗）；以 `#[path]` 共用 DLL 的 `src/keymap.rs`（錄製按鍵和打字時的轉換相同） |
 | `frontends/windows/settings/src/choices.rs` | 設定視窗的文字、五個分頁與每一列（ADR-0036 決策 1）、選項和 `Settings` 的對應、按鍵列的標籤與檢查結果的文字、加入與移除按鍵的判斷（拒絕、詢問、確認）、設定問題與匯入摘要的文字、按鈕的命令、外掛勾選框和 `disabled_plugins` 的對應與測試（不依賴 Win32） |
-| `frontends/windows/settings/src/dialogs.rs` | 系統對話框：選擇匯出內容的 task dialog、`IFileSaveDialog`／`IFileOpenDialog`、按鍵列「其他…」的選單（ADR-0036 決策 3、7） |
+| `frontends/windows/settings/src/dialogs.rs` | 系統對話框：選擇匯出內容的 task dialog、`IFileSaveDialog`／`IFileOpenDialog`（設定檔與 `.exe`/`.lnk` 選擇）、按鍵列「其他…」的選單（ADR-0036 決策 3、7） |
+| `frontends/windows/settings/src/code_apps.rs` | Windows 設定程式「管理 App 清單…」Modal 對話框：結構化規則清單、執行中視窗清單、`.exe`/`.lnk` 選擇與內建 IDE 清單檢視（ADR-0042） |
 | `frontends/windows/settings/src/record.rs` | 錄製按鍵的子視窗（ADR-0036 決策 4）：自己的視窗類別、`WM_GETDLGCODE` 要所有按鍵、沒有輸入內容（te.ime 不組字）、把按鍵交給核心的 `Recorder` |
 | `frontends/windows/settings/src/file.rs` | 存檔：用核心的 `settings::save` 與只寫改過設定的 `settings::save_changes`（保留註解、先寫暫存檔再取代），全部重設與匯入，取代前替設定檔加上 app container 的讀取權限（`src/acl.rs`） |
 | `frontends/windows/settings/src/window.rs` | Win32 設定視窗：標準控制項、系統訊息字型與 DPI、單一執行個體、套用／確定／取消、開啟設定檔、切回視窗時重新載入；tab control 的五個分頁（Ctrl＋Tab 換頁），每頁放在可捲動的子視窗，按鍵列的錄製、「其他…」與還原，設定問題的提示列，全部重設、匯出與匯入，視窗最高到螢幕的工作區，底部按鈕固定、Tab 到的控制項自動捲進畫面；清除記住的詞（先確認）、外掛清單與開啟外掛資料夾、開啟與存檔時替 te.ime 資料夾加上 app container 的讀取權限（ADR-0026、ADR-0027） |

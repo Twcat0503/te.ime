@@ -72,6 +72,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
 use crate::choices::{self, Adding, Check, Command, List, PAGES, PluginCheck, Row, Value};
+use crate::code_apps;
 use crate::dialogs::{self, MenuItem};
 use crate::{file, record};
 
@@ -296,6 +297,8 @@ struct App {
     file: SettingsFile,
     /// Valid custom `.ini` names in `<dir>/keymaps/`.
     custom_layouts: Vec<String>,
+    code_mode_apps: Vec<String>,
+    code_mode_exclude_apps: Vec<String>,
     ids: Ids,
     /// The keys actions have of their own, as the window shows them.
     keys: Bindings,
@@ -575,6 +578,8 @@ impl App {
             recording: None,
             file,
             custom_layouts,
+            code_mode_apps: Vec::new(),
+            code_mode_exclude_apps: Vec::new(),
             ids,
             keys: Bindings::default(),
             open_file,
@@ -597,6 +602,8 @@ impl App {
     /// Sets every control to `settings`; the window is dirty or not as before.
     fn show(&mut self, settings: &Settings) {
         self.keys = settings.keys.clone();
+        self.code_mode_apps = settings.code_mode_apps.clone();
+        self.code_mode_exclude_apps = settings.code_mode_exclude_apps.clone();
         self.rebuild_marks(settings);
         let custom_layouts = &self.custom_layouts;
         for item in self.pages.iter_mut().flat_map(|page| &mut page.items) {
@@ -690,6 +697,8 @@ impl App {
             }
         }
         settings.keys = self.keys.clone();
+        settings.code_mode_apps = self.code_mode_apps.clone();
+        settings.code_mode_exclude_apps = self.code_mode_exclude_apps.clone();
         settings
     }
 
@@ -1221,6 +1230,16 @@ impl App {
             Command::ForgetLearned => self.forget_learned(),
             Command::OpenPlugins => self.open_subfolder(PLUGINS_DIR, "外掛資料夾"),
             Command::OpenKeymaps => self.open_subfolder(KEYMAPS_DIR, "鍵位資料夾"),
+            Command::ManageCodeApps => {
+                let mut settings = self.read();
+                let font = self.fonts.as_ref().map(|f| f.text);
+                if code_apps::show(self.window, font, &mut settings) {
+                    self.code_mode_apps = settings.code_mode_apps;
+                    self.code_mode_exclude_apps = settings.code_mode_exclude_apps;
+                    self.set_dirty(true);
+                }
+                Ok(())
+            }
             Command::ResetKeys => {
                 let mut settings = self.read();
                 settings.reset_keys();

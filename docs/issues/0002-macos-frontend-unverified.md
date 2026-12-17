@@ -201,5 +201,5 @@
   - ISO／JIS 外接鍵盤實機測試：**未驗證**（待實機確認）。
 - 2026-12-17（英文補全合併後的編譯）：英文補全移到 `feat/zhuyin-layouts-and-punctuation` 之後，在 Mac 跑 `cargo test --workspace`（350 個）、`build.sh`（沒有 `--install`）、`swift test`（40 個）通過；「英文補全」的步驟 1 **已驗證**，步驟 2–9 **未驗證**。
 - 2026-12-17（開發者 Code 模式，[ADR-0042](../adr/0042-code-mode.md)）：
-  - 核心、C ABI、macOS 選單（「Code 模式」與「碼」／「常」通知）及設定視窗「Code 模式（開發者）」分頁與最近使用 App 快速加入按鈕已實作；實機**未驗證**。
-  - 待實機驗證（在獲得同意執行 `build.sh --install` 後）：切進 VS Code／Terminal／Ghostty／Xcode 自動開啟 Code 模式、輸入 `user_id`／`std::vec`／`// 你好`／`("你好")` 標點與識別字行為、IDE 自動補全括號、`Esc`（Vim）自動切純英文、`ctrl+shift+enter`（`CommitRaw`）、設定視窗輸入 `code_mode_apps`（逗號與焦點／送出提交）與一鍵 `+ <app>` 按鈕、`code_mode_entry = english` 離開 IDE 還原。
+  - 核心、C ABI、macOS 選單（「Code 模式」與就地鎖定／排除目前 App 子選單、「碼」／「常」通知）及設定視窗「Code 模式（開發者）」分頁（結構化規則清單與 `.smart`/`.english`、`.app` `NSOpenPanel` 選擇器與拖放、執行中與最近使用 App、可展開內建清單）已實作；實機**未驗證**。
+  - 待實機驗證（在獲得同意執行 `build.sh --install` 後）：切進 VS Code／Terminal／Ghostty／Xcode 自動開啟 Code 模式、輸入 `user_id`／`std::vec`／`// 你好`／`("你好")` 標點與識別字行為、IDE 自動補全括號、`Esc`（Vim）自動切純英文、`ctrl+shift+enter`（`CommitRaw`）、輸入法子選單就地將目前 App 設為智慧／英文／永不開啟／還原預設、設定視窗選擇／拖放 `.app` 與展開內建清單、單一 App `:smart`/`:english` 與 `code_mode_entry = english` 離開 IDE 還原。

@@ -37,6 +37,9 @@ public:
     void setPunctuation(uint32_t width);
     bool codeMode() const;
     void setCodeMode(bool on);
+    const char *appId() const;
+    uint32_t codeAppRule() const;
+    bool pinCodeApp(uint32_t action);
     // Whether a switch of the mode or the width shows next to the cursor.
     bool switchNotice() const;
     // Reads the settings file again if it changed and applies it.
@@ -78,12 +81,15 @@ private:
     void updatePunctuationAction(fcitx::InputContext *ic);
     void toggleCodeMode(fcitx::InputContext *ic);
     void updateCodeModeAction(fcitx::InputContext *ic);
+    void pinCodeApp(fcitx::InputContext *ic);
+    void updateCodeAppPinAction(fcitx::InputContext *ic);
 
     fcitx::Instance *instance_;
     fcitx::FactoryFor<State> factory_;
     fcitx::SimpleAction modeAction_;
     fcitx::SimpleAction punctuationAction_;
     fcitx::SimpleAction codeModeAction_;
+    fcitx::SimpleAction codeAppPinAction_;
     fcitx::SimpleAction settingsAction_;
     Config config_;
 };

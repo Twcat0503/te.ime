@@ -10,7 +10,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use crate::code_mode::{CodeModeEntry, format_app_list, matches_app, parse_app_list};
+use crate::code_mode::{
+    CodeAppRuleAction, CodeModeEntry, apply_app_rule, format_app_list, matches_app, parse_app_list,
+    parse_code_apps_list,
+};
 use crate::engine::{
     CandidateAnchor, CapsLockCase, CursorAfterChoose, DEFAULT_ENGLISH_MIN_CHARS,
     DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, Mode, ModeSwitchComposition, ShiftToggle,
@@ -612,6 +615,41 @@ pub fn save_value(
     replace(
         path,
         &settings.write_fields_into(&original, platform, &[field]),
+        before_replace,
+    )?;
+    Ok(settings)
+}
+
+/// Updates `code_mode_apps` / `code_mode_exclude_apps` mutually exclusively on disk under the
+/// settings lock, preserving unrelated settings and user comments.
+pub fn save_code_app_rule(
+    path: &Path,
+    app_id: &str,
+    action: CodeAppRuleAction,
+    platform: Platform,
+    before_replace: impl FnOnce(&Path),
+) -> io::Result<Settings> {
+    let _lock = lock(path)?;
+    let original = read_original(path)?;
+    let mut settings = Settings::parse_in_dir(&original, platform, path.parent()).settings;
+    if !apply_app_rule(
+        &mut settings.code_mode_apps,
+        &mut settings.code_mode_exclude_apps,
+        app_id,
+        action,
+    ) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a valid application identifier for Code mode",
+        ));
+    }
+    replace(
+        path,
+        &settings.write_fields_into(
+            &original,
+            platform,
+            &[Field::CodeModeApps, Field::CodeModeExcludeApps],
+        ),
         before_replace,
     )?;
     Ok(settings)
@@ -1308,7 +1346,7 @@ impl Field {
             }
             Field::CodeVimMode => "# Code 智慧模式無組字時按 Esc（或 Ctrl+[）切回純英文：on、off",
             Field::CodeModeApps => {
-                "# 額外自動開啟 Code 模式的 app（以逗號分隔，如 com.example.Editor、foo*）"
+                "# 額外自動開啟 Code 模式的 app（以逗號分隔，支援 * 萬用字元與 :smart／:english，如 com.example.Editor:english、foo*）"
             }
             Field::CodeModeExcludeApps => "# 不要自動開啟 Code 模式的 app 例外清單（以逗號分隔）",
             Field::Key(action) => {
@@ -1559,7 +1597,7 @@ impl Field {
                 assign(&mut settings.code_mode_entry, CodeModeEntry::parse(value))
             }
             Field::CodeVimMode => assign(&mut settings.code_vim_mode, on_off),
-            Field::CodeModeApps => assign(&mut settings.code_mode_apps, parse_app_list(raw)),
+            Field::CodeModeApps => assign(&mut settings.code_mode_apps, parse_code_apps_list(raw)),
             Field::CodeModeExcludeApps => {
                 assign(&mut settings.code_mode_exclude_apps, parse_app_list(raw))
             }
@@ -2561,5 +2599,47 @@ mod tests {
                 ProblemKind::PunctuationOnZhuyinKey
             )]
         );
+    }
+
+    #[test]
+    fn save_code_app_rule_mutates_only_code_app_fields_under_lock() {
+        let dir =
+            std::env::temp_dir().join(format!("te-ime-settings-code-apps-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        fs::write(&path, "# custom comment\nfont_scale = 125\n").unwrap();
+
+        let saved = save_code_app_rule(
+            &path,
+            "com.example.Editor",
+            CodeAppRuleAction::Include(Some(CodeModeEntry::English)),
+            Platform::MacOs,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(
+            saved.code_mode_apps,
+            vec!["com.example.Editor:english".to_owned()]
+        );
+
+        let excluded = save_code_app_rule(
+            &path,
+            "com.example.Editor",
+            CodeAppRuleAction::Exclude,
+            Platform::MacOs,
+            |_| {},
+        )
+        .unwrap();
+        assert!(excluded.code_mode_apps.is_empty());
+        assert_eq!(
+            excluded.code_mode_exclude_apps,
+            vec!["com.example.Editor".to_owned()]
+        );
+
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("# custom comment"));
+        assert!(text.contains("font_scale = 125"));
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

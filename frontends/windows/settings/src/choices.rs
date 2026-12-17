@@ -1,6 +1,9 @@
 //! What the window shows, page by page and row by row, what each entry of a drop-down list
 //! stands for, and what recording or removing a key does to the settings.
 
+use te_core::code_mode::{
+    BUILTIN_IDE_APPS, CodeAppRuleAction, apply_app_rule, matches_builtin_ide, parse_app_rule,
+};
 use te_core::keycheck::{Finding, Issue, Level};
 use te_core::keymap::{Action as KeyAction, Context, KeyTrigger, Preset, SelectKeys, TapKey};
 use te_core::plugins::{Kind, Listed};
@@ -41,8 +44,76 @@ pub const EXPORT_KEYS: &str = "只有按鍵與標點";
 pub const EXPORT_PLUGINS: &str = "包含外掛的開關（外掛要在每台裝置各自安裝）";
 pub const EXPORT_FILE_NAME: &str = "te.ime 設定.ini";
 pub const FILE_TYPE: &str = "te.ime 設定";
+pub const EXE_FILE_TYPE: &str = "應用程式執行檔";
 pub const ALL_FILES: &str = "所有檔案";
 pub const SAME_SETTINGS: &str = "這個檔案的設定和目前的相同，沒有要匯入的。";
+pub const CODE_APPS_TITLE: &str = "管理 Code 模式 App 清單";
+
+/// One entry in the Windows Code mode App rules list dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodeAppRow {
+    pub pattern: String,
+    pub entry: Option<CodeModeEntry>,
+    pub excluded: bool,
+    pub builtin: bool,
+}
+
+pub fn code_app_rows(settings: &Settings) -> Vec<CodeAppRow> {
+    let mut rows: Vec<CodeAppRow> = settings
+        .code_mode_apps
+        .iter()
+        .filter_map(|raw| parse_app_rule(raw))
+        .map(|rule| CodeAppRow {
+            builtin: matches_builtin_ide(&rule.pattern),
+            pattern: rule.pattern,
+            entry: rule.entry,
+            excluded: false,
+        })
+        .collect();
+    for pat in &settings.code_mode_exclude_apps {
+        rows.push(CodeAppRow {
+            builtin: matches_builtin_ide(pat),
+            pattern: pat.clone(),
+            entry: None,
+            excluded: true,
+        });
+    }
+    rows
+}
+
+pub fn format_code_app_row(row: &CodeAppRow) -> String {
+    let kind = if row.excluded {
+        "排除"
+    } else {
+        match row.entry {
+            None => "跟隨預設",
+            Some(CodeModeEntry::Smart) => "Code 智慧",
+            Some(CodeModeEntry::English) => "進場純英文",
+        }
+    };
+    if row.builtin {
+        format!("{}　[{}・內建]", row.pattern, kind)
+    } else {
+        format!("{}　[{}]", row.pattern, kind)
+    }
+}
+
+pub fn apply_code_app_rule(settings: &mut Settings, app: &str, action: CodeAppRuleAction) -> bool {
+    apply_app_rule(
+        &mut settings.code_mode_apps,
+        &mut settings.code_mode_exclude_apps,
+        app,
+        action,
+    )
+}
+
+pub fn windows_builtin_ide_apps() -> Vec<&'static str> {
+    BUILTIN_IDE_APPS
+        .iter()
+        .copied()
+        .filter(|pat| pat.ends_with(".exe"))
+        .collect()
+}
 
 pub fn more_plugins(count: usize) -> String {
     format!("另外 {count} 個外掛請在設定檔的 disabled_plugins 開關。")
@@ -74,6 +145,7 @@ pub enum Command {
     ForgetLearned,
     OpenPlugins,
     OpenKeymaps,
+    ManageCodeApps,
     /// Back to the preset's keys and select keys, in the window until saved.
     ResetKeys,
     /// Every setting back to its default in the file, after a backup
@@ -117,9 +189,7 @@ pub const PAGES: [Page; 5] = [
                 "Vim 友善：Code 智慧模式無組字按 Esc（或 Ctrl+[）切回純英文(&B)",
                 Check::CodeVimMode,
             ),
-            Row::Note(
-                "額外加入或排除 Code 模式的 App（code_mode_apps / code_mode_exclude_apps）請用設定檔設定。",
-            ),
+            Row::Button("管理 App 清單(&G)…", Command::ManageCodeApps),
             Row::Heading("外觀"),
             Row::List("提示框與候選窗的字級(&F)：", List::FontScale),
             Row::Heading("設定檔"),
@@ -1285,5 +1355,37 @@ mod tests {
         assert!(summary.contains("略過 1 行：\n第 4 行 foo：不認得的設定名稱，沒有使用"));
         assert!(summary.contains("在 macOS 匯出的"));
         assert!(summary.ends_with("settings.ini.bak。"));
+    }
+
+    #[test]
+    fn code_app_rows_and_mutations_work() {
+        assert!(!CODE_APPS_TITLE.is_empty());
+        assert!(!EXE_FILE_TYPE.is_empty());
+        let builtins = windows_builtin_ide_apps();
+        assert!(builtins.contains(&"code.exe"));
+        let mut settings = Settings::defaults(Platform::Windows);
+        assert!(apply_code_app_rule(
+            &mut settings,
+            "code.exe",
+            CodeAppRuleAction::Include(Some(CodeModeEntry::English)),
+        ));
+        assert!(apply_code_app_rule(
+            &mut settings,
+            "obsidian.exe",
+            CodeAppRuleAction::Exclude,
+        ));
+        let rows = code_app_rows(&settings);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            format_code_app_row(&rows[0]),
+            "code.exe　[進場純英文・內建]"
+        );
+        assert_eq!(format_code_app_row(&rows[1]), "obsidian.exe　[排除]");
+        assert!(apply_code_app_rule(
+            &mut settings,
+            "obsidian.exe",
+            CodeAppRuleAction::Clear,
+        ));
+        assert_eq!(code_app_rows(&settings).len(), 1);
     }
 }

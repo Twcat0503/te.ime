@@ -171,6 +171,26 @@
 
 #define TE_PROBLEM_PUNCTUATION_ON_ZHUYIN_KEY 7
 
+// `te_engine_code_app_rule` return values (docs/adr/0042-code-mode.md).
+#define TE_CODE_APP_RULE_NONE 0
+
+#define TE_CODE_APP_RULE_BUILTIN 1
+
+#define TE_CODE_APP_RULE_INCLUDED 2
+
+#define TE_CODE_APP_RULE_EXCLUDED 3
+
+// Actions accepted by `te_engine_pin_code_app` and `te_settings_editor_set_code_app_rule`.
+#define TE_CODE_APP_PIN_INCLUDE 0
+
+#define TE_CODE_APP_PIN_INCLUDE_SMART 1
+
+#define TE_CODE_APP_PIN_INCLUDE_ENGLISH 2
+
+#define TE_CODE_APP_PIN_EXCLUDE 3
+
+#define TE_CODE_APP_PIN_CLEAR 4
+
 // Opaque engine handle.
 typedef struct TeEngine TeEngine;
 
@@ -253,6 +273,16 @@ typedef struct TePunctuationPreset {
   const char *name;
   const char *label;
 } TePunctuationPreset;
+
+// One Code mode rule returned by `te_settings_editor_code_app`. Strings are valid until the
+// next editor mutation or `te_settings_editor_free`.
+typedef struct TeCodeAppEntry {
+  const char *pattern;
+  // `""`, `"smart"`, or `"english"` when `!excluded`.
+  const char *entry;
+  bool excluded;
+  bool builtin;
+} TeCodeAppEntry;
 
 // One thing a check found about a key, as `te_settings_editor_finding` reports it. The
 // strings are UTF-8 and valid until the next check or until the editor is freed.
@@ -383,6 +413,35 @@ bool te_engine_set_punctuation(struct TeEngine *engine, uint32_t width);
 // `engine` must be NULL or a live pointer from `te_engine_new`; `app` must be NULL or a
 // NUL-terminated string.
 bool te_engine_set_app(struct TeEngine *engine, const char *app);
+
+// Normalized non-generic application identifier currently set on `engine`, or NULL when unset or
+// generic (such as `xim`). Valid until the next `te_engine_set_app` or `te_engine_free`.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+const char *te_engine_app_id(const struct TeEngine *engine);
+
+// Reports which Code mode rule governs the engine's current application (`TE_CODE_APP_RULE_*`).
+// Returns `TE_CODE_APP_RULE_NONE` for NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+uint32_t te_engine_code_app_rule(const struct TeEngine *engine);
+
+// When `te_engine_code_app_rule` is `TE_CODE_APP_RULE_INCLUDED`, returns `"smart"`, `"english"`,
+// or `""` (follows `code_mode_entry`). Returned pointer is static; never NULL.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+const char *te_engine_code_app_entry(const struct TeEngine *engine);
+
+// Persists a per-application Code mode rule (`TE_CODE_APP_PIN_*`) for the current non-generic
+// application in `settings.ini`, clears any session override, and reapplies settings to `engine`.
+// Returns false on NULL, missing/generic app ID, invalid action, or save failure.
+//
+// # Safety
+// `engine` must be NULL or a live pointer from `te_engine_new`.
+bool te_engine_pin_code_app(struct TeEngine *engine, uint32_t action);
 
 // Whether developer Code mode is active on this engine. Returns false for NULL.
 //
@@ -771,6 +830,43 @@ size_t te_settings_editor_recent_app_count(const struct TeSettingsEditor *editor
 // # Safety
 // `editor` must be NULL or a live pointer from `te_settings_editor_new`.
 const char *te_settings_editor_recent_app(const struct TeSettingsEditor *editor, size_t index);
+
+// Number of Code mode include/exclude rules on `editor`; 0 for NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+size_t te_settings_editor_code_app_count(const struct TeSettingsEditor *editor);
+
+// Fills `*out` with Code mode rule `index`; returns false for NULL or out of bounds.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `out` must be NULL or
+// writable.
+bool te_settings_editor_code_app(const struct TeSettingsEditor *editor,
+                                 size_t index,
+                                 struct TeCodeAppEntry *out);
+
+// Adds, updates, excludes, or removes an application rule (`TE_CODE_APP_PIN_*`) on `editor`.
+// Does not write to disk until `te_settings_editor_save`.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `app` must be NULL or
+// a NUL-terminated UTF-8 string.
+bool te_settings_editor_set_code_app_rule(struct TeSettingsEditor *editor,
+                                          const char *app,
+                                          uint32_t action);
+
+// Number of built-in IDE/editor/terminal patterns matched when `code_mode_auto_ide = on`.
+size_t te_builtin_ide_app_count(void);
+
+// Built-in IDE/editor/terminal pattern `index` (static UTF-8); NULL if out of bounds.
+const char *te_builtin_ide_app(size_t index);
+
+// Whether `app` matches any built-in IDE/editor/terminal pattern. Returns false for NULL.
+//
+// # Safety
+// `app` must be NULL or a NUL-terminated UTF-8 string.
+bool te_code_app_is_builtin(const char *app);
 
 // Checks the keys of every action in the edited settings for conflicts, keys the system takes
 // first and keys taken from elsewhere (docs/adr/0035-keymap-actions-and-presets.md decision 6),

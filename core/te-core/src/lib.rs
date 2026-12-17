@@ -22,7 +22,7 @@ mod user_files;
 pub mod wordlist;
 pub mod zhuyin;
 
-pub use code_mode::CodeModeEntry;
+pub use code_mode::{CodeAppRule, CodeAppRuleAction, CodeAppRuleStatus, CodeModeEntry};
 pub use dict::Dictionary;
 pub use english::{CaseVariants, EnglishWords};
 pub use user_dict::UserDictionary;

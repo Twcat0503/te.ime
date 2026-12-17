@@ -17,6 +17,8 @@ typedef struct {
     GtkWidget *bar;
     GtkWidget *bar_label;
     GtkWidget *marks_grid;
+    GtkWidget *code_apps_list;
+    GtkWidget *code_app_entry;
 } State;
 
 static void state_free(gpointer data) {
@@ -111,29 +113,6 @@ static void on_switch_changed(GObject *object, GParamSpec *pspec, gpointer user_
     (void)user_data;
     set_value(GTK_WIDGET(object), g_object_get_data(object, "te-name"),
               gtk_switch_get_active(GTK_SWITCH(object)) ? "on" : "off");
-}
-
-static void save_entry_widget(GtkWidget *entry) {
-    if (edited_state(entry) == NULL)
-        return;
-    const char *name = g_object_get_data(G_OBJECT(entry), "te-name");
-    const char *text = gtk_editable_get_text(GTK_EDITABLE(entry));
-    State *state = edited_state(entry);
-    if (name == NULL || state == NULL)
-        return;
-    const char *current = te_settings_editor_get(state->editor, name);
-    if (g_strcmp0(current, text) != 0)
-        set_value(entry, name, text);
-}
-
-static void on_entry_activate(GtkEntry *entry, gpointer user_data) {
-    (void)user_data;
-    save_entry_widget(GTK_WIDGET(entry));
-}
-
-static void on_entry_leave(GtkEventControllerFocus *controller, gpointer user_data) {
-    (void)user_data;
-    save_entry_widget(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(controller)));
 }
 
 static void on_mark_toggled(GtkCheckButton *button, gpointer user_data) {
@@ -479,17 +458,360 @@ static GtkWidget *switch_new(State *state, const TeRow *row) {
     return toggle;
 }
 
-static GtkWidget *entry_new(State *state, const TeRow *row) {
-    GtkWidget *entry = gtk_entry_new();
-    const char *value = te_settings_editor_get(state->editor, row->name);
-    gtk_editable_set_text(GTK_EDITABLE(entry), value != NULL ? value : "");
-    gtk_widget_set_hexpand(entry, TRUE);
-    g_object_set_data(G_OBJECT(entry), "te-name", (gpointer)row->name);
-    g_signal_connect(entry, "activate", G_CALLBACK(on_entry_activate), NULL);
-    GtkEventController *focus = gtk_event_controller_focus_new();
-    g_signal_connect(focus, "leave", G_CALLBACK(on_entry_leave), NULL);
-    gtk_widget_add_controller(entry, focus);
-    return entry;
+static char *desktop_exec_basename(GAppInfo *info) {
+    const char *exec = g_app_info_get_executable(info);
+    if (exec == NULL || *exec == '\0')
+        return NULL;
+    char *base = g_path_get_basename(exec);
+    if (base == NULL || *base == '\0') {
+        g_free(base);
+        return NULL;
+    }
+    if (g_strcmp0(base, "env") == 0 || g_strcmp0(base, "sh") == 0 ||
+        g_strcmp0(base, "bash") == 0) {
+        const char *id = g_app_info_get_id(info);
+        if (id != NULL && g_str_has_suffix(id, ".desktop")) {
+            g_free(base);
+            return g_strndup(id, strlen(id) - strlen(".desktop"));
+        }
+    }
+    return base;
+}
+
+static void on_code_rule_action_changed(GObject *object, GParamSpec *pspec, gpointer user_data) {
+    (void)pspec;
+    (void)user_data;
+    State *state = edited_state(GTK_WIDGET(object));
+    if (state == NULL)
+        return;
+    const char *pattern = g_object_get_data(object, "te-app-pattern");
+    guint selected = gtk_drop_down_get_selected(GTK_DROP_DOWN(object));
+    if (pattern == NULL || selected > 3)
+        return;
+    static const uint32_t ACTIONS[4] = {
+        TE_CODE_APP_PIN_INCLUDE,
+        TE_CODE_APP_PIN_INCLUDE_SMART,
+        TE_CODE_APP_PIN_INCLUDE_ENGLISH,
+        TE_CODE_APP_PIN_EXCLUDE,
+    };
+    if (te_settings_editor_set_code_app_rule(state->editor, pattern, ACTIONS[selected]))
+        save(window_of(GTK_WIDGET(object)));
+}
+
+static void on_code_rule_remove_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    State *state = edited_state(GTK_WIDGET(button));
+    const char *pattern = g_object_get_data(G_OBJECT(button), "te-app-pattern");
+    if (state == NULL || pattern == NULL)
+        return;
+    if (te_settings_editor_set_code_app_rule(state->editor, pattern, TE_CODE_APP_PIN_CLEAR))
+        save(window_of(GTK_WIDGET(button)));
+}
+
+static void populate_code_apps(State *state) {
+    if (state->code_apps_list == NULL)
+        return;
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(state->code_apps_list)) != NULL)
+        gtk_box_remove(GTK_BOX(state->code_apps_list), child);
+    size_t count = te_settings_editor_code_app_count(state->editor);
+    if (count == 0) {
+        gtk_box_append(GTK_BOX(state->code_apps_list),
+                       dim_label("尚未設定額外 App 規則；可從上方加入或下方手動輸入。"));
+        return;
+    }
+    GList *desktop_apps = g_app_info_get_all();
+    static const char *const RULE_LABELS[] = {"跟隨預設", "Code 智慧", "進場純英文", "排除", NULL};
+    for (size_t i = 0; i < count; i++) {
+        TeCodeAppEntry entry;
+        if (!te_settings_editor_code_app(state->editor, i, &entry))
+            continue;
+        GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        GtkWidget *text_col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+        gtk_widget_set_hexpand(text_col, TRUE);
+        const char *display_name = NULL;
+        GIcon *icon = NULL;
+        if (strchr(entry.pattern, '*') == NULL) {
+            for (GList *l = desktop_apps; l != NULL; l = l->next) {
+                GAppInfo *info = G_APP_INFO(l->data);
+                char *base = desktop_exec_basename(info);
+                gboolean match = base != NULL && g_ascii_strcasecmp(base, entry.pattern) == 0;
+                g_free(base);
+                if (match) {
+                    display_name = g_app_info_get_display_name(info);
+                    icon = g_app_info_get_icon(info);
+                    break;
+                }
+            }
+        }
+        if (icon != NULL) {
+            GtkWidget *img = gtk_image_new_from_gicon(icon);
+            gtk_image_set_pixel_size(GTK_IMAGE(img), 18);
+            gtk_box_append(GTK_BOX(row), img);
+        }
+        char *title_text = display_name != NULL && g_strcmp0(display_name, entry.pattern) != 0
+                               ? g_strdup_printf("%s (%s)", display_name, entry.pattern)
+                               : g_strdup(entry.pattern);
+        GtkWidget *title = gtk_label_new(title_text);
+        gtk_label_set_xalign(GTK_LABEL(title), 0);
+        gtk_box_append(GTK_BOX(text_col), title);
+        g_free(title_text);
+        if (entry.builtin)
+            gtk_box_append(GTK_BOX(text_col), dim_label("內建自動偵測"));
+        gtk_box_append(GTK_BOX(row), text_col);
+
+        guint selected = 0;
+        if (entry.excluded)
+            selected = 3;
+        else if (g_strcmp0(entry.entry, "smart") == 0)
+            selected = 1;
+        else if (g_strcmp0(entry.entry, "english") == 0)
+            selected = 2;
+        GtkWidget *dd = gtk_drop_down_new_from_strings(RULE_LABELS);
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(dd), selected);
+        g_object_set_data_full(G_OBJECT(dd), "te-app-pattern", g_strdup(entry.pattern), g_free);
+        g_signal_connect(dd, "notify::selected", G_CALLBACK(on_code_rule_action_changed), NULL);
+        gtk_box_append(GTK_BOX(row), dd);
+
+        GtkWidget *remove_btn = gtk_button_new_with_label("移除");
+        g_object_set_data_full(G_OBJECT(remove_btn), "te-app-pattern", g_strdup(entry.pattern),
+                               g_free);
+        g_signal_connect(remove_btn, "clicked", G_CALLBACK(on_code_rule_remove_clicked), NULL);
+        gtk_box_append(GTK_BOX(row), remove_btn);
+
+        gtk_box_append(GTK_BOX(state->code_apps_list), row);
+    }
+    g_list_free_full(desktop_apps, g_object_unref);
+}
+
+static void add_manual_code_app(GtkWidget *anchor, uint32_t action) {
+    State *state = edited_state(anchor);
+    if (state == NULL || state->code_app_entry == NULL)
+        return;
+    const char *text = gtk_editable_get_text(GTK_EDITABLE(state->code_app_entry));
+    if (te_settings_editor_set_code_app_rule(state->editor, text, action)) {
+        gtk_editable_set_text(GTK_EDITABLE(state->code_app_entry), "");
+        save(window_of(anchor));
+    }
+}
+
+static void on_code_app_add_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    add_manual_code_app(GTK_WIDGET(button), TE_CODE_APP_PIN_INCLUDE);
+}
+
+static void on_code_app_exclude_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    add_manual_code_app(GTK_WIDGET(button), TE_CODE_APP_PIN_EXCLUDE);
+}
+
+static void on_code_app_entry_activate(GtkEntry *entry, gpointer user_data) {
+    (void)user_data;
+    add_manual_code_app(GTK_WIDGET(entry), TE_CODE_APP_PIN_INCLUDE);
+}
+
+static void on_browse_program_done(GObject *source, GAsyncResult *result, gpointer user_data) {
+    GtkWindow *window = user_data;
+    GFile *file = gtk_file_dialog_open_finish(GTK_FILE_DIALOG(source), result, NULL);
+    if (file != NULL) {
+        char *path = g_file_get_path(file);
+        State *state = state_of(window);
+        if (path != NULL && state != NULL) {
+            char *base = g_path_get_basename(path);
+            if (base != NULL &&
+                te_settings_editor_set_code_app_rule(state->editor, base, TE_CODE_APP_PIN_INCLUDE))
+                save(window);
+            g_free(base);
+        }
+        g_free(path);
+        g_object_unref(file);
+    }
+    g_object_unref(window);
+}
+
+static void on_browse_program_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    GtkWindow *window = window_of(GTK_WIDGET(button));
+    GtkFileDialog *dialog = gtk_file_dialog_new();
+    gtk_file_dialog_set_title(dialog, "選擇應用程式執行檔");
+    gtk_file_dialog_open(dialog, window, NULL, on_browse_program_done, g_object_ref(window));
+    g_object_unref(dialog);
+}
+
+static void on_picker_choice_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    GtkWindow *parent = g_object_get_data(G_OBJECT(button), "te-parent-window");
+    GtkWindow *dialog = g_object_get_data(G_OBJECT(button), "te-picker-dialog");
+    const char *exec_name = g_object_get_data(G_OBJECT(button), "te-app-exec");
+    uint32_t action = (uint32_t)GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(button), "te-app-act"));
+    State *state = parent != NULL ? state_of(parent) : NULL;
+    if (state != NULL && exec_name != NULL &&
+        te_settings_editor_set_code_app_rule(state->editor, exec_name, action)) {
+        save(parent);
+    }
+    if (dialog != NULL)
+        gtk_window_destroy(dialog);
+}
+
+static void on_picker_search_changed(GtkSearchEntry *search, gpointer user_data) {
+    GtkWidget *list_box = GTK_WIDGET(user_data);
+    const char *raw = gtk_editable_get_text(GTK_EDITABLE(search));
+    char *query = g_ascii_strdown(raw != NULL ? raw : "", -1);
+    for (GtkWidget *row = gtk_widget_get_first_child(list_box); row != NULL;
+         row = gtk_widget_get_next_sibling(row)) {
+        const char *haystack = g_object_get_data(G_OBJECT(row), "te-search-key");
+        gboolean show_row = *query == '\0' || (haystack != NULL && strstr(haystack, query) != NULL);
+        gtk_widget_set_visible(row, show_row);
+    }
+    g_free(query);
+}
+
+static void on_pick_installed_app_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    GtkWindow *parent = window_of(GTK_WIDGET(button));
+    GtkWidget *dialog = gtk_window_new();
+    gtk_window_set_title(GTK_WINDOW(dialog), "從已安裝的應用程式加入");
+    gtk_window_set_transient_for(GTK_WINDOW(dialog), parent);
+    gtk_window_set_modal(GTK_WINDOW(dialog), TRUE);
+    gtk_window_set_default_size(GTK_WINDOW(dialog), 520, 480);
+
+    GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_margin_start(vbox, 12);
+    gtk_widget_set_margin_end(vbox, 12);
+    gtk_widget_set_margin_top(vbox, 12);
+    gtk_widget_set_margin_bottom(vbox, 12);
+
+    GtkWidget *search = gtk_search_entry_new();
+    gtk_box_append(GTK_BOX(vbox), search);
+
+    GtkWidget *list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    GtkWidget *scrolled = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scrolled), GTK_POLICY_NEVER,
+                                   GTK_POLICY_AUTOMATIC);
+    gtk_widget_set_vexpand(scrolled, TRUE);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scrolled), list_box);
+    gtk_box_append(GTK_BOX(vbox), scrolled);
+
+    GList *apps = g_app_info_get_all();
+    GHashTable *seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    for (GList *l = apps; l != NULL; l = l->next) {
+        GAppInfo *info = G_APP_INFO(l->data);
+        if (!g_app_info_should_show(info))
+            continue;
+        char *base = desktop_exec_basename(info);
+        if (base == NULL || *base == '\0') {
+            g_free(base);
+            continue;
+        }
+        char *lower_base = g_ascii_strdown(base, -1);
+        if (g_hash_table_contains(seen, lower_base)) {
+            g_free(lower_base);
+            g_free(base);
+            continue;
+        }
+        g_hash_table_add(seen, lower_base);
+
+        const char *name = g_app_info_get_display_name(info);
+        GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        GIcon *icon = g_app_info_get_icon(info);
+        GtkWidget *img = icon != NULL ? gtk_image_new_from_gicon(icon)
+                                      : gtk_image_new_from_icon_name("application-x-executable");
+        gtk_image_set_pixel_size(GTK_IMAGE(img), 20);
+        gtk_box_append(GTK_BOX(row), img);
+
+        GtkWidget *text_col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+        gtk_widget_set_hexpand(text_col, TRUE);
+        GtkWidget *title = gtk_label_new(name != NULL ? name : base);
+        gtk_label_set_xalign(GTK_LABEL(title), 0);
+        gtk_box_append(GTK_BOX(text_col), title);
+        char *sub = te_code_app_is_builtin(base) ? g_strdup_printf("%s（內建）", base)
+                                                 : g_strdup(base);
+        gtk_box_append(GTK_BOX(text_col), dim_label(sub));
+        g_free(sub);
+        gtk_box_append(GTK_BOX(row), text_col);
+
+        GtkWidget *add_btn = gtk_button_new_with_label("加入");
+        g_object_set_data(G_OBJECT(add_btn), "te-parent-window", parent);
+        g_object_set_data(G_OBJECT(add_btn), "te-picker-dialog", dialog);
+        g_object_set_data_full(G_OBJECT(add_btn), "te-app-exec", g_strdup(base), g_free);
+        g_object_set_data(G_OBJECT(add_btn), "te-app-act",
+                          GUINT_TO_POINTER(TE_CODE_APP_PIN_INCLUDE));
+        g_signal_connect(add_btn, "clicked", G_CALLBACK(on_picker_choice_clicked), NULL);
+        gtk_box_append(GTK_BOX(row), add_btn);
+
+        GtkWidget *exc_btn = gtk_button_new_with_label("排除");
+        g_object_set_data(G_OBJECT(exc_btn), "te-parent-window", parent);
+        g_object_set_data(G_OBJECT(exc_btn), "te-picker-dialog", dialog);
+        g_object_set_data_full(G_OBJECT(exc_btn), "te-app-exec", g_strdup(base), g_free);
+        g_object_set_data(G_OBJECT(exc_btn), "te-app-act",
+                          GUINT_TO_POINTER(TE_CODE_APP_PIN_EXCLUDE));
+        g_signal_connect(exc_btn, "clicked", G_CALLBACK(on_picker_choice_clicked), NULL);
+        gtk_box_append(GTK_BOX(row), exc_btn);
+
+        char *search_raw = g_strdup_printf("%s %s", name != NULL ? name : "", base);
+        char *search_key = g_ascii_strdown(search_raw, -1);
+        g_object_set_data_full(G_OBJECT(row), "te-search-key", search_key, g_free);
+        g_free(search_raw);
+        g_free(base);
+
+        gtk_box_append(GTK_BOX(list_box), row);
+    }
+    g_hash_table_destroy(seen);
+    g_list_free_full(apps, g_object_unref);
+
+    g_signal_connect(search, "search-changed", G_CALLBACK(on_picker_search_changed), list_box);
+    gtk_window_set_child(GTK_WINDOW(dialog), vbox);
+    gtk_window_present(GTK_WINDOW(dialog));
+}
+
+static GtkWidget *code_apps_new(State *state) {
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_margin_start(box, 12);
+    gtk_widget_set_margin_end(box, 12);
+    gtk_widget_set_margin_top(box, 8);
+    gtk_widget_set_margin_bottom(box, 8);
+
+    GtkWidget *toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_append(GTK_BOX(toolbar),
+                   button_new("從已安裝的應用程式加入…",
+                              G_CALLBACK(on_pick_installed_app_clicked)));
+    gtk_box_append(GTK_BOX(toolbar),
+                   button_new("瀏覽程式…", G_CALLBACK(on_browse_program_clicked)));
+    gtk_box_append(GTK_BOX(box), toolbar);
+
+    GtkWidget *manual = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    state->code_app_entry = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(state->code_app_entry),
+                                   "手動輸入程式名或 * 萬用字元（例如 jetbrains-*）");
+    gtk_widget_set_hexpand(state->code_app_entry, TRUE);
+    g_signal_connect(state->code_app_entry, "activate",
+                     G_CALLBACK(on_code_app_entry_activate), NULL);
+    gtk_box_append(GTK_BOX(manual), state->code_app_entry);
+    gtk_box_append(GTK_BOX(manual), button_new("加入", G_CALLBACK(on_code_app_add_clicked)));
+    gtk_box_append(GTK_BOX(manual),
+                   button_new("排除", G_CALLBACK(on_code_app_exclude_clicked)));
+    gtk_box_append(GTK_BOX(box), manual);
+
+    state->code_apps_list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    populate_code_apps(state);
+    gtk_box_append(GTK_BOX(box), state->code_apps_list);
+
+    GString *builtin_text = g_string_new(NULL);
+    size_t bcount = te_builtin_ide_app_count();
+    for (size_t i = 0; i < bcount; i++) {
+        const char *pat = te_builtin_ide_app(i);
+        if (pat != NULL)
+            g_string_append_printf(builtin_text, "%s%s", i > 0 ? ", " : "", pat);
+    }
+    GtkWidget *expander = gtk_expander_new("檢視內建自動偵測的 IDE 與終端機");
+    GtkWidget *exp_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_box_append(GTK_BOX(exp_box), dim_label(builtin_text->str));
+    gtk_box_append(GTK_BOX(exp_box),
+                   dim_label("提示：Flatpak／Wayland 程式若名稱不同，可於該視窗直接從 IBus／Fcitx5 選單點選「一律開啟」。"));
+    gtk_expander_set_child(GTK_EXPANDER(expander), exp_box);
+    gtk_box_append(GTK_BOX(box), expander);
+    g_string_free(builtin_text, TRUE);
+    return box;
 }
 
 static void populate_marks(State *state) {
@@ -595,10 +917,11 @@ static void show_derived(GtkWindow *window) {
     if (state == NULL)
         return;
     if (root != NULL) {
-        if (state->marks_grid != NULL) {
+        if (state->marks_grid != NULL || state->code_apps_list != NULL) {
             gboolean was = state->showing;
             state->showing = TRUE;
             populate_marks(state);
+            populate_code_apps(state);
             state->showing = was;
         }
         te_settings_editor_check_all(state->editor);
@@ -699,8 +1022,8 @@ static void add_pages(State *state) {
         case TE_ROW_SWITCH:
             section_add(section, row_new(row->label, NULL, switch_new(state, row)));
             break;
-        case TE_ROW_ENTRY:
-            section_add(section, row_new(row->label, NULL, entry_new(state, row)));
+        case TE_ROW_CODE_APPS:
+            section_add(section, code_apps_new(state));
             break;
         case TE_ROW_FORGET:
             add_button(section, row->label, G_CALLBACK(on_forget_clicked));
@@ -805,9 +1128,6 @@ static void show_values(GtkWidget *widget, TeSettingsEditor *editor) {
     } else if (GTK_IS_SWITCH(widget) && name != NULL) {
         gtk_switch_set_active(GTK_SWITCH(widget),
                               g_strcmp0(te_settings_editor_get(editor, name), "on") == 0);
-    } else if (GTK_IS_ENTRY(widget) && name != NULL) {
-        const char *value = te_settings_editor_get(editor, name);
-        gtk_editable_set_text(GTK_EDITABLE(widget), value != NULL ? value : "");
     } else if (GTK_IS_SWITCH(widget) && plugin != NULL) {
         if (plugin_enabled(editor, plugin, &enabled))
             gtk_switch_set_active(GTK_SWITCH(widget), enabled);

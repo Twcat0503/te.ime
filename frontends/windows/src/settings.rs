@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use te_core::code_mode::CodeAppRuleAction;
 use te_core::settings::{self, DIR_NAME, FILE_NAME};
 use te_core::user_dict::LEARNED_DIR;
 use te_core::{Platform, Settings, SettingsFile, UserDictionary};
@@ -67,6 +68,32 @@ pub fn save_punctuation(full_width: bool) -> bool {
         Ok(_) => true,
         Err(error) => {
             log::warn!(target: APP, "punctuation width not saved: {}", error.kind());
+            false
+        }
+    }
+}
+
+/// Saves a mutually-exclusive Code mode rule for `app_id` in `settings.ini` and reloads the
+/// cached settings file so focus changes see it immediately.
+pub fn save_code_app_rule(app_id: &str, action: CodeAppRuleAction) -> bool {
+    if in_app_container() {
+        return false;
+    }
+    let Some(path) = with_file(|file| file.path().map(Path::to_path_buf)) else {
+        return false;
+    };
+    let saved = settings::save_code_app_rule(&path, app_id, action, Platform::Windows, |new| {
+        let _ = allow_app_containers(new, false);
+    });
+    match saved {
+        Ok(_) => {
+            with_file(|file| {
+                file.reload();
+            });
+            true
+        }
+        Err(error) => {
+            log::warn!(target: APP, "code app rule not saved: {}", error.kind());
             false
         }
     }

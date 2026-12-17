@@ -1,4 +1,5 @@
 import AppKit
+import CTeIME
 import HintLayout
 import InputMethodKit
 
@@ -61,6 +62,9 @@ final class InputController: IMKInputController {
         let codeMode = menu.addItem(
             withTitle: "Code 模式", action: #selector(toggleCodeMode(_:)), keyEquivalent: "")
         codeMode.state = engine.isCodeMode ? .on : .off
+        if let appId = engine.currentAppId {
+            menu.addItem(makeCodeAppPinMenuItem(appId: appId))
+        }
         menu.addItem(.separator())
         menu.addItem(withTitle: "te.ime 設定…", action: #selector(showSettings(_:)), keyEquivalent: "")
         return menu
@@ -73,6 +77,87 @@ final class InputController: IMKInputController {
 
     @objc func toggleCodeMode(_ sender: Any?) {
         engine.isCodeMode.toggle()
+    }
+
+    private func makeCodeAppPinMenuItem(appId: String) -> NSMenuItem {
+        let name = friendlyAppName(for: appId)
+        let rule = engine.codeAppRule
+        let entry = engine.codeAppEntry
+        let title =
+            rule == UInt32(TE_CODE_APP_RULE_BUILTIN)
+            ? "針對「\(name)」的 Code 模式（內建自動）"
+            : "針對「\(name)」的 Code 模式"
+        let root = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: title)
+        submenu.autoenablesItems = false
+
+        let follow = submenu.addItem(
+            withTitle: "一律開啟（跟隨預設進場模式）",
+            action: #selector(pinCodeAppInclude(_:)),
+            keyEquivalent: "")
+        follow.state = (rule == UInt32(TE_CODE_APP_RULE_INCLUDED) && entry.isEmpty) ? .on : .off
+
+        let smart = submenu.addItem(
+            withTitle: "一律開啟（Code 智慧模式）",
+            action: #selector(pinCodeAppSmart(_:)),
+            keyEquivalent: "")
+        smart.state =
+            (rule == UInt32(TE_CODE_APP_RULE_INCLUDED) && entry == "smart") ? .on : .off
+
+        let english = submenu.addItem(
+            withTitle: "一律開啟（進場自動切純英文）",
+            action: #selector(pinCodeAppEnglish(_:)),
+            keyEquivalent: "")
+        english.state =
+            (rule == UInt32(TE_CODE_APP_RULE_INCLUDED) && entry == "english") ? .on : .off
+
+        let exclude = submenu.addItem(
+            withTitle: "一律排除（不自動開啟）",
+            action: #selector(pinCodeAppExclude(_:)),
+            keyEquivalent: "")
+        exclude.state = rule == UInt32(TE_CODE_APP_RULE_EXCLUDED) ? .on : .off
+
+        submenu.addItem(.separator())
+        let hasCustomRule =
+            rule == UInt32(TE_CODE_APP_RULE_INCLUDED) || rule == UInt32(TE_CODE_APP_RULE_EXCLUDED)
+        let clear = submenu.addItem(
+            withTitle: "取消自訂規則（還原預設）",
+            action: hasCustomRule ? #selector(pinCodeAppClear(_:)) : nil,
+            keyEquivalent: "")
+        clear.isEnabled = hasCustomRule
+
+        root.submenu = submenu
+        return root
+    }
+
+    @objc func pinCodeAppInclude(_ sender: Any?) {
+        if engine.pinCodeApp(UInt32(TE_CODE_APP_PIN_INCLUDE)) {
+            showPunctuationInSettings()
+        }
+    }
+
+    @objc func pinCodeAppSmart(_ sender: Any?) {
+        if engine.pinCodeApp(UInt32(TE_CODE_APP_PIN_INCLUDE_SMART)) {
+            showPunctuationInSettings()
+        }
+    }
+
+    @objc func pinCodeAppEnglish(_ sender: Any?) {
+        if engine.pinCodeApp(UInt32(TE_CODE_APP_PIN_INCLUDE_ENGLISH)) {
+            showPunctuationInSettings()
+        }
+    }
+
+    @objc func pinCodeAppExclude(_ sender: Any?) {
+        if engine.pinCodeApp(UInt32(TE_CODE_APP_PIN_EXCLUDE)) {
+            showPunctuationInSettings()
+        }
+    }
+
+    @objc func pinCodeAppClear(_ sender: Any?) {
+        if engine.pinCodeApp(UInt32(TE_CODE_APP_PIN_CLEAR)) {
+            showPunctuationInSettings()
+        }
     }
 
     /// The core saved the new width as the setting; an open settings window shows it.

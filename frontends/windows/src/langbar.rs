@@ -5,6 +5,7 @@
 //! host that builds the menu from the item instead calls `InitMenu` and `OnMenuSelect`. Both
 //! paths use the same item table.
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -45,6 +46,7 @@ const ID_ENGLISH: u32 = 2;
 const ID_SETTINGS: u32 = 3;
 const ID_FULL_WIDTH: u32 = 4;
 const ID_CODE_MODE: u32 = 5;
+const ID_CODE_APP_PIN: u32 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Indicator {
@@ -87,14 +89,15 @@ pub enum Command {
     /// Switches the width of punctuation (docs/adr/0034-punctuation-width.md).
     TogglePunctuation,
     ToggleCodeMode,
+    PinCodeApp,
     OpenSettings,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Entry {
     Item {
         id: u32,
-        label: &'static str,
+        label: Cow<'static, str>,
         checked: bool,
         enabled: bool,
     },
@@ -102,41 +105,56 @@ enum Entry {
 }
 
 /// The one menu both paths show. A closed keyboard types English, so it checks 英文.
-fn entries(indicator: Indicator, full_width: bool, code_mode: bool, settings: bool) -> [Entry; 7] {
-    [
+fn entries(
+    indicator: Indicator,
+    full_width: bool,
+    code_mode: bool,
+    code_app_pin: Option<&(String, bool)>,
+    settings: bool,
+) -> Vec<Entry> {
+    let mut items = vec![
         Entry::Item {
             id: ID_SMART,
-            label: "智慧注音",
+            label: Cow::Borrowed("智慧注音"),
             checked: indicator == Indicator::Smart,
             enabled: true,
         },
         Entry::Item {
             id: ID_ENGLISH,
-            label: "英文",
+            label: Cow::Borrowed("英文"),
             checked: matches!(indicator, Indicator::English | Indicator::Closed),
             enabled: true,
         },
         Entry::Separator,
         Entry::Item {
             id: ID_FULL_WIDTH,
-            label: "全形標點",
+            label: Cow::Borrowed("全形標點"),
             checked: full_width,
             enabled: true,
         },
         Entry::Item {
             id: ID_CODE_MODE,
-            label: "Code 模式",
+            label: Cow::Borrowed("Code 模式"),
             checked: code_mode,
             enabled: true,
         },
-        Entry::Separator,
-        Entry::Item {
-            id: ID_SETTINGS,
-            label: "設定…",
+    ];
+    if let Some((label, enabled)) = code_app_pin {
+        items.push(Entry::Item {
+            id: ID_CODE_APP_PIN,
+            label: Cow::Owned(label.clone()),
             checked: false,
-            enabled: settings,
-        },
-    ]
+            enabled: *enabled,
+        });
+    }
+    items.push(Entry::Separator);
+    items.push(Entry::Item {
+        id: ID_SETTINGS,
+        label: Cow::Borrowed("設定…"),
+        checked: false,
+        enabled: settings,
+    });
+    items
 }
 
 fn command_for(id: u32) -> Option<Command> {
@@ -145,6 +163,7 @@ fn command_for(id: u32) -> Option<Command> {
         ID_ENGLISH => Some(Command::Set(Mode::English)),
         ID_FULL_WIDTH => Some(Command::TogglePunctuation),
         ID_CODE_MODE => Some(Command::ToggleCodeMode),
+        ID_CODE_APP_PIN => Some(Command::PinCodeApp),
         ID_SETTINGS => Some(Command::OpenSettings),
         _ => None,
     }
@@ -156,6 +175,8 @@ struct Inner {
     full_width: Cell<bool>,
     /// Whether developer Code mode is active; only the menu shows it.
     code_mode: Cell<bool>,
+    /// Dynamic label and enabled flag for pinning the current host app.
+    code_app_pin: RefCell<Option<(String, bool)>>,
     /// TSF and the taskbar may each advise a sink, and again after the taskbar restarts.
     sinks: RefCell<Vec<(u32, ITfLangBarItemSink)>>,
     next_cookie: Cell<u32>,
@@ -177,6 +198,7 @@ impl ModeButton {
                 indicator: Cell::new(indicator),
                 full_width: Cell::new(true),
                 code_mode: Cell::new(false),
+                code_app_pin: RefCell::new(None),
                 sinks: RefCell::new(Vec::new()),
                 next_cookie: Cell::new(1),
                 on_command: Box::new(on_command),
@@ -207,6 +229,11 @@ impl ModeButton {
         self.inner.code_mode.set(on);
     }
 
+    /// Updates the menu item for permanently pinning/excluding the current host executable.
+    pub fn set_code_app_pin(&self, pin: Option<(String, bool)>) {
+        *self.inner.code_app_pin.borrow_mut() = pin;
+    }
+
     /// Asks the taskbar to fetch the icon, text and status again even if nothing changed,
     /// e.g. after focus returns to this thread.
     pub fn resend(&self) {
@@ -234,6 +261,13 @@ impl ModeButton {
     fn run(&self, id: u32) {
         match command_for(id) {
             Some(Command::OpenSettings) if !self.inner.settings => {}
+            Some(Command::PinCodeApp)
+                if !self
+                    .inner
+                    .code_app_pin
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|(_, enabled)| *enabled) => {}
             Some(command) => (self.inner.on_command)(command),
             None => {}
         }
@@ -244,10 +278,12 @@ impl ModeButton {
             log::warn!(target: APP, "no window to own the menu");
             return;
         };
+        let pin = self.inner.code_app_pin.borrow().clone();
         let built = build_menu(
             self.inner.indicator.get(),
             self.inner.full_width.get(),
             self.inner.code_mode.get(),
+            pin.as_ref(),
             self.inner.settings,
         );
         let menu = match built {
@@ -301,11 +337,12 @@ fn build_menu(
     indicator: Indicator,
     full_width: bool,
     code_mode: bool,
+    code_app_pin: Option<&(String, bool)>,
     settings: bool,
 ) -> Result<PopupMenu> {
     // SAFETY: the menu is owned by the returned guard from here on.
     let menu = PopupMenu(unsafe { CreatePopupMenu() }?);
-    for entry in entries(indicator, full_width, code_mode, settings) {
+    for entry in entries(indicator, full_width, code_mode, code_app_pin, settings) {
         let (flags, id, label) = match entry {
             Entry::Separator => (MF_SEPARATOR, 0, HSTRING::new()),
             Entry::Item {
@@ -321,7 +358,7 @@ fn build_menu(
                 if !enabled {
                     flags |= MF_GRAYED;
                 }
-                (flags, id, HSTRING::from(label))
+                (flags, id, HSTRING::from(label.as_ref()))
             }
         };
         // SAFETY: `menu` is live and `label` outlives the call, which copies it.
@@ -501,14 +538,16 @@ impl ITfLangBarItemButton_Impl for ModeButton_Impl {
             let menu = menu.ok()?;
             log::debug!(target: APP, "button menu requested by the host");
             let inner = &self.inner;
+            let pin = inner.code_app_pin.borrow().clone();
             for entry in entries(
                 inner.indicator.get(),
                 inner.full_width.get(),
                 inner.code_mode.get(),
+                pin.as_ref(),
                 inner.settings,
             ) {
-                let (id, flags, label) = match entry {
-                    Entry::Separator => (0, TF_LBMENUF_SEPARATOR, ""),
+                let (id, flags, label): (u32, u32, Cow<'static, str>) = match entry {
+                    Entry::Separator => (0, TF_LBMENUF_SEPARATOR, Cow::Borrowed("")),
                     Entry::Item {
                         id,
                         label,
@@ -525,7 +564,7 @@ impl ITfLangBarItemButton_Impl for ModeButton_Impl {
                         (id, flags, label)
                     }
                 };
-                let label: Vec<u16> = label.encode_utf16().collect();
+                let label: Vec<u16> = label.as_ref().encode_utf16().collect();
                 // SAFETY: `menu` is live for the call; no bitmaps and no submenu are asked for.
                 unsafe {
                     menu.AddMenuItem(
@@ -714,6 +753,7 @@ mod tests {
             let button = button(indicator);
             button.set_full_width_punctuation(full_width);
             button.set_code_mode(code_mode);
+            button.set_code_app_pin(Some(("一律在「code.exe」開啟 Code 模式".to_owned(), true)));
             let item: ITfLangBarItemButton = button.to_interface();
             let menu = ComObject::new(RecordingMenu(Mutex::default()));
             let interface: ITfMenu = menu.to_interface();
@@ -742,6 +782,11 @@ mod tests {
                         if code_mode { TF_LBMENUF_CHECKED } else { 0 },
                         "Code 模式".to_string()
                     ),
+                    (
+                        ID_CODE_APP_PIN,
+                        0,
+                        "一律在「code.exe」開啟 Code 模式".to_string()
+                    ),
                     (0, TF_LBMENUF_SEPARATOR, String::new()),
                     (ID_SETTINGS, settings, "設定…".to_string()),
                 ],
@@ -757,6 +802,7 @@ mod tests {
         let button = ComObject::new(ModeButton::new(Indicator::Smart, move |command| {
             record.lock().unwrap().push(format!("{command:?}"));
         }));
+        button.set_code_app_pin(Some(("pin".to_owned(), true)));
         let item: ITfLangBarItemButton = button.to_interface();
         for id in [
             ID_ENGLISH,
@@ -764,6 +810,7 @@ mod tests {
             ID_SMART,
             ID_FULL_WIDTH,
             ID_CODE_MODE,
+            ID_CODE_APP_PIN,
             99,
         ] {
             // SAFETY: live object.
@@ -776,6 +823,7 @@ mod tests {
                 "Set(Smart)",
                 "TogglePunctuation",
                 "ToggleCodeMode",
+                "PinCodeApp",
             ]
         } else {
             &[
@@ -783,6 +831,7 @@ mod tests {
                 "Set(Smart)",
                 "TogglePunctuation",
                 "ToggleCodeMode",
+                "PinCodeApp",
             ]
         };
         assert_eq!(*seen.lock().unwrap(), expected);

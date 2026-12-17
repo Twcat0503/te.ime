@@ -48,6 +48,14 @@ final class SettingsStore: ObservableObject {
         let serious: Bool
     }
 
+    struct CodeAppRuleItem: Identifiable, Equatable {
+        var id: String { pattern }
+        let pattern: String
+        /// `"follow"`, `"smart"`, `"english"`, or `"exclude"`.
+        let actionKey: String
+        let isBuiltIn: Bool
+    }
+
     @Published private(set) var values: [String: String] = [:]
     @Published private(set) var actions: [KeyAction] = []
     /// The lines of the settings file that were not used, as the core describes them.
@@ -69,6 +77,10 @@ final class SettingsStore: ObservableObject {
     }
     @Published private(set) var customZhuyinLayouts: [String] = []
     @Published private(set) var recentApps: [String] = []
+    @Published private(set) var codeAppRules: [CodeAppRuleItem] = []
+    let builtInIdeApps: [String] = (0..<te_builtin_ide_app_count()).compactMap { index in
+        te_builtin_ide_app(index).map { String(cString: $0) }
+    }
     @Published private(set) var plugins: [Plugin] = []
     /// Keys of the marks typed half-width while punctuation is full-width.
     @Published private(set) var halfWidthMarks: Set<UInt32> = []
@@ -109,6 +121,7 @@ final class SettingsStore: ObservableObject {
         marks = editor.readMarks()
         customZhuyinLayouts = editor.customLayouts()
         recentApps = editor.recentApps()
+        codeAppRules = editor.codeAppRules()
         halfWidthMarks = Set(marks.map(\.key).filter { editor.halfWidth($0) })
         let findings = Dictionary(grouping: editor.checkAll(), by: { $0.action })
         actions = editor.actions().map { action in
@@ -152,6 +165,36 @@ final class SettingsStore: ObservableObject {
                 self.save()
                 self.plugins = self.editor.plugins()
             })
+    }
+
+    @discardableResult
+    func setCodeAppRule(_ app: String, actionKey: String) -> Bool {
+        let action: UInt32
+        switch actionKey {
+        case "follow": action = UInt32(TE_CODE_APP_PIN_INCLUDE)
+        case "smart": action = UInt32(TE_CODE_APP_PIN_INCLUDE_SMART)
+        case "english": action = UInt32(TE_CODE_APP_PIN_INCLUDE_ENGLISH)
+        case "exclude": action = UInt32(TE_CODE_APP_PIN_EXCLUDE)
+        default: return false
+        }
+        guard editor.setCodeAppRule(app, action: action) else { return false }
+        values[SettingKey.codeModeApps] = editor.value(SettingKey.codeModeApps) ?? ""
+        values[SettingKey.codeModeExcludeApps] = editor.value(SettingKey.codeModeExcludeApps) ?? ""
+        save()
+        return true
+    }
+
+    @discardableResult
+    func removeCodeAppRule(_ app: String) -> Bool {
+        guard editor.setCodeAppRule(app, action: UInt32(TE_CODE_APP_PIN_CLEAR)) else { return false }
+        values[SettingKey.codeModeApps] = editor.value(SettingKey.codeModeApps) ?? ""
+        values[SettingKey.codeModeExcludeApps] = editor.value(SettingKey.codeModeExcludeApps) ?? ""
+        save()
+        return true
+    }
+
+    func isBuiltInIde(_ app: String) -> Bool {
+        te_code_app_is_builtin(app)
     }
 
     private func set(_ key: String, to value: String) {
@@ -351,6 +394,29 @@ private final class SettingsEditor {
         (0..<te_settings_editor_recent_app_count(handle)).compactMap { index in
             te_settings_editor_recent_app(handle, index).map { String(cString: $0) }
         }
+    }
+
+    func codeAppRules() -> [SettingsStore.CodeAppRuleItem] {
+        (0..<te_settings_editor_code_app_count(handle)).compactMap { index in
+            var entry = TeCodeAppEntry()
+            guard te_settings_editor_code_app(handle, index, &entry),
+                let patPtr = entry.pattern,
+                let entryPtr = entry.entry
+            else { return nil }
+            let actionKey: String
+            if entry.excluded {
+                actionKey = "exclude"
+            } else {
+                let mode = String(cString: entryPtr)
+                actionKey = mode.isEmpty ? "follow" : mode
+            }
+            return SettingsStore.CodeAppRuleItem(
+                pattern: String(cString: patPtr), actionKey: actionKey, isBuiltIn: entry.builtin)
+        }
+    }
+
+    func setCodeAppRule(_ app: String, action: UInt32) -> Bool {
+        te_settings_editor_set_code_app_rule(handle, app, action)
     }
 
     func punctuationPresets() -> [Choice] {

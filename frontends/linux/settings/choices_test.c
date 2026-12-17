@@ -48,12 +48,6 @@ static void core_takes_every_value(TeFramework framework) {
             CHECK(te_settings_editor_set(editor, row->name, "on"), "%s on", row->name);
             continue;
         }
-        if (row->kind == TE_ROW_ENTRY) {
-            CHECK(te_settings_editor_set(editor, row->name, "com.example.Test"), "%s sample",
-                  row->name);
-            CHECK(te_settings_editor_set(editor, row->name, ""), "%s empty", row->name);
-            continue;
-        }
         TeEntries entries;
         te_row_entries(editor, row, current, &entries);
         CHECK(entries.count > 1u, "%s has %zu entries", row->name, entries.count);
@@ -333,6 +327,27 @@ int main(void) {
     marks_are_kept_half_width();
     ibus_names_the_input_field();
     plugin_titles();
+    size_t all_count = 0;
+    const TeRow *all_rows = te_settings_rows(TE_FRAMEWORK_FCITX5, &all_count);
+    int found_code_apps = 0;
+    for (size_t i = 0; i < all_count; i++) {
+        if (all_rows[i].kind == TE_ROW_CODE_APPS)
+            found_code_apps = 1;
+    }
+    CHECK(found_code_apps, "no TE_ROW_CODE_APPS row");
+    TeSettingsEditor *rule_editor = te_settings_editor_new();
+    CHECK(rule_editor != NULL, "no editor for code app rules");
+    if (rule_editor != NULL) {
+        CHECK(te_settings_editor_set_code_app_rule(rule_editor, "com.example.Editor",
+                                                   TE_CODE_APP_PIN_INCLUDE_ENGLISH),
+              "set code app rule");
+        CHECK(te_settings_editor_code_app_count(rule_editor) == 1, "code app count");
+        CHECK(te_settings_editor_set_code_app_rule(rule_editor, "com.example.Editor",
+                                                   TE_CODE_APP_PIN_CLEAR),
+              "clear code app rule");
+        CHECK(te_settings_editor_code_app_count(rule_editor) == 0, "code app cleared");
+        te_settings_editor_free(rule_editor);
+    }
     rmdir(dir);
     if (failures > 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);

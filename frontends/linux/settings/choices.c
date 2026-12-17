@@ -86,8 +86,7 @@ static const long DEFAULT_SHIFT_TAP_TIMEOUT = 250;
         LIST("進入 Code App 時的起始模式", "code_mode_entry", CODE_MODE_ENTRIES),                 \
         ROW(TE_ROW_SWITCH, "Vim 友善：Code 智慧模式無組字按 Esc（或 Ctrl+[）切回純英文",          \
             "code_vim_mode"),                                                                     \
-        ROW(TE_ROW_ENTRY, "額外加入 Code 模式的 App（逗號分隔）", "code_mode_apps"),              \
-        ROW(TE_ROW_ENTRY, "排除的 App 例外清單（逗號分隔）", "code_mode_exclude_apps"),           \
+        ROW(TE_ROW_CODE_APPS, NULL, NULL),                                                        \
         HEADING("設定檔"),                                                                        \
         ROW(TE_ROW_RESET_ALL, "全部重設…", NULL),                                                 \
         PAGE("按鍵與快捷鍵", "keys"),                                                             \

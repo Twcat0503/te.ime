@@ -92,6 +92,22 @@ final class CoreEngine {
         set { _ = te_engine_set_code_mode(handle, newValue) }
     }
 
+    var currentAppId: String? {
+        te_engine_app_id(handle).map { String(cString: $0) }
+    }
+
+    var codeAppRule: UInt32 {
+        te_engine_code_app_rule(handle)
+    }
+
+    var codeAppEntry: String {
+        String(cString: te_engine_code_app_entry(handle))
+    }
+
+    func pinCodeApp(_ action: UInt32) -> Bool {
+        te_engine_pin_code_app(handle, action)
+    }
+
     /// Whether a key that switches the mode or the width shows it next to the cursor.
     var switchNotice: Bool {
         te_engine_switch_notice(handle)

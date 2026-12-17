@@ -35,11 +35,14 @@
   | `code_mode_auto_ide` | `on`、`off` | `on` | 切換至內建常見 IDE／編輯器／終端機（或 IBus 偵測到 Terminal）時自動開啟 Code 模式 |
   | `code_mode_entry` | `smart`、`english` | `smart` | 自動進入 Code App 時的起始模式：`smart`（Code 智慧模式）或 `english`（切至純英文，離開時還原先前模式） |
   | `code_vim_mode` | `on`、`off` | `on` | 在 Code 智慧模式且無組字／無候選窗時，按 `Esc`（或 `Ctrl+[`）透傳給編輯器並切為純英文 |
-  | `code_mode_apps` | 逗號分隔清單（支援字尾 `*`） | 空白 | 額外自動開啟 Code 模式的 App 清單（bundle ID、`.exe` 名或程式名，不分大小寫） |
-  | `code_mode_exclude_apps` | 逗號分隔清單（支援字尾 `*`） | 空白 | 不自動開啟 Code 模式的例外 App 清單（優先於 `code_mode_apps` 與 `code_mode_auto_ide`） |
+  | `code_mode_apps` | 逗號分隔清單（支援 `*` 萬用字元與 `:smart`／`:english` 後綴） | 空白 | 額外自動開啟 Code 模式的 App 清單（bundle ID、`.exe` 名或程式名，不分大小寫） |
+  | `code_mode_exclude_apps` | 逗號分隔清單（支援 `*` 萬用字元） | 空白 | 不自動開啟 Code 模式的例外 App 清單（優先於 `code_mode_apps` 與 `code_mode_auto_ide`） |
 
-- **比對規則（`te_core::code_mode::matches_app`）**：先正規化（去掉 `gtk3-im:`／`gtk4-im:`／`gtk-im:` 前綴），先檢查 `code_mode_exclude_apps`；未排除時若符合 `code_mode_apps`，或 `code_mode_auto_ide = on` 且符合 `is_terminal` 或內建 `BUILTIN_IDE_APPS` 清單（涵蓋 VS Code、Cursor、Windsurf、Zed、Xcode、JetBrains 全系列 `com.jetbrains.*`/`jetbrains-*`、Sublime Text、Neovide、Vim/MacVim、Terminal、iTerm2、Ghostty、Alacritty、Kitty、WezTerm、Windows Terminal、PowerShell、IDLE 等），即判定為 Code App。比對時同時比對完整識別字與路徑最後一段（basename）。
-- **手動覆寫與離場還原**：在某個 App 中透過選單或快捷鍵手動開／關 Code 模式，會暫存為該 App 的工作階段覆寫，切換視窗再回來不會被覆寫回去（直到重新設定相關選項或重啟程序）；當 `code_mode_entry = english` 時，首次自動進入 Code App 記住離開前的非 Code 模式並切到英文，離開切回非 Code App 時還原該模式（`mode_scope = app` 下以該 App 各自紀錄為準）。
+- **比對規則（`te_core::code_mode::matches_app` 與 `match_app_entry`）**：先正規化（去掉 `gtk3-im:`／`gtk4-im:`／`gtk-im:` 前綴），再進行一般 `*` 萬用字元比對（`wildcard_match`，可出現於前、中、後任一位置，但拒絕孤立的 `*`）；同時比對完整識別字與路徑最後一段（basename）。`code_mode_exclude_apps` 優先；未排除時若符合 `code_mode_apps`，或 `code_mode_auto_ide = on` 且符合 `is_terminal` 或內建 `BUILTIN_IDE_APPS` 清單（涵蓋 VS Code／VSCodium、Cursor、Windsurf、Zed、Xcode、Android Studio、Fleet、JetBrains 全系列 `com.jetbrains.*`/`jetbrains-*`、Sublime Text、Helix、Kate、Geany、Gedit、GNOME Text Editor、Emacs、Neovide、Vim/MacVim、Eclipse、Notepad++、Terminal、iTerm2、Ghostty、Alacritty、Kitty、WezTerm、Warp、Rio、Tabby、Hyper、GNOME Terminal/Console、Konsole、Xfce Terminal、Foot、Tilix、Terminator、Windows Terminal、PowerShell/pwsh、Command Prompt、IDLE 等），即判定為 Code App。
+- **單一 App 起始模式覆寫（`:smart` / `:english`）**：`code_mode_apps` 項目可選填 `:smart` 或 `:english` 後綴（例：`com.microsoft.VSCode:smart, ghostty:english`），覆寫該 App 進入時的起始模式，未指定時沿用全域 `code_mode_entry`。
+- **選單就地鎖定／排除目前 App**：四平台輸入法選單於前景識別字有效時，動態提供就地設定項目（經 `te_engine_app_id`、`te_engine_code_app_rule`、`te_engine_code_app_entry`、`te_engine_pin_code_app` 寫入 `settings.ini` 並清除工作階段暫存覆寫），可將目前 App 設為自動 Code 模式（支援預設／智慧／英文）、永不開啟或還原預設。
+- **結構化 App 管理介面與內建清單檢視**：三平台設定視窗透過 C ABI（`te_settings_editor_code_app*`、`te_settings_editor_set_code_app_rule`、`te_builtin_ide_app*`、`te_code_app_is_builtin`）提供結構化規則列（每列切換預設／智慧／英文／永不開啟或移除）、原生選擇器（macOS `.app` 選擇器／拖放／執行中 App 清單、Linux GTK 4 已安裝 `GAppInfo` 與檔案選擇器、Windows 視窗選擇 Modal 配執行中視窗清單與 `.exe`/`.lnk` 選擇器）及可展開的內建 IDE／終端機參考清單，不再要求使用者手寫逗號分隔識別字。
+- **手動覆寫與離場還原**：在某個 App 中透過選單或快捷鍵手動開／關 Code 模式，會暫存為該 App 的工作階段覆寫，切換視窗再回來不會被覆寫回去（直到重新設定相關選項、經選單就地鎖定或重啟程序）；當有效起始模式（單一 App 覆寫或全域 `code_mode_entry`）為 `english` 時，首次自動進入 Code App 記住離開前的非 Code 模式並切到英文，離開切回非 Code App 時還原該模式（`mode_scope = app` 下以該 App 各自紀錄為準）。
 - **最近使用過的 App（記憶體限定）**：C ABI 的 `CodeModeTracker` 僅於記憶體中保存最多 10 個最近聚焦的非泛用 App ID（過濾 `xim`、`qibusinputcontext` 等泛用字元，絕不寫入 log 或磁碟），供同行程設定介面（如 macOS 設定視窗）提供一鍵加入 `code_mode_apps`。
 
 ### 3. Code 智慧模式輸入與編輯器協作規則
@@ -77,5 +80,5 @@
 ## 後果
 
 - 使用者在一般文件（瀏覽器、通訊軟體）的預設輸入行為完全不變；`Engine::default()` 預設 `code_mode = false`。
-- C ABI（[core/te-capi/src/lib.rs](../../core/te-capi/src/lib.rs) 與 [te_ime.h](../../core/te-capi/include/te_ime.h)）新增 `te_engine_code_mode`、`te_engine_set_code_mode`、`te_engine_set_terminal`、`te_settings_editor_recent_app_count`、`te_settings_editor_recent_app`；設定檔新增 5 個 `[general]` 鍵與 2 個 `key.*` 動作。
+- C ABI（[core/te-capi/src/lib.rs](../../core/te-capi/src/lib.rs) 與 [te_ime.h](../../core/te-capi/include/te_ime.h)）新增 `te_engine_code_mode`、`te_engine_set_code_mode`、`te_engine_set_terminal`、`te_engine_app_id`、`te_engine_code_app_rule`、`te_engine_code_app_entry`、`te_engine_pin_code_app`、`te_builtin_ide_app_count`、`te_builtin_ide_app`、`te_code_app_is_builtin`、`te_settings_editor_recent_app_count`、`te_settings_editor_recent_app`、`te_settings_editor_code_app_count`、`te_settings_editor_code_app`、`te_settings_editor_set_code_app_rule`（含 `TE_CODE_APP_RULE_*`／`TE_CODE_APP_PIN_*` 與 `TeCodeAppEntry`）；設定檔新增 5 個 `[general]` 鍵與 2 個 `key.*` 動作。
 - [ISSUE-0017](../issues/0017-mixed-number-misconversion-and-escape.md) 的「一鍵強制轉英反悔機制」由此 ADR 提供核心實作基礎；數字／時間／版號在一般智慧模式中的誤轉與 `<NUM>`／`<ENG>` bigram 仍留待後續專題處理。

@@ -62,8 +62,8 @@ Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時�
 | `code_mode_auto_ide` | `on`、`off` | `on` | 切換到內建常見 IDE、編輯器或終端機（含 IBus `IBUS_INPUT_PURPOSE_TERMINAL`）時自動開啟 Code 模式 |
 | `code_mode_entry` | `smart`、`english` | `smart` | 自動進入 Code App 時的起始模式：`smart`（Code 智慧模式）或 `english`（進 IDE 自動切純英文，離開後還原） |
 | `code_vim_mode` | `on`、`off` | `on` | Code 智慧模式無組字時按 `Esc`（或 `Ctrl+[`）透傳給編輯器並切回純英文 |
-| `code_mode_apps` | 逗號分隔（支援字尾 `*`） | 空白 | 額外自動開啟 Code 模式的 app（如 `com.example.Editor, foo*`） |
-| `code_mode_exclude_apps` | 逗號分隔（支援字尾 `*`） | 空白 | 不要自動開啟 Code 模式的 app 例外清單 |
+| `code_mode_apps` | 逗號分隔（支援 `*` 與 `:smart`／`:english`） | 空白 | 額外自動開啟 Code 模式的 app（如 `com.example.Editor, *Code*:smart`） |
+| `code_mode_exclude_apps` | 逗號分隔（支援 `*` 萬用字元） | 空白 | 不要自動開啟 Code 模式的 app 例外清單 |
 | `english_candidates` | `on`、`off` | `on` | 在組字中的英文按 ↓ 列出英文單字（見下方「英文候選」）。`off` 時不列出，英文照樣保留 |
 | `english_autocomplete` | `on`、`off` | `on` | 打英文時在讀音提示的位置顯示一個補全，按 Tab 或在組字結尾按 → 接受（見下方「英文補全」） |
 | `english_min_chars` | `1`–`5` | `2` | 英文打到幾個字母才顯示補全 |
@@ -253,8 +253,9 @@ Windows 的設定視窗「按鍵與快捷鍵」分頁，每個動作一列，列
 
 Code 模式為疊加在現有雙態（智慧／純英文）之外的開發者模式（[ADR-0042](adr/0042-code-mode.md)）：
 
-- **觸發方式**：`code_mode_auto_ide = on`（預設）時，切換到內建清單中的 IDE、程式編輯器或終端機（如 VS Code、Cursor、Windsurf、Zed、Xcode、JetBrains `com.jetbrains.*` / `jetbrains-*`、Sublime Text、Neovide、Vim/Neovim、Terminal、iTerm2、Ghostty、Alacritty、Kitty、WezTerm、Windows Terminal、PowerShell、IDLE 等）自動開啟；也可透過四平台輸入法選單的「Code 模式」或 `key.global.toggle_code_mode` 手動切換（記憶在該 App 的工作階段內）。
-- **比對與萬用字元**：`code_mode_apps` 與 `code_mode_exclude_apps` 以逗號分隔（寫 `none` 或留空代表清空），支援字尾 `*` 前綴比對且不分大小寫，並同時比對完整識別字（macOS bundle ID、Windows `.exe`、Linux 程式名／IBus client）與路徑最後一段；`code_mode_exclude_apps` 優先於 `code_mode_apps` 與內建清單。macOS 設定視窗的「最近使用過的 App」僅在記憶體中暫存最多 10 筆，供點按一鍵加入 `code_mode_apps`。
+- **觸發方式**：`code_mode_auto_ide = on`（預設）時，切換到內建清單中的 IDE、程式編輯器或終端機（涵蓋 VS Code／VSCodium、Cursor、Windsurf、Zed、Xcode、Android Studio、Fleet、JetBrains `com.jetbrains.*`／`jetbrains-*`、Sublime Text、Helix、Kate、Geany、GNOME Text Editor、Emacs、Neovide、Vim／MacVim、Eclipse、Notepad++、Terminal、iTerm2、Ghostty、Alacritty、Kitty、WezTerm、Warp、Rio、Tabby、Hyper、GNOME Terminal／Console、Konsole、Xfce Terminal、Foot、Tilix、Terminator、Windows Terminal、PowerShell／pwsh、Command Prompt、IDLE 等，詳見設定視窗內建清單）自動開啟；也可透過四平台輸入法選單的「Code 模式」或 `key.global.toggle_code_mode` 手動切換（記憶在該 App 的工作階段內），或直接在輸入法選單就地將目前聚焦 App 設為自動開啟／永不開啟／還原預設。
+- **比對與萬用字元／單一 App 起始模式**：`code_mode_apps` 與 `code_mode_exclude_apps` 以逗號分隔（寫 `none` 或留空代表清空），支援一般 `*` 萬用字元（`*` 可放前、中、後，但單獨 `*` 會被忽略）且不分大小寫，並同時比對完整識別字（macOS bundle ID、Windows `.exe`、Linux 程式名／IBus client）與路徑最後一段；`code_mode_exclude_apps` 優先於 `code_mode_apps` 與內建清單。`code_mode_apps` 項目可附帶 `:smart` 或 `:english` 後綴（如 `com.microsoft.VSCode:smart`）單獨覆寫進入該 App 的起始模式，未指定時沿用 `code_mode_entry`。
+- **設定介面管理**：三平台設定視窗皆提供結構化 App 清單管理、規則切換與可展開的內建 IDE 清單檢視（macOS 支援 `.app` 選擇器、拖放 `.app`、執行中與最近使用 App 清單；Linux GTK 4 支援已安裝應用程式與執行檔選擇器；Windows 支援「管理 App 清單…」對話框、執行中視窗與 `.exe`/`.lnk` 選擇器）。macOS 的「最近使用過的 App」僅在記憶體中暫存最多 10 筆。
 - **Code 智慧模式行為**：一般單鍵／Shift 標點維持半形且括號／引號等非識別字符號先送出純英文組字再放行給編輯器（保留 IDE 自動配對括號）；修飾鍵標點（`mod_punct.*`、`ctrl_punctuation`）照常可用。打到識別字中間（如 `user_id`、`std::vec`、`src/main.rs`、`v1.2`、`gpt4`、`getURL`）會鎖定為英文、不誤切注音；在空白或 `//`、`#`、引號、括號後面照常打中文。`Tab`／`→` 英文自動補全在 Code 模式下停用，以免干擾編輯器補全。
 - **Vim 友善切換與 `commit_raw`**：`code_vim_mode = on`（預設）時，在 Code 智慧模式且無組字、無候選窗的情況下按 `Esc`（或未被佔用的 `Ctrl+[`）會切回純英文並放行按鍵進編輯器；組字誤轉為中文時，可用 `key.comp.commit_raw`（預設 `ctrl+shift+enter`）一鍵送出原始按鍵並略過學習記憶。
 

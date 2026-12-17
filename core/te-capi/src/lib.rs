@@ -35,7 +35,11 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
-use te_core::code_mode::CodeModeTracker;
+use te_core::code_mode::{
+    BUILTIN_IDE_APPS, CodeAppRuleAction, CodeAppRuleStatus, CodeModeEntry, CodeModeTracker,
+    app_rule_status, apply_app_rule, is_generic_client, matches_builtin_ide, normalize_app_id,
+    parse_app_rule,
+};
 use te_core::keycheck::{self, Finding, Issue};
 use te_core::keymap::{self, Action, Context, Preset};
 use te_core::plugins::{self, Kind, Listed};
@@ -153,6 +157,19 @@ pub const TE_PROBLEM_UNREADABLE: u32 = 5;
 pub const TE_PROBLEM_INVALID_KEYMAP: u32 = 6;
 pub const TE_PROBLEM_PUNCTUATION_ON_ZHUYIN_KEY: u32 = 7;
 
+/// `te_engine_code_app_rule` return values (docs/adr/0042-code-mode.md).
+pub const TE_CODE_APP_RULE_NONE: u32 = 0;
+pub const TE_CODE_APP_RULE_BUILTIN: u32 = 1;
+pub const TE_CODE_APP_RULE_INCLUDED: u32 = 2;
+pub const TE_CODE_APP_RULE_EXCLUDED: u32 = 3;
+
+/// Actions accepted by `te_engine_pin_code_app` and `te_settings_editor_set_code_app_rule`.
+pub const TE_CODE_APP_PIN_INCLUDE: u32 = 0;
+pub const TE_CODE_APP_PIN_INCLUDE_SMART: u32 = 1;
+pub const TE_CODE_APP_PIN_INCLUDE_ENGLISH: u32 = 2;
+pub const TE_CODE_APP_PIN_EXCLUDE: u32 = 3;
+pub const TE_CODE_APP_PIN_CLEAR: u32 = 4;
+
 /// A key event in US-QWERTY terms. `kind` is a `TE_KEY_*` value; `codepoint` is the Unicode
 /// scalar the key produces when `kind == TE_KEY_CHAR`; `modifiers` is a set of `TE_MOD_*` bits.
 /// `time_ms` is a monotonic clock in milliseconds that may wrap around, used to time Shift
@@ -234,6 +251,7 @@ static PUNCTUATION: AtomicU32 = AtomicU32::new(TE_PUNCTUATION_FULL_WIDTH);
 /// changes. `u32::MAX` before the first read.
 static PUNCTUATION_SETTING: AtomicU32 = AtomicU32::new(u32::MAX);
 static SETTINGS_PATH: OnceLock<Option<CString>> = OnceLock::new();
+static BUILTIN_IDE_CSTRS: OnceLock<Vec<CString>> = OnceLock::new();
 /// The user's words (docs/adr/0025-user-dictionary-and-learning.md) and the data packs they
 /// installed (docs/adr/0027-plugin-descriptor-and-data-packs.md), shared by every engine in
 /// the process; opened by the first `te_engine_new` from the folder of the settings file.
@@ -406,6 +424,8 @@ pub struct TeEngine {
     candidates: Option<Candidates>,
     /// The application the engine types into, for `TE_MODE_SCOPE_APP` and Code mode.
     app: Option<String>,
+    /// Normalized non-generic application identifier for `te_engine_app_id`.
+    app_cstr: Option<CString>,
     /// Whether the focused widget is a terminal (e.g. IBus `IBUS_INPUT_PURPOSE_TERMINAL`).
     is_terminal: bool,
     /// The first `te_engine_apply_settings` starts an engine with its own mode at the default.
@@ -440,6 +460,7 @@ impl TeEngine {
             commit: None,
             candidates: None,
             app: None,
+            app_cstr: None,
             is_terminal: false,
             settings_applied: false,
         }
@@ -671,8 +692,137 @@ pub unsafe extern "C" fn te_engine_set_app(engine: *mut TeEngine, app: *const c_
         let name = unsafe { CStr::from_ptr(app) }.to_string_lossy();
         Some(name.into_owned()).filter(|name| !name.is_empty())
     };
+    engine.app_cstr = app
+        .as_deref()
+        .and_then(normalize_app_id)
+        .filter(|id| !is_generic_client(id))
+        .map(|id| to_c_string(&id));
     engine.app = app;
     true
+}
+
+/// Normalized non-generic application identifier currently set on `engine`, or NULL when unset or
+/// generic (such as `xim`). Valid until the next `te_engine_set_app` or `te_engine_free`.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_app_id(engine: *const TeEngine) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { engine.as_ref() }
+        .and_then(|engine| engine.app_cstr.as_ref())
+        .map_or(std::ptr::null(), |app| app.as_ptr())
+}
+
+fn code_app_rule_action(action: u32) -> Option<CodeAppRuleAction> {
+    match action {
+        TE_CODE_APP_PIN_INCLUDE => Some(CodeAppRuleAction::Include(None)),
+        TE_CODE_APP_PIN_INCLUDE_SMART => {
+            Some(CodeAppRuleAction::Include(Some(CodeModeEntry::Smart)))
+        }
+        TE_CODE_APP_PIN_INCLUDE_ENGLISH => {
+            Some(CodeAppRuleAction::Include(Some(CodeModeEntry::English)))
+        }
+        TE_CODE_APP_PIN_EXCLUDE => Some(CodeAppRuleAction::Exclude),
+        TE_CODE_APP_PIN_CLEAR => Some(CodeAppRuleAction::Clear),
+        _ => None,
+    }
+}
+
+/// Reports which Code mode rule governs the engine's current application (`TE_CODE_APP_RULE_*`).
+/// Returns `TE_CODE_APP_RULE_NONE` for NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_code_app_rule(engine: *const TeEngine) -> u32 {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(engine) = (unsafe { engine.as_ref() }) else {
+        return TE_CODE_APP_RULE_NONE;
+    };
+    let settings = with_settings(|file| file.settings().clone());
+    match app_rule_status(
+        engine.app.as_deref(),
+        engine.is_terminal,
+        settings.code_mode_auto_ide,
+        &settings.code_mode_apps,
+        &settings.code_mode_exclude_apps,
+    ) {
+        CodeAppRuleStatus::None => TE_CODE_APP_RULE_NONE,
+        CodeAppRuleStatus::BuiltIn => TE_CODE_APP_RULE_BUILTIN,
+        CodeAppRuleStatus::Included(_) => TE_CODE_APP_RULE_INCLUDED,
+        CodeAppRuleStatus::Excluded => TE_CODE_APP_RULE_EXCLUDED,
+    }
+}
+
+/// When `te_engine_code_app_rule` is `TE_CODE_APP_RULE_INCLUDED`, returns `"smart"`, `"english"`,
+/// or `""` (follows `code_mode_entry`). Returned pointer is static; never NULL.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_code_app_entry(engine: *const TeEngine) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(engine) = (unsafe { engine.as_ref() }) else {
+        return c"".as_ptr();
+    };
+    let settings = with_settings(|file| file.settings().clone());
+    match app_rule_status(
+        engine.app.as_deref(),
+        engine.is_terminal,
+        settings.code_mode_auto_ide,
+        &settings.code_mode_apps,
+        &settings.code_mode_exclude_apps,
+    ) {
+        CodeAppRuleStatus::Included(Some(CodeModeEntry::Smart)) => c"smart".as_ptr(),
+        CodeAppRuleStatus::Included(Some(CodeModeEntry::English)) => c"english".as_ptr(),
+        _ => c"".as_ptr(),
+    }
+}
+
+/// Persists a per-application Code mode rule (`TE_CODE_APP_PIN_*`) for the current non-generic
+/// application in `settings.ini`, clears any session override, and reapplies settings to `engine`.
+/// Returns false on NULL, missing/generic app ID, invalid action, or save failure.
+///
+/// # Safety
+/// `engine` must be NULL or a live pointer from `te_engine_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_engine_pin_code_app(engine: *mut TeEngine, action: u32) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(engine_ref) = (unsafe { engine.as_mut() }) else {
+        return false;
+    };
+    let Some(rule_action) = code_app_rule_action(action) else {
+        return false;
+    };
+    let Some(app_id) = engine_ref
+        .app_cstr
+        .as_ref()
+        .and_then(|s| s.to_str().ok())
+        .map(str::to_owned)
+    else {
+        return false;
+    };
+    let skip_disk = cfg!(test) && SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).is_none();
+    if !skip_disk {
+        let (path, platform) =
+            with_settings(|file| (file.path().map(Path::to_path_buf), file.platform()));
+        let Some(path) = path else {
+            return false;
+        };
+        if let Err(error) =
+            settings::save_code_app_rule(&path, &app_id, rule_action, platform, |_| {})
+        {
+            log::warn!(target: log_target::CONFIG, "code app rule not saved: {}", error.kind());
+            return false;
+        }
+        with_settings(|file| {
+            file.reload();
+        });
+    }
+    code_tracker().clear_manual_override(engine_ref.app.as_deref(), engine_ref.is_terminal);
+    // SAFETY: `engine` is a live exclusive pointer from this function's entry check.
+    unsafe { te_engine_apply_settings(engine) }
 }
 
 /// Whether developer Code mode is active on this engine. Returns false for NULL.
@@ -1179,7 +1329,17 @@ pub struct TeSettingsEditor {
     custom_layouts: Vec<CString>,
     /// Recently focused non-generic app identifiers seen in memory.
     recent_apps: Vec<CString>,
+    /// Structured Code mode rules across `code_mode_apps` and `code_mode_exclude_apps`.
+    code_apps: Vec<EditorCodeApp>,
     value: CString,
+}
+
+#[derive(Debug)]
+struct EditorCodeApp {
+    pattern: CString,
+    entry: CString,
+    excluded: bool,
+    builtin: bool,
 }
 
 #[derive(Debug)]
@@ -1214,12 +1374,36 @@ impl TeSettingsEditor {
             .collect()
     }
 
+    fn rebuild_code_apps(settings: &Settings) -> Vec<EditorCodeApp> {
+        let mut entries: Vec<EditorCodeApp> = settings
+            .code_mode_apps
+            .iter()
+            .filter_map(|raw| parse_app_rule(raw))
+            .map(|rule| EditorCodeApp {
+                builtin: matches_builtin_ide(&rule.pattern),
+                pattern: to_c_string(&rule.pattern),
+                entry: to_c_string(rule.entry.map_or("", CodeModeEntry::name)),
+                excluded: false,
+            })
+            .collect();
+        for pat in &settings.code_mode_exclude_apps {
+            entries.push(EditorCodeApp {
+                builtin: matches_builtin_ide(pat),
+                pattern: to_c_string(pat),
+                entry: CString::default(),
+                excluded: true,
+            });
+        }
+        entries
+    }
+
     fn sync_derived(&mut self) {
         if let Some(dir) = self.path.as_deref().and_then(Path::parent) {
             self.settings.resolve_custom_layout(dir);
         }
         self.marks = Self::rebuild_marks(&self.settings);
         self.custom_layouts = Self::read_custom_layouts(self.path.as_deref());
+        self.code_apps = Self::rebuild_code_apps(&self.settings);
     }
 }
 
@@ -1386,6 +1570,7 @@ pub extern "C" fn te_settings_editor_new() -> *mut TeSettingsEditor {
         .iter()
         .map(|app| to_c_string(app))
         .collect();
+    let code_apps = TeSettingsEditor::rebuild_code_apps(&settings);
     Box::into_raw(Box::new(TeSettingsEditor {
         path,
         platform,
@@ -1397,6 +1582,7 @@ pub extern "C" fn te_settings_editor_new() -> *mut TeSettingsEditor {
         marks,
         custom_layouts,
         recent_apps,
+        code_apps,
         value: CString::default(),
     }))
 }
@@ -1968,6 +2154,122 @@ pub unsafe extern "C" fn te_settings_editor_recent_app(
     unsafe { editor.as_ref() }
         .and_then(|editor| editor.recent_apps.get(index))
         .map_or(std::ptr::null(), |app| app.as_ptr())
+}
+
+/// One Code mode rule returned by `te_settings_editor_code_app`. Strings are valid until the
+/// next editor mutation or `te_settings_editor_free`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct TeCodeAppEntry {
+    pub pattern: *const c_char,
+    /// `""`, `"smart"`, or `"english"` when `!excluded`.
+    pub entry: *const c_char,
+    pub excluded: bool,
+    pub builtin: bool,
+}
+
+/// Number of Code mode include/exclude rules on `editor`; 0 for NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_code_app_count(
+    editor: *const TeSettingsEditor,
+) -> usize {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { editor.as_ref() }.map_or(0, |editor| editor.code_apps.len())
+}
+
+/// Fills `*out` with Code mode rule `index`; returns false for NULL or out of bounds.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `out` must be NULL or
+/// writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_code_app(
+    editor: *const TeSettingsEditor,
+    index: usize,
+    out: *mut TeCodeAppEntry,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(editor), Some(out)) = (unsafe { editor.as_ref() }, unsafe { out.as_mut() }) else {
+        return false;
+    };
+    let Some(item) = editor.code_apps.get(index) else {
+        return false;
+    };
+    *out = TeCodeAppEntry {
+        pattern: item.pattern.as_ptr(),
+        entry: item.entry.as_ptr(),
+        excluded: item.excluded,
+        builtin: item.builtin,
+    };
+    true
+}
+
+/// Adds, updates, excludes, or removes an application rule (`TE_CODE_APP_PIN_*`) on `editor`.
+/// Does not write to disk until `te_settings_editor_save`.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `app` must be NULL or
+/// a NUL-terminated UTF-8 string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_set_code_app_rule(
+    editor: *mut TeSettingsEditor,
+    app: *const c_char,
+    action: u32,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(editor) = (unsafe { editor.as_mut() }) else {
+        return false;
+    };
+    let Some(rule_action) = code_app_rule_action(action) else {
+        return false;
+    };
+    if app.is_null() {
+        return false;
+    }
+    // SAFETY: non-NULL `app` is NUL-terminated per the contract above.
+    let raw = unsafe { CStr::from_ptr(app) }.to_string_lossy();
+    let changed = apply_app_rule(
+        &mut editor.settings.code_mode_apps,
+        &mut editor.settings.code_mode_exclude_apps,
+        &raw,
+        rule_action,
+    );
+    if changed {
+        editor.sync_derived();
+    }
+    changed
+}
+
+/// Number of built-in IDE/editor/terminal patterns matched when `code_mode_auto_ide = on`.
+#[unsafe(no_mangle)]
+pub extern "C" fn te_builtin_ide_app_count() -> usize {
+    BUILTIN_IDE_APPS.len()
+}
+
+/// Built-in IDE/editor/terminal pattern `index` (static UTF-8); NULL if out of bounds.
+#[unsafe(no_mangle)]
+pub extern "C" fn te_builtin_ide_app(index: usize) -> *const c_char {
+    BUILTIN_IDE_CSTRS
+        .get_or_init(|| BUILTIN_IDE_APPS.iter().map(|s| to_c_string(s)).collect())
+        .get(index)
+        .map_or(std::ptr::null(), |s| s.as_ptr())
+}
+
+/// Whether `app` matches any built-in IDE/editor/terminal pattern. Returns false for NULL.
+///
+/// # Safety
+/// `app` must be NULL or a NUL-terminated UTF-8 string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_code_app_is_builtin(app: *const c_char) -> bool {
+    if app.is_null() {
+        return false;
+    }
+    // SAFETY: non-NULL `app` is NUL-terminated per the contract above.
+    let raw = unsafe { CStr::from_ptr(app) }.to_string_lossy();
+    matches_builtin_ide(&raw)
 }
 
 /// One thing a check found about a key, as `te_settings_editor_finding` reports it. The
@@ -2656,6 +2958,7 @@ mod tests {
             marks: TeSettingsEditor::rebuild_marks(&linux_defaults),
             custom_layouts: Vec::new(),
             recent_apps: Vec::new(),
+            code_apps: Vec::new(),
             settings: linux_defaults.clone(),
             base: linux_defaults,
             plugins: Vec::new(),
@@ -3912,6 +4215,88 @@ mod tests {
             te_settings_editor_free(editor);
             te_engine_free(ide);
             te_engine_free(browser);
+            te_engine_free(term);
+        }
+        *SETTINGS.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn code_app_pinning_and_editor_rule_apis_work() {
+        let dir = std::env::temp_dir().join(format!("te-capi-pin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(settings::FILE_NAME);
+        std::fs::write(&path, "# keep\n").unwrap();
+        let _mode = exclusive_smart_mode();
+        *SETTINGS.lock().unwrap() = Some(SettingsFile::new(Some(path), Platform::Linux));
+
+        // SAFETY: live pointers and static NUL-terminated strings throughout.
+        unsafe {
+            assert!(te_builtin_ide_app_count() > 50);
+            assert!(!te_builtin_ide_app(0).is_null());
+            assert!(te_builtin_ide_app(te_builtin_ide_app_count()).is_null());
+            assert!(te_code_app_is_builtin(
+                c"com.google.android.studio".as_ptr()
+            ));
+            assert!(!te_code_app_is_builtin(c"com.apple.Safari".as_ptr()));
+
+            let term = te_engine_new();
+            assert!(te_engine_set_app(term, c"gtk3-im:xim".as_ptr()));
+            assert!(te_engine_app_id(term).is_null());
+            assert!(!te_engine_pin_code_app(term, TE_CODE_APP_PIN_INCLUDE));
+
+            assert!(te_engine_set_app(
+                term,
+                c"gtk3-im:gnome-terminal-server".as_ptr()
+            ));
+            assert_eq!(
+                read(te_engine_app_id(term)).as_deref(),
+                Some("gnome-terminal-server")
+            );
+            assert!(te_engine_apply_settings(term));
+            assert_eq!(te_engine_code_app_rule(term), TE_CODE_APP_RULE_BUILTIN);
+
+            // Pinning to English switches mode to English immediately and persists to disk.
+            assert!(te_engine_pin_code_app(
+                term,
+                TE_CODE_APP_PIN_INCLUDE_ENGLISH
+            ));
+            assert_eq!(te_engine_code_app_rule(term), TE_CODE_APP_RULE_INCLUDED);
+            assert_eq!(
+                read(te_engine_code_app_entry(term)).as_deref(),
+                Some("english")
+            );
+            assert_eq!(te_engine_mode(term), TE_MODE_ENGLISH);
+
+            // Excluding disables Code mode and restores Smart mode.
+            assert!(te_engine_pin_code_app(term, TE_CODE_APP_PIN_EXCLUDE));
+            assert_eq!(te_engine_code_app_rule(term), TE_CODE_APP_RULE_EXCLUDED);
+            assert!(!te_engine_code_mode(term));
+            assert_eq!(te_engine_mode(term), TE_MODE_SMART);
+
+            // Editor reflects saved exclude rule and allows adding a per-app Smart rule.
+            let editor = te_settings_editor_new();
+            assert_eq!(te_settings_editor_code_app_count(editor), 1);
+            let mut item = TeCodeAppEntry {
+                pattern: std::ptr::null(),
+                entry: std::ptr::null(),
+                excluded: false,
+                builtin: false,
+            };
+            assert!(te_settings_editor_code_app(editor, 0, &mut item));
+            assert!(item.excluded && item.builtin);
+            assert_eq!(read(item.pattern).as_deref(), Some("gnome-terminal-server"));
+
+            assert!(te_settings_editor_set_code_app_rule(
+                editor,
+                c"obsidian".as_ptr(),
+                TE_CODE_APP_PIN_INCLUDE_SMART
+            ));
+            assert_eq!(te_settings_editor_code_app_count(editor), 2);
+            assert!(te_settings_editor_save(editor));
+
+            te_settings_editor_free(editor);
             te_engine_free(term);
         }
         *SETTINGS.lock().unwrap() = None;

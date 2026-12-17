@@ -99,6 +99,12 @@ public enum SettingsChoices {
         Choice("smart", "Code 智慧模式（可中英混打，半形標點）"),
         Choice("english", "進 IDE 自動切純英文（離開後還原）"),
     ]
+    public static let codeAppRuleActions = [
+        Choice("follow", "跟隨預設"),
+        Choice("smart", "Code 智慧"),
+        Choice("english", "進場純英文"),
+        Choice("exclude", "排除"),
+    ]
 
     private static func trim(_ text: Substring) -> String {
         var slice = text

@@ -1,0 +1,639 @@
+//! Modal Win32 dialog for editing Code mode include/exclude rules (`code_mode_apps` /
+//! `code_mode_exclude_apps`), picking `.exe`/`.lnk` programs or visible running windows.
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::sync::Once;
+
+use te_core::CodeModeEntry;
+use te_core::code_mode::CodeAppRuleAction;
+use te_core::settings::Settings;
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Gdi::{HBRUSH, HFONT};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::{
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetActiveWindow};
+use windows::Win32::UI::WindowsAndMessaging::{
+    BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW, DestroyWindow,
+    DispatchMessageW, ES_AUTOHSCROLL, EnumWindows, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, HMENU, IDC_ARROW, IDCANCEL,
+    IDOK, IsDialogMessageW, IsWindowVisible, LB_ADDSTRING, LB_ERR, LB_GETCURSEL, LB_RESETCONTENT,
+    LB_SETCURSEL, LBN_SELCHANGE, LBS_NOTIFY, LoadCursorW, MB_ICONINFORMATION, MB_OK, MSG,
+    MessageBoxW, RegisterClassExW, SW_SHOW, SendMessageW, SetWindowLongPtrW, SetWindowTextW,
+    ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_SETFONT,
+    WNDCLASSEXW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME, WS_POPUP, WS_SYSMENU,
+    WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+};
+use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR, w};
+
+use crate::choices::{self, CodeAppRow};
+use crate::dialogs::{self, MenuItem};
+
+const CLASS: PCWSTR = w!("te.ime.settings.code_apps");
+static REGISTER: Once = Once::new();
+
+const ID_LIST: i32 = 100;
+const ID_FOLLOW: i32 = 101;
+const ID_SMART: i32 = 102;
+const ID_ENGLISH: i32 = 103;
+const ID_EXCLUDE: i32 = 104;
+const ID_REMOVE: i32 = 105;
+const ID_EDIT: i32 = 106;
+const ID_ADD: i32 = 107;
+const ID_ADD_EXCLUDE: i32 = 108;
+const ID_BROWSE: i32 = 109;
+const ID_PICK_WINDOW: i32 = 110;
+const ID_VIEW_BUILTIN: i32 = 111;
+
+struct DialogState {
+    settings: Settings,
+    rows: Vec<CodeAppRow>,
+    list: HWND,
+    edit: HWND,
+    btn_follow: HWND,
+    btn_smart: HWND,
+    btn_english: HWND,
+    btn_exclude: HWND,
+    btn_remove: HWND,
+    btn_pick: HWND,
+    done: bool,
+    accepted: bool,
+}
+
+fn scale(px: i32, dpi: u32) -> i32 {
+    (px * dpi as i32 + 48) / 96
+}
+
+fn send(window: HWND, msg: u32, wparam: usize, lparam: isize) -> isize {
+    // SAFETY: `window` is a live child control owned by this modal dialog.
+    unsafe { SendMessageW(window, msg, Some(WPARAM(wparam)), Some(LPARAM(lparam))) }.0
+}
+
+fn control_text(hwnd: HWND) -> String {
+    // SAFETY: `hwnd` is a valid EDIT control owned by this thread.
+    let len = unsafe { GetWindowTextLengthW(hwnd) };
+    if len <= 0 {
+        return String::new();
+    }
+    let mut buf = vec![0u16; len as usize + 1];
+    // SAFETY: buffer is writable for `buf.len()` wide chars.
+    let read = unsafe { GetWindowTextW(hwnd, &mut buf) };
+    if read <= 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buf[..read as usize])
+}
+
+fn create_control(
+    parent: HWND,
+    class: PCWSTR,
+    text: &str,
+    style: u32,
+    id: i32,
+    x: i32,
+    y: i32,
+    w_px: i32,
+    h_px: i32,
+    font: Option<HFONT>,
+) -> HWND {
+    let text = HSTRING::from(text);
+    // SAFETY: valid parent HWND and HMENU control ID cast.
+    let ctrl = unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            class,
+            &text,
+            WS_CHILD | WS_VISIBLE | WINDOW_STYLE(style),
+            x,
+            y,
+            w_px,
+            h_px,
+            Some(parent),
+            Some(HMENU(id as isize as *mut _)),
+            None,
+            None,
+        )
+    }
+    .unwrap_or_default();
+    if let Some(font) = font {
+        send(ctrl, WM_SETFONT, font.0 as usize, 1);
+    }
+    ctrl
+}
+
+fn refresh_rows(state: &mut DialogState) {
+    let prev = send(state.list, LB_GETCURSEL, 0, 0);
+    send(state.list, LB_RESETCONTENT, 0, 0);
+    state.rows = choices::code_app_rows(&state.settings);
+    for row in &state.rows {
+        let label = HSTRING::from(choices::format_code_app_row(row));
+        send(state.list, LB_ADDSTRING, 0, label.as_ptr() as isize);
+    }
+    if !state.rows.is_empty() && prev >= 0 {
+        let idx = (prev as usize).min(state.rows.len() - 1);
+        send(state.list, LB_SETCURSEL, idx, 0);
+    }
+    update_selection_buttons(state);
+}
+
+fn update_selection_buttons(state: &DialogState) {
+    let has_sel = send(state.list, LB_GETCURSEL, 0, 0) != LB_ERR;
+    for btn in [
+        state.btn_follow,
+        state.btn_smart,
+        state.btn_english,
+        state.btn_exclude,
+        state.btn_remove,
+    ] {
+        // SAFETY: live child button handles.
+        let _ = unsafe { EnableWindow(btn, has_sel) };
+    }
+}
+
+fn selected_pattern(state: &DialogState) -> Option<String> {
+    let index = send(state.list, LB_GETCURSEL, 0, 0);
+    usize::try_from(index)
+        .ok()
+        .and_then(|i| state.rows.get(i))
+        .map(|row| row.pattern.clone())
+}
+
+fn visible_window_exes() -> Vec<(String, String)> {
+    struct Collector {
+        own_pid: u32,
+        entries: Vec<(String, String)>,
+    }
+
+    unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        // SAFETY: `lparam` points to `Collector` alive for the duration of `EnumWindows`.
+        let collector = unsafe { &mut *(lparam.0 as *mut Collector) };
+        if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            return BOOL(1);
+        }
+        let len = unsafe { GetWindowTextLengthW(hwnd) };
+        if len <= 0 {
+            return BOOL(1);
+        }
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        if pid == 0 || pid == collector.own_pid {
+            return BOOL(1);
+        }
+        let Ok(proc_handle) =
+            (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
+        else {
+            return BOOL(1);
+        };
+        let mut exe_buf = vec![0u16; 1024];
+        let mut size = exe_buf.len() as u32;
+        let query = unsafe {
+            QueryFullProcessImageNameW(
+                proc_handle,
+                PROCESS_NAME_WIN32,
+                PWSTR(exe_buf.as_mut_ptr()),
+                &mut size,
+            )
+        };
+        let _ = unsafe { CloseHandle(proc_handle) };
+        if query.is_err() || size == 0 {
+            return BOOL(1);
+        }
+        let exe_path = PathBuf::from(String::from_utf16_lossy(&exe_buf[..size as usize]));
+        let Some(exe) = exe_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+        else {
+            return BOOL(1);
+        };
+        if collector
+            .entries
+            .iter()
+            .any(|(_, existing)| existing.eq_ignore_ascii_case(&exe))
+        {
+            return BOOL(1);
+        }
+        let mut title_buf = vec![0u16; (len as usize + 1).min(256)];
+        let title_len = unsafe { GetWindowTextW(hwnd, &mut title_buf) };
+        let title = if title_len > 0 {
+            String::from_utf16_lossy(&title_buf[..title_len as usize])
+        } else {
+            exe.clone()
+        };
+        collector.entries.push((title, exe));
+        BOOL(if collector.entries.len() < 30 { 1 } else { 0 })
+    }
+
+    let mut collector = Collector {
+        own_pid: std::process::id(),
+        entries: Vec::new(),
+    };
+    // SAFETY: `collector` lives for the synchronous `EnumWindows` call.
+    let _ = unsafe { EnumWindows(Some(enum_proc), LPARAM(&raw mut collector as isize)) };
+    collector.entries
+}
+
+fn handle_command(hwnd: HWND, id: i32, notify: u16, state: &mut DialogState) {
+    if id == ID_LIST && notify as u32 == LBN_SELCHANGE {
+        update_selection_buttons(state);
+        return;
+    }
+    match id {
+        x if x == IDOK.0 => {
+            state.accepted = true;
+            state.done = true;
+        }
+        x if x == IDCANCEL.0 => {
+            state.accepted = false;
+            state.done = true;
+        }
+        ID_FOLLOW | ID_SMART | ID_ENGLISH | ID_EXCLUDE | ID_REMOVE => {
+            let Some(pattern) = selected_pattern(state) else {
+                return;
+            };
+            let action = match id {
+                ID_FOLLOW => CodeAppRuleAction::Include(None),
+                ID_SMART => CodeAppRuleAction::Include(Some(CodeModeEntry::Smart)),
+                ID_ENGLISH => CodeAppRuleAction::Include(Some(CodeModeEntry::English)),
+                ID_EXCLUDE => CodeAppRuleAction::Exclude,
+                _ => CodeAppRuleAction::Clear,
+            };
+            if choices::apply_code_app_rule(&mut state.settings, &pattern, action) {
+                refresh_rows(state);
+            }
+        }
+        ID_ADD | ID_ADD_EXCLUDE => {
+            let text = control_text(state.edit);
+            let action = if id == ID_ADD_EXCLUDE {
+                CodeAppRuleAction::Exclude
+            } else {
+                CodeAppRuleAction::Include(None)
+            };
+            if choices::apply_code_app_rule(&mut state.settings, &text, action) {
+                // SAFETY: live EDIT child control.
+                let _ = unsafe { SetWindowTextW(state.edit, w!("")) };
+                refresh_rows(state);
+            }
+        }
+        ID_BROWSE => {
+            if let Some(path) = dialogs::open_program_path(hwnd)
+                && let Some(exe) = path.file_name().map(|n| n.to_string_lossy().into_owned())
+                && choices::apply_code_app_rule(
+                    &mut state.settings,
+                    &exe,
+                    CodeAppRuleAction::Include(None),
+                )
+            {
+                refresh_rows(state);
+            }
+        }
+        ID_PICK_WINDOW => {
+            let windows = visible_window_exes();
+            if windows.is_empty() {
+                let text = HSTRING::from("找不到其他開啟中的視窗。");
+                let title = HSTRING::from(choices::CODE_APPS_TITLE);
+                // SAFETY: live modal dialog owner.
+                unsafe {
+                    MessageBoxW(Some(hwnd), &text, &title, MB_OK | MB_ICONINFORMATION);
+                }
+                return;
+            }
+            let items: Vec<Option<MenuItem>> = windows
+                .iter()
+                .enumerate()
+                .map(|(i, (title, exe))| {
+                    Some(MenuItem {
+                        id: (i + 1) as u32,
+                        text: format!("{title}（{exe}）"),
+                        enabled: true,
+                    })
+                })
+                .collect();
+            if let Some(chosen) = dialogs::menu(hwnd, state.btn_pick, &items)
+                && let Some((_, exe)) = windows.get((chosen - 1) as usize)
+                && choices::apply_code_app_rule(
+                    &mut state.settings,
+                    exe,
+                    CodeAppRuleAction::Include(None),
+                )
+            {
+                refresh_rows(state);
+            }
+        }
+        ID_VIEW_BUILTIN => {
+            let list = choices::windows_builtin_ide_apps().join(", ");
+            let text = HSTRING::from(format!("下列程式已內建自動開啟 Code 模式：\n\n{list}"));
+            let title = HSTRING::from(choices::CODE_APPS_TITLE);
+            // SAFETY: live modal dialog owner.
+            unsafe {
+                MessageBoxW(Some(hwnd), &text, &title, MB_OK | MB_ICONINFORMATION);
+            }
+        }
+        _ => {}
+    }
+}
+
+unsafe extern "system" fn dialog_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if msg == WM_CLOSE {
+        // SAFETY: `GWLP_USERDATA` holds `&RefCell<DialogState>` while `show` is active.
+        let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const RefCell<DialogState>;
+        if let Some(cell) = unsafe { ptr.as_ref() } {
+            let mut st = cell.borrow_mut();
+            st.accepted = false;
+            st.done = true;
+        }
+        return LRESULT(0);
+    }
+    if msg == WM_COMMAND {
+        let id = (wparam.0 & 0xffff) as u16 as i32;
+        let notify = ((wparam.0 >> 16) & 0xffff) as u16;
+        // SAFETY: `GWLP_USERDATA` holds `&RefCell<DialogState>` while `show` is active.
+        let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const RefCell<DialogState>;
+        if let Some(cell) = unsafe { ptr.as_ref() } {
+            let mut st = cell.borrow_mut();
+            handle_command(hwnd, id, notify, &mut st);
+            return LRESULT(0);
+        }
+    }
+    // SAFETY: standard fallback for unhandled window messages.
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+/// Shows a modal dialog to manage Code mode App rules (`code_mode_apps` /
+/// `code_mode_exclude_apps`). Returns `true` when the user accepts changes.
+pub fn show(owner: HWND, font: Option<HFONT>, settings: &mut Settings) -> bool {
+    REGISTER.call_once(|| {
+        // SAFETY: current process instance; cursor is shared system arrow.
+        let instance = unsafe { GetModuleHandleW(None) }.unwrap_or_default();
+        let cursor = unsafe { LoadCursorW(None, IDC_ARROW) }.unwrap_or_default();
+        let wc = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(dialog_proc),
+            hInstance: instance.into(),
+            hCursor: cursor,
+            hbrBackground: HBRUSH(std::ptr::without_provenance_mut(6)),
+            lpszClassName: CLASS,
+            ..Default::default()
+        };
+        // SAFETY: complete `WNDCLASSEXW`; procedure lives for process lifetime.
+        unsafe { RegisterClassExW(&wc) };
+    });
+
+    // SAFETY: `owner` is a live top-level window on this thread.
+    let dpi = unsafe { GetDpiForWindow(owner) }.max(96);
+    let s = |px| scale(px, dpi);
+    let width = s(520);
+    let height = s(400);
+    let title = HSTRING::from(choices::CODE_APPS_TITLE);
+    // SAFETY: registered window class and valid owner HWND.
+    let Ok(dialog) = (unsafe {
+        CreateWindowExW(
+            WS_EX_DLGMODALFRAME,
+            CLASS,
+            &title,
+            WS_POPUP | WS_CAPTION | WS_SYSMENU,
+            s(80),
+            s(80),
+            width,
+            height,
+            Some(owner),
+            None,
+            None,
+            None,
+        )
+    }) else {
+        return false;
+    };
+
+    let m = s(12);
+    let list_w = s(370);
+    let list_h = s(200);
+    let list = create_control(
+        dialog,
+        w!("LISTBOX"),
+        "",
+        WS_TABSTOP.0 | WS_VSCROLL.0 | WS_BORDER.0 | LBS_NOTIFY as u32,
+        ID_LIST,
+        m,
+        m,
+        list_w,
+        list_h,
+        font,
+    );
+    let rx = m + list_w + s(8);
+    let rw = s(108);
+    let rh = s(26);
+    let btn_follow = create_control(
+        dialog,
+        w!("BUTTON"),
+        "跟隨預設",
+        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+        ID_FOLLOW,
+        rx,
+        m,
+        rw,
+        rh,
+        font,
+    );
+    let btn_smart = create_control(
+        dialog,
+        w!("BUTTON"),
+        "Code 智慧",
+        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+        ID_SMART,
+        rx,
+        m + s(32),
+        rw,
+        rh,
+        font,
+    );
+    let btn_english = create_control(
+        dialog,
+        w!("BUTTON"),
+        "進場純英文",
+        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+        ID_ENGLISH,
+        rx,
+        m + s(64),
+        rw,
+        rh,
+        font,
+    );
+    let btn_exclude = create_control(
+        dialog,
+        w!("BUTTON"),
+        "設為排除",
+        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+        ID_EXCLUDE,
+        rx,
+        m + s(96),
+        rw,
+        rh,
+        font,
+    );
+    let btn_remove = create_control(
+        dialog,
+        w!("BUTTON"),
+        "移除規則",
+        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+        ID_REMOVE,
+        rx,
+        m + s(134),
+        rw,
+        rh,
+        font,
+    );
+
+    let y_edit = m + list_h + s(10);
+    let edit_w = s(310);
+    let edit = create_control(
+        dialog,
+        w!("EDIT"),
+        "",
+        WS_TABSTOP.0 | WS_BORDER.0 | ES_AUTOHSCROLL as u32,
+        ID_EDIT,
+        m,
+        y_edit,
+        edit_w,
+        s(24),
+        font,
+    );
+    create_control(
+        dialog,
+        w!("BUTTON"),
+        "加入",
+        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+        ID_ADD,
+        m + edit_w + s(8),
+        y_edit,
+        s(80),
+        s(24),
+        font,
+    );
+    create_control(
+        dialog,
+        w!("BUTTON"),
+        "排除",
+        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+        ID_ADD_EXCLUDE,
+        m + edit_w + s(96),
+        y_edit,
+        s(80),
+        s(24),
+        font,
+    );
+
+    let y_tools = y_edit + s(34);
+    create_control(
+        dialog,
+        w!("BUTTON"),
+        "瀏覽程式…",
+        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+        ID_BROWSE,
+        m,
+        y_tools,
+        s(110),
+        rh,
+        font,
+    );
+    let btn_pick = create_control(
+        dialog,
+        w!("BUTTON"),
+        "從開啟的視窗挑選…",
+        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+        ID_PICK_WINDOW,
+        m + s(118),
+        y_tools,
+        s(155),
+        rh,
+        font,
+    );
+    create_control(
+        dialog,
+        w!("BUTTON"),
+        "查看內建清單…",
+        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+        ID_VIEW_BUILTIN,
+        m + s(281),
+        y_tools,
+        s(130),
+        rh,
+        font,
+    );
+
+    let y_footer = y_tools + s(46);
+    create_control(
+        dialog,
+        w!("BUTTON"),
+        choices::OK,
+        WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32,
+        IDOK.0,
+        width - m - s(180),
+        y_footer,
+        s(84),
+        rh,
+        font,
+    );
+    create_control(
+        dialog,
+        w!("BUTTON"),
+        choices::CANCEL,
+        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+        IDCANCEL.0,
+        width - m - s(88),
+        y_footer,
+        s(84),
+        rh,
+        font,
+    );
+
+    let state = RefCell::new(DialogState {
+        settings: settings.clone(),
+        rows: Vec::new(),
+        list,
+        edit,
+        btn_follow,
+        btn_smart,
+        btn_english,
+        btn_exclude,
+        btn_remove,
+        btn_pick,
+        done: false,
+        accepted: false,
+    });
+    refresh_rows(&mut state.borrow_mut());
+
+    // SAFETY: `state` outlives the modal loop below and is cleared before returning.
+    unsafe {
+        SetWindowLongPtrW(dialog, GWLP_USERDATA, &raw const state as isize);
+        let _ = EnableWindow(owner, false);
+        let _ = ShowWindow(dialog, SW_SHOW);
+        let _ = SetActiveWindow(dialog);
+        let mut msg = MSG::default();
+        while !state.borrow().done && GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+            if !IsDialogMessageW(dialog, &msg).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+        SetWindowLongPtrW(dialog, GWLP_USERDATA, 0);
+        let _ = EnableWindow(owner, true);
+        let _ = SetActiveWindow(owner);
+        let _ = DestroyWindow(dialog);
+    }
+
+    let final_state = state.into_inner();
+    if final_state.accepted {
+        settings.code_mode_apps = final_state.settings.code_mode_apps;
+        settings.code_mode_exclude_apps = final_state.settings.code_mode_exclude_apps;
+        return true;
+    }
+    false
+}

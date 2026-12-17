@@ -8,6 +8,7 @@
 #define TE_IBUS_MODE_PROPERTY "InputMode"
 #define TE_IBUS_PUNCTUATION_PROPERTY "punctuation"
 #define TE_IBUS_CODE_MODE_PROPERTY "code-mode"
+#define TE_IBUS_CODE_APP_PIN_PROPERTY "code-app-pin"
 #define TE_IBUS_SETUP_PROPERTY "setup"
 
 typedef struct {
@@ -17,6 +18,7 @@ typedef struct {
     IBusProperty *mode_property;
     IBusProperty *punctuation_property;
     IBusProperty *code_mode_property;
+    IBusProperty *code_app_pin_property;
     IBusProperty *setup_property;
     uint32_t shown_mode;
     uint32_t shown_punctuation;
@@ -312,6 +314,38 @@ static void te_ibus_engine_show_code_mode(TeIbusEngine *self) {
     self->hint_shown = TRUE;
 }
 
+static gboolean te_ibus_engine_pin_info(TeIbusEngine *self, char *label, size_t len,
+                                        uint32_t *action) {
+    const char *app = te_engine_app_id(self->core);
+    if (app == NULL || *app == '\0')
+        return FALSE;
+    uint32_t rule = te_engine_code_app_rule(self->core);
+    if (rule == TE_CODE_APP_RULE_INCLUDED) {
+        g_snprintf(label, len, "取消「%s」的 Code 模式規則", app);
+        *action = TE_CODE_APP_PIN_CLEAR;
+    } else if (rule == TE_CODE_APP_RULE_BUILTIN) {
+        g_snprintf(label, len, "不要在「%s」自動開啟 Code 模式", app);
+        *action = TE_CODE_APP_PIN_EXCLUDE;
+    } else {
+        g_snprintf(label, len, "一律在「%s」開啟 Code 模式", app);
+        *action = TE_CODE_APP_PIN_INCLUDE;
+    }
+    return TRUE;
+}
+
+static void te_ibus_engine_update_code_app_pin(TeIbusEngine *self, gboolean notify) {
+    char label[256];
+    uint32_t action = TE_CODE_APP_PIN_INCLUDE;
+    if (te_ibus_engine_pin_info(self, label, sizeof(label), &action)) {
+        ibus_property_set_label(self->code_app_pin_property, ibus_text_new_from_string(label));
+        ibus_property_set_visible(self->code_app_pin_property, TRUE);
+    } else {
+        ibus_property_set_visible(self->code_app_pin_property, FALSE);
+    }
+    if (notify)
+        ibus_engine_update_property(IBUS_ENGINE(self), self->code_app_pin_property);
+}
+
 static gboolean te_ibus_engine_process_key_event(IBusEngine *engine, guint keyval, guint keycode,
                                                  guint modifiers) {
     (void)keycode;
@@ -367,6 +401,17 @@ static void te_ibus_engine_property_activate(IBusEngine *engine, const gchar *na
         te_ibus_engine_update_code_mode(self);
         return;
     }
+    if (g_strcmp0(name, TE_IBUS_CODE_APP_PIN_PROPERTY) == 0) {
+        char label[256];
+        uint32_t action = TE_CODE_APP_PIN_INCLUDE;
+        if (te_ibus_engine_pin_info(self, label, sizeof(label), &action) &&
+            te_engine_pin_code_app(self->core, action)) {
+            te_ibus_engine_update_mode(self);
+            te_ibus_engine_update_code_mode(self);
+            te_ibus_engine_update_code_app_pin(self, TRUE);
+        }
+        return;
+    }
     if (g_strcmp0(name, TE_IBUS_MODE_PROPERTY) != 0)
         return;
     uint32_t mode = te_engine_mode(self->core) == TE_MODE_ENGLISH ? TE_MODE_SMART : TE_MODE_ENGLISH;
@@ -392,6 +437,7 @@ static void te_ibus_engine_sync_focus(TeIbusEngine *self, IBusEngine *engine, co
     te_ibus_engine_set_mode_texts(self, te_engine_mode(self->core));
     te_ibus_engine_set_punctuation_state(self, te_engine_punctuation(self->core));
     te_ibus_engine_set_code_mode_state(self, te_engine_code_mode(self->core));
+    te_ibus_engine_update_code_app_pin(self, FALSE);
     ibus_engine_register_properties(engine, self->properties);
 }
 
@@ -417,6 +463,7 @@ static void te_ibus_engine_set_content_type(IBusEngine *engine, guint purpose, g
     te_ibus_engine_apply_settings(self);
     te_ibus_engine_update_mode(self);
     te_ibus_engine_update_code_mode(self);
+    te_ibus_engine_update_code_app_pin(self, TRUE);
     if (IBUS_ENGINE_CLASS(te_ibus_engine_parent_class)->set_content_type != NULL)
         IBUS_ENGINE_CLASS(te_ibus_engine_parent_class)->set_content_type(engine, purpose, hints);
 }
@@ -468,6 +515,7 @@ static void te_ibus_engine_destroy(IBusObject *object) {
     g_clear_object(&self->mode_property);
     g_clear_object(&self->punctuation_property);
     g_clear_object(&self->code_mode_property);
+    g_clear_object(&self->code_app_pin_property);
     g_clear_object(&self->setup_property);
     IBUS_OBJECT_CLASS(te_ibus_engine_parent_class)->destroy(object);
 }
@@ -498,6 +546,12 @@ static void te_ibus_engine_init(TeIbusEngine *self) {
     g_object_ref_sink(self->code_mode_property);
     te_ibus_engine_set_code_mode_state(self, te_engine_code_mode(self->core));
     ibus_prop_list_append(self->properties, self->code_mode_property);
+    self->code_app_pin_property = ibus_property_new(
+        TE_IBUS_CODE_APP_PIN_PROPERTY, PROP_TYPE_NORMAL,
+        ibus_text_new_from_static_string("一律在此程式開啟 Code 模式"), "", NULL, TRUE, FALSE,
+        PROP_STATE_UNCHECKED, NULL);
+    g_object_ref_sink(self->code_app_pin_property);
+    ibus_prop_list_append(self->properties, self->code_app_pin_property);
     self->setup_property = ibus_property_new(
         TE_IBUS_SETUP_PROPERTY, PROP_TYPE_NORMAL, ibus_text_new_from_static_string("te.ime 設定…"),
         "", ibus_text_new_from_static_string("打開 te.ime 的設定視窗"), TRUE, TRUE,

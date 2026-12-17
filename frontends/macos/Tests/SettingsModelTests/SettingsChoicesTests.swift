@@ -7,7 +7,7 @@ final class SettingsChoicesTests: XCTestCase {
             SettingsChoices.shiftToggles, SettingsChoices.capsLock, SettingsChoices.modeScopes,
             SettingsChoices.defaultModes, SettingsChoices.modeSwitchCompositions,
             SettingsChoices.candidateAnchors, SettingsChoices.cursorsAfterChoose,
-            SettingsChoices.codeModeEntries,
+            SettingsChoices.codeModeEntries, SettingsChoices.codeAppRuleActions,
         ]
         for list in lists {
             XCTAssertEqual(Set(list.map(\.value)).count, list.count)

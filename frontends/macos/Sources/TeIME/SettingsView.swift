@@ -1,6 +1,7 @@
 import CTeIME
 import SettingsModel
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The tabs of docs/adr/0036-settings-tabs-and-shortcut-recording.md, each a grouped form like
 /// System Settings, with the rows of the Windows window. Texts are verbatim, not Markdown, as
@@ -50,18 +51,15 @@ struct SettingsView: View {
         KeyGroup(id: UInt32(TE_CONTEXT_CANDIDATES), heading: "候選窗開著時"),
     ]
 
-    private enum CodeAppField: Hashable {
-        case apps
-        case excludeApps
-    }
-
     @ObservedObject var store: SettingsStore
     @State private var page = SettingsPage.general
     @State private var confirming: Confirmation?
     @State private var showingProblems = false
-    @State private var codeModeAppsDraft = ""
-    @State private var codeModeExcludeAppsDraft = ""
-    @FocusState private var focusedCodeField: CodeAppField?
+    @State private var newCodeAppPattern = ""
+    @State private var showingRunningApps = false
+    @State private var runningApps: [ResolvedAppInfo] = []
+    @State private var showBuiltInApps = false
+    @State private var isDropTargeted = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -110,31 +108,6 @@ struct SettingsView: View {
         } message: { message in
             Text(verbatim: message.detail)
         }
-        .onAppear {
-            syncCodeAppDrafts()
-        }
-        .onChange(of: store.values[SettingKey.codeModeApps]) { _ in
-            if focusedCodeField != .apps {
-                codeModeAppsDraft = value(SettingKey.codeModeApps)
-            }
-        }
-        .onChange(of: store.values[SettingKey.codeModeExcludeApps]) { _ in
-            if focusedCodeField != .excludeApps {
-                codeModeExcludeAppsDraft = value(SettingKey.codeModeExcludeApps)
-            }
-        }
-        .onChange(of: focusedCodeField) { next in
-            if next != .apps {
-                commitCodeAppField(.apps)
-            }
-            if next != .excludeApps {
-                commitCodeAppField(.excludeApps)
-            }
-        }
-        .onDisappear {
-            commitCodeAppField(.apps)
-            commitCodeAppField(.excludeApps)
-        }
     }
 
     @ViewBuilder
@@ -171,34 +144,7 @@ struct SettingsView: View {
                 toggle("自動在常見 IDE 與終端機開啟 Code 模式", SettingKey.codeModeAutoIde)
                 picker("進入 Code App 時的起始模式", SettingKey.codeModeEntry, SettingsChoices.codeModeEntries)
                 toggle("Vim 友善：Code 智慧模式無組字按 Esc（或 Ctrl+[）切回純英文", SettingKey.codeVimMode)
-                TextField("額外加入 Code 模式的 App（逗號分隔）", text: $codeModeAppsDraft)
-                    .focused($focusedCodeField, equals: .apps)
-                    .onSubmit { commitCodeAppField(.apps) }
-                TextField("排除的 App 例外清單（逗號分隔）", text: $codeModeExcludeAppsDraft)
-                    .focused($focusedCodeField, equals: .excludeApps)
-                    .onSubmit { commitCodeAppField(.excludeApps) }
-                if !store.recentApps.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(verbatim: "最近使用過的 App（點按加入）：")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) {
-                                ForEach(store.recentApps, id: \.self) { app in
-                                    Button {
-                                        let next = SettingsChoices.appendingApp(app, to: codeModeAppsDraft)
-                                        store.text(SettingKey.codeModeApps).wrappedValue = next
-                                        codeModeAppsDraft = value(SettingKey.codeModeApps)
-                                    } label: {
-                                        Text(verbatim: "+ \(app)")
-                                            .font(.caption)
-                                    }
-                                    .buttonStyle(.bordered)
-                                }
-                            }
-                        }
-                    }
-                }
+                codeAppManager
             } header: {
                 Text(verbatim: "Code 模式（開發者）")
             }
@@ -404,20 +350,245 @@ struct SettingsView: View {
         store.values[key] ?? ""
     }
 
-    private func syncCodeAppDrafts() {
-        codeModeAppsDraft = value(SettingKey.codeModeApps)
-        codeModeExcludeAppsDraft = value(SettingKey.codeModeExcludeApps)
+    private var codeAppManager: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Button("選擇應用程式…") {
+                    for bundleId in chooseApplicationsPanel() {
+                        store.setCodeAppRule(bundleId, actionKey: "follow")
+                    }
+                }
+                Button("從執行中的 App 加入…") {
+                    runningApps = runningRegularApps { store.isBuiltInIde($0) }
+                    showingRunningApps = true
+                }
+                .popover(isPresented: $showingRunningApps, arrowEdge: .bottom) {
+                    runningAppsPopover
+                }
+                Spacer()
+                Text(verbatim: "可從 Finder 拖放 .app 到清單")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+                TextField("輸入 Bundle ID 或 * 萬用字元（例如 com.jetbrains.*）", text: $newCodeAppPattern)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { addManualCodeApp(actionKey: "follow") }
+                Button("加入") { addManualCodeApp(actionKey: "follow") }
+                    .disabled(newCodeAppPattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("排除") { addManualCodeApp(actionKey: "exclude") }
+                    .disabled(newCodeAppPattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                if store.codeAppRules.isEmpty {
+                    Text(verbatim: "尚未設定額外 App 規則（或直接拖放 .app 到此處）。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 6)
+                } else {
+                    ForEach(store.codeAppRules) { rule in
+                        codeAppRuleRow(rule)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(isDropTargeted ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: isDropTargeted ? 2 : 1)
+            )
+            .onDrop(of: [UTType.fileURL], isTargeted: $isDropTargeted) { providers in
+                bundleIdentifier(fromDropProviders: providers) { bundleId in
+                    store.setCodeAppRule(bundleId, actionKey: "follow")
+                }
+            }
+            if !store.recentApps.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(verbatim: "最近使用過的 App（僅暫存於記憶體，點按選擇操作）：")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(store.recentApps, id: \.self) { app in
+                                let info = resolveAppInfo(for: app, isBuiltIn: store.isBuiltInIde(app))
+                                Menu {
+                                    Button("加入 Code 模式（跟隨預設）") {
+                                        store.setCodeAppRule(app, actionKey: "follow")
+                                    }
+                                    Button("加入 Code 模式（Code 智慧）") {
+                                        store.setCodeAppRule(app, actionKey: "smart")
+                                    }
+                                    Button("加入 Code 模式（進場純英文）") {
+                                        store.setCodeAppRule(app, actionKey: "english")
+                                    }
+                                    Button("排除此 App") {
+                                        store.setCodeAppRule(app, actionKey: "exclude")
+                                    }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        if let icon = info.icon {
+                                            Image(nsImage: icon)
+                                                .resizable()
+                                                .frame(width: 14, height: 14)
+                                        }
+                                        Text(verbatim: info.name)
+                                            .font(.caption)
+                                    }
+                                }
+                                .menuStyle(.borderedButton)
+                                .fixedSize()
+                            }
+                        }
+                    }
+                }
+            }
+            DisclosureGroup(
+                "檢視內建自動偵測的 IDE 與終端機（\(store.builtInIdeApps.count) 項）",
+                isExpanded: $showBuiltInApps
+            ) {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        ForEach(store.builtInIdeApps, id: \.self) { pattern in
+                            let info = resolveAppInfo(for: pattern, isBuiltIn: true)
+                            HStack(spacing: 8) {
+                                Text(verbatim: info.name == pattern ? pattern : "\(info.name) (\(pattern))")
+                                    .font(.caption)
+                                    .textSelection(.enabled)
+                                Spacer()
+                                Button("排除") {
+                                    store.setCodeAppRule(pattern, actionKey: "exclude")
+                                }
+                                .font(.caption)
+                                .buttonStyle(.borderless)
+                            }
+                        }
+                    }
+                }
+                .frame(maxHeight: 150)
+                .padding(.top, 4)
+            }
+        }
+        .padding(.vertical, 4)
     }
 
-    private func commitCodeAppField(_ field: CodeAppField) {
-        switch field {
-        case .apps:
-            store.text(SettingKey.codeModeApps).wrappedValue = codeModeAppsDraft
-            codeModeAppsDraft = value(SettingKey.codeModeApps)
-        case .excludeApps:
-            store.text(SettingKey.codeModeExcludeApps).wrappedValue = codeModeExcludeAppsDraft
-            codeModeExcludeAppsDraft = value(SettingKey.codeModeExcludeApps)
+    private func addManualCodeApp(actionKey: String) {
+        let trimmed = newCodeAppPattern.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if store.setCodeAppRule(trimmed, actionKey: actionKey) {
+            newCodeAppPattern = ""
         }
+    }
+
+    private func codeAppRuleRow(_ rule: SettingsStore.CodeAppRuleItem) -> some View {
+        let info = resolveAppInfo(for: rule.pattern, isBuiltIn: rule.isBuiltIn)
+        let actionBinding = Binding(
+            get: { rule.actionKey },
+            set: { newAction in
+                store.setCodeAppRule(rule.pattern, actionKey: newAction)
+            }
+        )
+        return HStack(spacing: 8) {
+            if let icon = info.icon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .frame(width: 18, height: 18)
+            } else {
+                Image(systemName: "app.dashed")
+                    .frame(width: 18, height: 18)
+                    .foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    Text(verbatim: info.name)
+                        .lineLimit(1)
+                    if rule.isBuiltIn {
+                        Text(verbatim: "內建")
+                            .font(.caption2)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Color.secondary.opacity(0.18))
+                            .cornerRadius(3)
+                    }
+                }
+                if info.name != rule.pattern {
+                    Text(verbatim: rule.pattern)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            Picker("", selection: actionBinding) {
+                ForEach(SettingsChoices.codeAppRuleActions, id: \.value) { choice in
+                    Text(verbatim: choice.label).tag(choice.value)
+                }
+            }
+            .labelsHidden()
+            .frame(width: 120)
+            Button {
+                store.removeCodeAppRule(rule.pattern)
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+            .help("移除此規則")
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var runningAppsPopover: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: "執行中的應用程式")
+                .font(.headline)
+            if runningApps.isEmpty {
+                Text(verbatim: "找不到其他執行中的應用程式。")
+                    .foregroundStyle(.secondary)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        ForEach(runningApps) { app in
+                            HStack(spacing: 8) {
+                                if let icon = app.icon {
+                                    Image(nsImage: icon)
+                                        .resizable()
+                                        .frame(width: 18, height: 18)
+                                }
+                                VStack(alignment: .leading, spacing: 1) {
+                                    HStack(spacing: 4) {
+                                        Text(verbatim: app.name)
+                                            .lineLimit(1)
+                                        if app.isBuiltIn {
+                                            Text(verbatim: "內建")
+                                                .font(.caption2)
+                                                .padding(.horizontal, 4)
+                                                .padding(.vertical, 1)
+                                                .background(Color.secondary.opacity(0.18))
+                                                .cornerRadius(3)
+                                        }
+                                    }
+                                    Text(verbatim: app.id)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 8)
+                                Button("加入") {
+                                    store.setCodeAppRule(app.id, actionKey: "follow")
+                                }
+                                .buttonStyle(.bordered)
+                                Button("排除") {
+                                    store.setCodeAppRule(app.id, actionKey: "exclude")
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                }
+                .frame(width: 380, height: 280)
+            }
+        }
+        .padding(12)
     }
 
     private func button(_ title: String, action: @escaping () -> Void) -> some View {

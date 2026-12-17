@@ -100,7 +100,13 @@ pub fn save_path(owner: HWND) -> Option<PathBuf> {
             .SetOptions(options | FOS_OVERWRITEPROMPT | FOS_FORCEFILESYSTEM)
             .ok()?;
     }
-    show(&dialog.cast().ok()?, owner)
+    show_file_dialog(
+        &dialog.cast().ok()?,
+        owner,
+        choices::FILE_TYPE,
+        w!("*.ini;*.txt"),
+        Some(w!("ini")),
+    )
 }
 
 /// Which file to import; `None` when cancelled.
@@ -113,17 +119,48 @@ pub fn open_path(owner: HWND) -> Option<PathBuf> {
         let options = dialog.GetOptions().ok()?;
         dialog.SetOptions(options | FOS_FORCEFILESYSTEM).ok()?;
     }
-    show(&dialog.cast().ok()?, owner)
+    show_file_dialog(
+        &dialog.cast().ok()?,
+        owner,
+        choices::FILE_TYPE,
+        w!("*.ini;*.txt"),
+        Some(w!("ini")),
+    )
 }
 
-/// Shows a file dialog with the settings file types and returns the chosen path.
-fn show(dialog: &IFileDialog, owner: HWND) -> Option<PathBuf> {
-    let settings = HSTRING::from(choices::FILE_TYPE);
+/// Picks an executable or `.lnk` shortcut (dereferenced by the Shell dialog) for Code mode rules.
+pub fn open_program_path(owner: HWND) -> Option<PathBuf> {
+    // SAFETY: COM is initialized on this thread by `window::run`.
+    let dialog: IFileOpenDialog =
+        unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) }.ok()?;
+    // SAFETY: a dialog just made; default options dereference `.lnk` shortcuts cleanly.
+    unsafe {
+        let options = dialog.GetOptions().ok()?;
+        dialog.SetOptions(options | FOS_FORCEFILESYSTEM).ok()?;
+    }
+    show_file_dialog(
+        &dialog.cast().ok()?,
+        owner,
+        choices::EXE_FILE_TYPE,
+        w!("*.exe;*.lnk"),
+        Some(w!("exe")),
+    )
+}
+
+/// Shows a file dialog with `first_label` / `first_spec` and returns the chosen path.
+fn show_file_dialog(
+    dialog: &IFileDialog,
+    owner: HWND,
+    first_label: &str,
+    first_spec: PCWSTR,
+    default_ext: Option<PCWSTR>,
+) -> Option<PathBuf> {
+    let first = HSTRING::from(first_label);
     let all = HSTRING::from(choices::ALL_FILES);
     let types = [
         COMDLG_FILTERSPEC {
-            pszName: PCWSTR(settings.as_ptr()),
-            pszSpec: w!("*.ini;*.txt"),
+            pszName: PCWSTR(first.as_ptr()),
+            pszSpec: first_spec,
         },
         COMDLG_FILTERSPEC {
             pszName: PCWSTR(all.as_ptr()),
@@ -134,7 +171,9 @@ fn show(dialog: &IFileDialog, owner: HWND) -> Option<PathBuf> {
     // allocator COM gave it from.
     unsafe {
         dialog.SetFileTypes(&types).ok()?;
-        dialog.SetDefaultExtension(w!("ini")).ok()?;
+        if let Some(ext) = default_ext {
+            dialog.SetDefaultExtension(ext).ok()?;
+        }
         dialog.Show(Some(owner)).ok()?;
         let item = dialog.GetResult().ok()?;
         let path = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
