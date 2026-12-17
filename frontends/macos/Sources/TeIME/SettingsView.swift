@@ -155,6 +155,13 @@ struct SettingsView: View {
             Section {
                 picker("按鍵的風格", SettingKey.preset, store.presets)
                 picker(
+                    "注音鍵盤配置", SettingKey.zhuyinLayout,
+                    SettingsChoices.zhuyinLayouts(
+                        builtIn: store.builtInZhuyinLayouts,
+                        custom: store.customZhuyinLayouts,
+                        current: value(SettingKey.zhuyinLayout)))
+                button("打開鍵位資料夾") { store.openKeymapsFolder() }
+                picker(
                     "候選窗的選字鍵", SettingKey.candidateSelectKeys,
                     SettingsChoices.selectKeys(current: value(SettingKey.candidateSelectKeys)))
                 picker("↓ 列出的詞", SettingKey.candidateAnchor, SettingsChoices.candidateAnchors)
@@ -183,7 +190,8 @@ struct SettingsView: View {
     private var punctuation: some View {
         Form {
             Section {
-                toggle("智慧注音模式用 Shift＋符號鍵與 ' [ ] 打全形中文標點", SettingKey.chinesePunctuation)
+                picker("標點風格", SettingKey.punctuationPreset, store.punctuationPresets)
+                toggle("智慧注音模式用符號鍵打全形中文標點", SettingKey.chinesePunctuation)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(verbatim: "打全形標點時，勾選的符號打全形，沒勾的打半形。半形是按鍵本身的字元，只有 Shift＋, . ' 是 , . ;")
                         .font(.caption)

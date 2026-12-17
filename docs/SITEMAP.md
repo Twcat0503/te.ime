@@ -41,10 +41,10 @@
 | `core/te-core/src/lib.rs` | 模組宣告與公開型別 |
 | `core/te-core/src/key.rs` | 平台中立按鍵：`Key`（含 `Delete`、`Home`、`End`、`PageUp`、`PageDown`（ADR-0032）、`Insert`、`Function`、左右 `Shift`／`Control`／`Alt`／`Super`、`CapsLock`、`Modifier`（ADR-0035））、`Modifiers`、`KeyEvent`；使用者設定的快捷鍵 `Hotkey`（解析、寫回、不分平台回報字元的比對；ADR-0034） |
 | `core/te-core/src/keymap.rs` | 按鍵動作對照（ADR-0035、ADR-0039、ADR-0040）：`KeyTrigger`（按鍵寫法的解析、寫回與比對，含 F 鍵、具名鍵與 `tap:`）、各情境能用的鍵、`Action` 的表格與預設按鍵、`Keymap`（內建風格 `Preset::Pc`、`Preset::Mac` 加上設定的按鍵；`mac` 另加的 Control 鍵與 ⇧⌫）、`find`（具名鍵加 Shift 的退回與動作的順序）與 `find_tap`、設定檔一行按鍵的讀寫（`parse_list`、`list_to_text`）、設定視窗顯示的標籤（`KeyTrigger::label`、`list_label`，Windows「Ctrl＋Shift＋.」、macOS「⌃⇧.」；`Preset::label`）、候選窗的選字鍵 `SelectKeys`（ADR-0035 決策 9）、設定視窗錄製按鍵的 `Recorder`（第一個組合鍵，或單獨按下放開的修飾鍵；ADR-0036 決策 3） |
-| `core/te-core/src/keycheck.rs` | 按鍵設定的檢查（ADR-0035 決策 6），給設定視窗與錄製用、不阻擋設定檔：四個等級（禁止、衝突、系統保留、遮蔽）、各平台的系統保留鍵清單與來源、常見的 app 快捷鍵、`Settings::key_findings`（全部動作）與 `check_keys`（換掉一個動作的按鍵後的結果）、說明文字 |
-| `core/te-core/src/punctuation.rs` | 智慧模式的 14 個標點（ADR-0034）：`MARKS`（按鍵、全形、半形、設定視窗顯示的按法）、以任一寫法認出符號的 `key_of`、設定檔用的符號集合 `MarkSet` |
-| `core/te-core/src/engine.rs` | 輸入狀態機：模式、單按 Shift 與 Ctrl 判斷、依 `Keymap` 分派按鍵（全域、候選窗、組字；ADR-0035）、CapsLock、組字單位與游標／編輯（ADR-0014、ADR-0032）、固定選字與就地加刪詞（`selection`、`Shift+←/→+Enter`、`Shift+Delete`；ADR-0033）、左文脈候選重排、掛上詞庫時的轉換顯示、`preedit_with_cursor`（ISSUE-0018）、智慧模式的注音／英文判斷與切分（ADR-0017、ADR-0019、ADR-0021；裸聲母加 Space 是英文，另一種做法留在 `BareInitial`）、中文標點與設定（ADR-0020、ADR-0023）、掛上使用者詞庫的轉換與學習（ADR-0025、ADR-0026、ADR-0027、ADR-0033） |
-| `core/te-core/src/zhuyin.rs` | 注音符號、聲調、標準（大千）鍵盤與其中文標點對照（ADR-0020）與半形對照（ADR-0034）、Ctrl＋符號的全形標點（ADR-0023）、音節組字、音節編碼（`u16`）與字串解析 |
+| `core/te-core/src/keycheck.rs` | 按鍵設定的檢查（ADR-0035 決策 6、ADR-0041），給設定視窗與錄製用、不阻擋設定檔：四個等級（禁止、衝突、系統保留、遮蔽，含全域動作遮蔽 `mod_punct` 的提示）、各平台的系統保留鍵清單與來源、常見的 app 快捷鍵、`Settings::key_findings`（全部動作）與 `check_keys`（換掉一個動作的按鍵後的結果）、說明文字 |
+| `core/te-core/src/punctuation.rs` | 智慧模式的標點表與覆蓋（ADR-0034、ADR-0037、ADR-0041）：`PunctuationPreset`（`standard`、`mac`）、`PunctOverride`／`ModPunctOverride`、`PunctuationMap`（依 `ZhuyinLayout` 保護注音鍵與解析自訂標點）、設定檔用的符號集合 `MarkSet`（含擴充至 32 個 ASCII 標點按鍵位元） |
+| `core/te-core/src/engine.rs` | 輸入狀態機：模式、單按 Shift 與 Ctrl 判斷、依 `Keymap` 分派按鍵（全域、候選窗、組字；ADR-0035）、CapsLock、組字單位與游標／編輯（ADR-0014、ADR-0032）、固定選字與就地加刪詞（`selection`、`Shift+←/→+Enter`、`Shift+Delete`；ADR-0033）、左文脈候選重排、掛上詞庫時的轉換顯示、`preedit_with_cursor`（ISSUE-0018）、智慧模式的注音／英文判斷與切分（ADR-0017、ADR-0019、ADR-0021；IBM 等字母聲調鍵的前瞻暫存保護，ADR-0041）、中文標點與動態標點表（ADR-0020、ADR-0023、ADR-0037、ADR-0041）、掛上使用者詞庫的轉換與學習（ADR-0025、ADR-0026、ADR-0027、ADR-0033） |
+| `core/te-core/src/zhuyin.rs` | 注音符號、聲調、三套內建 41 鍵注音配置（`standard`、`eten41`、`ibm`）與 `keymaps/<名稱>.ini` 自訂鍵位檔解析／驗證／列舉（ADR-0037）、標準中文標點對照（ADR-0020）與半形對照（ADR-0034）、Ctrl＋符號的全形標點（ADR-0023）、音節組字、音節編碼（`u16`）與字串解析 |
 | `core/te-core/src/dict.rs` | 唯讀二進位詞庫：載入時驗證、依讀音查詞、分數；`Builder` 把來源文字與詞對建成詞庫（ADR-0011）。格式第 2 版（相同文字共用詞編號、詞對區段、代名詞併計；格式說明在檔頭）與詞對分數，第 1 版的檔案當成沒有詞對（ADR-0031） |
 | `core/te-core/src/english.rs` | 英文候選的詞表 `EnglishWords`（ADR-0038）：一行一個「層級數字＋詞」，依比對鍵（小寫、去掉撇號）、層級、詞排序，原地二分搜尋前綴範圍；`from_tiers` 從常用到少用的詞表建立，`from_stored` 驗證建置時產生的詞表；`candidates` 依決策 2 合併同一個字的寫法、比較長的字與大小寫變化（`CaseVariants`），最多 `MAX_ENGLISH_CANDIDATES` 個 |
 | `core/te-core/src/wordlist.rs` | 英文詞表 `WordList`：小寫、排序、每行一字的文字，原地二分搜尋、查詢不分大小寫；`from_text` 整理任意文字，`from_static` 驗證建置時產生的詞表（ADR-0019） |
@@ -103,7 +103,7 @@
 | `frontends/linux/settings/window.c` | GTK 4 設定視窗：`GtkStack` 與側欄的五個分頁、分組的列、下拉選單與開關（改了就經 `te_settings_editor_*` 存檔）、按鍵列的核心標籤與檢查結果、設定問題的提示列、只重設按鍵與全部重設的確認、清除記住的詞的確認、外掛開關、以預設程式打開設定檔與外掛資料夾；視窗變成作用中時重讀設定檔、就地更新控制項（ADR-0034、ADR-0036） |
 | `frontends/linux/settings/main.c` | 進入點：`--version`（不需要畫面）、核心 log 轉到 GLib、單一執行個體的 `GtkApplication`、依程式名稱分辨 IBus 或 Fcitx5 |
 | `frontends/linux/settings/ibus-setup-teime.desktop.in` | GNOME 設定打開 IBus 輸入來源設定時找的 desktop 檔（`NoDisplay`） |
-| `frontends/macos/Package.swift` | SwiftPM 設定（不使用 `.xcodeproj`）：`CTeIME`、`HintLayout`、`SettingsModel`、`TeIME`、`HintLayoutTests`、`SettingsModelTests` |
+| `frontends/macos/Package.swift` | SwiftPM 設定（不使用 `.xcodeproj`）：`CTeIME`、`HintLayout`、`KeyMapping`、`SettingsModel`、`TeIME`、`HintLayoutTests`、`KeyMappingTests`、`SettingsModelTests` |
 | `frontends/macos/build.sh` | 建置 Rust 核心與 Swift，組成 `.app`（含授權檔、在地化名稱、建置時畫的圖示）、ad-hoc 簽章、選用安裝 |
 | `frontends/macos/make-icon.swift` | 建置時畫輸入方式的 template 圖示 `MenuIcon.pdf`（22×16 pt，和系統的輸入方式徽章同大小；「te」和 Windows 圖示相同） |
 | `frontends/macos/package.sh` | 把 `TeIME.app` 包成安裝到 `/Library/Input Methods` 的 `.pkg`（不可搬移、未簽章；檢查 `Info.plist` 版本與 `Cargo.toml` 一致；ADR-0016） |
@@ -114,7 +114,9 @@
 | `frontends/macos/Sources/HintLayout/HintLayout.swift` | 不依賴 AppKit 的彈出視窗幾何：候選頁的列標（核心給的選字鍵）、UTF-8 游標換成 UTF-16、靠近文字的位置與螢幕夾限、候選清單的版面（列、強調色膠囊、分隔線、捲動指示）與點選列 |
 | `frontends/macos/Sources/TeIME/InputController.swift` | IMK 控制器：按鍵處理、組字與游標、讀音提示框、候選窗與滑鼠點選、模式切換通知、送出、啟用時讀設定（以 bundle ID 當 app 身分，字級乘上 `font_scale`）、輸入法選單的「te.ime 設定…」 |
 | `frontends/macos/Sources/TeIME/HintPanel.swift` | 讀音提示框、候選窗、模式切換徽章的浮動面板，樣式照 macOS 的注音輸入法（系統毛玻璃材質、淡入淡出；不搶焦點、系統動態色、限制在螢幕可見範圍） |
-| `frontends/macos/Sources/TeIME/KeyMapper.swift` | `NSEvent` → `TeKeyEvent`（含所有修飾鍵與左右邊的 `flagsChanged`、F1–F20、Help 鍵當 Insert） |
+| `frontends/macos/Sources/KeyMapping/AnsiKeyMap.swift` | 47 個 `kVK_ANSI_*` 實體鍵碼對 US ANSI 字元的直接對照，修正非 ANSI（如 JIS）Mac 鍵盤上的符號錯位（ADR-0041） |
+| `frontends/macos/Tests/KeyMappingTests/AnsiKeyMapTests.swift` | `AnsiKeyMap` 與 `Carbon.HIToolbox` 常數的 XCTest（`swift test`） |
+| `frontends/macos/Sources/TeIME/KeyMapper.swift` | `NSEvent` → `TeKeyEvent`（經 `AnsiKeyMap` 對齊實體鍵位、含所有修飾鍵與左右邊的 `flagsChanged`、F1–F20、Help 鍵當 Insert） |
 | `frontends/macos/Sources/TeIME/CoreEngine.swift` | 核心引擎的 Swift 包裝（組字與 UTF-16 游標、讀音、候選頁、模式、讀設定） |
 | `frontends/macos/Sources/TeIME/Log.swift` | os_log 轉接 |
 | `frontends/macos/Tests/HintLayoutTests/HintLayoutTests.swift` | `HintLayout` 的 XCTest（`swift test`，CI 的 macOS job） |
@@ -264,6 +266,7 @@
 | `docs/adr/0038-english-word-selection.md` | ADR-0038（已接受）：英文段按 ↓ 的英文候選、Tab／→ 接受的自動完成、SCOWLv2 分級詞頻、英文學習詞與 `user-english.txt`、關閉智慧轉英 `smart_english` |
 | `docs/adr/0039-keymap-default-preset-and-shift.md` | ADR-0039（已接受）：補充 ADR-0035：預設風格改名為 `default`（ADR-0040 再改成 `pc`）、具名鍵只多按 Shift 時沒有 Shift 版本的綁定就當成沒按、同一個鍵對到多個動作時依表格順序（`add_phrase` 先於 `commit`） |
 | `docs/adr/0040-mac-keyboard-preset.md` | ADR-0040（已接受）：兩個內建風格 `pc`（PC 鍵盤，原本的 `default`）與 `mac`（Mac 鍵盤：再加上 macOS 文字欄位的 Control 編輯鍵與 ⇧⌫），macOS 預設 `mac`、其他平台預設 `pc`，三個平台都能選 |
+| `docs/adr/0041-mac-punctuation-preset-and-letter-tone-protection.md` | ADR-0041（已接受）：Mac 標點風格（`punctuation_preset = mac` 為 macOS 預設）、`alt+shift+h` 列入切換快捷鍵選單、IBM 字母聲調鍵保護（前瞻暫存與不切英文詞），以及 macOS 47 個 `kVK_ANSI_*` 硬體鍵碼對應 |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |
@@ -277,3 +280,4 @@
 | `docs/research/17-project-review-and-ime-landscape.md` | 研究 17：專案現況盤點、計畫缺口與 2025–2026 社群／官方輸入法對照，以及分階段修正案路線 |
 | `docs/research/18-customization-and-english-word-selection.md` | 研究 18：極致客製化、快捷鍵錄製與英文單字選詞的設計評估（agy 唯讀建議、主代理核對、維護者的決定） |
 | `docs/research/19-mac-keyboard-keys.md` | 研究 19：MacBook 鍵盤沒有的鍵（Fn 組合）、macOS 文字欄位的 Control 編輯鍵、Apple 內建注音的候選窗按鍵、小麥注音與威注音在組字與候選窗用的鍵（ADR-0040 的來源） |
+| `docs/research/20-macbook-zhuyin-layouts-and-punctuation.md` | 研究 20：本機實測 Apple 內建注音與 MacBook JIS 錯位、41 鍵配置與 IBM 字母聲調鍵 SCOWLv2 碰撞率重算（ADR-0041 的來源） |

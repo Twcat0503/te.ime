@@ -11,14 +11,16 @@ let package = Package(
     targets: [
         .systemLibrary(name: "CTeIME", path: "Sources/CTeIME"),
         .target(name: "HintLayout", path: "Sources/HintLayout"),
+        .target(name: "KeyMapping", path: "Sources/KeyMapping"),
         .target(name: "SettingsModel", path: "Sources/SettingsModel"),
         .executableTarget(
             name: "TeIME",
-            dependencies: ["CTeIME", "HintLayout", "SettingsModel"],
+            dependencies: ["CTeIME", "HintLayout", "KeyMapping", "SettingsModel"],
             path: "Sources/TeIME",
             linkerSettings: [.linkedFramework("InputMethodKit")]
         ),
         .testTarget(name: "HintLayoutTests", dependencies: ["HintLayout"], path: "Tests/HintLayoutTests"),
+        .testTarget(name: "KeyMappingTests", dependencies: ["KeyMapping"], path: "Tests/KeyMappingTests"),
         .testTarget(
             name: "SettingsModelTests", dependencies: ["SettingsModel"], path: "Tests/SettingsModelTests"),
     ]

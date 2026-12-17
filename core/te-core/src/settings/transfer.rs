@@ -8,8 +8,8 @@ use std::io;
 use std::path::Path;
 
 use super::{
-    Field, MAX_FILE_BYTES, Platform, Problem, ProblemKind, Section, Settings, all_fields, back_up,
-    entry, lock, read_original, replace, strip_bom,
+    Field, MAX_FILE_BYTES, Platform, Problem, ProblemKind, Section, Settings, all_fields_for,
+    back_up, entry, lock, read_original, replace, strip_bom,
 };
 use crate::key::Modifiers;
 use crate::keycheck::Finding;
@@ -47,7 +47,8 @@ impl Settings {
             format!("{SECTIONS_PREFIX} {}", names.join(", ")),
         ];
         lines.extend(
-            all_fields()
+            all_fields_for(self, None)
+                .into_iter()
                 .filter(|field| sections.contains(&field.section()) && field.listed(self))
                 .map(|field| field.line(self, None)),
         );
@@ -91,7 +92,7 @@ pub struct ImportPreview {
     /// The settings after the import.
     pub settings: Settings,
     /// The names of the settings it changes, in the order of the settings file.
-    pub changed: Vec<&'static str>,
+    pub changed: Vec<String>,
     /// Lines it skips.
     pub problems: Vec<Problem>,
     /// What the key checks find afterwards that they do not find now.
@@ -121,9 +122,10 @@ pub fn preview_import(
     platform: Platform,
 ) -> Result<ImportPreview, ImportError> {
     let applied = apply(current, text)?;
-    let changed = all_fields()
+    let changed = all_fields_for(&applied.settings, Some(current))
+        .into_iter()
         .filter(|field| field.differs(&applied.settings, current))
-        .map(Field::key)
+        .map(|field| field.key().into_owned())
         .collect();
     let before = current.key_findings(platform);
     let findings = applied
@@ -159,7 +161,8 @@ pub fn import(
     let base = Settings::parse(&original, platform).settings;
     let applied =
         apply(&base, text).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    let changed: Vec<Field> = all_fields()
+    let changed: Vec<Field> = all_fields_for(&applied.settings, Some(&base))
+        .into_iter()
         .filter(|field| field.differs(&applied.settings, &base))
         .collect();
     back_up(path)?;
@@ -200,6 +203,10 @@ fn apply(base: &Settings, text: &str) -> Result<Applied, ImportError> {
     let mut sections: Vec<Section> = Vec::new();
     let mut known = 0;
     let mut given: Vec<Action> = Vec::new();
+    let mut given_punct: Vec<char> = Vec::new();
+    let mut given_mod_punct: Vec<crate::punctuation::ModPunctKey> = Vec::new();
+    let mut deferred_half_width: Vec<(usize, &str, &str)> = Vec::new();
+    let mut punct_lines: Vec<(usize, &str, char)> = Vec::new();
     let mut super_keys = false;
     for (index, line) in text.lines().enumerate() {
         let trimmed = line.trim();
@@ -223,6 +230,11 @@ fn apply(base: &Settings, text: &str) -> Result<Applied, ImportError> {
             problems.push(Problem::new(line_number, key, ProblemKind::UnknownKey));
             continue;
         };
+        if field == Field::HalfWidthPunctuation {
+            deferred_half_width.push((line_number, key, value));
+            known += 1;
+            continue;
+        }
         if !field.set(&mut settings, value) {
             let kind = match field {
                 Field::Key(action) if action.required() => ProblemKind::RequiredKeys,
@@ -247,6 +259,14 @@ fn apply(base: &Settings, text: &str) -> Result<Applied, ImportError> {
                     .punctuation_toggle_key
                     .is_some_and(|hotkey| holds_super(hotkey.modifiers));
             }
+            Field::Punct(ch) => {
+                given_punct.push(ch);
+                punct_lines.push((line_number, key, ch));
+            }
+            Field::ModPunct(k) => {
+                given_mod_punct.push(k);
+                super_keys |= holds_super(k.modifiers);
+            }
             _ => {}
         }
     }
@@ -256,6 +276,29 @@ fn apply(base: &Settings, text: &str) -> Result<Applied, ImportError> {
     if sections.contains(&Section::Keys) {
         for action in Action::ALL.into_iter().filter(|a| !given.contains(a)) {
             settings.keys.clear(action);
+        }
+    }
+    if sections.contains(&Section::Punctuation) {
+        settings
+            .punct_overrides
+            .retain(|k, _| given_punct.contains(k));
+        settings
+            .mod_punct_overrides
+            .retain(|k, _| given_mod_punct.contains(k));
+    }
+    let layout = settings.effective_layout();
+    for (line_number, key, ch) in punct_lines {
+        if layout.uses_key(ch) {
+            problems.push(Problem::new(
+                line_number,
+                key,
+                ProblemKind::PunctuationOnZhuyinKey,
+            ));
+        }
+    }
+    for (line_number, key, value) in deferred_half_width {
+        if !Field::HalfWidthPunctuation.set(&mut settings, value) {
+            problems.push(Problem::new(line_number, key, ProblemKind::InvalidValue));
         }
     }
     Ok(Applied {

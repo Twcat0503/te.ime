@@ -16,6 +16,7 @@ typedef struct {
     GtkWidget *stack;
     GtkWidget *bar;
     GtkWidget *bar_label;
+    GtkWidget *marks_grid;
 } State;
 
 static void state_free(gpointer data) {
@@ -204,21 +205,31 @@ static void on_open_file_clicked(GtkButton *button, gpointer user_data) {
     open_file(window_of(GTK_WIDGET(button)));
 }
 
-static void on_open_plugins_clicked(GtkButton *button, gpointer user_data) {
-    (void)user_data;
+static void open_subfolder(GtkButton *button, const char *folder, const char *open_err,
+                           const char *mkdir_err) {
     GtkWindow *window = window_of(GTK_WIDGET(button));
     char *dir = ime_dir();
     if (dir == NULL) {
-        show_message(window, "無法開啟外掛資料夾", "找不到存放設定的資料夾。");
+        show_message(window, open_err, "找不到存放設定的資料夾。");
         return;
     }
-    char *plugins = g_build_filename(dir, "plugins", NULL);
-    if (g_mkdir_with_parents(plugins, 0755) != 0)
-        show_message(window, "無法建立外掛資料夾", plugins);
+    char *path = g_build_filename(dir, folder, NULL);
+    if (g_mkdir_with_parents(path, 0755) != 0)
+        show_message(window, mkdir_err, path);
     else
-        launch(window, plugins);
-    g_free(plugins);
+        launch(window, path);
+    g_free(path);
     g_free(dir);
+}
+
+static void on_open_plugins_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    open_subfolder(button, "plugins", "無法開啟外掛資料夾", "無法建立外掛資料夾");
+}
+
+static void on_open_keymaps_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    open_subfolder(button, "keymaps", "無法開啟鍵位資料夾", "無法建立鍵位資料夾");
 }
 
 /* Sets the controls under `widget` to the values of `editor`. */
@@ -445,21 +456,16 @@ static GtkWidget *switch_new(State *state, const TeRow *row) {
     return toggle;
 }
 
-/* The marks in rows of seven, the full-width mark on each; the keys show as a tooltip. */
-static GtkWidget *marks_new(State *state, const char *note) {
-    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-    gtk_widget_set_margin_start(box, 12);
-    gtk_widget_set_margin_end(box, 12);
-    gtk_widget_set_margin_top(box, 8);
-    gtk_widget_set_margin_bottom(box, 8);
-    gtk_box_append(GTK_BOX(box), dim_label(note));
-    GtkWidget *grid = gtk_grid_new();
-    gtk_grid_set_column_homogeneous(GTK_GRID(grid), TRUE);
-    gtk_grid_set_row_spacing(GTK_GRID(grid), 4);
-    size_t count = te_punctuation_mark_count();
+static void populate_marks(State *state) {
+    if (state->marks_grid == NULL)
+        return;
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(state->marks_grid)) != NULL)
+        gtk_grid_remove(GTK_GRID(state->marks_grid), child);
+    size_t count = te_settings_editor_punctuation_mark_count(state->editor);
     for (size_t i = 0; i < count; i++) {
         TePunctuationMark mark;
-        if (!te_punctuation_mark(i, &mark))
+        if (!te_settings_editor_punctuation_mark(state->editor, i, &mark))
             continue;
         GtkWidget *check = gtk_check_button_new_with_label(mark.full_width);
         gtk_check_button_set_active(
@@ -468,9 +474,23 @@ static GtkWidget *marks_new(State *state, const char *note) {
         gtk_widget_set_tooltip_text(check, mark.typed);
         g_object_set_data(G_OBJECT(check), "te-mark", GUINT_TO_POINTER(mark.key));
         g_signal_connect(check, "toggled", G_CALLBACK(on_mark_toggled), NULL);
-        gtk_grid_attach(GTK_GRID(grid), check, (int)(i % 7), (int)(i / 7), 1, 1);
+        gtk_grid_attach(GTK_GRID(state->marks_grid), check, (int)(i % 7), (int)(i / 7), 1, 1);
     }
-    gtk_box_append(GTK_BOX(box), grid);
+}
+
+/* The marks in rows of seven, the full-width mark on each; the keys show as a tooltip. */
+static GtkWidget *marks_new(State *state, const char *note) {
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_widget_set_margin_start(box, 12);
+    gtk_widget_set_margin_end(box, 12);
+    gtk_widget_set_margin_top(box, 8);
+    gtk_widget_set_margin_bottom(box, 8);
+    gtk_box_append(GTK_BOX(box), dim_label(note));
+    state->marks_grid = gtk_grid_new();
+    gtk_grid_set_column_homogeneous(GTK_GRID(state->marks_grid), TRUE);
+    gtk_grid_set_row_spacing(GTK_GRID(state->marks_grid), 4);
+    populate_marks(state);
+    gtk_box_append(GTK_BOX(box), state->marks_grid);
     return box;
 }
 
@@ -539,6 +559,12 @@ static void show_derived(GtkWindow *window) {
     if (state == NULL)
         return;
     if (root != NULL) {
+        if (state->marks_grid != NULL) {
+            gboolean was = state->showing;
+            state->showing = TRUE;
+            populate_marks(state);
+            state->showing = was;
+        }
         te_settings_editor_check_all(state->editor);
         show_keys(root, state->editor);
     }
@@ -623,8 +649,13 @@ static void add_pages(State *state) {
         case TE_ROW_NUMBERS:
         case TE_ROW_SHORTCUT:
         case TE_ROW_PRESET:
+        case TE_ROW_ZHUYIN_LAYOUT:
+        case TE_ROW_PUNCTUATION_PRESET:
         case TE_ROW_SELECT_KEYS:
             section_add(section, row_new(row->label, NULL, list_new(state, row)));
+            break;
+        case TE_ROW_OPEN_KEYMAPS:
+            add_button(section, row->label, G_CALLBACK(on_open_keymaps_clicked));
             break;
         case TE_ROW_MARKS:
             section_add(section, marks_new(state, row->label));

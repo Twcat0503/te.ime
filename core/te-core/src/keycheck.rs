@@ -4,6 +4,7 @@
 
 use crate::key::Modifiers;
 use crate::keymap::{Action, BindKey, Context, KeyTrigger, Keymap, SelectKeys};
+use crate::punctuation::PunctuationMap;
 use crate::settings::{Platform, Settings};
 
 /// How much a finding matters, worst first.
@@ -39,6 +40,8 @@ pub enum Issue {
     StopsTyping,
     /// A shortcut applications commonly have, which they do not get while the action can run.
     AppShortcut,
+    /// A global key hides an active `mod_punct.*` or Mac Option punctuation mark.
+    HidesModPunct,
 }
 
 /// Who usually takes a key before te.ime.
@@ -140,9 +143,11 @@ impl Issue {
             Issue::NotAllowed | Issue::NoKey => Level::Forbidden,
             Issue::SameKey(_) | Issue::SelectKey => Level::Conflict,
             Issue::Reserved(_) => Level::Reserved,
-            Issue::Hides(_) | Issue::HiddenBy(_) | Issue::StopsTyping | Issue::AppShortcut => {
-                Level::Shadowed
-            }
+            Issue::Hides(_)
+            | Issue::HiddenBy(_)
+            | Issue::StopsTyping
+            | Issue::AppShortcut
+            | Issue::HidesModPunct => Level::Shadowed,
         }
     }
 }
@@ -181,6 +186,7 @@ impl Finding {
             }
             Issue::StopsTyping => "候選窗開著時這個鍵不再打字".to_owned(),
             Issue::AppShortcut => "常見的 app 快捷鍵，這個動作能用時 app 收不到".to_owned(),
+            Issue::HidesModPunct => "和修飾鍵標點重複，按下時做這個動作".to_owned(),
         }
     }
 }
@@ -188,7 +194,8 @@ impl Finding {
 impl Settings {
     /// What the checks find about the keys of every action: worst first, then in table order.
     pub fn key_findings(&self, platform: Platform) -> Vec<Finding> {
-        findings(&self.keymap(), self.candidate_select_keys, platform)
+        let punct = self.punctuation_map();
+        findings(&self.keymap(), self.candidate_select_keys, &punct, platform)
     }
 
     /// What the checks would find about `action` with `keys` in place of its own, as when
@@ -201,14 +208,20 @@ impl Settings {
     ) -> Vec<Finding> {
         let mut keymap = self.keymap();
         keymap.set(action, keys.to_vec());
-        findings(&keymap, self.candidate_select_keys, platform)
+        let punct = self.punctuation_map();
+        findings(&keymap, self.candidate_select_keys, &punct, platform)
             .into_iter()
             .filter(|finding| finding.action == action)
             .collect()
     }
 }
 
-fn findings(keymap: &Keymap, select_keys: SelectKeys, platform: Platform) -> Vec<Finding> {
+fn findings(
+    keymap: &Keymap,
+    select_keys: SelectKeys,
+    punct: &PunctuationMap,
+    platform: Platform,
+) -> Vec<Finding> {
     let mut found: Vec<Finding> = Vec::new();
     let mut add = |action, key, issue| {
         let finding = Finding { action, key, issue };
@@ -276,6 +289,15 @@ fn findings(keymap: &Keymap, select_keys: SelectKeys, platform: Platform) -> Vec
             }
             if app_shortcut(key, platform) {
                 add(action, Some(key), Issue::AppShortcut);
+            }
+            if context == Context::Global
+                && let KeyTrigger::Press {
+                    key: BindKey::Char(c),
+                    modifiers,
+                } = key
+                && punct.lookup_mod(c, modifiers).is_some()
+            {
+                add(action, Some(key), Issue::HidesModPunct);
             }
         }
     }
@@ -694,6 +716,27 @@ mod tests {
                 (Action::CandidateFirst, Level::Shadowed),
                 (Action::CandidateLast, Level::Shadowed),
             ]
+        );
+    }
+
+    #[test]
+    fn hides_mod_punct_is_noted_and_mac_defaults_have_none() {
+        assert!(
+            Settings::defaults(Platform::MacOs)
+                .key_findings(Platform::MacOs)
+                .is_empty()
+        );
+        let conflict = settings(&[
+            ("punctuation_preset", "mac"),
+            ("key.global.toggle_punctuation", "alt+semicolon"),
+        ]);
+        assert_eq!(
+            issues(&conflict.key_findings(Platform::MacOs)),
+            [one(
+                Action::TogglePunctuation,
+                "alt+semicolon",
+                Issue::HidesModPunct
+            )]
         );
     }
 }

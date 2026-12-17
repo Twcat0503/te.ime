@@ -49,7 +49,7 @@
    - 其他情況（沒有組字，或在完成的音節、空白、標點之後）是標點。
 5. **標點放在哪裡**：有組字時加在游標處、留在組字區，和 [ADR-0018](0018-space-after-chinese.md) 的空白一樣切開轉換，Backspace 刪得掉、Enter 送出；沒有組字時直接送出。組字區沒有中文時，Space 照 ADR-0017 決策 8 連同標點一起送出。
 6. **不變的部分**：候選窗開著時，表內按鍵先關掉候選窗再照上面處理（[ADR-0014](0014-candidates-and-correction.md) 的「其他按鍵」）；Ctrl＋符號照舊交給 app（F-10 是預設關閉的設定）；表外的符號照舊（有組字時先送出再交給 app，英文段裡照字面）。
-7. **平台**：規則寫在 `te-core`，四個前端都適用，前端不用改（Windows 的按鍵過濾經 `wants_key`，會跟著核心）。macOS 原本決定「依 Apple 內建注音」（需求的 macOS 表、[ISSUE-0008](../issues/0008-macos-keys-shortcuts-mode.md)）：Apple 的按鍵記錄下來之後若和本表不同，再加平台設定（前例是 `CapsLockCase::Lower`），不在本 ADR。
+7. **平台**：規則寫在 `te-core`，四個前端都適用，前端不用改（Windows 的按鍵過濾經 `wants_key`，會跟著核心）。macOS 原本決定「依 Apple 內建注音」（需求的 macOS 表、[ISSUE-0008](../issues/0008-macos-keys-shortcuts-mode.md)）：Apple 的按鍵記錄下來之後若和本表不同，再加平台設定（前例是 `CapsLockCase::Lower`），不在本 ADR。（2026-12-17 補充：已於 [研究 20](../research/20-macbook-zhuyin-layouts-and-punctuation.md) 實測記錄，並於 [ADR-0041](0041-mac-punctuation-preset-and-letter-tone-protection.md) 新增 `punctuation_preset = mac` 作為 macOS 預設、可切回 `standard`。）
 8. 全形／半形切換（F-14）、符號選單（F-09）、Ctrl＋符號（F-10）仍在 M4，不在本 ADR。
 
 ## 考慮過的選項

@@ -94,11 +94,45 @@ impl WordList {
 
     /// Whether `word` is listed, ignoring ASCII case.
     pub fn contains(&self, word: &str) -> bool {
-        if word.is_empty() || !word.bytes().all(|b| b.is_ascii_alphabetic()) {
+        self.first_with_prefix(word)
+            .is_some_and(|(line, _)| line.len() == word.len())
+    }
+
+    /// Whether any listed word starts with `prefix`, ignoring ASCII case.
+    pub fn has_prefix(&self, prefix: &str) -> bool {
+        self.first_with_prefix(prefix)
+            .is_some_and(|(line, _)| !line.is_empty())
+    }
+
+    /// Whether any listed word starts with `prefix` and has at least one more letter, ignoring
+    /// ASCII case.
+    pub fn has_longer_prefix(&self, prefix: &str) -> bool {
+        let Some((line, next_start)) = self.first_with_prefix(prefix) else {
+            return false;
+        };
+        if line.len() > prefix.len() {
+            return true;
+        }
+        // `line` is an exact match; since words are sorted and unique, any longer extension sits
+        // on the very next line.
+        let text = self.text.as_bytes();
+        if next_start >= text.len() {
             return false;
         }
+        let next_end = next_start
+            + text[next_start..]
+                .iter()
+                .position(|&b| b == b'\n')
+                .unwrap_or(text.len() - next_start);
+        let next = &text[next_start..next_end];
+        next.len() > prefix.len() && starts_with_ignore_ascii_case(next, prefix)
+    }
+
+    fn first_with_prefix(&self, prefix: &str) -> Option<(&[u8], usize)> {
+        if prefix.is_empty() || !prefix.bytes().all(|b| b.is_ascii_alphabetic()) {
+            return None;
+        }
         let text = self.text.as_bytes();
-        // `low` and `high` are always at the start of a line (or the end).
         let (mut low, mut high) = (0, text.len());
         while low < high {
             let middle = low + (high - low) / 2;
@@ -112,18 +146,36 @@ impl WordList {
                     .position(|&b| b == b'\n')
                     .unwrap_or(text.len() - start);
             let line = &text[start..end];
-            match line
+            if line
                 .iter()
                 .copied()
-                .cmp(word.bytes().map(|b| b.to_ascii_lowercase()))
+                .cmp(prefix.bytes().map(|b| b.to_ascii_lowercase()))
+                == Ordering::Less
             {
-                Ordering::Less => low = end + 1,
-                Ordering::Greater => high = start,
-                Ordering::Equal => return true,
+                low = end + 1;
+            } else {
+                high = start;
             }
         }
-        false
+        if low >= text.len() {
+            return None;
+        }
+        let end = low
+            + text[low..]
+                .iter()
+                .position(|&b| b == b'\n')
+                .unwrap_or(text.len() - low);
+        let line = &text[low..end];
+        starts_with_ignore_ascii_case(line, prefix).then_some((line, end + 1))
     }
+}
+
+fn starts_with_ignore_ascii_case(line: &[u8], prefix: &str) -> bool {
+    line.len() >= prefix.len()
+        && line[..prefix.len()]
+            .iter()
+            .zip(prefix.bytes())
+            .all(|(&a, b)| a == b.to_ascii_lowercase())
 }
 
 impl fmt::Debug for WordList {
@@ -180,5 +232,22 @@ mod tests {
                 "{text:?}"
             );
         }
+    }
+
+    #[test]
+    fn prefix_queries_distinguish_exact_from_longer_words() {
+        let list = WordList::from_text("am\namazing\nrm\nsmall\n");
+        assert!(list.has_prefix("am"));
+        assert!(list.has_prefix("AM"));
+        assert!(list.has_longer_prefix("am"));
+        assert!(list.has_prefix("sm"));
+        assert!(list.has_longer_prefix("sm"));
+        assert!(list.has_prefix("rm"));
+        assert!(!list.has_longer_prefix("rm"));
+        assert!(!list.has_prefix(""));
+        assert!(!list.has_prefix("zz"));
+        assert!(!list.has_longer_prefix("small"));
+        assert!(!list.has_prefix("a1"));
+        assert!(!WordList::from_text("").has_prefix("a"));
     }
 }

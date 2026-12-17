@@ -11,10 +11,9 @@ use std::path::{Path, PathBuf};
 
 use te_core::keymap::{Action as KeyAction, Bindings, KeyTrigger, list_label};
 use te_core::plugins::{self, PLUGINS_DIR};
-use te_core::punctuation::MARKS;
 use te_core::settings::{self as core_settings, Section};
 use te_core::user_dict::{self, LEARNED_DIR};
-use te_core::{Platform, Settings, SettingsFile};
+use te_core::{KEYMAPS_DIR, Platform, Settings, SettingsFile, ZhuyinLayout};
 use windows::Win32::Foundation::{
     COLORREF, ERROR_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT,
     WPARAM,
@@ -294,6 +293,9 @@ struct App {
     /// The page and item of the key row being recorded.
     recording: Option<(usize, usize)>,
     file: SettingsFile,
+    /// Valid custom `.ini` names in `<dir>/keymaps/`.
+    custom_layouts: Vec<String>,
+    ids: Ids,
     /// The keys actions have of their own, as the window shows them.
     keys: Bindings,
     open_file: HWND,
@@ -491,6 +493,10 @@ impl App {
             share_folder(dir);
         }
         let listed = dir.as_deref().map(plugins::list).unwrap_or_default();
+        let custom_layouts = dir
+            .as_deref()
+            .map(ZhuyinLayout::list_custom_layouts)
+            .unwrap_or_default();
         let mut ids = Ids(FIRST_ID);
         let bar = child(
             window,
@@ -567,6 +573,8 @@ impl App {
             recorder,
             recording: None,
             file,
+            custom_layouts,
+            ids,
             keys: Bindings::default(),
             open_file,
             ok,
@@ -588,6 +596,8 @@ impl App {
     /// Sets every control to `settings`; the window is dirty or not as before.
     fn show(&mut self, settings: &Settings) {
         self.keys = settings.keys.clone();
+        self.rebuild_marks(settings);
+        let custom_layouts = &self.custom_layouts;
         for item in self.pages.iter_mut().flat_map(|page| &mut page.items) {
             match item {
                 Item::List {
@@ -596,7 +606,7 @@ impl App {
                     values,
                     ..
                 } => {
-                    let entries = list.entries(settings);
+                    let entries = list.entries_with_custom(settings, custom_layouts);
                     send(*control, CB_RESETCONTENT, 0, 0);
                     for label in &entries.labels {
                         let label = HSTRING::from(label.as_str());
@@ -606,16 +616,53 @@ impl App {
                     *values = entries.values;
                 }
                 Item::Check { control, check } => set_check(*control, check.get(settings)),
-                Item::Marks { marks, .. } => {
-                    for (key, control) in marks.iter() {
-                        set_check(*control, choices::mark_full_width(settings, *key));
-                    }
-                }
+                Item::Marks { .. } => {}
                 Item::Plugin { control, check } => set_check(*control, check.get(settings)),
                 Item::Heading(_) | Item::Button { .. } | Item::Note(_) | Item::Keys(_) => {}
             }
         }
         self.show_keys();
+    }
+
+    /// Rebuilds the mark check boxes on the Punctuation page for `settings`.
+    fn rebuild_marks(&mut self, settings: &Settings) {
+        let Some(punct_index) = PAGES
+            .iter()
+            .position(|page| page.section == Section::Punctuation)
+        else {
+            return;
+        };
+        let panel = self.pages[punct_index].panel;
+        let map = settings.punctuation_map();
+        let active_marks = map.marks();
+        let mut rebuilt = false;
+        for item in &mut self.pages[punct_index].items {
+            let Item::Marks { marks, .. } = item else {
+                continue;
+            };
+            for (_, control) in marks.drain(..) {
+                // SAFETY: child check box created by this window.
+                let _ = unsafe { DestroyWindow(control) };
+            }
+            for mark in active_marks {
+                let control = child(
+                    panel,
+                    w!("BUTTON"),
+                    &choices::mark_label(mark),
+                    WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32,
+                    self.ids.next(),
+                );
+                if let Some(fonts) = &self.fonts {
+                    send(control, WM_SETFONT, fonts.text.0 as usize, 1);
+                }
+                set_check(control, choices::mark_full_width(settings, mark.key));
+                marks.push((mark.key, control));
+            }
+            rebuilt = true;
+        }
+        if rebuilt && self.fonts.is_some() {
+            self.relayout_window();
+        }
     }
 
     /// The settings as the controls show them.
@@ -1123,8 +1170,22 @@ impl App {
         let Some((page, index)) = found else {
             return Outcome::Stay;
         };
+        let list_changed = match &self.pages[page].items[index] {
+            Item::List { list, .. } if code == CBN_SELCHANGE => Some(*list),
+            _ => None,
+        };
         let result = match &self.pages[page].items[index] {
             Item::List { .. } if code == CBN_SELCHANGE => {
+                if matches!(
+                    list_changed,
+                    Some(List::ZhuyinLayout | List::PunctuationPreset)
+                ) {
+                    let mut settings = self.read();
+                    if let Ok(dir) = self.dir() {
+                        settings.resolve_custom_layout(&dir);
+                    }
+                    self.rebuild_marks(&settings);
+                }
                 self.set_dirty(true);
                 self.show_keys();
                 Ok(())
@@ -1157,7 +1218,8 @@ impl App {
     fn run(&mut self, command: Command) -> Result<(), String> {
         match command {
             Command::ForgetLearned => self.forget_learned(),
-            Command::OpenPlugins => self.open_plugins(),
+            Command::OpenPlugins => self.open_subfolder(PLUGINS_DIR, "外掛資料夾"),
+            Command::OpenKeymaps => self.open_subfolder(KEYMAPS_DIR, "鍵位資料夾"),
             Command::ResetKeys => {
                 let mut settings = self.read();
                 settings.reset_keys();
@@ -1484,11 +1546,11 @@ impl App {
         Ok(())
     }
 
-    /// Opens the plugins folder in Explorer, made first if there is none yet.
-    fn open_plugins(&mut self) -> Result<(), String> {
-        let folder = self.dir()?.join(PLUGINS_DIR);
+    /// Opens `subfolder` under the te.ime folder in Explorer, made first if there is none yet.
+    fn open_subfolder(&mut self, subfolder: &str, name: &str) -> Result<(), String> {
+        let folder = self.dir()?.join(subfolder);
         std::fs::create_dir_all(&folder)
-            .map_err(|error| format!("無法建立外掛資料夾：\n{}\n\n{error}", folder.display()))?;
+            .map_err(|error| format!("無法建立{name}：\n{}\n\n{error}", folder.display()))?;
         let target = HSTRING::from(folder.as_os_str());
         // SAFETY: the strings outlive the call; our own window owns any error UI.
         let opened = unsafe {
@@ -1505,7 +1567,7 @@ impl App {
         if opened.0 as usize > 32 {
             Ok(())
         } else {
-            Err(format!("無法開啟外掛資料夾：\n{}", folder.display()))
+            Err(format!("無法開啟{name}：\n{}", folder.display()))
         }
     }
 
@@ -1608,15 +1670,10 @@ fn create_row(
         }),
         Row::Marks(text) => {
             let note = child(panel, w!("STATIC"), text, SS_NOPREFIX.0, ID_NOTE);
-            let marks = MARKS
-                .iter()
-                .enumerate()
-                .map(|(i, mark)| {
-                    let control = button(&choices::mark_label(i), BS_AUTOCHECKBOX, ids.next());
-                    (mark.key, control)
-                })
-                .collect();
-            items.push(Item::Marks { note, marks });
+            items.push(Item::Marks {
+                note,
+                marks: Vec::new(),
+            });
         }
         Row::Note(text) => items.push(Item::Note(child(
             panel,

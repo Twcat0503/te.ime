@@ -7,7 +7,7 @@ use crate::key::{HOTKEY_MODIFIERS, Hotkey, HotkeyKey, Key, KeyEvent, Modifiers, 
 use crate::settings::Platform;
 
 /// A key as bindings name it: a character key by its unshifted US character, or a named key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BindKey {
     Char(char),
     Space,
@@ -62,7 +62,7 @@ const FUNCTION_KEYS: std::ops::RangeInclusive<u8> = 1..=24;
 
 /// The unshifted symbol keys, written by name so that `,` never reads as the list separator
 /// and `#` never as the start of a settings file comment.
-const SYMBOL_NAMES: [(char, &str); 11] = [
+pub(crate) const SYMBOL_NAMES: [(char, &str); 11] = [
     (',', "comma"),
     ('.', "period"),
     ('/', "slash"),

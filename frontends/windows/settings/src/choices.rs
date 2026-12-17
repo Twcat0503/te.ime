@@ -4,11 +4,12 @@
 use te_core::keycheck::{Finding, Issue, Level};
 use te_core::keymap::{Action as KeyAction, Context, KeyTrigger, Preset, SelectKeys, TapKey};
 use te_core::plugins::{Kind, Listed};
-use te_core::punctuation::MARKS;
+use te_core::punctuation::PunctMark;
 use te_core::settings::{ImportPreview, Problem, Section};
 use te_core::{
-    CandidateAnchor, CapsLockCase, CursorAfterChoose, DEFAULT_SHIFT_TAP_TIMEOUT_MS, Hotkey, Mode,
-    ModeScope, ModeSwitchComposition, Platform, Settings, ShiftToggle,
+    BuiltInLayout, CandidateAnchor, CapsLockCase, CursorAfterChoose, DEFAULT_SHIFT_TAP_TIMEOUT_MS,
+    Hotkey, Mode, ModeScope, ModeSwitchComposition, Platform, PunctuationPreset, Settings,
+    ShiftToggle, ZhuyinLayoutSpec,
 };
 
 pub const TITLE: &str = "te.ime 設定";
@@ -72,6 +73,7 @@ pub enum Command {
     /// Forgets every learned word (docs/adr/0026-forgetting-and-the-shared-folder.md).
     ForgetLearned,
     OpenPlugins,
+    OpenKeymaps,
     /// Back to the preset's keys and select keys, in the window until saved.
     ResetKeys,
     /// Every setting back to its default in the file, after a backup
@@ -118,6 +120,8 @@ pub const PAGES: [Page; 5] = [
         section: Section::Keys,
         rows: &[
             Row::List("按鍵的風格(&Y)：", List::Preset),
+            Row::List("注音鍵盤配置(&Z)：", List::ZhuyinLayout),
+            Row::Button("開啟鍵位資料夾(&J)", Command::OpenKeymaps),
             Row::List("候選窗的選字鍵(&K)：", List::SelectKeys),
             Row::List("↓ 列出的詞(&L)：", List::CandidateAnchor),
             Row::List("選字後的游標(&U)：", List::CursorAfterChoose),
@@ -137,8 +141,9 @@ pub const PAGES: [Page; 5] = [
     Page {
         section: Section::Punctuation,
         rows: &[
+            Row::List("標點風格(&S)：", List::PunctuationPreset),
             Row::Check(
-                "智慧注音模式用 Shift＋符號鍵與 ' [ ] 打全形中文標點(&P)",
+                "智慧注音模式用符號鍵打全形中文標點(&P)",
                 Check::ChinesePunctuation,
             ),
             Row::Marks(
@@ -183,6 +188,8 @@ pub enum List {
     PunctuationToggleKey,
     FontScale,
     Preset,
+    ZhuyinLayout,
+    PunctuationPreset,
     SelectKeys,
     CandidateAnchor,
     CursorAfterChoose,
@@ -197,7 +204,7 @@ pub enum Check {
 }
 
 /// What one entry of a list sets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
     ShiftToggle(ShiftToggle),
     ShiftTapTimeout(u32),
@@ -206,8 +213,10 @@ pub enum Value {
     ModeScope(ModeScope),
     DefaultMode(Mode),
     PunctuationToggleKey(Option<Hotkey>),
+    PunctuationPreset(PunctuationPreset),
     FontScale(u32),
     Preset(Preset),
+    ZhuyinLayout(ZhuyinLayoutSpec),
     SelectKeys(SelectKeys),
     CandidateAnchor(CandidateAnchor),
     CursorAfterChoose(CursorAfterChoose),
@@ -246,8 +255,13 @@ const DEFAULT_MODES: [(Mode, &str); 2] = [(Mode::Smart, "智慧注音"), (Mode::
 const FONT_SCALES: [u32; 7] = [75, 90, 100, 125, 150, 175, 200];
 const DEFAULT_FONT_SCALE: u32 = 100;
 /// After "none"; keys that are no common Windows shortcut in text fields.
-const PUNCTUATION_TOGGLE_KEYS: [&str; 4] =
-    ["ctrl+.", "ctrl+shift+.", "ctrl+shift+,", "shift+space"];
+const PUNCTUATION_TOGGLE_KEYS: [&str; 5] = [
+    "ctrl+.",
+    "ctrl+shift+.",
+    "ctrl+shift+,",
+    "alt+shift+h",
+    "shift+space",
+];
 /// The digits, then the home row as other Zhuyin input methods offer it.
 const SELECT_KEYS: [&str; 2] = ["123456789", "asdfghjkl"];
 const CANDIDATE_ANCHORS: [(CandidateAnchor, &str); 3] = [
@@ -273,11 +287,8 @@ pub fn key_label(key: KeyTrigger) -> String {
 }
 
 /// The label of a punctuation mark's check box.
-pub fn mark_label(index: usize) -> String {
-    MARKS
-        .get(index)
-        .map(|mark| mark.full_width.to_string())
-        .unwrap_or_default()
+pub fn mark_label(mark: &PunctMark) -> String {
+    mark.full_width.clone()
 }
 
 /// Whether mark `key` is full-width while punctuation is.
@@ -291,6 +302,10 @@ pub fn set_mark_full_width(settings: &mut Settings, key: char, full_width: bool)
 
 impl List {
     pub fn entries(self, settings: &Settings) -> Entries {
+        self.entries_with_custom(settings, &[])
+    }
+
+    pub fn entries_with_custom(self, settings: &Settings, custom_layouts: &[String]) -> Entries {
         match self {
             List::ShiftToggle => fixed(&SHIFT_TOGGLES, settings.shift_toggle, Value::ShiftToggle),
             List::ShiftTapTimeout => numbers(
@@ -311,6 +326,17 @@ impl List {
             ),
             List::ModeScope => fixed(&MODE_SCOPES, settings.mode_scope, Value::ModeScope),
             List::DefaultMode => fixed(&DEFAULT_MODES, settings.default_mode, Value::DefaultMode),
+            List::PunctuationPreset => {
+                let presets: Vec<(PunctuationPreset, &str)> = PunctuationPreset::ALL
+                    .into_iter()
+                    .map(|preset| (preset, preset.label()))
+                    .collect();
+                fixed(
+                    &presets,
+                    settings.punctuation_preset,
+                    Value::PunctuationPreset,
+                )
+            }
             List::PunctuationToggleKey => toggle_keys(settings.punctuation_toggle_key),
             List::FontScale => numbers(
                 &FONT_SCALES,
@@ -328,6 +354,7 @@ impl List {
                     .collect();
                 fixed(&presets, settings.preset, Value::Preset)
             }
+            List::ZhuyinLayout => zhuyin_layouts(&settings.zhuyin_layout, custom_layouts),
             List::SelectKeys => select_keys(settings.candidate_select_keys),
             List::CandidateAnchor => fixed(
                 &CANDIDATE_ANCHORS,
@@ -353,20 +380,22 @@ impl List {
 }
 
 impl Value {
-    pub fn apply(self, settings: &mut Settings) {
+    pub fn apply(&self, settings: &mut Settings) {
         match self {
-            Value::ShiftToggle(value) => settings.shift_toggle = value,
-            Value::ShiftTapTimeout(value) => settings.shift_tap_timeout_ms = value,
-            Value::CapsLock(value) => settings.caps_lock_case = value,
-            Value::ModeSwitchComposition(value) => settings.mode_switch_composition = value,
-            Value::ModeScope(value) => settings.mode_scope = value,
-            Value::DefaultMode(value) => settings.default_mode = value,
-            Value::PunctuationToggleKey(value) => settings.punctuation_toggle_key = value,
-            Value::FontScale(value) => settings.font_scale = value,
-            Value::Preset(value) => settings.preset = value,
-            Value::SelectKeys(value) => settings.candidate_select_keys = value,
-            Value::CandidateAnchor(value) => settings.candidate_anchor = value,
-            Value::CursorAfterChoose(value) => settings.cursor_after_choose = value,
+            Value::ShiftToggle(value) => settings.shift_toggle = *value,
+            Value::ShiftTapTimeout(value) => settings.shift_tap_timeout_ms = *value,
+            Value::CapsLock(value) => settings.caps_lock_case = *value,
+            Value::ModeSwitchComposition(value) => settings.mode_switch_composition = *value,
+            Value::ModeScope(value) => settings.mode_scope = *value,
+            Value::DefaultMode(value) => settings.default_mode = *value,
+            Value::PunctuationToggleKey(value) => settings.punctuation_toggle_key = *value,
+            Value::PunctuationPreset(value) => settings.punctuation_preset = *value,
+            Value::FontScale(value) => settings.font_scale = *value,
+            Value::Preset(value) => settings.preset = *value,
+            Value::ZhuyinLayout(value) => settings.zhuyin_layout = value.clone(),
+            Value::SelectKeys(value) => settings.candidate_select_keys = *value,
+            Value::CandidateAnchor(value) => settings.candidate_anchor = *value,
+            Value::CursorAfterChoose(value) => settings.cursor_after_choose = *value,
         }
     }
 }
@@ -427,6 +456,42 @@ impl PluginCheck {
         if self.usable {
             settings.set_plugin_enabled(&self.id, on);
         }
+    }
+}
+
+fn zhuyin_layouts(current: &ZhuyinLayoutSpec, custom: &[String]) -> Entries {
+    let mut labels: Vec<String> = BuiltInLayout::ALL
+        .into_iter()
+        .map(|l| l.label().to_owned())
+        .collect();
+    let mut values: Vec<Value> = BuiltInLayout::ALL
+        .into_iter()
+        .map(|l| {
+            Value::ZhuyinLayout(match l {
+                BuiltInLayout::Standard => ZhuyinLayoutSpec::Standard,
+                BuiltInLayout::Eten41 => ZhuyinLayoutSpec::Eten41,
+                BuiltInLayout::Ibm => ZhuyinLayoutSpec::Ibm,
+            })
+        })
+        .collect();
+    for name in custom {
+        labels.push(format!("自訂：{name}"));
+        values.push(Value::ZhuyinLayout(ZhuyinLayoutSpec::Custom(name.clone())));
+    }
+    let current_val = Value::ZhuyinLayout(current.clone());
+    if !values.contains(&current_val) {
+        let label = match current {
+            ZhuyinLayoutSpec::Custom(name) => format!("自訂：{name}"),
+            other => other.to_text(),
+        };
+        labels.push(label);
+        values.push(current_val.clone());
+    }
+    let selected = values.iter().position(|v| *v == current_val).unwrap_or(0);
+    Entries {
+        labels,
+        values,
+        selected,
     }
 }
 
@@ -941,6 +1006,7 @@ mod tests {
                 "Ctrl＋.",
                 "Ctrl＋Shift＋.",
                 "Ctrl＋Shift＋,",
+                "Alt＋Shift＋H",
                 "Shift＋Space"
             ]
         );
@@ -958,10 +1024,36 @@ mod tests {
     }
 
     #[test]
+    fn zhuyin_layouts_and_punctuation_presets_list_every_option() {
+        let mut settings = Settings::defaults(Platform::Windows);
+        let punct = List::PunctuationPreset.entries(&settings);
+        assert_eq!(
+            punct.labels,
+            ["標準（小麥／新酷音）", "Mac 鍵盤（Apple 內建）"]
+        );
+        assert_eq!(punct.selected, 0);
+
+        settings.zhuyin_layout = ZhuyinLayoutSpec::Custom("gone".to_owned());
+        let layouts = List::ZhuyinLayout.entries_with_custom(&settings, &["my".to_owned()]);
+        assert_eq!(
+            layouts.labels,
+            [
+                "大千（標準）",
+                "倚天 41 鍵",
+                "IBM",
+                "自訂：my",
+                "自訂：gone"
+            ]
+        );
+        assert_eq!(layouts.selected, 4);
+    }
+
+    #[test]
     fn marks_are_full_width_unless_kept_half_width() {
         let mut settings = Settings::defaults(Platform::Windows);
+        let map = settings.punctuation_map();
         assert!(
-            MARKS
+            map.marks()
                 .iter()
                 .all(|mark| mark_full_width(&settings, mark.key))
         );
@@ -970,8 +1062,7 @@ mod tests {
         assert_eq!(settings.half_width_punctuation.to_text(), "（");
         set_mark_full_width(&mut settings, '(', true);
         assert!(settings.half_width_punctuation.is_empty());
-        assert_eq!(mark_label(0), "，");
-        assert_eq!(mark_label(MARKS.len()), "");
+        assert_eq!(mark_label(&map.marks()[0]), "，");
     }
 
     #[test]

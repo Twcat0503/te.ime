@@ -25,6 +25,7 @@ pub use dict::Dictionary;
 pub use english::{CaseVariants, EnglishWords};
 pub use user_dict::UserDictionary;
 pub use wordlist::WordList;
+pub use zhuyin::{BuiltInLayout, CustomLayoutError, ZhuyinLayout, ZhuyinLayoutSpec};
 
 pub use engine::{
     BareInitial, CANDIDATES_PER_PAGE, CandidateAnchor, CandidatePage, CapsLockCase,
@@ -32,7 +33,10 @@ pub use engine::{
     ShiftToggle,
 };
 pub use key::{Hotkey, Key, KeyEvent, Modifiers, Side};
-pub use punctuation::MarkSet;
+pub use punctuation::{
+    MarkSet, ModPunctKey, ModPunctOverride, PunctMark, PunctOverride, PunctuationMap,
+    PunctuationPreset,
+};
 pub use settings::{ModeScope, Platform, Settings, SettingsFile};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -185,3 +185,7 @@
   - 以這台的鍵盤類型呼叫 `UCKeyTranslate`：US 與 ABC 配置把 41 個鍵的實體位置（鍵帽上的 ㄅ…ㄦ 與 ˊˇˋ˙）都轉成大千表用的字元 `1qaz2wsxedcrfv5tgbyhnujm8ik,9ol.0p;/-6347`，沒有不符；Shift 不改字母的位置：**已驗證**。
   - 把這些字元與鍵碼做成 `NSEvent`，經前端的 `KeyMapper.swift` 與核心的靜態庫（`HOME` 指到暫存資料夾，不讀寫使用者的資料）：37 個符號鍵的讀音提示都是鍵帽上的符號；`a8` 加 6、3、4、7、Space 是「麻」「馬」「罵」「嗎」「媽」；照鍵帽打 `su3cl3ji3ap7w961o32u04sl3`、`zo ru dk394-6fu,3vm,6vul4`、`b41p3y4ru3h0 ru8 g;4j3n0 `、`tj fm4xk75k4eo3su3q84`、`q/6u.3`，組字是「你好我們台北電腦」「飛機可愛而且學校」「日本自己參加上午三」「出去了這給你怕」「朋友」：**已驗證**（不經過 InputMethodKit）。
   - 在「文字編輯」實際按這 41 個鍵**未驗證**：確認時螢幕鎖定，自動化工具不能操作；而且工具送出的 `.`、`/` 是數字鍵盤的鍵，ㄡ、ㄥ 要維護者自己按。步驟：智慧模式照鍵帽上的注音打上面 5 句，各按 Enter，送出的字應相同。
+- 2026-12-17（ADR-0037 與 ADR-0041 注音配置、Mac 標點與非 ANSI 鍵碼）：
+  - `frontends/macos/Sources/KeyMapping/AnsiKeyMap.swift` 改以 47 個 `kVK_ANSI_*` 實體鍵碼對照核心鍵名；`Tests/KeyMappingTests/AnsiKeyMapTests.swift` 以 `Carbon.HIToolbox` 驗證全部鍵碼對應（不依賴 ANSI/ISO/JIS 或目前系統鍵盤配置），`SettingsModelTests` 驗證 `punctuation_preset = mac` 等設定模型：**已驗證**（`swift test`）。
+  - 實機在 macOS 安裝（`build.sh --install`）並驗證 Mac 標點預設（`\`→`、`、`'`/`"` 半形、`Option+-`→`—`、`Option+;`→`；`、`Option+Shift+,/.`→`《》`）、`Option+Shift+H` 切換半全形、41 鍵配置（標準／倚天 41／IBM／自訂 keymap）與設定視窗選單／開啟 `keymaps` 資料夾：**未驗證**（需使用者於 Mac 實機打字確認）。
+  - ISO／JIS 外接鍵盤實機測試：**未驗證**（待實機確認）。

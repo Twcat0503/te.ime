@@ -110,25 +110,56 @@ static void typed_shortcuts_are_kept(void) {
     TeSettingsEditor *editor = te_settings_editor_new();
     TeEntries entries;
     te_row_entries(editor, row, "", &entries);
-    CHECK(entries.count == 5 && entries.selected == 0, "none: %s, selected %zu", joined(&entries),
+    CHECK(entries.count == 6 && entries.selected == 0, "none: %s, selected %zu", joined(&entries),
           entries.selected);
     CHECK(strcmp(entries.entries[0].label, "不使用（預設）") == 0, "label %s",
           entries.entries[0].label);
     te_row_entries(editor, row, "ctrl+shift+.", &entries);
-    CHECK(entries.count == 5 && entries.selected == 2, "preset: %s, selected %zu",
+    CHECK(entries.count == 6 && entries.selected == 2, "preset: %s, selected %zu",
           joined(&entries), entries.selected);
     CHECK(strcmp(entries.entries[2].label, "Ctrl＋Shift＋.") == 0, "label %s",
           entries.entries[2].label);
     CHECK(strcmp(entries.entries[3].label, "Ctrl＋Shift＋,") == 0, "label %s",
           entries.entries[3].label);
-    CHECK(strcmp(entries.entries[4].label, "Shift＋Space") == 0, "label %s",
+    CHECK(strcmp(entries.entries[4].label, "Alt＋Shift＋H") == 0, "label %s",
           entries.entries[4].label);
-    te_row_entries(editor, row, "alt+super+p", &entries);
-    CHECK(entries.count == 6 && entries.selected == 5, "typed: %s, selected %zu",
-          joined(&entries), entries.selected);
-    CHECK(strcmp(entries.entries[5].label, "Alt＋Super＋P") == 0, "label %s",
+    CHECK(strcmp(entries.entries[5].label, "Shift＋Space") == 0, "label %s",
           entries.entries[5].label);
+    te_row_entries(editor, row, "alt+super+p", &entries);
+    CHECK(entries.count == 7 && entries.selected == 6, "typed: %s, selected %zu",
+          joined(&entries), entries.selected);
+    CHECK(strcmp(entries.entries[6].label, "Alt＋Super＋P") == 0, "label %s",
+          entries.entries[6].label);
     te_settings_editor_free(editor);
+}
+
+static void zhuyin_layouts_and_punctuation_presets_work(void) {
+    const TeRow *layout_row = row_named("zhuyin_layout");
+    CHECK(layout_row != NULL && layout_row->kind == TE_ROW_ZHUYIN_LAYOUT,
+          "no zhuyin_layout row");
+    if (layout_row != NULL) {
+        TeSettingsEditor *editor = te_settings_editor_new();
+        TeEntries entries;
+        te_row_entries(editor, layout_row, "standard", &entries);
+        CHECK(strcmp(joined(&entries), "standard,eten41,ibm") == 0 && entries.selected == 0,
+              "layouts: %s selected %zu", joined(&entries), entries.selected);
+        te_row_entries(editor, layout_row, "custom:my", &entries);
+        CHECK(entries.count == 4 && entries.selected == 3, "custom layout: %s",
+              joined(&entries));
+        CHECK(strcmp(entries.entries[3].label, "自訂：my") == 0, "label %s",
+              entries.entries[3].label);
+        te_settings_editor_free(editor);
+    }
+
+    const TeRow *punct_row = row_named("punctuation_preset");
+    CHECK(punct_row != NULL && punct_row->kind == TE_ROW_PUNCTUATION_PRESET,
+          "no punctuation_preset row");
+    if (punct_row != NULL) {
+        TeEntries entries;
+        te_row_entries(NULL, punct_row, "mac", &entries);
+        CHECK(strcmp(joined(&entries), "standard,mac") == 0 && entries.selected == 1,
+              "punct presets: %s selected %zu", joined(&entries), entries.selected);
+    }
 }
 
 /* The presets of docs/adr/0040-mac-keyboard-preset.md, labelled by the core. */
@@ -287,6 +318,7 @@ int main(void) {
     typed_numbers_are_kept_in_order();
     typed_shortcuts_are_kept();
     presets_are_listed_by_the_core();
+    zhuyin_layouts_and_punctuation_presets_work();
     typed_select_keys_are_kept();
     pages_follow_the_sections(TE_FRAMEWORK_IBUS);
     pages_follow_the_sections(TE_FRAMEWORK_FCITX5);

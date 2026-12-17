@@ -53,7 +53,8 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 - [ ] 輸入方式的名稱與圖示：系統設定的清單、選單列、輸入方式選單、⌃Space 切換浮層都是「te.ime 注音」與「te」徽章，深色模式也看得清楚（2026-12-10 維護者確認選單列與系統設定；⌃Space 浮層與深色模式沒有回報）
 - [ ] 選單列圖示與 Sonoma 起的游標旁指示器，是否反映 te.ime 的內部模式
 - [ ] 同時加入 ABC 與 te.ime，或移除 ABC 時的體驗
-- [ ] Apple 內建注音的全形標點怎麼打（Shift+符號？⌥⇧H 切換半形？⌥⇧B 標點視窗？），記錄下來作為 te.ime 的 Mac 規格
+- [ ] Apple 內建注音的全形標點與切換（[ADR-0041](../adr/0041-mac-punctuation-preset-and-letter-tone-protection.md)，`macOS` 預設 `punctuation_preset = mac`）：`\` 打 `、`、`'` 與 `"` 保留給英文／app、`⌥;` 打 `；`、`⌥-` 打 `—`、`⌥⇧,`／`⌥⇧.` 打 `《》`；在 JIS／ISO 實體鍵盤上確認 `[ ] \ ' ; - =` 與上述標點不因 `overrideKeyboard` 錯位；設定視窗切換 `zhuyin_layout`、`punctuation_preset` 與 `alt+shift+h` 快捷鍵；切回 `punctuation_preset = standard` 時恢復 `'`→`、`、`"`→`；`
+- [ ] 41 鍵注音配置與 IBM 字母聲調鍵保護（[ADR-0037](../adr/0037-zhuyin-layouts-and-punctuation-maps.md)、[ADR-0041](../adr/0041-mac-punctuation-preset-and-letter-tone-protection.md)）：倚天 41 鍵（`ne3hz3`→「你好」、`'`→`ㄘ`）、IBM（`am`/`small`/`smart`/`optimism` 維持英文、`usm` 先顯 `ㄖㄨˊ` 再於 Space/Enter 成「如」）與 `custom:<名稱>`（`keymaps/` 資料夾按鈕與載入）
 - [ ] 參考比較：Apple 內建注音、McBopomofo、vChewing 對上述項目的行為
 
 ## 分析

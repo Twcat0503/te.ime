@@ -4,12 +4,12 @@
 //! `{enter}` `{bs}` `{esc}` `{tab}` `{left}` `{right}` `{up}` `{down}` `{ins}` `{f1}`–`{f24}` are named keys;
 //! `{K-enter}` is the keypad's Enter; `{lctrl}` / `{rctrl}` tap the left / right Control on its
 //! own; `{shift}` / `{rshift}` tap the left /
-//! right Shift on its own, `{shift:N}` holds it for N ms first; `{shift-down}` /
-//! `{shift-up}` press and release left Shift separately; `{S-x}` types `x` while holding left
-//! Shift, as a US layout reports it (`{S-<}` is Shift+comma, `{S-}}` Shift+]); `{S-space}`
-//! `{S-left}` `{S-right}` `{S-del}` `{S-bs}` `{S-enter}` press that named key with left Shift
-//! held; `{C-x}` presses `x` with Control held, `{CS-x}` presses `x` with Control and left Shift
-//! held (`x` as the frontend reports it: `!` on Windows and Linux, `1` on macOS), `{ctrl}`
+//! holds it for N ms first; `{shift-down}` / `{shift-up}` press and release left Shift separately;
+//! `{S-x}` types `x` while holding left Shift, as a US layout reports it (`{S-<}` is Shift+comma,
+//! `{S-}}` Shift+]); `{S-space}` `{S-left}` `{S-right}` `{S-del}` `{S-bs}` `{S-enter}` press
+//! that named key with left Shift held; `{C-x}` presses `x` with Control held, `{CS-x}` presses
+//! `x` with Control and left Shift held (`x` as the frontend reports it: `!` on Windows and
+//! Linux, `1` on macOS), `{A-x}` / `{AS-x}` press `x` with Alt / Alt+Shift held, `{ctrl}`
 //! presses and releases Control on its own; `{s-x}` presses Super (⌘), `x` and releases Super,
 //! as macOS reports a shortcut, `{super}` presses and releases Super on its own; `{K-x}` presses
 //! `x` on the numeric keypad;
@@ -22,8 +22,9 @@ use std::sync::{Arc, OnceLock};
 
 use te_core::dict::{Builder, Dictionary};
 use te_core::{
-    BareInitial, CANDIDATES_PER_PAGE, CapsLockCase, Engine, EnglishWords, Hotkey, Key, KeyEvent,
-    MarkSet, Modifiers, Platform, Settings, Side, UserDictionary, WordList,
+    BareInitial, BuiltInLayout, CANDIDATES_PER_PAGE, CapsLockCase, Engine, EnglishWords, Hotkey,
+    Key, KeyEvent, MarkSet, Modifiers, Platform, PunctuationPreset, Settings, Side, UserDictionary,
+    WordList, ZhuyinLayout,
 };
 
 struct Case {
@@ -1152,6 +1153,19 @@ fn parse(keys: &str) -> Vec<Step> {
                 timeline
                     .push(KeyEvent::press(Key::Char(ch)).with_modifiers(Modifiers::CONTROL | lock));
             }
+            t if t.starts_with("AS-") => {
+                let ch = key_after("AS-");
+                timeline.push(shift(Side::Left, false, lock));
+                timeline.push(
+                    KeyEvent::press(Key::Char(ch))
+                        .with_modifiers(Modifiers::ALT | Modifiers::SHIFT | lock),
+                );
+                timeline.push(shift(Side::Left, true, lock));
+            }
+            t if t.starts_with("A-") => {
+                let ch = key_after("A-");
+                timeline.push(KeyEvent::press(Key::Char(ch)).with_modifiers(Modifiers::ALT | lock));
+            }
             t if t.starts_with("s-") => {
                 let ch = key_after("s-");
                 timeline
@@ -2183,4 +2197,282 @@ fn golden_adr_0033_context_override_decay_and_inplace_editing() {
     assert_eq!(shown_candidates(&custom_eng), "[妳好] 你好 好");
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[rustfmt::skip]
+const ETEN41_CASES: &[KeymapCase] = &[
+    KeymapCase { settings: "zhuyin_layout = eten41", keys: "ne3hz3{enter}", document: "你好", preedit: "", candidates: "" },
+    KeymapCase { settings: "zhuyin_layout = eten41", keys: ". ", document: "", preedit: "吃", candidates: "" },
+    KeymapCase { settings: "zhuyin_layout = eten41", keys: "/x ", document: "", preedit: "書", candidates: "" },
+    // `punct.quote` cannot take over a Zhuyin key of the active layout (so `'` does not type `、`)
+    KeymapCase { settings: "zhuyin_layout = eten41\npunct.quote = 、", keys: "' ", document: "' ", preedit: "", candidates: "" },
+    KeymapCase { settings: "zhuyin_layout = eten41", keys: "hello world ", document: "hello world ", preedit: "", candidates: "" },
+    KeymapCase { settings: "zhuyin_layout = eten41", keys: "apple ", document: "apple ", preedit: "", candidates: "" },
+];
+
+#[test]
+fn golden_zhuyin_layouts_and_ibm_protection() {
+    check_keymap(ETEN41_CASES);
+
+    // Without a dictionary filter, `'` and `=` type Zhuyin `ㄘ` and `ㄦ` on ETen41 even if `punct.quote` is set
+    let mut eten_raw = Engine::new();
+    eten_raw.apply_settings(
+        &Settings::parse("zhuyin_layout = eten41\npunct.quote = 、", Platform::Linux).settings,
+    );
+    let (_, eng) = run_on(eten_raw.clone(), "' ");
+    assert_eq!(eng.preedit(), "ㄘ");
+    let (_, eng) = run_on(eten_raw, "= ");
+    assert_eq!(eng.preedit(), "ㄦ");
+
+    // IBM layout with letter-tone protection (docs/adr/0041):
+    // `m` is Tone 2 (`ˊ`). Words like `amazing`, `small`, `smart`, `omit`, `xml`, `optimism`,
+    // `tourism`, `random`, `custom` must stay English while Chinese readings with `m` still work.
+    let ibm_words = WordList::from_text(
+        "am\namazing\ncustom\nomit\noptimism\nrandom\nrm\nsmall\nsmart\ntourism\nusmc\nxml\n",
+    );
+    let mut base = dictionary_engine();
+    base.set_word_list(Some(Arc::new(ibm_words)));
+    base.apply_settings(&Settings::parse("zhuyin_layout = ibm", Platform::Linux).settings);
+
+    // Chinese readings: `如` = usm (deferred because `usmc` is longer), `名` = 3abm, `大` = 5f.
+    let (doc, eng) = run_on(base.clone(), "usm{enter}");
+    assert_eq!((doc.as_str(), eng.preedit().as_str()), ("如", ""));
+
+    let (_, eng) = run_on(base.clone(), "usm");
+    assert_eq!(eng.reading(), "ㄖㄨˊ");
+    let (_, eng) = run_on(base.clone(), "usm{bs}");
+    assert_eq!(eng.reading(), "ㄖㄨ");
+
+    let (_, eng) = run_on(base.clone(), "usm5f.");
+    assert_eq!(eng.preedit(), "如大");
+
+    let (_, eng) = run_on(base.clone(), "3abm");
+    assert_eq!(eng.preedit(), "名");
+
+    // `rm` has no longer word in `ibm_words`, so without dictionary (or when known) it completes at once
+    let mut no_dict = Engine::new();
+    no_dict.set_word_list(Some(Arc::new(WordList::from_text(
+        "am\namazing\nrm\nusmc\n",
+    ))));
+    no_dict.apply_settings(&Settings::parse("zhuyin_layout = ibm", Platform::Linux).settings);
+    let (_, eng) = run_on(no_dict.clone(), "rm");
+    assert_eq!(eng.preedit(), "ㄓˊ");
+    let (doc, eng) = run_on(no_dict.clone(), "am{enter}");
+    assert_eq!((doc.as_str(), eng.preedit().as_str()), ("ㄧˊ", ""));
+
+    for word in [
+        "amazing ",
+        "small ",
+        "smart ",
+        "omit ",
+        "xml ",
+        "optimism ",
+        "tourism ",
+        "random ",
+        "custom ",
+    ] {
+        let (doc, eng) = run_on(base.clone(), word);
+        assert_eq!(
+            (doc.as_str(), eng.preedit().as_str()),
+            (word, ""),
+            "word: {word}"
+        );
+    }
+
+    // Custom layout loading and fallback on invalid custom layout
+    let custom = "\
+# te.ime keymap 1
+b = ㄅ
+p = ㄆ
+m = ㄇ
+f = ㄈ
+d = ㄉ
+t = ㄊ
+n = ㄋ
+l = ㄌ
+v = ㄍ
+k = ㄎ
+h = ㄏ
+g = ㄐ
+7 = ㄑ
+c = ㄒ
+comma = ㄓ
+period = ㄔ
+slash = ㄕ
+j = ㄖ
+semicolon = ㄗ
+quote = ㄘ
+s = ㄙ
+e = ㄧ
+x = ㄨ
+u = ㄩ
+a = ㄚ
+o = ㄛ
+r = ㄜ
+w = ㄝ
+i = ㄞ
+q = ㄟ
+z = ㄠ
+y = ㄡ
+8 = ㄢ
+9 = ㄣ
+0 = ㄤ
+minus = ㄥ
+equal = ㄦ
+2 = ˊ
+3 = ˇ
+4 = ˋ
+1 = ˙
+";
+    let parsed_custom = ZhuyinLayout::parse_custom(custom).expect("valid custom keymap");
+    let mut custom_eng = dictionary_engine();
+    custom_eng.set_zhuyin_layout(Arc::new(parsed_custom));
+    let (doc, _) = run_on(custom_eng, "ne3hz3{enter}");
+    assert_eq!(doc, "你好");
+
+    let mut invalid_settings = Settings::parse("zhuyin_layout = custom:broken", Platform::Linux);
+    let temp = std::env::temp_dir().join(format!("te-golden-custom-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp);
+    std::fs::create_dir_all(temp.join("keymaps")).unwrap();
+    std::fs::write(
+        temp.join("keymaps/broken.ini"),
+        "# te.ime keymap 1\nb = ㄅ\n",
+    )
+    .unwrap();
+    let problem = invalid_settings.settings.resolve_custom_layout(&temp);
+    assert!(problem.is_some());
+    assert_eq!(
+        *invalid_settings.settings.effective_layout(),
+        ZhuyinLayout::STANDARD
+    );
+    let _ = std::fs::remove_dir_all(&temp);
+
+    // Changing zhuyin_layout clears any open composition
+    let switching = dictionary_engine();
+    let (_, mut switching) = run_on(switching, "su3");
+    assert_eq!(switching.preedit(), "你");
+    switching.apply_settings(&Settings::parse("zhuyin_layout = eten41", Platform::Linux).settings);
+    assert_eq!(switching.preedit(), "");
+    assert_eq!(switching.reading(), "");
+    assert_eq!(BuiltInLayout::ALL.len(), 3);
+}
+
+#[rustfmt::skip]
+const MAC_PUNCTUATION_CASES: &[Case] = &[
+    // `\` types 、; `'` and `"` stay ASCII
+    Case { keys: "\\", document: "、", preedit: "" },
+    Case { keys: "su3\\", document: "", preedit: "你、" },
+    Case { keys: "'", document: "'", preedit: "" },
+    Case { keys: "{S-\"}", document: "\"", preedit: "" },
+    Case { keys: "don't ", document: "don't ", preedit: "" },
+    // Brackets, shifted marks, and `~`
+    Case { keys: "[]{S-{}{S-}}", document: "「」『』", preedit: "" },
+    Case { keys: "{S-<}{S->}{S-:}{S-?}{S-!}{S-(}{S-)}{S-~}", document: "，。：？！（）～", preedit: "" },
+    // Option modifier punctuation
+    Case { keys: "{A-;}{A--}{AS-,}{AS-.}", document: "；—《》", preedit: "" },
+    Case { keys: "su3{A-;}{A--}", document: "", preedit: "你；—" },
+    // In composition, Option+Shift reports shifted character on some platforms too
+    Case { keys: "{AS-<}{AS->}", document: "《》", preedit: "" },
+];
+
+#[test]
+fn golden_mac_punctuation_and_custom_maps() {
+    // macOS defaults to `punctuation_preset = mac`
+    let macos_default = || {
+        let mut engine = dictionary_engine();
+        engine.apply_settings(&Settings::parse("", Platform::MacOs).settings);
+        engine
+    };
+    check(MAC_PUNCTUATION_CASES, macos_default);
+    assert_eq!(
+        Settings::defaults(Platform::MacOs).punctuation_preset,
+        PunctuationPreset::Mac
+    );
+    assert_eq!(
+        Settings::defaults(Platform::Windows).punctuation_preset,
+        PunctuationPreset::Standard
+    );
+
+    // Individual half-width mark `、` on `\` and `chinese_punctuation = off`
+    let mut half_dun = dictionary_engine();
+    half_dun
+        .apply_settings(&Settings::parse("half_width_punctuation = 、", Platform::MacOs).settings);
+    let (doc, _) = run_on(half_dun, "\\{S-<}");
+    assert_eq!(doc, "\\，");
+
+    let mut all_half = dictionary_engine();
+    all_half
+        .apply_settings(&Settings::parse("chinese_punctuation = off", Platform::MacOs).settings);
+    let (doc, _) = run_on(all_half, "\\{S-<}{S->}");
+    assert_eq!(doc, "\\,.");
+
+    // Switching back to `standard` on macOS restores `'` -> `、` and `"` -> `；`
+    let mut mac_std = dictionary_engine();
+    mac_std.apply_settings(
+        &Settings::parse("punctuation_preset = standard", Platform::MacOs).settings,
+    );
+    let (doc, _) = run_on(mac_std, "'{S-\"}\\");
+    assert_eq!(doc, "、；\\");
+
+    // `punctuation_preset = mac` on Linux works identically
+    let mut linux_mac = dictionary_engine();
+    linux_mac
+        .apply_settings(&Settings::parse("punctuation_preset = mac", Platform::Linux).settings);
+    let (doc, _) = run_on(linux_mac, "\\'{A--}");
+    assert_eq!(doc, "、'—");
+
+    // Custom `punct.*` and `mod_punct.*` overrides (ADR-0037 + ADR-0041)
+    let custom_cases: &[KeymapCase] = &[
+        KeymapCase {
+            settings: "punct.shift+backslash = ｜",
+            keys: "{S-|}",
+            document: "｜",
+            preedit: "",
+            candidates: "",
+        },
+        KeymapCase {
+            settings: "punct.shift+backslash = ｜\nhalf_width_punctuation = ｜",
+            keys: "{S-|}",
+            document: "|",
+            preedit: "",
+            candidates: "",
+        },
+        KeymapCase {
+            settings: "punct.shift+minus = ……|_",
+            keys: "{S-_}",
+            document: "……",
+            preedit: "",
+            candidates: "",
+        },
+        KeymapCase {
+            settings: "punct.shift+minus = ……|_\nchinese_punctuation = off",
+            keys: "{S-_}",
+            document: "_",
+            preedit: "",
+            candidates: "",
+        },
+        KeymapCase {
+            settings: "punct.quote = none",
+            keys: "'",
+            document: "'",
+            preedit: "",
+            candidates: "",
+        },
+        KeymapCase {
+            settings: "punctuation_preset = mac\nmod_punct.alt+comma = ，\nmod_punct.alt+minus = none",
+            keys: "{A-,}{A--}",
+            document: "，",
+            preedit: "",
+            candidates: "",
+        },
+        // `key.global.toggle_punctuation` takes precedence over `mod_punct` on the same key
+        KeymapCase {
+            settings: "punctuation_preset = mac\nkey.global.toggle_punctuation = alt+shift+h\nmod_punct.alt+shift+h = ★",
+            keys: "{AS-h}\\",
+            document: "\\",
+            preedit: "",
+            candidates: "",
+        },
+    ];
+    check_keymap(custom_cases);
 }

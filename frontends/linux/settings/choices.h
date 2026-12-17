@@ -31,6 +31,12 @@ typedef enum {
     TE_ROW_MARKS,
     /* The built-in sets of keys (te_preset). */
     TE_ROW_PRESET,
+    /* The 41-key Zhuyin layouts (te_zhuyin_layout + custom keymaps). */
+    TE_ROW_ZHUYIN_LAYOUT,
+    /* Button opening <dir>/keymaps. */
+    TE_ROW_OPEN_KEYMAPS,
+    /* Built-in Smart-mode punctuation key tables (te_punctuation_preset). */
+    TE_ROW_PUNCTUATION_PRESET,
     /* The candidate window's select keys, spaced out; keys typed into the file are listed too. */
     TE_ROW_SELECT_KEYS,
     /* Secondary text. */
@@ -61,11 +67,11 @@ typedef struct {
     uint32_t context;
 } TeRow;
 
-#define TE_ENTRIES_MAX 8
+#define TE_ENTRIES_MAX 32
 
 typedef struct {
-    char value[32];
-    char label[96];
+    char value[80];
+    char label[128];
 } TeEntry;
 
 typedef struct {

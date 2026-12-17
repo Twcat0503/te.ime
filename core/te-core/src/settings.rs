@@ -21,8 +21,15 @@ use crate::keymap::{
 };
 use crate::log_target;
 use crate::plugins::valid_id;
-use crate::punctuation::MarkSet;
+use std::collections::BTreeMap;
+
+use crate::punctuation::{
+    MarkSet, ModPunctKey, ModPunctOverride, PunctOverride, PunctuationMap, PunctuationPreset,
+    format_mod_punct_override, format_punct_key, format_punct_override, parse_mod_punct_override,
+    parse_punct_key, parse_punct_override,
+};
 use crate::user_files::{Lock, hold};
+use crate::zhuyin::{KEYMAPS_DIR, ZhuyinLayout, ZhuyinLayoutSpec};
 
 mod transfer;
 
@@ -172,6 +179,15 @@ pub struct Settings {
     /// The key that switches the width of punctuation; none by default.
     pub punctuation_toggle_key: Option<Hotkey>,
     pub ctrl_punctuation: bool,
+    /// 41-key Zhuyin layout (`standard`, `eten41`, `ibm`, or `custom:<name>`).
+    pub zhuyin_layout: ZhuyinLayoutSpec,
+    custom_layout: Option<Arc<ZhuyinLayout>>,
+    /// Built-in Smart-mode punctuation key table (`standard` or `mac`).
+    pub punctuation_preset: PunctuationPreset,
+    /// Custom `punct.<key>` overrides.
+    pub punct_overrides: BTreeMap<char, PunctOverride>,
+    /// Custom `mod_punct.<combo>` overrides.
+    pub mod_punct_overrides: BTreeMap<ModPunctKey, ModPunctOverride>,
     /// Applied by frontends that draw their own popups: their font size in percent.
     pub font_scale: u32,
     /// Chosen candidates are learned (docs/adr/0025-user-dictionary-and-learning.md).
@@ -212,6 +228,14 @@ impl Settings {
             half_width_punctuation: MarkSet::EMPTY,
             punctuation_toggle_key: None,
             ctrl_punctuation: false,
+            zhuyin_layout: ZhuyinLayoutSpec::Standard,
+            custom_layout: None,
+            punctuation_preset: match platform {
+                Platform::MacOs => PunctuationPreset::Mac,
+                Platform::Windows | Platform::Linux => PunctuationPreset::Standard,
+            },
+            punct_overrides: BTreeMap::new(),
+            mod_punct_overrides: BTreeMap::new(),
             font_scale: 100,
             learning: true,
             disabled_plugins: Vec::new(),
@@ -230,11 +254,61 @@ impl Settings {
         }
     }
 
+    /// The resolved 41-key Zhuyin layout (`standard` when a custom keymap could not be loaded).
+    pub fn effective_layout(&self) -> Arc<ZhuyinLayout> {
+        match &self.zhuyin_layout {
+            ZhuyinLayoutSpec::Standard => Arc::new(ZhuyinLayout::STANDARD),
+            ZhuyinLayoutSpec::Eten41 => Arc::new(ZhuyinLayout::ETEN41),
+            ZhuyinLayoutSpec::Ibm => Arc::new(ZhuyinLayout::IBM),
+            ZhuyinLayoutSpec::Custom(_) => self
+                .custom_layout
+                .clone()
+                .unwrap_or_else(|| Arc::new(ZhuyinLayout::STANDARD)),
+        }
+    }
+
+    /// The resolved Smart-mode punctuation tables for the current layout, preset, and overrides.
+    pub fn punctuation_map(&self) -> PunctuationMap {
+        PunctuationMap::new(
+            &self.effective_layout(),
+            self.punctuation_preset,
+            &self.punct_overrides,
+            &self.mod_punct_overrides,
+            self.ctrl_punctuation,
+        )
+    }
+
+    /// Loads `custom:<name>` from `<dir>/keymaps/<name>.ini` when `zhuyin_layout` selects one.
+    /// Falls back to `Standard` and returns a `Problem` if the keymap cannot be used.
+    pub fn resolve_custom_layout(&mut self, dir: &Path) -> Option<Problem> {
+        let ZhuyinLayoutSpec::Custom(name) = &self.zhuyin_layout else {
+            self.custom_layout = None;
+            return None;
+        };
+        match ZhuyinLayout::load_custom(dir, name) {
+            Ok(layout) => {
+                self.custom_layout = Some(Arc::new(layout));
+                None
+            }
+            Err(error) => {
+                self.custom_layout = None;
+                log::warn!(target: log_target::CONFIG, "custom keymap ignored: {error:?}");
+                Some(Problem::new(0, "zhuyin_layout", ProblemKind::InvalidKeymap))
+            }
+        }
+    }
+
     /// Reads settings file text over the platform defaults. Lines that cannot be used are
     /// reported and skipped; the rest still apply.
     pub fn parse(text: &str, platform: Platform) -> Parsed {
+        Self::parse_in_dir(text, platform, None)
+    }
+
+    pub(crate) fn parse_in_dir(text: &str, platform: Platform, dir: Option<&Path>) -> Parsed {
         let mut settings = Settings::defaults(platform);
         let mut problems = Vec::new();
+        let mut deferred_half_width: Vec<(usize, &str, &str)> = Vec::new();
+        let mut punct_lines: Vec<(usize, &str, char)> = Vec::new();
         for (index, line) in strip_bom(text).lines().enumerate() {
             let line_number = index + 1;
             let Some(entry) = entry(line) else {
@@ -248,12 +322,38 @@ impl Settings {
                 problems.push(Problem::new(line_number, key, ProblemKind::UnknownKey));
                 continue;
             };
+            if field == Field::HalfWidthPunctuation {
+                deferred_half_width.push((line_number, key, value));
+                continue;
+            }
             if !field.set(&mut settings, value) {
                 let kind = match field {
                     Field::Key(action) if action.required() => ProblemKind::RequiredKeys,
                     _ => ProblemKind::InvalidValue,
                 };
                 problems.push(Problem::new(line_number, key, kind));
+            } else if let Field::Punct(ch) = field {
+                punct_lines.push((line_number, key, ch));
+            }
+        }
+        if let Some(dir) = dir
+            && let Some(problem) = settings.resolve_custom_layout(dir)
+        {
+            problems.push(problem);
+        }
+        let layout = settings.effective_layout();
+        for (line_number, key, ch) in punct_lines {
+            if layout.uses_key(ch) {
+                problems.push(Problem::new(
+                    line_number,
+                    key,
+                    ProblemKind::PunctuationOnZhuyinKey,
+                ));
+            }
+        }
+        for (line_number, key, value) in deferred_half_width {
+            if !Field::HalfWidthPunctuation.set(&mut settings, value) {
+                problems.push(Problem::new(line_number, key, ProblemKind::InvalidValue));
             }
         }
         Parsed { settings, problems }
@@ -265,7 +365,7 @@ impl Settings {
     /// every option without pinning defaults that later versions may change; keys of actions are
     /// added only where these settings give them their own.
     pub fn write_into(&self, original: &str, platform: Platform) -> String {
-        self.write_fields_into(original, platform, &all_fields().collect::<Vec<_>>())
+        self.write_fields_into(original, platform, &all_fields_for(self, None))
     }
 
     /// [`Settings::write_into`] for the settings in `fields` only: lines of other known keys
@@ -313,7 +413,8 @@ impl Settings {
             }
             out.push((*line).to_owned());
         }
-        let missing: Vec<Field> = all_fields()
+        let missing: Vec<Field> = all_fields_for(self, None)
+            .into_iter()
             .filter(|field| field.listed(self))
             .filter(|field| {
                 !active.contains(field)
@@ -330,7 +431,12 @@ impl Settings {
                 out.push(String::new());
                 out.push(field.comment().into_owned());
                 let line = field.line(self, None);
-                if field.value(self) == field.value(&defaults) {
+                let is_default = match field {
+                    Field::Punct(k) => !self.punct_overrides.contains_key(&k),
+                    Field::ModPunct(k) => !self.mod_punct_overrides.contains_key(&k),
+                    _ => field.value(self) == field.value(&defaults),
+                };
+                if is_default {
                     out.push(format!("# {line}"));
                 } else {
                     out.push(line);
@@ -388,6 +494,12 @@ impl Settings {
         };
         match field {
             Field::Key(action) => self.keys.clear(action),
+            Field::Punct(k) => {
+                self.punct_overrides.remove(&k);
+            }
+            Field::ModPunct(k) => {
+                self.mod_punct_overrides.remove(&k);
+            }
             _ => {
                 let reset = field.set(self, &field.value(&Settings::defaults(platform)));
                 debug_assert!(reset, "{} takes its default", field.key());
@@ -448,18 +560,21 @@ pub fn save_value(
     platform: Platform,
     before_replace: impl FnOnce(&Path),
 ) -> io::Result<Settings> {
-    let field = Field::named(key)
-        .filter(|field| field.set(&mut Settings::defaults(platform), value.trim()))
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "not a setting and value of the settings file",
-            )
-        })?;
+    let field = Field::named(key).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a setting and value of the settings file",
+        )
+    })?;
     let _lock = lock(path)?;
     let original = read_original(path)?;
-    let mut settings = Settings::parse(&original, platform).settings;
-    field.set(&mut settings, value.trim());
+    let mut settings = Settings::parse_in_dir(&original, platform, path.parent()).settings;
+    if !field.set(&mut settings, value.trim()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a setting and value of the settings file",
+        ));
+    }
     replace(
         path,
         &settings.write_fields_into(&original, platform, &[field]),
@@ -479,18 +594,28 @@ pub fn save_changes(
     platform: Platform,
     before_replace: impl FnOnce(&Path),
 ) -> io::Result<Settings> {
-    let changed: Vec<Field> = all_fields()
+    let changed: Vec<Field> = all_fields_for(edited, Some(base))
+        .into_iter()
         .filter(|field| field.differs(edited, base))
         .collect();
     let _lock = lock(path)?;
     let original = read_original(path)?;
-    let mut settings = Settings::parse(&original, platform).settings;
+    let mut settings = Settings::parse_in_dir(&original, platform, path.parent()).settings;
     for field in &changed {
-        if let Field::Key(action) = field
-            && edited.keys.get(*action).is_none()
-        {
-            settings.keys.clear(*action);
-            continue;
+        match field {
+            Field::Key(action) if edited.keys.get(*action).is_none() => {
+                settings.keys.clear(*action);
+                continue;
+            }
+            Field::Punct(k) if !edited.punct_overrides.contains_key(k) => {
+                settings.punct_overrides.remove(k);
+                continue;
+            }
+            Field::ModPunct(k) if !edited.mod_punct_overrides.contains_key(k) => {
+                settings.mod_punct_overrides.remove(k);
+                continue;
+            }
+            _ => {}
         }
         if !field.set(&mut settings, &field.value(edited)) {
             return Err(io::Error::new(
@@ -584,10 +709,12 @@ impl Engine {
         self.set_shift_toggle(settings.shift_toggle);
         self.set_shift_tap_timeout(settings.shift_tap_timeout_ms);
         self.set_caps_lock_case(settings.caps_lock_case);
+        self.set_zhuyin_layout(settings.effective_layout());
         self.set_chinese_punctuation(settings.chinese_punctuation);
         self.set_half_width_punctuation(settings.half_width_punctuation);
         self.set_punctuation_toggle_key(settings.punctuation_toggle_key);
         self.set_ctrl_punctuation(settings.ctrl_punctuation);
+        self.set_punctuation_map(Arc::new(settings.punctuation_map()));
         self.set_learning(settings.learning);
         self.set_keymap(Arc::new(settings.keymap()));
         self.set_candidate_select_keys(settings.candidate_select_keys);
@@ -635,6 +762,10 @@ pub enum ProblemKind {
     TooLarge,
     /// The file could not be read; line 0.
     Unreadable,
+    /// Custom Zhuyin keymap file could not be read or was invalid; line 0.
+    InvalidKeymap,
+    /// Custom `punct.*` targets a key used by the active Zhuyin layout.
+    PunctuationOnZhuyinKey,
 }
 
 impl ProblemKind {
@@ -648,6 +779,10 @@ impl ProblemKind {
             ProblemKind::RequiredKeys => "這個動作至少要有一個能用的按鍵，改用預設的按鍵",
             ProblemKind::TooLarge => "設定檔超過 64 KiB，整份沒有讀，全部用預設值",
             ProblemKind::Unreadable => "讀不到設定檔，全部用預設值",
+            ProblemKind::InvalidKeymap => "自訂注音鍵位檔有誤或讀不到，暫時改用標準（大千）",
+            ProblemKind::PunctuationOnZhuyinKey => {
+                "這個按鍵是目前注音配置的注音鍵，自訂標點沒有使用"
+            }
         }
     }
 }
@@ -663,12 +798,23 @@ pub struct SettingsFile {
     problems: Vec<Problem>,
     /// `None` until the first refresh; then `Some(None)` while there is no file.
     stamp: Option<Option<Stamp>>,
+    keymap_stamp: Option<(String, Option<Stamp>)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Stamp {
     modified: Option<SystemTime>,
     len: u64,
+}
+
+fn file_stamp(path: &Path) -> Option<Stamp> {
+    fs::metadata(path)
+        .ok()
+        .filter(|m| m.is_file())
+        .map(|m| Stamp {
+            modified: m.modified().ok(),
+            len: m.len(),
+        })
 }
 
 impl SettingsFile {
@@ -680,6 +826,7 @@ impl SettingsFile {
             settings: Settings::defaults(platform),
             problems: Vec::new(),
             stamp: None,
+            keymap_stamp: None,
         }
     }
 
@@ -704,6 +851,7 @@ impl SettingsFile {
     /// saving it: a write may keep the size and land within the same tick of the clock.
     pub fn reload(&mut self) -> bool {
         self.stamp = None;
+        self.keymap_stamp = None;
         self.refresh()
     }
 
@@ -711,16 +859,18 @@ impl SettingsFile {
     pub fn refresh(&mut self) -> bool {
         let Some(path) = &self.path else {
             self.stamp = Some(None);
+            self.keymap_stamp = None;
             return false;
         };
-        let stamp = fs::metadata(path)
-            .ok()
-            .filter(|m| m.is_file())
-            .map(|m| Stamp {
-                modified: m.modified().ok(),
-                len: m.len(),
-            });
-        if self.stamp == Some(stamp) {
+        let stamp = file_stamp(path);
+        let keymap_stamp = match (&self.settings.zhuyin_layout, path.parent()) {
+            (ZhuyinLayoutSpec::Custom(name), Some(dir)) => Some((
+                name.clone(),
+                file_stamp(&dir.join(KEYMAPS_DIR).join(format!("{name}.ini"))),
+            )),
+            _ => None,
+        };
+        if self.stamp == Some(stamp) && self.keymap_stamp == keymap_stamp {
             return false;
         }
         self.stamp = Some(stamp);
@@ -740,7 +890,11 @@ impl SettingsFile {
             }
             Some(_) => match fs::read(path) {
                 Ok(bytes) => {
-                    let parsed = Settings::parse(&String::from_utf8_lossy(&bytes), self.platform);
+                    let parsed = Settings::parse_in_dir(
+                        &String::from_utf8_lossy(&bytes),
+                        self.platform,
+                        path.parent(),
+                    );
                     for problem in &parsed.problems {
                         log::warn!(
                             target: log_target::CONFIG,
@@ -760,6 +914,13 @@ impl SettingsFile {
                     )
                 }
             },
+        };
+        self.keymap_stamp = match (&settings.zhuyin_layout, path.parent()) {
+            (ZhuyinLayoutSpec::Custom(name), Some(dir)) => Some((
+                name.clone(),
+                file_stamp(&dir.join(KEYMAPS_DIR).join(format!("{name}.ini"))),
+            )),
+            _ => None,
         };
         self.problems = problems;
         let changed = settings != self.settings;
@@ -828,12 +989,13 @@ fn example_field(line: &str) -> Option<Field> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Field {
+pub(crate) enum Field {
     ShiftToggle,
     ShiftTapTimeout,
     CapsLock,
     ModeScope,
     DefaultMode,
+    PunctuationPreset,
     ChinesePunctuation,
     HalfWidthPunctuation,
     PunctuationToggleKey,
@@ -842,6 +1004,7 @@ enum Field {
     Learning,
     DisabledPlugins,
     Preset,
+    ZhuyinLayout,
     CandidateSelectKeys,
     CandidateAnchor,
     CursorAfterChoose,
@@ -850,16 +1013,20 @@ enum Field {
     EnglishCandidates,
     EnglishCaseVariants,
     Key(Action),
+    Punct(char),
+    ModPunct(ModPunctKey),
 }
 
-/// The settings a new file lists, each with its comment. Keys of actions are written only where
-/// the user gave an action its own (docs/adr/0035-keymap-actions-and-presets.md decision 2).
-const LISTED: [Field; 20] = [
+/// The settings a new file lists, each with its comment. Keys of actions and `punct.*` /
+/// `mod_punct.*` overrides are written only where set
+/// (docs/adr/0035-keymap-actions-and-presets.md decision 2).
+const LISTED: [Field; 22] = [
     Field::ShiftToggle,
     Field::ShiftTapTimeout,
     Field::CapsLock,
     Field::ModeScope,
     Field::DefaultMode,
+    Field::PunctuationPreset,
     Field::ChinesePunctuation,
     Field::HalfWidthPunctuation,
     Field::PunctuationToggleKey,
@@ -868,6 +1035,7 @@ const LISTED: [Field; 20] = [
     Field::Learning,
     Field::DisabledPlugins,
     Field::Preset,
+    Field::ZhuyinLayout,
     Field::CandidateSelectKeys,
     Field::CandidateAnchor,
     Field::CursorAfterChoose,
@@ -877,21 +1045,47 @@ const LISTED: [Field; 20] = [
     Field::EnglishCaseVariants,
 ];
 
-fn all_fields() -> impl Iterator<Item = Field> {
-    LISTED
+pub(crate) fn all_fields_for(a: &Settings, b: Option<&Settings>) -> Vec<Field> {
+    let mut fields: Vec<Field> = LISTED
         .into_iter()
         .chain(Action::ALL.into_iter().map(Field::Key))
+        .collect();
+    let mut punct_keys: Vec<char> = a.punct_overrides.keys().copied().collect();
+    let mut mod_keys: Vec<ModPunctKey> = a.mod_punct_overrides.keys().copied().collect();
+    if let Some(b) = b {
+        punct_keys.extend(b.punct_overrides.keys().copied());
+        mod_keys.extend(b.mod_punct_overrides.keys().copied());
+    }
+    punct_keys.sort_unstable();
+    punct_keys.dedup();
+    mod_keys.sort_unstable();
+    mod_keys.dedup();
+    fields.extend(punct_keys.into_iter().map(Field::Punct));
+    fields.extend(mod_keys.into_iter().map(Field::ModPunct));
+    fields
 }
 
 impl Field {
-    fn named(key: &str) -> Option<Self> {
+    pub(crate) fn named(key: &str) -> Option<Self> {
         LISTED
             .into_iter()
             .find(|field| field.key().eq_ignore_ascii_case(key))
             .or_else(|| Action::named(key).map(Field::Key))
+            .or_else(|| {
+                key.get(..6)
+                    .is_some_and(|p| p.eq_ignore_ascii_case("punct."))
+                    .then(|| parse_punct_key(&key[6..]).map(Field::Punct))
+                    .flatten()
+            })
+            .or_else(|| {
+                key.get(..10)
+                    .is_some_and(|p| p.eq_ignore_ascii_case("mod_punct."))
+                    .then(|| ModPunctKey::parse(&key[10..]).map(Field::ModPunct))
+                    .flatten()
+            })
     }
 
-    fn section(self) -> Section {
+    pub(crate) fn section(self) -> Section {
         match self {
             Field::ShiftToggle
             | Field::ShiftTapTimeout
@@ -902,14 +1096,18 @@ impl Field {
             | Field::ModeSwitchComposition
             | Field::SwitchNotice => Section::General,
             Field::Preset
+            | Field::ZhuyinLayout
             | Field::CandidateSelectKeys
             | Field::CandidateAnchor
             | Field::CursorAfterChoose
             | Field::Key(_) => Section::Keys,
-            Field::ChinesePunctuation
+            Field::PunctuationPreset
+            | Field::ChinesePunctuation
             | Field::HalfWidthPunctuation
             | Field::PunctuationToggleKey
-            | Field::CtrlPunctuation => Section::Punctuation,
+            | Field::CtrlPunctuation
+            | Field::Punct(_)
+            | Field::ModPunct(_) => Section::Punctuation,
             Field::Learning | Field::EnglishCandidates | Field::EnglishCaseVariants => {
                 Section::Dictionary
             }
@@ -918,9 +1116,11 @@ impl Field {
     }
 
     /// Whether a file without a line for it gets one.
-    fn listed(self, settings: &Settings) -> bool {
+    pub(crate) fn listed(self, settings: &Settings) -> bool {
         match self {
             Field::Key(action) => settings.keys.get(action).is_some(),
+            Field::Punct(key) => settings.punct_overrides.contains_key(&key),
+            Field::ModPunct(key) => settings.mod_punct_overrides.contains_key(&key),
             _ => true,
         }
     }
@@ -928,20 +1128,25 @@ impl Field {
     /// Whether `a` and `b` write this setting differently. Keys count by what each gave the
     /// action itself, so changing `shift_toggle` does not also write `key.global.toggle_mode`,
     /// while going back to the preset's keys does.
-    fn differs(self, a: &Settings, b: &Settings) -> bool {
+    pub(crate) fn differs(self, a: &Settings, b: &Settings) -> bool {
         match self {
             Field::Key(action) => a.keys.get(action) != b.keys.get(action),
+            Field::Punct(key) => a.punct_overrides.get(&key) != b.punct_overrides.get(&key),
+            Field::ModPunct(key) => {
+                a.mod_punct_overrides.get(&key) != b.mod_punct_overrides.get(&key)
+            }
             _ => self.value(a) != self.value(b),
         }
     }
 
-    fn key(self) -> &'static str {
-        match self {
+    pub(crate) fn key(self) -> Cow<'static, str> {
+        Cow::Borrowed(match self {
             Field::ShiftToggle => "shift_toggle",
             Field::ShiftTapTimeout => "shift_tap_timeout_ms",
             Field::CapsLock => "caps_lock",
             Field::ModeScope => "mode_scope",
             Field::DefaultMode => "default_mode",
+            Field::PunctuationPreset => "punctuation_preset",
             Field::ChinesePunctuation => "chinese_punctuation",
             Field::HalfWidthPunctuation => "half_width_punctuation",
             Field::PunctuationToggleKey => "punctuation_toggle_key",
@@ -950,6 +1155,7 @@ impl Field {
             Field::Learning => "learning",
             Field::DisabledPlugins => "disabled_plugins",
             Field::Preset => "preset",
+            Field::ZhuyinLayout => "zhuyin_layout",
             Field::CandidateSelectKeys => "candidate_select_keys",
             Field::CandidateAnchor => "candidate_anchor",
             Field::CursorAfterChoose => "cursor_after_choose",
@@ -958,7 +1164,9 @@ impl Field {
             Field::EnglishCandidates => "english_candidates",
             Field::EnglishCaseVariants => "english_case_variants",
             Field::Key(action) => action.name(),
-        }
+            Field::Punct(key) => return Cow::Owned(format!("punct.{}", format_punct_key(key))),
+            Field::ModPunct(key) => return Cow::Owned(format!("mod_punct.{}", key.to_text())),
+        })
     }
 
     fn comment(self) -> Cow<'static, str> {
@@ -972,14 +1180,17 @@ impl Field {
             }
             Field::ModeScope => "# 中英模式：global（所有 app 共用）、app（每個 app 各自）",
             Field::DefaultMode => "# 開始時的模式：smart（智慧注音）、english（英文）",
+            Field::PunctuationPreset => {
+                "# 標點按鍵的內建風格：standard（小麥／新酷音）、mac（Mac 鍵盤，macOS 的預設）"
+            }
             Field::ChinesePunctuation => {
-                "# 智慧模式用 Shift＋符號與 ' [ ] 打全形標點（，。「」）：on、off（半形 , . [ ]）"
+                "# 智慧模式用符號鍵打全形標點（，。「」）：on、off（半形 , . [ ]）"
             }
             Field::HalfWidthPunctuation => {
                 "# 全形標點時仍打半形的符號，例如 （ ） ～；寫全形、半形或按鍵的字元都可以，空白是全部全形"
             }
             Field::PunctuationToggleKey => {
-                "# 智慧模式切換全形／半形標點的快捷鍵，例如 ctrl+.、ctrl+shift+.、shift+space；空白是不使用"
+                "# 智慧模式切換全形／半形標點的快捷鍵，例如 ctrl+.、ctrl+shift+.、alt+shift+h；空白是不使用"
             }
             Field::CtrlPunctuation => {
                 "# Ctrl＋, . ' ; / 與 Ctrl＋Shift＋1 打「，。、；？！」：on、off（交給 app 當快捷鍵）"
@@ -995,6 +1206,9 @@ impl Field {
             }
             Field::Preset => {
                 "# 按鍵的內建風格：pc（PC 鍵盤）或 mac（Mac 鍵盤，macOS 的預設）；key. 開頭的設定改掉其中的按鍵"
+            }
+            Field::ZhuyinLayout => {
+                "# 注音鍵盤配置：standard（大千）、eten41（倚天 41 鍵）、ibm（IBM）或 custom:<檔名>（keymaps/<檔名>.ini）"
             }
             Field::CandidateSelectKeys => {
                 "# 候選窗的選字鍵：1–9 個不重複的字母或數字連著寫，例如 asdfghjkl；個數就是每頁的候選數"
@@ -1023,6 +1237,18 @@ impl Field {
                     action.label()
                 ));
             }
+            Field::Punct(key) => {
+                return Cow::Owned(format!(
+                    "# 自訂標點（{}）：<全形> 或 <全形>|<半形>，none 關閉",
+                    format_punct_key(key)
+                ));
+            }
+            Field::ModPunct(key) => {
+                return Cow::Owned(format!(
+                    "# 自訂修飾鍵標點（{}）：文字，或 none 關閉",
+                    key.to_text()
+                ));
+            }
         })
     }
 
@@ -1034,7 +1260,7 @@ impl Field {
         }
     }
 
-    fn value(self, settings: &Settings) -> String {
+    pub(crate) fn value(self, settings: &Settings) -> String {
         let on_off = |on: bool| if on { "on" } else { "off" };
         match self {
             Field::ShiftToggle => match settings.shift_toggle {
@@ -1060,8 +1286,11 @@ impl Field {
                 Mode::English => "english",
             }
             .to_owned(),
+            Field::PunctuationPreset => settings.punctuation_preset.name().to_owned(),
             Field::ChinesePunctuation => on_off(settings.chinese_punctuation).to_owned(),
-            Field::HalfWidthPunctuation => settings.half_width_punctuation.to_text(),
+            Field::HalfWidthPunctuation => settings
+                .punctuation_map()
+                .format_half_width(settings.half_width_punctuation),
             Field::PunctuationToggleKey => settings
                 .punctuation_toggle_key
                 .map(Hotkey::to_text)
@@ -1071,6 +1300,7 @@ impl Field {
             Field::Learning => on_off(settings.learning).to_owned(),
             Field::DisabledPlugins => settings.disabled_plugins.join(","),
             Field::Preset => settings.preset.name().to_owned(),
+            Field::ZhuyinLayout => settings.zhuyin_layout.to_text(),
             Field::CandidateSelectKeys => settings.candidate_select_keys.to_text(),
             Field::CandidateAnchor => match settings.candidate_anchor {
                 CandidateAnchor::Auto => "auto",
@@ -1098,12 +1328,21 @@ impl Field {
             }
             .to_owned(),
             Field::Key(action) => list_to_text(settings.keymap().keys(action)),
+            Field::Punct(key) => settings
+                .punct_overrides
+                .get(&key)
+                .map_or_else(|| "none".to_owned(), |ov| format_punct_override(ov, key)),
+            Field::ModPunct(key) => settings.mod_punct_overrides.get(&key).map_or_else(
+                || "none".to_owned(),
+                |ov| format_mod_punct_override(ov).to_owned(),
+            ),
         }
     }
 
     /// False, changing nothing, for a value this key does not take.
-    fn set(self, settings: &mut Settings, value: &str) -> bool {
-        let value = value.to_ascii_lowercase();
+    pub(crate) fn set(self, settings: &mut Settings, raw: &str) -> bool {
+        let raw = raw.trim();
+        let value = raw.to_ascii_lowercase();
         let value = value.as_str();
         let number =
             |range: RangeInclusive<u32>| value.parse::<u32>().ok().filter(|n| range.contains(n));
@@ -1151,9 +1390,14 @@ impl Field {
                     _ => None,
                 },
             ),
+            Field::PunctuationPreset => assign(
+                &mut settings.punctuation_preset,
+                PunctuationPreset::parse(value),
+            ),
             Field::ChinesePunctuation => assign(&mut settings.chinese_punctuation, on_off),
             Field::HalfWidthPunctuation => {
-                assign(&mut settings.half_width_punctuation, MarkSet::parse(value))
+                let parsed = settings.punctuation_map().parse_half_width(raw);
+                assign(&mut settings.half_width_punctuation, parsed)
             }
             Field::PunctuationToggleKey => assign(
                 &mut settings.punctuation_toggle_key,
@@ -1167,6 +1411,16 @@ impl Field {
             Field::Learning => assign(&mut settings.learning, on_off),
             Field::DisabledPlugins => assign(&mut settings.disabled_plugins, plugin_ids(value)),
             Field::Preset => assign(&mut settings.preset, Preset::named(value)),
+            Field::ZhuyinLayout => match ZhuyinLayoutSpec::parse(raw) {
+                Some(spec) => {
+                    settings.zhuyin_layout = spec;
+                    if !matches!(settings.zhuyin_layout, ZhuyinLayoutSpec::Custom(_)) {
+                        settings.custom_layout = None;
+                    }
+                    true
+                }
+                None => false,
+            },
             Field::CandidateSelectKeys => assign(
                 &mut settings.candidate_select_keys,
                 SelectKeys::parse(value),
@@ -1211,6 +1465,20 @@ impl Field {
             Field::Key(action) => match parse_list(value).filter(|keys| action.takes(keys)) {
                 Some(keys) => {
                     settings.keys.set(action, keys);
+                    true
+                }
+                None => false,
+            },
+            Field::Punct(key) => match parse_punct_override(raw, key) {
+                Some(ov) => {
+                    settings.punct_overrides.insert(key, ov);
+                    true
+                }
+                None => false,
+            },
+            Field::ModPunct(key) => match parse_mod_punct_override(raw) {
+                Some(ov) => {
+                    settings.mod_punct_overrides.insert(key, ov);
                     true
                 }
                 None => false,
@@ -1260,6 +1528,9 @@ mod tests {
         // The keys follow the platform too (docs/adr/0040-mac-keyboard-preset.md decision 3)
         assert_eq!(windows.preset, Preset::Pc);
         assert_eq!(mac.preset, Preset::Mac);
+        assert_eq!(windows.punctuation_preset, PunctuationPreset::Standard);
+        assert_eq!(mac.punctuation_preset, PunctuationPreset::Mac);
+        assert_eq!(windows.zhuyin_layout, ZhuyinLayoutSpec::Standard);
         assert_eq!(
             Settings::parse("", Platform::Linux).settings.preset,
             Preset::Pc
@@ -1273,11 +1544,13 @@ mod tests {
     fn reads_every_key() {
         let text = "shift_toggle = right\nshift_tap_timeout_ms = 400\ncaps_lock = lower\n\
                     mode_scope = app\ndefault_mode = english\nchinese_punctuation = off\n\
+                    punctuation_preset = mac\n\
                     half_width_punctuation = ( ) ～\npunctuation_toggle_key = Ctrl+Shift+.\n\
                     ctrl_punctuation = on\nfont_scale = 150\nlearning = off\n\
                     disabled_plugins = sync, places,places\n\
-                    preset = Mac\ncandidate_select_keys = ASDFghjkl\ncandidate_anchor = before\n\
-                    cursor_after_choose = after_word\nmode_switch_composition = commit\n\
+                    preset = Mac\nzhuyin_layout = eten41\ncandidate_select_keys = ASDFghjkl\n\
+                    candidate_anchor = before\ncursor_after_choose = after_word\n\
+                    mode_switch_composition = commit\n\
                     switch_notice = off\nenglish_candidates = off\nenglish_case_variants = all\n";
         let parsed = parse(text);
         assert_eq!(parsed.problems, []);
@@ -1293,6 +1566,11 @@ mod tests {
                 half_width_punctuation: MarkSet::parse("（）～").unwrap(),
                 punctuation_toggle_key: Hotkey::parse("ctrl+shift+."),
                 ctrl_punctuation: true,
+                zhuyin_layout: ZhuyinLayoutSpec::Eten41,
+                custom_layout: None,
+                punctuation_preset: PunctuationPreset::Mac,
+                punct_overrides: BTreeMap::new(),
+                mod_punct_overrides: BTreeMap::new(),
                 font_scale: 150,
                 learning: false,
                 disabled_plugins: vec!["places".to_owned(), "sync".to_owned()],
@@ -1435,7 +1713,7 @@ mod tests {
         // Defaults stay commented out
         assert!(text.contains("\n# font_scale = 100\n"));
         for field in LISTED {
-            assert!(text.contains(field.key()), "{}", field.key());
+            assert!(text.contains(&*field.key()), "{}", field.key());
         }
         let parsed = parse(&text);
         assert_eq!(parsed.problems, []);
@@ -2000,9 +2278,10 @@ mod tests {
     #[test]
     fn settings_go_back_to_their_defaults_one_by_one_or_all_keys() {
         let text = "shift_toggle = right\nshift_tap_timeout_ms = 400\ncaps_lock = lower\n\
-             mode_scope = app\ndefault_mode = english\nchinese_punctuation = off\n\
+             mode_scope = app\ndefault_mode = english\npunctuation_preset = mac\n\
+             chinese_punctuation = off\n\
              half_width_punctuation = ，\npunctuation_toggle_key = ctrl+.\nctrl_punctuation = on\n\
-             font_scale = 150\nlearning = off\ndisabled_plugins = a\n\
+             font_scale = 150\nlearning = off\ndisabled_plugins = a\nzhuyin_layout = ibm\n\
              candidate_select_keys = asdf\ncandidate_anchor = before\n\
              cursor_after_choose = after_word\nmode_switch_composition = clear\n\
              switch_notice = off\nenglish_candidates = off\nenglish_case_variants = off\n\
@@ -2015,7 +2294,7 @@ mod tests {
                 field.differs(&settings, &Settings::defaults(Platform::Windows))
                     || field == Field::Preset
             );
-            assert!(settings.reset_value(field.key(), Platform::Windows));
+            assert!(settings.reset_value(&field.key(), Platform::Windows));
         }
         assert!(settings.reset_value("Key.Cand.Page_Next", Platform::Windows));
         assert!(!settings.reset_value("nope", Platform::Windows));
@@ -2138,5 +2417,34 @@ mod tests {
         assert_eq!(engine.shift_toggle(), ShiftToggle::Off);
         assert!(!engine.learning());
         assert!(!engine.full_width_punctuation());
+    }
+
+    #[test]
+    fn deferred_half_width_and_custom_punct_round_trip() {
+        let parsed = Settings::parse(
+            "half_width_punctuation = ｜\npunct.shift+backslash = ｜\npunctuation_preset = mac\n\
+             mod_punct.alt+comma = ，\nmod_punct.alt+minus = none\n",
+            Platform::Windows,
+        );
+        assert_eq!(parsed.problems, []);
+        assert!(parsed.settings.half_width_punctuation.contains('|'));
+        let written = parsed.settings.write_into("", Platform::Windows);
+        assert_eq!(
+            Settings::parse(&written, Platform::Windows).settings,
+            parsed.settings
+        );
+
+        let conflict = Settings::parse(
+            "zhuyin_layout = eten41\npunct.quote = 、\n",
+            Platform::Linux,
+        );
+        assert_eq!(
+            conflict.problems,
+            [Problem::new(
+                2,
+                "punct.quote",
+                ProblemKind::PunctuationOnZhuyinKey
+            )]
+        );
     }
 }

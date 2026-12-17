@@ -47,8 +47,8 @@ static const TeChoice CURSORS_AFTER_CHOOSE[] = {
 /* None first: there is no key by default (docs/adr/0034-punctuation-width.md). The core labels
  * the keys. */
 static const TeChoice SHORTCUTS[] = {
-    {"", "不使用（預設）"}, {"ctrl+.", NULL}, {"ctrl+shift+.", NULL},
-    {"ctrl+shift+,", NULL}, {"shift+space", NULL},
+    {"", "不使用（預設）"}, {"ctrl+.", NULL},     {"ctrl+shift+.", NULL},
+    {"ctrl+shift+,", NULL}, {"alt+shift+h", NULL}, {"shift+space", NULL},
 };
 /* The digits, then the home row as other Zhuyin input methods offer it; the first is the
  * default. */
@@ -82,6 +82,8 @@ static const long DEFAULT_SHIFT_TAP_TIMEOUT = 250;
         PAGE("按鍵與快捷鍵", "keys"),                                                             \
         HEADING(NULL),                                                                            \
         {TE_ROW_PRESET, "按鍵的風格", "preset", NULL, 0, 0},                                      \
+        ROW(TE_ROW_ZHUYIN_LAYOUT, "注音鍵盤配置", "zhuyin_layout"),                               \
+        ROW(TE_ROW_OPEN_KEYMAPS, "打開鍵位資料夾", NULL),                                         \
         ROW(TE_ROW_SELECT_KEYS, "候選窗的選字鍵", "candidate_select_keys"),                       \
         LIST("↓ 列出的詞", "candidate_anchor", CANDIDATE_ANCHORS),                               \
         LIST("選字後的游標", "cursor_after_choose", CURSORS_AFTER_CHOOSE),                        \
@@ -98,7 +100,8 @@ static const long DEFAULT_SHIFT_TAP_TIMEOUT = 250;
         ROW(TE_ROW_RESET_KEYS, "只重設按鍵…", NULL),                                              \
         PAGE("標點", "punctuation"),                                                              \
         HEADING(NULL),                                                                            \
-        ROW(TE_ROW_SWITCH, "智慧注音模式用 Shift＋符號鍵與 ' [ ] 打全形中文標點",                 \
+        ROW(TE_ROW_PUNCTUATION_PRESET, "標點風格", "punctuation_preset"),                         \
+        ROW(TE_ROW_SWITCH, "智慧注音模式用符號鍵打全形中文標點",                                  \
             "chinese_punctuation"),                                                               \
         ROW(TE_ROW_MARKS,                                                                         \
             "打全形標點時，勾選的符號打全形，沒勾的打半形。半形是按鍵本身的字元，"                 \
@@ -258,6 +261,42 @@ void te_row_entries(TeSettingsEditor *editor, const TeRow *row, const char *curr
         for (size_t i = 0; i < te_preset_count(); i++) {
             TePreset preset;
             if (te_preset(i, &preset))
+                add_entry(out, preset.name, preset.label);
+        }
+        break;
+    case TE_ROW_ZHUYIN_LAYOUT:
+        for (size_t i = 0; i < te_zhuyin_layout_count(); i++) {
+            TeZhuyinLayout layout;
+            if (te_zhuyin_layout(i, &layout))
+                add_entry(out, layout.name, layout.label);
+        }
+        if (editor != NULL) {
+            size_t custom_count = te_settings_editor_custom_layout_count(editor);
+            for (size_t i = 0; i < custom_count; i++) {
+                const char *name = te_settings_editor_custom_layout(editor, i);
+                if (name == NULL)
+                    continue;
+                char value[80];
+                char label[128];
+                snprintf(value, sizeof(value), "custom:%s", name);
+                snprintf(label, sizeof(label), "自訂：%s", name);
+                add_entry(out, value, label);
+            }
+        }
+        if (typed != NULL && *typed != '\0' && !listed(out, typed)) {
+            if (strncmp(typed, "custom:", 7) == 0) {
+                char label[128];
+                snprintf(label, sizeof(label), "自訂：%s", typed + 7);
+                add_entry(out, typed, label);
+            } else {
+                add_entry(out, typed, typed);
+            }
+        }
+        break;
+    case TE_ROW_PUNCTUATION_PRESET:
+        for (size_t i = 0; i < te_punctuation_preset_count(); i++) {
+            TePunctuationPreset preset;
+            if (te_punctuation_preset(i, &preset))
                 add_entry(out, preset.name, preset.label);
         }
         break;

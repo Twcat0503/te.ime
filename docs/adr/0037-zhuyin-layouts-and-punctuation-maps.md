@@ -33,7 +33,7 @@
    - 不做圖形化的編輯器；需要時做成獨立程式外掛（[ADR-0024](0024-extensions-and-sync.md)）。
 
 3. **配置和其他功能的關係**
-   - 智慧模式的中英判斷與「英文接注音」的切分（[ADR-0017](0017-smart-english-detection.md)、[ADR-0019](0019-split-english-before-zhuyin.md)）依目前配置的注音鍵判斷。研究 13、14 的碰撞率是以大千計算的，每個內建配置上線前都要用同樣的方式重算碰撞率與誤切率，記在研究報告；明顯變差時先在 ADR 記下再決定。
+   - 智慧模式的中英判斷與「英文接注音」的切分（[ADR-0017](0017-smart-english-detection.md)、[ADR-0019](0019-split-english-before-zhuyin.md)）依目前配置的注音鍵判斷。研究 13、14 的碰撞率是以大千計算的，每個內建配置上線前都要用同樣的方式重算碰撞率與誤切率，記在研究報告；明顯變差時先在 ADR 記下再決定。（2026-12-17 補充：已於 [研究 20](../research/20-macbook-zhuyin-layouts-and-punctuation.md) 重算 `eten41` 與 `ibm`，並於 [ADR-0041](0041-mac-punctuation-preset-and-letter-tone-protection.md) 加入 IBM 字母聲調鍵保護。）
    - 標點只能放在目前配置沒用到的鍵上：換配置後和注音鍵重疊的標點不作用，記成設定問題。
    - 接在未完成按鍵後面的 `'` 照舊屬於英文字（`don't`，ADR-0034 決策 2）；英文模式照舊是按鍵本身的字元。
 
@@ -47,7 +47,7 @@
 5. **修飾鍵＋符號的標點** `mod_punct.<按鍵> = <字>`：
    - 延伸 `ctrl_punctuation`：`ctrl_punctuation = on` 時照舊有 6 個預設的 Ctrl＋符號標點，`mod_punct.*` 可以改掉或新增。
    - `<按鍵>` 要有 `ctrl`、`alt` 或 `super`（例如 `mod_punct.alt+shift+comma = ，`）；和 ADR-0035 的全域動作用同一個鍵時，全域動作優先，設定視窗提示。
-   - macOS 依 Apple 內建注音的按鍵（[研究 06](../research/06-macos-keys-and-shortcuts.md)：⌥⇧ 系列）做成一組可選的預設值；實際按鍵要先在 Mac 上記錄（需求規格 macOS 段的待確認），記錄前不加。
+   - macOS 依 Apple 內建注音的按鍵（[研究 06](../research/06-macos-keys-and-shortcuts.md)：⌥⇧ 系列）做成一組可選的預設值；實際按鍵要先在 Mac 上記錄（需求規格 macOS 段的待確認），記錄前不加。（2026-12-17 補充：已於 [研究 20](../research/20-macbook-zhuyin-layouts-and-punctuation.md) 實測，並依 [ADR-0041](0041-mac-punctuation-preset-and-letter-tone-protection.md) 設 `punctuation_preset = mac` 為 macOS 預設。）
 
 6. **設定視窗**：鍵盤配置在「詞庫與英文」頁、自訂標點在「標點」頁（[ADR-0036](0036-settings-tabs-and-shortcut-recording.md)）。自訂標點以表格列出 14 個符號鍵與新增的鍵，可以改全形、半形；自訂鍵盤檔只顯示名稱、檢查結果與「打開 keymaps 資料夾」。
 
@@ -58,7 +58,7 @@
 - **26 鍵（許氏、倚天 26）與漢語拼音一起做**：多個符號共用一個鍵，要在組字時消歧，會改 `Syllable` 的組法與智慧模式的判斷，碰撞率也要全部重測；延後另開 ADR。
 - **在設定視窗逐鍵編輯 42 個鍵**：介面複雜、容易漏鍵打不出字，先只支援文字檔並嚴格檢查。
 - **標點蓋過注音鍵**：讓使用者完全自由，但會讓某些音打不出來，違反防呆（ADR-0035 決策 7）。
-- **依平台自動換標點預設值**（macOS 用 ⌥⇧）：三個平台的預設行為會分歧；做成可選的預設值，由使用者選。
+- **依平台自動換標點預設值**（macOS 用 ⌥⇧）：三個平台的預設行為會分歧；做成可選的預設值，由使用者選。（2026-12-17 補充：已由 [ADR-0041](0041-mac-punctuation-preset-and-letter-tone-protection.md) 取代，比照 ADR-0040 讓 macOS 預設 `mac` 標點風格、Windows／Linux 預設 `standard`。）
 
 ## 後果
 

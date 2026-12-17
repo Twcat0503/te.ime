@@ -41,8 +41,8 @@ use te_core::plugins::{self, Kind, Listed};
 use te_core::punctuation::MARKS;
 use te_core::settings::{Problem, ProblemKind};
 use te_core::{
-    CapsLockCase, Engine, Key, KeyEvent, Mode, ModeScope, Modifiers, Platform, Settings,
-    SettingsFile, ShiftToggle, Side, UserDictionary,
+    BuiltInLayout, CapsLockCase, Engine, Key, KeyEvent, Mode, ModeScope, Modifiers, Platform,
+    PunctuationPreset, Settings, SettingsFile, ShiftToggle, Side, UserDictionary, ZhuyinLayout,
 };
 use te_core::{log_target, settings, user_dict};
 
@@ -149,6 +149,8 @@ pub const TE_PROBLEM_INVALID_VALUE: u32 = 2;
 pub const TE_PROBLEM_REQUIRED_KEYS: u32 = 3;
 pub const TE_PROBLEM_TOO_LARGE: u32 = 4;
 pub const TE_PROBLEM_UNREADABLE: u32 = 5;
+pub const TE_PROBLEM_INVALID_KEYMAP: u32 = 6;
+pub const TE_PROBLEM_PUNCTUATION_ON_ZHUYIN_KEY: u32 = 7;
 
 /// A key event in US-QWERTY terms. `kind` is a `TE_KEY_*` value; `codepoint` is the Unicode
 /// scalar the key produces when `kind == TE_KEY_CHAR`; `modifiers` is a set of `TE_MOD_*` bits.
@@ -1063,7 +1065,52 @@ pub struct TeSettingsEditor {
     problems: Vec<EditorProblem>,
     /// What the last check found.
     findings: Vec<EditorFinding>,
+    /// Resolved Smart-mode punctuation marks for the edited settings.
+    marks: Vec<EditorMark>,
+    /// Valid custom `.ini` layout names under `<dir>/keymaps/`.
+    custom_layouts: Vec<CString>,
     value: CString,
+}
+
+#[derive(Debug)]
+struct EditorMark {
+    key: u32,
+    full_width: CString,
+    half_width: CString,
+    typed: CString,
+}
+
+impl TeSettingsEditor {
+    fn rebuild_marks(settings: &Settings) -> Vec<EditorMark> {
+        settings
+            .punctuation_map()
+            .marks()
+            .iter()
+            .map(|mark| EditorMark {
+                key: u32::from(mark.key),
+                full_width: to_c_string(&mark.full_width),
+                half_width: to_c_string(&mark.half_width),
+                typed: to_c_string(&mark.typed),
+            })
+            .collect()
+    }
+
+    fn read_custom_layouts(path: Option<&Path>) -> Vec<CString> {
+        path.and_then(Path::parent)
+            .map(ZhuyinLayout::list_custom_layouts)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|name| to_c_string(&name))
+            .collect()
+    }
+
+    fn sync_derived(&mut self) {
+        if let Some(dir) = self.path.as_deref().and_then(Path::parent) {
+            self.settings.resolve_custom_layout(dir);
+        }
+        self.marks = Self::rebuild_marks(&self.settings);
+        self.custom_layouts = Self::read_custom_layouts(self.path.as_deref());
+    }
 }
 
 #[derive(Debug)]
@@ -1086,6 +1133,8 @@ impl EditorProblem {
                 ProblemKind::RequiredKeys => TE_PROBLEM_REQUIRED_KEYS,
                 ProblemKind::TooLarge => TE_PROBLEM_TOO_LARGE,
                 ProblemKind::Unreadable => TE_PROBLEM_UNREADABLE,
+                ProblemKind::InvalidKeymap => TE_PROBLEM_INVALID_KEYMAP,
+                ProblemKind::PunctuationOnZhuyinKey => TE_PROBLEM_PUNCTUATION_ON_ZHUYIN_KEY,
             },
             description: to_c_string(problem.kind.describe()),
         }
@@ -1219,14 +1268,19 @@ pub extern "C" fn te_settings_editor_new() -> *mut TeSettingsEditor {
         .iter()
         .map(EditorPlugin::new)
         .collect();
+    let settings = file.settings().clone();
+    let marks = TeSettingsEditor::rebuild_marks(&settings);
+    let custom_layouts = TeSettingsEditor::read_custom_layouts(path.as_deref());
     Box::into_raw(Box::new(TeSettingsEditor {
         path,
         platform,
-        settings: file.settings().clone(),
-        base: file.settings().clone(),
+        base: settings.clone(),
+        settings,
         plugins,
         problems: file.problems().iter().map(EditorProblem::new).collect(),
         findings: Vec::new(),
+        marks,
+        custom_layouts,
         value: CString::default(),
     }))
 }
@@ -1289,7 +1343,12 @@ pub unsafe extern "C" fn te_settings_editor_set(
     ) else {
         return false;
     };
-    editor.settings.set_value(name, value)
+    if editor.settings.set_value(name, value) {
+        editor.sync_derived();
+        true
+    } else {
+        false
+    }
 }
 
 /// Writes the settings changed since the editor read or last saved the file into it, creating
@@ -1322,6 +1381,7 @@ pub unsafe extern "C" fn te_settings_editor_save(editor: *mut TeSettingsEditor) 
             editor.settings = saved.clone();
             editor.base = saved;
             editor.problems = EditorProblem::read(Some(path), editor.platform);
+            editor.sync_derived();
             true
         }
         Err(error) => {
@@ -1475,8 +1535,52 @@ pub unsafe extern "C" fn te_settings_editor_punctuation_half_width(
     char::from_u32(key).is_some_and(|key| editor.settings.half_width_punctuation.contains(key))
 }
 
+/// Number of punctuation marks active for the edited settings (`zhuyin_layout`,
+/// `punctuation_preset`, and `punct.*`); 0 for NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_punctuation_mark_count(
+    editor: *const TeSettingsEditor,
+) -> usize {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { editor.as_ref() }.map_or(0, |editor| editor.marks.len())
+}
+
+/// Fills `mark` with active mark `index` of the edited settings (from 0). Returned strings are
+/// valid until the next editor mutation or `te_settings_editor_free`. Returns false, leaving
+/// `mark` as it was, when `index` is not below `te_settings_editor_punctuation_mark_count` or for
+/// NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `mark` NULL or
+/// writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_punctuation_mark(
+    editor: *const TeSettingsEditor,
+    index: usize,
+    mark: *mut TePunctuationMark,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(editor), Some(out)) = (unsafe { editor.as_ref() }, unsafe { mark.as_mut() }) else {
+        return false;
+    };
+    let Some(found) = editor.marks.get(index) else {
+        return false;
+    };
+    *out = TePunctuationMark {
+        key: found.key,
+        full_width: found.full_width.as_ptr(),
+        half_width: found.half_width.as_ptr(),
+        typed: found.typed.as_ptr(),
+    };
+    true
+}
+
 /// Keeps the mark of `key` (a `TePunctuationMark::key`) half-width, or not, in the edited
-/// settings. Returns false, changing nothing, for a value that is not a mark's key or for NULL.
+/// settings. Returns false, changing nothing, for a value that is not an active mark's key or
+/// for NULL.
 ///
 /// # Safety
 /// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
@@ -1490,7 +1594,9 @@ pub unsafe extern "C" fn te_settings_editor_set_punctuation_half_width(
     let Some(editor) = (unsafe { editor.as_mut() }) else {
         return false;
     };
-    let Some(key) = char::from_u32(key).filter(|&key| MARKS.iter().any(|m| m.key == key)) else {
+    let Some(key) =
+        char::from_u32(key).filter(|&key| editor.settings.punctuation_map().mark(key).is_some())
+    else {
         return false;
     };
     let marks = &mut editor.settings.half_width_punctuation;
@@ -1523,10 +1629,32 @@ pub struct TePreset {
     pub label: *const c_char,
 }
 
+/// One built-in 41-key Zhuyin layout, a value of the `zhuyin_layout` setting. The strings are
+/// UTF-8 and static.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct TeZhuyinLayout {
+    pub name: *const c_char,
+    pub label: *const c_char,
+}
+
+/// One built-in Smart-mode punctuation preset, a value of the `punctuation_preset` setting. The
+/// strings are UTF-8 and static.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct TePunctuationPreset {
+    pub name: *const c_char,
+    pub label: *const c_char,
+}
+
 /// `name` and `label` of each action, in table order.
 static ACTION_TEXTS: OnceLock<Vec<[CString; 2]>> = OnceLock::new();
 /// `name` and `label` of each preset.
 static PRESET_TEXTS: OnceLock<Vec<[CString; 2]>> = OnceLock::new();
+/// `name` and `label` of each built-in Zhuyin layout.
+static ZHUYIN_LAYOUT_TEXTS: OnceLock<Vec<[CString; 2]>> = OnceLock::new();
+/// `name` and `label` of each built-in punctuation preset.
+static PUNCTUATION_PRESET_TEXTS: OnceLock<Vec<[CString; 2]>> = OnceLock::new();
 
 fn action_texts() -> &'static [[CString; 2]] {
     ACTION_TEXTS.get_or_init(|| {
@@ -1604,6 +1732,98 @@ pub unsafe extern "C" fn te_preset(index: usize, preset: *mut TePreset) -> bool 
         label: texts[1].as_ptr(),
     };
     true
+}
+
+/// Number of built-in 41-key Zhuyin layouts.
+#[unsafe(no_mangle)]
+pub extern "C" fn te_zhuyin_layout_count() -> usize {
+    BuiltInLayout::ALL.len()
+}
+
+/// Fills `layout` with built-in Zhuyin layout `index` (from 0). Returns false, leaving `layout`
+/// as it was, when `index` is not below `te_zhuyin_layout_count` or for NULL.
+///
+/// # Safety
+/// `layout` must be NULL or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_zhuyin_layout(index: usize, layout: *mut TeZhuyinLayout) -> bool {
+    let texts = ZHUYIN_LAYOUT_TEXTS.get_or_init(|| {
+        BuiltInLayout::ALL
+            .iter()
+            .map(|layout| [to_c_string(layout.name()), to_c_string(layout.label())])
+            .collect()
+    });
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(out), Some(texts)) = (unsafe { layout.as_mut() }, texts.get(index)) else {
+        return false;
+    };
+    *out = TeZhuyinLayout {
+        name: texts[0].as_ptr(),
+        label: texts[1].as_ptr(),
+    };
+    true
+}
+
+/// Number of built-in Smart-mode punctuation presets.
+#[unsafe(no_mangle)]
+pub extern "C" fn te_punctuation_preset_count() -> usize {
+    PunctuationPreset::ALL.len()
+}
+
+/// Fills `preset` with punctuation preset `index` (from 0). Returns false, leaving `preset`
+/// as it was, when `index` is not below `te_punctuation_preset_count` or for NULL.
+///
+/// # Safety
+/// `preset` must be NULL or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_punctuation_preset(
+    index: usize,
+    preset: *mut TePunctuationPreset,
+) -> bool {
+    let texts = PUNCTUATION_PRESET_TEXTS.get_or_init(|| {
+        PunctuationPreset::ALL
+            .iter()
+            .map(|preset| [to_c_string(preset.name()), to_c_string(preset.label())])
+            .collect()
+    });
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(out), Some(texts)) = (unsafe { preset.as_mut() }, texts.get(index)) else {
+        return false;
+    };
+    *out = TePunctuationPreset {
+        name: texts[0].as_ptr(),
+        label: texts[1].as_ptr(),
+    };
+    true
+}
+
+/// Number of valid custom `.ini` layouts in `<dir>/keymaps/`; 0 for NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_custom_layout_count(
+    editor: *const TeSettingsEditor,
+) -> usize {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { editor.as_ref() }.map_or(0, |editor| editor.custom_layouts.len())
+}
+
+/// Name (stem, without `.ini`) of custom layout `index`; prepend `custom:` for `zhuyin_layout`.
+/// Valid until the next editor mutation or `te_settings_editor_free`. NULL if out of bounds or
+/// for NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_custom_layout(
+    editor: *const TeSettingsEditor,
+    index: usize,
+) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { editor.as_ref() }
+        .and_then(|editor| editor.custom_layouts.get(index))
+        .map_or(std::ptr::null(), |name| name.as_ptr())
 }
 
 /// One thing a check found about a key, as `te_settings_editor_finding` reports it. The
@@ -1814,7 +2034,12 @@ pub unsafe extern "C" fn te_settings_editor_reset(
     let (Some(editor), Some(name)) = (unsafe { editor.as_mut() }, unsafe { c_text(name) }) else {
         return false;
     };
-    editor.settings.reset_value(name, editor.platform)
+    if editor.settings.reset_value(name, editor.platform) {
+        editor.sync_derived();
+        true
+    } else {
+        false
+    }
 }
 
 /// Puts the keys of every action and `candidate_select_keys` back to the preset's in the edited
@@ -1854,6 +2079,7 @@ pub unsafe extern "C" fn te_settings_editor_reset_all(editor: *mut TeSettingsEdi
             editor.settings = defaults.clone();
             editor.base = defaults;
             editor.problems.clear();
+            editor.sync_derived();
             true
         }
         Err(error) => {
@@ -2278,11 +2504,14 @@ mod tests {
             assert!(!te_punctuation_mark(0, std::ptr::null_mut()));
             assert_eq!(mark.key, u32::from('<'));
         }
+        let linux_defaults = Settings::defaults(Platform::Linux);
         let mut editor = TeSettingsEditor {
             path: None,
             platform: Platform::Linux,
-            settings: Settings::defaults(Platform::Linux),
-            base: Settings::defaults(Platform::Linux),
+            marks: TeSettingsEditor::rebuild_marks(&linux_defaults),
+            custom_layouts: Vec::new(),
+            settings: linux_defaults.clone(),
+            base: linux_defaults,
             plugins: Vec::new(),
             problems: Vec::new(),
             findings: Vec::new(),
@@ -3327,5 +3556,130 @@ mod tests {
     #[test]
     fn version_is_crate_version() {
         assert_eq!(read(te_version()).as_deref(), Some(te_core::VERSION));
+    }
+
+    #[test]
+    fn zhuyin_layouts_punctuation_presets_and_editor_marks_follow_settings() {
+        assert_eq!(te_zhuyin_layout_count(), 3);
+        let mut layout = TeZhuyinLayout {
+            name: std::ptr::null(),
+            label: std::ptr::null(),
+        };
+        // SAFETY: `layout` is writable.
+        unsafe {
+            assert!(te_zhuyin_layout(0, &mut layout));
+            assert_eq!(read(layout.name).as_deref(), Some("standard"));
+            assert!(te_zhuyin_layout(1, &mut layout));
+            assert_eq!(read(layout.name).as_deref(), Some("eten41"));
+            assert!(te_zhuyin_layout(2, &mut layout));
+            assert_eq!(read(layout.name).as_deref(), Some("ibm"));
+            assert!(!te_zhuyin_layout(3, &mut layout));
+        }
+
+        assert_eq!(te_punctuation_preset_count(), 2);
+        let mut preset = TePunctuationPreset {
+            name: std::ptr::null(),
+            label: std::ptr::null(),
+        };
+        // SAFETY: `preset` is writable.
+        unsafe {
+            assert!(te_punctuation_preset(0, &mut preset));
+            assert_eq!(read(preset.name).as_deref(), Some("standard"));
+            assert!(te_punctuation_preset(1, &mut preset));
+            assert_eq!(read(preset.name).as_deref(), Some("mac"));
+            assert!(!te_punctuation_preset(2, &mut preset));
+        }
+
+        let dir = std::env::temp_dir().join(format!("te-capi-layouts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("keymaps")).unwrap();
+        let valid_custom = "# te.ime keymap 1\n\
+            b = ㄅ\np = ㄆ\nm = ㄇ\nf = ㄈ\nd = ㄉ\nt = ㄊ\nn = ㄋ\nl = ㄌ\n\
+            v = ㄍ\nk = ㄎ\nh = ㄏ\ng = ㄐ\n7 = ㄑ\nc = ㄒ\ncomma = ㄓ\n\
+            period = ㄔ\nslash = ㄕ\nj = ㄖ\nsemicolon = ㄗ\nquote = ㄘ\ns = ㄙ\n\
+            e = ㄧ\nx = ㄨ\nu = ㄩ\na = ㄚ\no = ㄛ\nr = ㄜ\nw = ㄝ\ni = ㄞ\n\
+            q = ㄟ\nz = ㄠ\ny = ㄡ\n8 = ㄢ\n9 = ㄣ\n0 = ㄤ\nminus = ㄥ\n\
+            equal = ㄦ\n2 = ˊ\n3 = ˇ\n4 = ˋ\n1 = ˙\n";
+        std::fs::write(dir.join("keymaps/my-eten.ini"), valid_custom).unwrap();
+        std::fs::write(dir.join("keymaps/broken.ini"), "not a keymap\n").unwrap();
+        let path = dir.join(settings::FILE_NAME);
+        std::fs::write(&path, "").unwrap();
+        let _mode = exclusive_smart_mode();
+        *SETTINGS.lock().unwrap() = Some(SettingsFile::new(Some(path), Platform::MacOs));
+
+        // SAFETY: `editor` is live until freed; all pointers checked for NULL.
+        unsafe {
+            let editor = te_settings_editor_new();
+            assert_eq!(te_settings_editor_custom_layout_count(editor), 2);
+            assert_eq!(
+                read(te_settings_editor_custom_layout(editor, 0)).as_deref(),
+                Some("broken")
+            );
+            assert_eq!(
+                read(te_settings_editor_custom_layout(editor, 1)).as_deref(),
+                Some("my-eten")
+            );
+            assert!(te_settings_editor_custom_layout(editor, 2).is_null());
+
+            assert!(te_settings_editor_set(
+                editor,
+                c"zhuyin_layout".as_ptr(),
+                c"custom:broken".as_ptr()
+            ));
+            assert!(te_settings_editor_save(editor));
+            assert!(te_settings_editor_problem_count(editor) >= 1);
+            let mut problem = TeSettingsProblem {
+                line: 0,
+                key: std::ptr::null(),
+                kind: 0,
+                description: std::ptr::null(),
+            };
+            assert!(te_settings_editor_problem(editor, 0, &mut problem));
+            assert_eq!(problem.kind, TE_PROBLEM_INVALID_KEYMAP);
+            assert!(te_settings_editor_set(
+                editor,
+                c"zhuyin_layout".as_ptr(),
+                c"standard".as_ptr()
+            ));
+            assert!(te_settings_editor_save(editor));
+
+            // macOS defaults to `punctuation_preset = mac` (13 marks, includes `\`)
+            let mac_count = te_settings_editor_punctuation_mark_count(editor);
+            assert_eq!(mac_count, 13);
+            assert!(te_settings_editor_set_punctuation_half_width(
+                editor,
+                u32::from('\\'),
+                true
+            ));
+            assert!(te_settings_editor_punctuation_half_width(
+                editor,
+                u32::from('\\')
+            ));
+
+            // Switching to `standard` + `eten41` hides `'` (leaving 13 marks in Standard)
+            assert!(te_settings_editor_set(
+                editor,
+                c"punctuation_preset".as_ptr(),
+                c"standard".as_ptr()
+            ));
+            assert_eq!(te_settings_editor_punctuation_mark_count(editor), 14);
+            assert!(te_settings_editor_set(
+                editor,
+                c"zhuyin_layout".as_ptr(),
+                c"eten41".as_ptr()
+            ));
+            assert_eq!(te_settings_editor_punctuation_mark_count(editor), 13);
+            let mut mark = TePunctuationMark {
+                key: 0,
+                full_width: std::ptr::null(),
+                half_width: std::ptr::null(),
+                typed: std::ptr::null(),
+            };
+            assert!(te_settings_editor_punctuation_mark(editor, 2, &mut mark));
+            assert_ne!(mark.key, u32::from('\''));
+            te_settings_editor_free(editor);
+        }
+        *SETTINGS.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

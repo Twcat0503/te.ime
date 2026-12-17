@@ -17,6 +17,7 @@ public enum SettingKey {
     public static let capsLock = "caps_lock"
     public static let modeScope = "mode_scope"
     public static let defaultMode = "default_mode"
+    public static let punctuationPreset = "punctuation_preset"
     public static let chinesePunctuation = "chinese_punctuation"
     public static let punctuationToggleKey = "punctuation_toggle_key"
     public static let ctrlPunctuation = "ctrl_punctuation"
@@ -25,14 +26,16 @@ public enum SettingKey {
     public static let modeSwitchComposition = "mode_switch_composition"
     public static let switchNotice = "switch_notice"
     public static let preset = "preset"
+    public static let zhuyinLayout = "zhuyin_layout"
     public static let candidateSelectKeys = "candidate_select_keys"
     public static let candidateAnchor = "candidate_anchor"
     public static let cursorAfterChoose = "cursor_after_choose"
 
     public static let all = [
-        shiftToggle, shiftTapTimeout, capsLock, modeScope, defaultMode, chinesePunctuation,
-        punctuationToggleKey, ctrlPunctuation, learning, fontScale, modeSwitchComposition,
-        switchNotice, preset, candidateSelectKeys, candidateAnchor, cursorAfterChoose,
+        shiftToggle, shiftTapTimeout, capsLock, modeScope, defaultMode, punctuationPreset,
+        chinesePunctuation, punctuationToggleKey, ctrlPunctuation, learning, fontScale,
+        modeSwitchComposition, switchNotice, preset, zhuyinLayout, candidateSelectKeys,
+        candidateAnchor, cursorAfterChoose,
     ]
 }
 
@@ -104,9 +107,25 @@ public enum SettingsChoices {
         }
     }
 
+    public static func zhuyinLayouts(builtIn: [Choice], custom: [String], current: String) -> [Choice] {
+        var choices = builtIn
+        for name in custom {
+            choices.append(Choice("custom:\(name)", "自訂：\(name)"))
+        }
+        if !current.isEmpty, !choices.contains(where: { $0.value == current }) {
+            let label = current.hasPrefix("custom:")
+                ? "自訂：\(current.dropFirst("custom:".count))"
+                : current
+            choices.append(Choice(current, label))
+        }
+        return choices
+    }
+
     /// None first: there is no key by default (docs/adr/0034-punctuation-width.md). Control,
     /// as ⌘ combinations are the applications' shortcuts.
-    static let punctuationToggleKeyPresets = ["", "ctrl+.", "ctrl+shift+.", "ctrl+shift+,", "shift+space"]
+    static let punctuationToggleKeyPresets = [
+        "", "ctrl+.", "ctrl+shift+.", "ctrl+shift+,", "alt+shift+h", "shift+space",
+    ]
 
     /// `current` is the setting's value in the file, listed last when it is not a preset;
     /// `label` names a key as the core shows it on the Mac, e.g. "⌃⇧."

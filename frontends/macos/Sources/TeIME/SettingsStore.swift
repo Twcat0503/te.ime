@@ -57,16 +57,21 @@ final class SettingsStore: ObservableObject {
         guard te_preset(index, &preset) else { return nil }
         return Choice(String(cString: preset.name), String(cString: preset.label))
     }
+    let builtInZhuyinLayouts: [Choice] = (0..<te_zhuyin_layout_count()).compactMap { index in
+        var layout = TeZhuyinLayout()
+        guard te_zhuyin_layout(index, &layout) else { return nil }
+        return Choice(String(cString: layout.name), String(cString: layout.label))
+    }
+    let punctuationPresets: [Choice] = (0..<te_punctuation_preset_count()).compactMap { index in
+        var preset = TePunctuationPreset()
+        guard te_punctuation_preset(index, &preset) else { return nil }
+        return Choice(String(cString: preset.name), String(cString: preset.label))
+    }
+    @Published private(set) var customZhuyinLayouts: [String] = []
     @Published private(set) var plugins: [Plugin] = []
     /// Keys of the marks typed half-width while punctuation is full-width.
     @Published private(set) var halfWidthMarks: Set<UInt32> = []
-    let marks: [Mark] = (0..<te_punctuation_mark_count()).compactMap { index in
-        var mark = TePunctuationMark()
-        guard te_punctuation_mark(index, &mark) else { return nil }
-        return Mark(
-            key: mark.key, fullWidth: String(cString: mark.full_width),
-            typed: String(cString: mark.typed))
-    }
+    @Published private(set) var marks: [Mark] = []
     /// Shown in an alert, then cleared.
     @Published var message: Message?
     private var editor = SettingsEditor()
@@ -80,6 +85,11 @@ final class SettingsStore: ObservableObject {
         settingsURL?.deletingLastPathComponent().appendingPathComponent("plugins", isDirectory: true)
     }
 
+    /// `KEYMAPS_DIR` of te-core, beside the settings file.
+    var keymapsURL: URL? {
+        settingsURL?.deletingLastPathComponent().appendingPathComponent("keymaps", isDirectory: true)
+    }
+
     /// Reads the file again, which may have been edited by hand since.
     func reload() {
         editor = SettingsEditor()
@@ -89,13 +99,15 @@ final class SettingsStore: ObservableObject {
     private func readAll() {
         values = Dictionary(uniqueKeysWithValues: SettingKey.all.map { ($0, editor.value($0) ?? "") })
         plugins = editor.plugins()
-        halfWidthMarks = Set(marks.map(\.key).filter { editor.halfWidth($0) })
         readDerived()
     }
 
     /// What any change or save may alter besides the setting itself: the keys of each action,
-    /// what the checks find about them and the unused lines.
+    /// what the checks find about them, active marks/custom layouts, and unused lines.
     private func readDerived() {
+        marks = editor.readMarks()
+        customZhuyinLayouts = editor.customLayouts()
+        halfWidthMarks = Set(marks.map(\.key).filter { editor.halfWidth($0) })
         let findings = Dictionary(grouping: editor.checkAll(), by: { $0.action })
         actions = editor.actions().map { action in
             KeyAction(
@@ -205,14 +217,22 @@ final class SettingsStore: ObservableObject {
     }
 
     func openPluginsFolder() {
-        guard let url = pluginsURL else {
-            message = Message(title: "無法開啟外掛資料夾", detail: "找不到存放設定的資料夾。")
+        openFolder(pluginsURL, title: "外掛資料夾")
+    }
+
+    func openKeymapsFolder() {
+        openFolder(keymapsURL, title: "鍵位資料夾")
+    }
+
+    private func openFolder(_ url: URL?, title: String) {
+        guard let url else {
+            message = Message(title: "無法開啟\(title)", detail: "找不到存放設定的資料夾。")
             return
         }
         do {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         } catch {
-            message = Message(title: "無法建立外掛資料夾", detail: url.path)
+            message = Message(title: "無法建立\(title)", detail: url.path)
             return
         }
         NSWorkspace.shared.open(url)
@@ -297,6 +317,39 @@ private final class SettingsEditor {
             return SettingsText.problem(
                 line: problem.line, key: problem.key.map { String(cString: $0) } ?? "",
                 description: String(cString: problem.description))
+        }
+    }
+
+    func readMarks() -> [SettingsStore.Mark] {
+        (0..<te_settings_editor_punctuation_mark_count(handle)).compactMap { index in
+            var mark = TePunctuationMark()
+            guard te_settings_editor_punctuation_mark(handle, index, &mark) else { return nil }
+            return SettingsStore.Mark(
+                key: mark.key,
+                fullWidth: String(cString: mark.full_width),
+                typed: String(cString: mark.typed))
+        }
+    }
+
+    func zhuyinLayouts() -> [Choice] {
+        (0..<te_zhuyin_layout_count()).compactMap { index in
+            var layout = TeZhuyinLayout()
+            guard te_zhuyin_layout(index, &layout) else { return nil }
+            return Choice(String(cString: layout.name), String(cString: layout.label))
+        }
+    }
+
+    func customLayouts() -> [String] {
+        (0..<te_settings_editor_custom_layout_count(handle)).compactMap { index in
+            te_settings_editor_custom_layout(handle, index).map { String(cString: $0) }
+        }
+    }
+
+    func punctuationPresets() -> [Choice] {
+        (0..<te_punctuation_preset_count()).compactMap { index in
+            var preset = TePunctuationPreset()
+            guard te_punctuation_preset(index, &preset) else { return nil }
+            return Choice(String(cString: preset.name), String(cString: preset.label))
         }
     }
 

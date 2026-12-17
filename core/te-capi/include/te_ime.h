@@ -167,6 +167,10 @@
 
 #define TE_PROBLEM_UNREADABLE 5
 
+#define TE_PROBLEM_INVALID_KEYMAP 6
+
+#define TE_PROBLEM_PUNCTUATION_ON_ZHUYIN_KEY 7
+
 // Opaque engine handle.
 typedef struct TeEngine TeEngine;
 
@@ -235,6 +239,20 @@ typedef struct TePreset {
   const char *name;
   const char *label;
 } TePreset;
+
+// One built-in 41-key Zhuyin layout, a value of the `zhuyin_layout` setting. The strings are
+// UTF-8 and static.
+typedef struct TeZhuyinLayout {
+  const char *name;
+  const char *label;
+} TeZhuyinLayout;
+
+// One built-in Smart-mode punctuation preset, a value of the `punctuation_preset` setting. The
+// strings are UTF-8 and static.
+typedef struct TePunctuationPreset {
+  const char *name;
+  const char *label;
+} TePunctuationPreset;
 
 // One thing a check found about a key, as `te_settings_editor_finding` reports it. The
 // strings are UTF-8 and valid until the next check or until the editor is freed.
@@ -628,8 +646,28 @@ bool te_punctuation_mark(size_t index, struct TePunctuationMark *mark);
 // `editor` must be NULL or a live pointer from `te_settings_editor_new`.
 bool te_settings_editor_punctuation_half_width(const struct TeSettingsEditor *editor, uint32_t key);
 
+// Number of punctuation marks active for the edited settings (`zhuyin_layout`,
+// `punctuation_preset`, and `punct.*`); 0 for NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+size_t te_settings_editor_punctuation_mark_count(const struct TeSettingsEditor *editor);
+
+// Fills `mark` with active mark `index` of the edited settings (from 0). Returned strings are
+// valid until the next editor mutation or `te_settings_editor_free`. Returns false, leaving
+// `mark` as it was, when `index` is not below `te_settings_editor_punctuation_mark_count` or for
+// NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `mark` NULL or
+// writable.
+bool te_settings_editor_punctuation_mark(const struct TeSettingsEditor *editor,
+                                         size_t index,
+                                         struct TePunctuationMark *mark);
+
 // Keeps the mark of `key` (a `TePunctuationMark::key`) half-width, or not, in the edited
-// settings. Returns false, changing nothing, for a value that is not a mark's key or for NULL.
+// settings. Returns false, changing nothing, for a value that is not an active mark's key or
+// for NULL.
 //
 // # Safety
 // `editor` must be NULL or a live pointer from `te_settings_editor_new`.
@@ -657,6 +695,40 @@ size_t te_preset_count(void);
 // # Safety
 // `preset` must be NULL or writable.
 bool te_preset(size_t index, struct TePreset *preset);
+
+// Number of built-in 41-key Zhuyin layouts.
+size_t te_zhuyin_layout_count(void);
+
+// Fills `layout` with built-in Zhuyin layout `index` (from 0). Returns false, leaving `layout`
+// as it was, when `index` is not below `te_zhuyin_layout_count` or for NULL.
+//
+// # Safety
+// `layout` must be NULL or writable.
+bool te_zhuyin_layout(size_t index, struct TeZhuyinLayout *layout);
+
+// Number of built-in Smart-mode punctuation presets.
+size_t te_punctuation_preset_count(void);
+
+// Fills `preset` with punctuation preset `index` (from 0). Returns false, leaving `preset`
+// as it was, when `index` is not below `te_punctuation_preset_count` or for NULL.
+//
+// # Safety
+// `preset` must be NULL or writable.
+bool te_punctuation_preset(size_t index, struct TePunctuationPreset *preset);
+
+// Number of valid custom `.ini` layouts in `<dir>/keymaps/`; 0 for NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+size_t te_settings_editor_custom_layout_count(const struct TeSettingsEditor *editor);
+
+// Name (stem, without `.ini`) of custom layout `index`; prepend `custom:` for `zhuyin_layout`.
+// Valid until the next editor mutation or `te_settings_editor_free`. NULL if out of bounds or
+// for NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+const char *te_settings_editor_custom_layout(const struct TeSettingsEditor *editor, size_t index);
 
 // Checks the keys of every action in the edited settings for conflicts, keys the system takes
 // first and keys taken from elsewhere (docs/adr/0035-keymap-actions-and-presets.md decision 6),

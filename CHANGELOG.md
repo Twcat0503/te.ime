@@ -5,6 +5,16 @@
 ## [Unreleased]
 
 ### Added
+- Support 41-key Zhuyin layouts (`standard`, `eten41`, `ibm`, and `custom:<name>` under `<dir>/keymaps/<name>.ini`) via `zhuyin_layout` and Smart-mode letter-tone key deferral/protection (e.g. IBM `m`) against `word_list` collisions (ADR-0037, ADR-0041).
+- Support `punctuation_preset` (`standard` and `mac`, with `mac` as the macOS default: `\`→`、`, `'`/`"` ASCII, `Option+;`→`；`, `Option+-`→`—`, `Option+Shift+,/.`→`《》`) plus `punct.<key>` and `mod_punct.<combo>` custom punctuation overrides (ADR-0037, ADR-0041).
+- Add `Option+Shift+H` (`alt+shift+h`) to the punctuation width toggle dropdown in the macOS, Linux GTK 4, and Windows settings windows (default remains off).
+- Add Zhuyin layout picker, Keymaps folder button, punctuation preset picker, and dynamic punctuation mark checkboxes to all three platform settings windows.
+- Export `TeZhuyinLayout`, `TePunctuationPreset`, `te_zhuyin_layout*`, `te_punctuation_preset*`, `te_settings_editor_punctuation_mark*`, `te_settings_editor_custom_layout*`, and `TE_PROBLEM_INVALID_KEYMAP` / `TE_PROBLEM_PUNCTUATION_ON_ZHUYIN_KEY` in the C ABI.
+
+### Fixed
+- Map all 47 physical `kVK_ANSI_*` virtual key codes directly in the macOS frontend so non-ANSI (e.g. JIS) keyboards do not misplace symbol keys under `overrideKeyboard` (ADR-0041).
+
+### Added
 
 - 英文候選（ADR-0038 第一部分）：智慧模式打英文時按 ↓ 列出英文單字，選中的詞取代那段英文。先列詞表裡同一個字的正確寫法（`iphone` → `iPhone`、`cia` → `CIA`、`dont` → `don't`），再列以它開頭、比較長的字，跟著打的大小寫（`App` → `Apple`、`APP` → `APPLE`），依常用程度排序，最多 45 個。游標在組字區裡的一段英文之中或後面時也可以按 ↓。詞表是內建 SCOWLv2 的 size 35／50／60，安裝檔約大 1.1 MB。設定檔新增 `english_candidates`（預設 `on`）與 `english_case_variants`（`canonical`、`all`、`off`；預設 `canonical`），設定視窗還沒有這兩個選項。英文候選用現有的候選窗與 `te_engine_candidate*`，C ABI 介面不變；`te-core` 新增 `english` 模組（`EnglishWords`、`CaseVariants`）與 `Engine::set_english_words`、`set_english_candidates`、`set_english_case_variants`，`te-data` 新增 `english_words`。還沒有補全（Tab）、記住選過的英文詞與自訂英文詞。macOS 已在實機確認，Windows 與 Linux 實機未確認。
 - 自訂按鍵（ADR-0035 第一期；Shift 的比對見 ADR-0039）：設定檔新增 `preset`（按鍵的內建風格：`pc` 是之前的按鍵，`mac` 見下一項）與 23 個 `key.<範圍>.<動作>`，例如 `key.comp.commit = enter, ctrl+m`、`key.cand.next = j`、`key.global.toggle_mode = tap:ctrl_l`，可以改組字時的送出、清除、刪除、游標移動、標記、加入自訂詞、開候選窗，候選窗的移動、翻頁、選擇、關閉、遺忘，以及切換中英、切換全形／半形標點的按鍵。按鍵可以用 F1–F24、Insert、單按左右 Ctrl；寫了 `key.global.*` 就取代 `shift_toggle`、`punctuation_toggle_key`。沒寫的動作照舊，設定檔只記你自己設的 `key.*`，設定視窗存檔時不會加上。送出、清除、刪除、候選窗的選擇與關閉至少要留一個鍵，否則那一行略過、照舊用預設的鍵並記在 runtime log。Windows 的設定視窗可以設定（見下方「Windows 設定視窗」）；macOS 與 Linux 的設定視窗列出每個動作的鍵，還不能改。寫法見 `docs/settings.md` 的「按鍵」。各平台實機未確認。

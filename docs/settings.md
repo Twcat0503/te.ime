@@ -41,14 +41,18 @@ Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時�
 | `caps_lock` | `upper`、`lower` | Windows、Linux `upper`；macOS `lower` | `upper`：只鎖定大寫，智慧模式照樣打注音（Windows、Linux 的預設）。`lower`：一律打英文，按住 Shift 打大寫（Mac 注音的慣例） |
 | `mode_scope` | `global`、`app` | `global` | `global`：所有程式共用一個中英模式。`app`：每個程式各自記住（見下方） |
 | `default_mode` | `smart`、`english` | `smart` | te.ime 啟動時的模式；`mode_scope = app` 時是每個程式第一次打字時的模式 |
-| `chinese_punctuation` | `on`、`off` | `on` | 智慧注音模式下，Shift＋符號鍵與 `'` `[` `]` 打全形中文標點（，。？「」等）。`off` 時打半形（見下方「全形與半形標點」） |
+| `chinese_punctuation` | `on`、`off` | `on` | 智慧注音模式下，依目前標點風格與 `punct.*` 用符號鍵打全形中文標點。`off` 時打半形（見下方「全形與半形標點」） |
+| `punctuation_preset` | `standard`、`mac` | Windows、Linux `standard`；macOS `mac` | 標點按鍵的內建風格：`standard`（小麥／新酷音）或 `mac`（Apple 內建注音：`\` 打 `、`、保留 `'`／`"`，附 Option 標點） |
 | `half_width_punctuation` | 標點，以空白分隔 | （空白） | 全形標點開著時，仍然打半形的符號，例如 `（ ） ～`。寫全形、半形或按鍵的字元都可以（`（`、`(` 都是 Shift＋9）。空白是全部全形 |
-| `punctuation_toggle_key` | 快捷鍵，例如 `ctrl+.`；空白是不使用 | （空白） | 智慧注音模式下切換全形／半形標點的快捷鍵。預設沒有，要自己設定 |
+| `punctuation_toggle_key` | 快捷鍵，例如 `ctrl+.`；空白是不使用 | （空白） | 智慧注音模式下切換全形／半形標點的快捷鍵。預設沒有，下拉選單另含 `alt+shift+h` |
 | `ctrl_punctuation` | `on`、`off` | `off` | 智慧注音模式下，Ctrl＋`,` `.` `'` `;` `/` 與 Ctrl＋Shift＋`1` 打「，。、；？！」。開啟後這幾個按鍵不會再交給 app 當快捷鍵（例如編輯器的 Ctrl＋/） |
+| `punct.<按鍵>` | `<全形>`、`<全形>\|<半形>`、`none` | 依 `punctuation_preset` | 自訂單一符號鍵標點，例如 `punct.shift+backslash = ｜`、`punct.quote = none`（被目前注音配置使用的按鍵不生效） |
+| `mod_punct.<組合>` | 文字、`none` | 依 `punctuation_preset` | 自訂修飾鍵標點（須含 `ctrl`／`alt`／`super`），例如 `mod_punct.alt+comma = ，`、`mod_punct.alt+minus = none` |
 | `font_scale` | 50–300 | 100 | 讀音提示框、候選窗與中／英切換通知的字級（百分比）。只用在 Windows 與 macOS；IBus、Fcitx5 的候選窗字型跟著框架的面板設定 |
 | `learning` | `on`、`off` | `on` | 記住在候選窗選過的詞，下次同一個讀音優先用它（見下方「記住選過的詞」）。`off` 時不再記新的詞，已經記住的照樣使用 |
 | `disabled_plugins` | 外掛 id，以逗號分隔 | （空白） | 關掉的外掛（見下方「外掛」）。外掛裝好就啟用 |
 | `preset` | `pc`、`mac` | Windows、Linux `pc`；macOS `mac` | 按鍵的內建風格（見下方「按鍵」）。`pc`（PC 鍵盤）是 te.ime 一直以來的按鍵；`mac`（Mac 鍵盤）是 `pc` 的鍵再加上 macOS 文字欄位的 Control 編輯鍵與 ⇧⌫ |
+| `zhuyin_layout` | `standard`、`eten41`、`ibm`、`custom:<名稱>` | `standard` | 41 鍵注音鍵盤配置（大千、倚天 41 鍵、IBM 或 `keymaps/<名稱>.ini` 自訂鍵位；切換配置時清除組字，見下方「注音鍵盤配置」） |
 | `key.<範圍>.<動作>` | 按鍵，以逗號分隔；`none` 是不用按鍵 | 依 `preset` | 改掉某個動作的按鍵，例如 `key.comp.commit = enter, ctrl+m`（見下方「按鍵」） |
 | `candidate_select_keys` | 1–9 個不重複的字母或數字，連著寫 | `123456789` | 候選窗的選字鍵，例如 `asdfghjkl`；有幾個鍵，每頁就列幾個候選（見下方「候選窗與切換」） |
 | `candidate_anchor` | `auto`、`after`、`before` | `auto` | ↓ 列出哪些詞：`auto` 是游標後是注音就從游標往後，否則到游標為止；`after` 一律從游標往後；`before` 一律到游標為止 |
@@ -62,30 +66,40 @@ Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時�
 
 ### 全形與半形標點
 
-智慧注音模式下，下面 14 個符號鍵打全形或半形標點（[ADR-0034](adr/0034-punctuation-width.md)）。半形是按鍵本身的字元，只有 Shift＋, Shift＋. Shift＋' 打 `,` `.` `;`（它們自己的鍵是注音鍵）：
+智慧注音模式下，預設依 `punctuation_preset` 使用對應的符號鍵打全形或半形標點（[ADR-0034](adr/0034-punctuation-width.md)、[ADR-0041](adr/0041-mac-punctuation-preset-and-letter-tone-protection.md)）。若按鍵本身被目前的 `zhuyin_layout` 用作注音鍵（例如倚天 41 鍵的 `'` 是 `ㄘ`），會以注音優先：
 
-| 按鍵 | 全形 | 半形 |
+| 按鍵 | `standard` 全形（半形） | `mac` 全形（半形） |
 | --- | --- | --- |
-| Shift＋, | ， | , |
-| Shift＋. | 。 | . |
-| ' | 、 | ' |
-| Shift＋' | ； | ; |
-| Shift＋; | ： | : |
-| Shift＋/ | ？ | ? |
-| Shift＋1 | ！ | ! |
-| [ ] | 「 」 | [ ] |
-| Shift＋[ Shift＋] | 『 』 | { } |
-| Shift＋9 Shift＋0 | （ ） | ( ) |
-| Shift＋` | ～ | ~ |
+| Shift＋`,` | `，` (`,`) | `，` (`,`) |
+| Shift＋`.` | `。` (`.`) | `。` (`.`) |
+| `'` | `、` (`'`) | （留給英文／app） |
+| Shift＋`'` | `；` (`;`) | （留給英文／app） |
+| `\` | （留給英文／app） | `、` (`\`) |
+| Shift＋`;` | `：` (`:`) | `：` (`:`) |
+| Shift＋`/` | `？` (`?`) | `？` (`?`) |
+| Shift＋`1` | `！` (`!`) | `！` (`!`) |
+| `[` `]` | `「` `」` (`[` `]`) | `「` `」` (`[` `]`) |
+| Shift＋`[` Shift＋`]` | `『` `』` (`{` `}`) | `『` `』` (`{` `}`) |
+| Shift＋`9` Shift＋`0` | `（` `）` (`(` `)`) | `（` `）` (`(` `)`) |
+| Shift＋`` ` `` | `～` (`~`) | `～` (`~`) |
+
+`punctuation_preset = mac` 另在智慧模式提供 Apple 內建的 Option 標點：Option＋`;` → `；`、Option＋`-` → `—`、Option＋Shift＋`,` → `《`、Option＋Shift＋`.` → `》`（皆可用 `mod_punct.*` 覆蓋或設為 `none` 關閉）。`key.global.*` 的動作（含 `punctuation_toggle_key`）一律優先於 `mod_punct.*`。
 
 - `chinese_punctuation` 是整體的開關：`on` 時每個符號打全形，`half_width_punctuation` 列出的符號除外；`off` 時全部打半形。
-- 設定視窗的「標點」區有 14 個核取方塊，勾選的符號打全形，沒勾的打半形。
+- 設定視窗的「標點」區會依目前的 `punctuation_preset`、`zhuyin_layout` 與 `punct.*` 動態列出對應符號的核取方塊，勾選的符號打全形，沒勾的打半形。
 - 英文模式照舊打按鍵本身的字元；接在英文字後面的 `'`（`don't`）也一樣。
 - 半形是按鍵本身的字元時，沒有組字就交給程式，編輯器自動補括號等功能照常運作。
 
+#### 自訂標點（`punct.*` 與 `mod_punct.*`）
+
+設定檔裡可以用 `punct.<按鍵>` 與 `mod_punct.<組合>` 覆蓋個別標點（[ADR-0037](adr/0037-zhuyin-layouts-and-punctuation-maps.md)）：
+
+- `punct.<按鍵> = <全形>` 或 `<全形>|<半形>` 或 `none`：省略 `|<半形>` 時半形為該按鍵本身字元；按鍵寫法同 `key.*` 的符號鍵名稱或 `shift+<鍵>`（如 `punct.shift+backslash = ｜`、`punct.shift+minus = ……|_`、`punct.quote = none`）。
+- `mod_punct.<組合> = <文字>` 或 `none`：須含 `ctrl`、`alt`、`super` 至少一個修飾鍵。
+
 #### 切換的快捷鍵
 
-`punctuation_toggle_key` 設定一個快捷鍵，在智慧注音模式下切換整體的全形／半形，切換後游標旁會顯示「全」或「半」，和切換中英的「中」「英」一樣（IBus、Fcitx5 在讀音提示的位置顯示「全形標點」或「半形標點」，到下一個按鍵為止）。預設沒有快捷鍵；設定視窗的下拉選單可以選 Ctrl＋.、Ctrl＋Shift＋.、Ctrl＋Shift＋,、Shift＋Space，也可以在設定檔寫其他組合：
+`punctuation_toggle_key` 設定一個快捷鍵，在智慧注音模式下切換整體的全形／半形，切換後游標旁會顯示「全」或「半」，和切換中英的「中」「英」一樣（IBus、Fcitx5 在讀音提示的位置顯示「全形標點」或「半形標點」，到下一個按鍵為止）。預設沒有快捷鍵；設定視窗的下拉選單可以選 Ctrl＋.、Ctrl＋Shift＋.、Ctrl＋Shift＋,、Alt＋Shift＋H（macOS 顯示 ⌥⇧H）、Shift＋Space，也可以在設定檔寫其他組合：
 
 - 修飾鍵 `ctrl`、`alt`（macOS 的 Option）、`shift`、`super`（Windows 鍵、macOS 的 Command），以 `+` 接一個按鍵：`space` 或一個英數符號，例如 `ctrl+alt+p`。至少要有一個修飾鍵。
 - 要按 Shift 才打得出的符號會自動加上 Shift：`ctrl+>` 就是 `ctrl+shift+.`。`#` 是設定檔的註解，要寫成 `shift+3`。
@@ -94,6 +108,15 @@ Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時�
 - Windows 的 Store app 與開始功能表的搜尋框不能寫設定檔：在那裡按快捷鍵只切換目前的狀態（所有程式照樣一起變），設定檔不變，重新開機後回到設定。
 - 設定檔裡的 `chinese_punctuation` 改了之後，所有程式改用新的設定。
 - 不設快捷鍵也能用選單切換：Windows 工作列「中／英」按鈕的右鍵選單、macOS 的輸入法選單、IBus 的輸入來源選單、Fcitx5 選單裡的「全形標點」。選單的切換和快捷鍵一樣寫進設定檔。
+
+### 注音鍵盤配置
+
+在設定視窗的「按鍵與快捷鍵」分頁或設定檔的 `zhuyin_layout` 選擇 41 鍵注音配置（[ADR-0037](adr/0037-zhuyin-layouts-and-punctuation-maps.md)、[ADR-0041](adr/0041-mac-punctuation-preset-and-letter-tone-protection.md)）：
+
+- `standard`：大千（標準，預設）。
+- `eten41`：倚天 41 鍵。
+- `ibm`：IBM 排列（附字母聲調鍵保護：按 `m` 等字母聲調鍵時若可能是更長英文詞的前綴會暫緩完成音節，待下一鍵或 Space 消歧，確保常見英文如 `smart`、`am` 不誤轉注音）。
+- `custom:<名稱>`：讀取 te.ime 資料夾下 `keymaps/<名稱>.ini`（可在設定視窗按「打開鍵位資料夾」／「開啟鍵位資料夾」開啟資料夾）。自訂檔上限 64 KiB，第一行須為 `# te.ime keymap 1`，其餘每行寫 `<按鍵> = <注音或聲調>` 並完整包含 41 個符號（按鍵與符號皆不可重複）；符號名稱 `comma`、`period`、`slash`、`semicolon`、`quote`、`lbracket`、`rbracket`、`backslash`、`grave`、`minus`、`equal` 可寫名稱或符號本身。若檔有缺漏或無法讀取，設定視窗會提示並暫時改回 `standard`。
 
 ### 按鍵
 

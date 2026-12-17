@@ -40,12 +40,27 @@ final class SettingsChoicesTests: XCTestCase {
     func testToggleKeysStartWithNoneAndKeepATypedKey() {
         let label = { (keys: String) in "<\(keys)>" }
         let presets = SettingsChoices.punctuationToggleKeys(current: "", label: label)
-        XCTAssertEqual(presets.map(\.value), ["", "ctrl+.", "ctrl+shift+.", "ctrl+shift+,", "shift+space"])
+        XCTAssertEqual(presets.map(\.value), ["", "ctrl+.", "ctrl+shift+.", "ctrl+shift+,", "alt+shift+h", "shift+space"])
         XCTAssertEqual(presets.first?.label, "不使用（預設）")
         XCTAssertEqual(presets[2].label, "<ctrl+shift+.>")
         let typed = SettingsChoices.punctuationToggleKeys(current: "alt+super+p", label: label)
         XCTAssertEqual(typed.last, Choice("alt+super+p", "<alt+super+p>"))
-        XCTAssertEqual(SettingsChoices.punctuationToggleKeys(current: "ctrl+.", label: label).count, 5)
+        XCTAssertEqual(SettingsChoices.punctuationToggleKeys(current: "ctrl+.", label: label).count, 6)
+    }
+
+    func testZhuyinLayoutsListBuiltInAndCustomAndKeepUnknownCurrent() {
+        let builtIn = [Choice("standard", "標準"), Choice("eten41", "倚天 41 鍵")]
+        let choices = SettingsChoices.zhuyinLayouts(builtIn: builtIn, custom: ["my-layout"], current: "custom:my-layout")
+        XCTAssertEqual(
+            choices,
+            [
+                Choice("standard", "標準"),
+                Choice("eten41", "倚天 41 鍵"),
+                Choice("custom:my-layout", "自訂：my-layout"),
+            ]
+        )
+        let missing = SettingsChoices.zhuyinLayouts(builtIn: builtIn, custom: [], current: "custom:gone")
+        XCTAssertEqual(missing.last, Choice("custom:gone", "自訂：gone"))
     }
 
     func testSelectKeysAreSpacedAndKeepTypedKeys() {
@@ -62,6 +77,8 @@ final class SettingsChoicesTests: XCTestCase {
         XCTAssertEqual(Set(SettingKey.all).count, SettingKey.all.count)
         XCTAssertTrue(SettingKey.all.contains(SettingKey.learning))
         XCTAssertTrue(SettingKey.all.contains(SettingKey.cursorAfterChoose))
+        XCTAssertTrue(SettingKey.all.contains(SettingKey.zhuyinLayout))
+        XCTAssertTrue(SettingKey.all.contains(SettingKey.punctuationPreset))
     }
 
     func testPagesFollowTheSectionsOfAnExport() {

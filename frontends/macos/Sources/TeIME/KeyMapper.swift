@@ -1,5 +1,6 @@
 import AppKit
 import CTeIME
+import KeyMapping
 import Carbon.HIToolbox
 
 /// NSEvent → TeKeyEvent. The controller forces the US keyboard layout on the client, so
@@ -88,6 +89,13 @@ enum KeyMapper {
     /// holds control characters with ⌃ and other symbols with ⌥.
     private static func codepoint(for event: NSEvent) -> UInt32 {
         let shortcut = !event.modifierFlags.isDisjoint(with: [.control, .option, .command])
+        if !keypadKeyCodes.contains(Int(event.keyCode)),
+           let scalar = AnsiKeyMap.scalar(
+               keyCode: event.keyCode,
+               shifted: !shortcut && event.modifierFlags.contains(.shift)
+           ) {
+            return scalar.value
+        }
         let text = shortcut ? event.charactersIgnoringModifiers : event.characters
         guard let scalar = text?.unicodeScalars.first,
               scalar.properties.generalCategory != .control

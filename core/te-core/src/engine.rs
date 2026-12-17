@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::convert::{Fixed, convert_with_user};
@@ -6,10 +7,10 @@ use crate::english::{CaseVariants, EnglishWords, MAX_ENGLISH_CANDIDATES};
 use crate::key::{HOTKEY_MODIFIERS, Hotkey, Key, KeyEvent, Modifiers};
 use crate::keymap::{Action, Context, KeyTrigger, Keymap, Preset, SelectKeys, TapKey};
 use crate::log_target;
-use crate::punctuation::MarkSet;
+use crate::punctuation::{MarkSet, PunctuationMap, PunctuationPreset};
 use crate::user_dict::{UserDictionary, UserWords};
 use crate::wordlist::WordList;
-use crate::zhuyin::{self, Syllable, Symbol, Tone};
+use crate::zhuyin::{Syllable, Symbol, Tone, ZhuyinLayout};
 
 /// Input mode. There is deliberately no Zhuyin-only mode: Smart mode itself tells whether the
 /// user is typing Zhuyin or English, and a lone Shift tap switches to plain English and back
@@ -117,6 +118,8 @@ struct Behavior {
     /// Marks that stay half-width while punctuation is full-width.
     half_width_marks: MarkSet,
     ctrl_punctuation: bool,
+    zhuyin_layout: Arc<ZhuyinLayout>,
+    punctuation_map: Arc<PunctuationMap>,
     learning: bool,
     /// Shared, so copies made by [`Engine::wants_key`] stay cheap.
     keymap: Arc<Keymap>,
@@ -143,6 +146,8 @@ impl Default for Behavior {
             chinese_punctuation: true,
             half_width_marks: MarkSet::EMPTY,
             ctrl_punctuation: false,
+            zhuyin_layout: Arc::new(ZhuyinLayout::STANDARD),
+            punctuation_map: Arc::new(PunctuationMap::default()),
             learning: true,
             keymap: Arc::new(Keymap::preset(
                 Preset::default(),
@@ -283,6 +288,8 @@ pub struct Engine {
     candidates: Option<CandidateList>,
     keys: String,
     reading: Syllable,
+    /// Deferred ASCII letter tone key while a longer English word may still follow (ADR-0041).
+    pending_tone: Option<Tone>,
     /// `keys` are English: one of them cannot continue a reading, or was typed with Shift.
     english: bool,
     /// Positions in `keys` (in characters) of the letters typed with Shift; while one is left,
@@ -381,11 +388,40 @@ impl Engine {
         self.behavior.keymap = keymap;
     }
 
-    /// Smart mode types Chinese punctuation with Control and the keys of
-    /// [`zhuyin::ctrl_punctuation`] instead of passing them on as shortcuts; off by default,
-    /// since it takes those shortcuts from applications (requirement F-10).
+    /// Smart mode types Chinese punctuation with modifier combos (e.g. Ctrl punctuation or
+    /// `mod_punct.*` overrides); `set_punctuation_map` replaces this table when applying full
+    /// settings.
     pub fn set_ctrl_punctuation(&mut self, on: bool) {
         self.behavior.ctrl_punctuation = on;
+        let layout = Arc::clone(&self.behavior.zhuyin_layout);
+        self.behavior.punctuation_map = Arc::new(PunctuationMap::new(
+            &layout,
+            PunctuationPreset::Standard,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            on,
+        ));
+    }
+
+    /// Sets the active 41-key Zhuyin layout; changing layouts clears any open composition
+    /// (docs/adr/0037-zhuyin-layouts-and-punctuation-maps.md).
+    pub fn set_zhuyin_layout(&mut self, layout: Arc<ZhuyinLayout>) {
+        if *self.behavior.zhuyin_layout != *layout {
+            self.behavior.zhuyin_layout = Arc::clone(&layout);
+            self.clear_composition();
+            self.behavior.punctuation_map = Arc::new(PunctuationMap::new(
+                &layout,
+                PunctuationPreset::Standard,
+                &BTreeMap::new(),
+                &BTreeMap::new(),
+                self.behavior.ctrl_punctuation,
+            ));
+        }
+    }
+
+    /// Sets the resolved Smart-mode punctuation table (`punctuation_preset`, `punct.*`, `mod_punct.*`).
+    pub fn set_punctuation_map(&mut self, map: Arc<PunctuationMap>) {
+        self.behavior.punctuation_map = map;
     }
 
     /// Attaches the dictionary completed readings convert with; `None` shows them as Zhuyin.
@@ -683,6 +719,11 @@ impl Engine {
                 .split_hint()
                 .map_or_else(String::new, |syllable| syllable.to_string());
         }
+        if let Some(tone) = self.pending_tone {
+            let mut s = self.reading.clone();
+            s.push(Symbol::Tone(tone));
+            return s.to_string();
+        }
         self.reading.to_string()
     }
 
@@ -726,6 +767,7 @@ impl Engine {
     pub fn flush(&mut self) -> bool {
         self.commit = None;
         self.pending_tap = None;
+        self.flush_pending_tone();
         if !self.is_composing() {
             return false;
         }
@@ -861,13 +903,17 @@ impl Engine {
                 .keymap
                 .find(Context::Composing, event, |action| self.usable(action))
         {
+            if !matches!(action, Action::Backspace | Action::Cancel) {
+                self.flush_pending_tone();
+            }
             self.run_composing(action);
             return true;
         }
         if event.modifiers.has_shortcut_modifier() {
-            if let Some(punctuation) = self.ctrl_punctuation(event) {
+            if let Some(mark) = self.mod_punctuation(event).map(str::to_owned) {
+                self.flush_pending_tone();
                 self.candidates = None;
-                return self.input_punctuation(punctuation);
+                return self.input_punctuation(&mark);
             }
             let commit = if event.key.is_modifier() {
                 self.behavior.commit_on_super_press && event.modifiers.contains(Modifiers::SUPER)
@@ -879,7 +925,9 @@ impl Engine {
             }
             return false;
         }
-        let composing = self.is_composing();
+        if event.key.is_modifier() {
+            return false;
+        }
         let caps_lock = event.modifiers.contains(Modifiers::CAPS_LOCK);
         let literal = self.mode == Mode::English
             || event.modifiers.contains(Modifiers::KEYPAD)
@@ -892,6 +940,24 @@ impl Engine {
                 c.to_ascii_lowercase()
             }
         };
+        if self.pending_tone.is_some() {
+            if let Key::Char(c) = event.key
+                && !literal
+                && !event.modifiers.contains(Modifiers::SHIFT)
+                && c.is_ascii_alphabetic()
+                && self.word_list.as_deref().is_some_and(|w| {
+                    w.has_prefix(&format!("{}{}", self.keys, c.to_ascii_lowercase()))
+                })
+            {
+                self.pending_tone = None;
+                self.keys.push(shown(c));
+                self.become_english();
+                self.mark = None;
+                return true;
+            }
+            self.flush_pending_tone();
+        }
+        let composing = self.is_composing();
         let handled = match event.key {
             Key::Char(c) if literal => self.input_english(c, event.modifiers),
             Key::Char(c) if event.modifiers.contains(Modifiers::SHIFT) => {
@@ -899,8 +965,8 @@ impl Engine {
             }
             Key::Char(c) if self.english => {
                 self.mark = None;
-                if let Some(Symbol::Tone(tone)) = layout(c)
-                    && self.split_english(tone)
+                if let Some(Symbol::Tone(tone)) = self.layout(c)
+                    && self.split_english(tone, Some(c))
                 {
                     return true;
                 }
@@ -909,7 +975,8 @@ impl Engine {
             }
             Key::Char(c) => {
                 self.mark = None;
-                match (layout(c), self.punctuation(c)) {
+                let punct = self.punctuation(c).map(str::to_owned);
+                match (self.layout(c), punct.as_deref()) {
                     (Some(symbol), _) => self.input_symbol(shown(c), symbol),
                     // After unfinished keys it belongs to a word (`i'm`), not to Chinese text.
                     (None, Some(_)) if !self.keys.is_empty() => {
@@ -917,14 +984,15 @@ impl Engine {
                         self.become_english();
                         true
                     }
-                    (None, Some(mark)) if mark != c => self.input_punctuation(mark),
+                    (None, Some(mark)) if mark != c.encode_utf8(&mut [0; 4]) => {
+                        self.input_punctuation(mark)
+                    }
                     // The key's own character is the application's, as in English mode.
                     (None, _) => self.commit_and_pass_through(),
                 }
             }
             Key::Space if literal => self.input_latin(' '),
             Key::Space if composing => self.input_space(),
-            key if key.is_modifier() => return false,
             // A key no action takes is still the composition's while there is one.
             _ => composing,
         };
@@ -1438,6 +1506,18 @@ impl Engine {
         }
     }
 
+    fn layout(&self, c: char) -> Option<Symbol> {
+        self.behavior.zhuyin_layout.lookup(c)
+    }
+
+    fn flush_pending_tone(&mut self) -> bool {
+        let Some(tone) = self.pending_tone.take() else {
+            return false;
+        };
+        self.complete_reading(tone);
+        true
+    }
+
     /// A Zhuyin key in Smart mode. A tone key with no reading to complete is just its
     /// character (e.g. a digit). A key that cannot continue the reading makes the keys English.
     fn input_symbol(&mut self, c: char, symbol: Symbol) -> bool {
@@ -1446,11 +1526,20 @@ impl Engine {
                 return self.input_latin(c);
             }
             if self.completes(tone) {
+                if c.is_ascii_alphabetic()
+                    && self.word_list.as_deref().is_some_and(|w| {
+                        w.has_longer_prefix(&format!("{}{}", self.keys, c.to_ascii_lowercase()))
+                    })
+                {
+                    self.keys.push(c);
+                    self.pending_tone = Some(tone);
+                    return true;
+                }
                 self.complete_reading(tone);
                 return true;
             }
             self.become_english();
-            if self.split_english(tone) {
+            if self.split_english(tone, Some(c)) {
                 return true;
             }
         } else if let Some(reading) = self
@@ -1480,7 +1569,7 @@ impl Engine {
             }
             self.become_english();
         }
-        if !self.keys.is_empty() && self.split_english(Tone::First) {
+        if !self.keys.is_empty() && self.split_english(Tone::First, None) {
             return true;
         }
         if !self.units.iter().any(|u| matches!(u, Unit::Syllable(_))) {
@@ -1499,10 +1588,12 @@ impl Engine {
     fn input_shifted(&mut self, c: char, modifiers: Modifiers) -> bool {
         // A half-width mark that is the key's own character goes as English does, so an
         // application still receives the key itself where nothing is composed.
-        if let Some(mark) = self.punctuation(c)
-            && mark != c
+        if let Some(mark) = self
+            .punctuation(c)
+            .filter(|&mark| mark != c.encode_utf8(&mut [0; 4]))
+            .map(str::to_owned)
         {
-            return self.input_punctuation(mark);
+            return self.input_punctuation(&mark);
         }
         if !c.is_ascii_alphabetic() {
             return self.input_english(c, modifiers);
@@ -1521,43 +1612,35 @@ impl Engine {
 
     /// The mark the punctuation key `c` types in Smart mode: full-width, or half-width while
     /// punctuation is or the user keeps this mark so (docs/adr/0034-punctuation-width.md).
-    fn punctuation(&self, c: char) -> Option<char> {
-        let full_width = zhuyin::standard_punctuation(c)?;
-        if self.half_width || self.behavior.half_width_marks.contains(c) {
-            zhuyin::half_width_punctuation(c)
-        } else {
-            Some(full_width)
-        }
+    fn punctuation(&self, c: char) -> Option<&str> {
+        self.behavior
+            .punctuation_map
+            .lookup(c, !self.half_width, self.behavior.half_width_marks)
     }
 
-    /// Control+key that types punctuation instead of being a shortcut: Smart mode with the
-    /// setting on, Control without Alt or Super.
-    fn ctrl_punctuation(&self, event: KeyEvent) -> Option<char> {
-        let modifiers = event.modifiers;
-        if !self.behavior.ctrl_punctuation
-            || self.mode != Mode::Smart
-            || !modifiers.contains(Modifiers::CONTROL)
-            || modifiers.contains(Modifiers::ALT)
-            || modifiers.contains(Modifiers::SUPER)
-            || modifiers.contains(Modifiers::KEYPAD)
-        {
+    /// Modified key that types punctuation instead of being a shortcut: Smart mode, not on the
+    /// numeric keypad (ADR-0037, ADR-0041).
+    fn mod_punctuation(&self, event: KeyEvent) -> Option<&str> {
+        if self.mode != Mode::Smart || event.modifiers.contains(Modifiers::KEYPAD) {
             return None;
         }
         let Key::Char(c) = event.key else {
             return None;
         };
-        zhuyin::ctrl_punctuation(c, modifiers.contains(Modifiers::SHIFT))
+        self.behavior.punctuation_map.lookup_mod(c, event.modifiers)
     }
 
     /// Punctuation joins an open composition at the cursor, after the unfinished keys as typed,
     /// and splits the conversion like a space; with nothing composed it is committed, since
     /// there is nothing to convert.
-    fn input_punctuation(&mut self, c: char) -> bool {
+    fn input_punctuation(&mut self, text: &str) -> bool {
         if self.is_composing() {
             self.close_reading();
-            self.insert(Unit::Char(c));
+            for c in text.chars() {
+                self.insert(Unit::Char(c));
+            }
         } else {
-            self.commit = Some(c.to_string());
+            self.commit = Some(text.to_owned());
         }
         true
     }
@@ -1565,6 +1648,7 @@ impl Engine {
     fn become_english(&mut self) {
         self.english = true;
         self.reading = Syllable::default();
+        self.pending_tone = None;
     }
 
     /// Whether a syllable is one the dictionary or one of the user's words has
@@ -1599,8 +1683,9 @@ impl Engine {
     /// with `tone`, typed by a tone key or by Space. There is no undo: Backspace deletes the
     /// syllable like any converted one, and Zhuyin typed after the word is read afresh
     /// (docs/adr/0021-zhuyin-after-english.md).
-    fn split_english(&mut self, tone: Tone) -> bool {
-        let Some((at, syllable)) = self.split_point(tone) else {
+    fn split_english(&mut self, tone: Tone, tone_key: Option<char>) -> bool {
+        let allow_word = !tone_key.is_some_and(|k| k.is_ascii_alphabetic());
+        let Some((at, syllable)) = self.split_point(tone, allow_word) else {
             return false;
         };
         let keys = std::mem::take(&mut self.keys);
@@ -1609,16 +1694,18 @@ impl Engine {
         self.push_latin(&word);
         self.insert(Unit::Syllable(syllable));
         self.reading = Syllable::default();
+        self.pending_tone = None;
         self.english = false;
         true
     }
 
     /// Where `keys` end in a syllable with `tone` after a listed word or a number, and the
     /// syllable (docs/adr/0019-split-english-before-zhuyin.md).
-    fn split_point(&self, tone: Tone) -> Option<(usize, Syllable)> {
+    fn split_point(&self, tone: Tone, allow_word: bool) -> Option<(usize, Syllable)> {
         let known = self.known_syllables()?;
-        self.find_split(|tail| {
-            split_syllable(tail, Some(tone)).filter(|s| s.code().is_some_and(&known))
+        let layout = &self.behavior.zhuyin_layout;
+        self.find_split(allow_word, |tail| {
+            split_syllable(layout, tail, Some(tone)).filter(|s| s.code().is_some_and(&known))
         })
     }
 
@@ -1629,8 +1716,10 @@ impl Engine {
         // With one key the hint would show in the middle of most English words.
         const MIN_KEYS: usize = 2;
         let known = self.known_syllables()?;
-        let (at, syllable) =
-            self.find_split(|tail| split_syllable(tail, None).filter(|s| s.completable(&known)))?;
+        let layout = &self.behavior.zhuyin_layout;
+        let (at, syllable) = self.find_split(true, |tail| {
+            split_syllable(layout, tail, None).filter(|s| s.completable(&known))
+        })?;
         // A short tail is no hint, not a reason to try a shorter word with a longer tail:
         // `catsu3` splits as `cats` and one key, so `catsu` shows nothing.
         (self.keys.chars().count() - at >= MIN_KEYS).then_some(syllable)
@@ -1642,6 +1731,7 @@ impl Engine {
     /// tail. The split and its reading hint both search here.
     fn find_split(
         &self,
+        allow_word: bool,
         tail_syllable: impl Fn(&[char]) -> Option<Syllable>,
     ) -> Option<(usize, Syllable)> {
         let words = self.word_list.as_deref()?;
@@ -1657,8 +1747,10 @@ impl Engine {
             }
             let (word, tail) = keys.split_at(at);
             let is_number = word.iter().all(char::is_ascii_digit);
-            let is_word =
-                !is_number && word.len() >= 2 && words.contains(&word.iter().collect::<String>());
+            let is_word = allow_word
+                && !is_number
+                && word.len() >= 2
+                && words.contains(&word.iter().collect::<String>());
             if !is_number && !is_word {
                 continue;
             }
@@ -1676,13 +1768,15 @@ impl Engine {
     /// Reads `keys` again from the start, as after Backspace.
     fn reparse(&mut self) {
         self.reading = Syllable::default();
+        self.pending_tone = None;
         self.english = false;
         if !self.shifted.is_empty() {
             self.become_english();
             return;
         }
         for c in self.keys.chars() {
-            let next = layout(c)
+            let next = self
+                .layout(c)
                 .and_then(|symbol| self.reading.extended(symbol))
                 .filter(|reading| self.can_become_known(reading));
             match next {
@@ -1737,6 +1831,7 @@ impl Engine {
         let syllable = std::mem::take(&mut self.reading);
         self.insert(Unit::Syllable(syllable));
         self.keys.clear();
+        self.pending_tone = None;
         self.english = false;
         self.shifted.clear();
     }
@@ -1792,6 +1887,7 @@ impl Engine {
             self.push_latin(&keys);
         }
         self.reading = Syllable::default();
+        self.pending_tone = None;
         self.english = false;
         self.shifted.clear();
     }
@@ -1843,6 +1939,7 @@ impl Engine {
 
     fn clear_composition(&mut self) {
         self.reading = Syllable::default();
+        self.pending_tone = None;
         self.keys.clear();
         self.english = false;
         self.shifted.clear();
@@ -1921,23 +2018,16 @@ fn ranked_dictionary_texts<'a>(
     ranked.into_iter().map(|(text, _)| text).collect()
 }
 
-/// Caps Lock changes the character a frontend reports (Linux keysyms become uppercase), not
-/// the key position, so the layout is looked up case-insensitively. Shift+letter never
-/// gets here: it is English.
-fn layout(c: char) -> Option<Symbol> {
-    zhuyin::standard_layout(c.to_ascii_lowercase())
-}
-
 /// `keys` as one syllable where English splits from Zhuyin: typed in order, not digit keys
 /// alone (`win10`), not a bare initial, and a single key only with a tone key, not Space
 /// (`jpg`). `tone` is `None` while it is not typed yet, as in the reading hint.
-fn split_syllable(keys: &[char], tone: Option<Tone>) -> Option<Syllable> {
+fn split_syllable(layout: &ZhuyinLayout, keys: &[char], tone: Option<Tone>) -> Option<Syllable> {
     if keys.iter().all(char::is_ascii_digit) || (keys.len() == 1 && tone == Some(Tone::First)) {
         return None;
     }
     let mut syllable = Syllable::default();
     for &c in keys {
-        syllable = syllable.extended(layout(c)?)?;
+        syllable = syllable.extended(layout.lookup(c)?)?;
     }
     if syllable.is_bare_initial() {
         return None;
