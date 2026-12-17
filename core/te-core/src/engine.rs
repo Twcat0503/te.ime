@@ -1413,20 +1413,41 @@ impl Engine {
         user.words().english_matches(&prefix, include_decayed)
     }
 
+    fn pack_english_matches(&self, input: &str) -> Vec<String> {
+        let Some(user) = self.user_dictionary.as_deref() else {
+            return Vec::new();
+        };
+        if !crate::english::is_word(input) {
+            return Vec::new();
+        }
+        let prefix = crate::english::key_string(input);
+        user.words().pack_english_matches(&prefix)
+    }
+
     /// Lists the English words for `text`; with none, nothing changes.
     fn open_english_candidates(&mut self, text: &str, target: Target, auto_popup: bool) {
         let user_words = self.user_english_matches(text, true);
+        let pack_words = self.pack_english_matches(text);
         let texts = match self.english_words.as_deref() {
-            Some(words) => words.candidates_with_user(
+            Some(words) => words.candidates_with_user_and_pack(
                 text,
                 self.behavior.english_case_variants,
                 &user_words,
+                &pack_words,
                 MAX_ENGLISH_CANDIDATES,
             ),
-            None => user_words
-                .into_iter()
-                .take(MAX_ENGLISH_CANDIDATES)
-                .collect(),
+            None => {
+                let mut out = Vec::new();
+                for word in user_words.into_iter().chain(pack_words) {
+                    if out.len() >= MAX_ENGLISH_CANDIDATES {
+                        break;
+                    }
+                    if !out.contains(&word) {
+                        out.push(word);
+                    }
+                }
+                out
+            }
         };
         if texts.is_empty() {
             return;
@@ -1836,11 +1857,15 @@ impl Engine {
             return None;
         }
         let user_words = self.user_english_matches(&input, false);
+        let pack_words = self.pack_english_matches(&input);
         let first = match self.english_words.as_deref() {
-            Some(words) => {
-                words.first_with_user(&input, self.behavior.english_case_variants, &user_words)?
-            }
-            None => user_words.into_iter().next()?,
+            Some(words) => words.first_with_user_and_pack(
+                &input,
+                self.behavior.english_case_variants,
+                &user_words,
+                &pack_words,
+            )?,
+            None => user_words.into_iter().chain(pack_words).next()?,
         };
         (first.chars().count() > letters).then_some((first, target))
     }

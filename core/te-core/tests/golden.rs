@@ -2965,3 +2965,97 @@ fn golden_smart_english_off() {
     let (_, engine) = run_on(bare_zhuyin, "a ");
     assert_eq!(engine.preedit(), "ㄇ");
 }
+
+/// ADR-0043: data packs may provide `english_phrases` (with or without Chinese `phrases`).
+/// Built-in English words stay ahead of pack words, user words stay ahead of both, and
+/// disabling or removing the pack drops its words on refresh.
+#[test]
+fn golden_english_data_pack() {
+    let dir = std::env::temp_dir().join(format!("te-ime-golden-en-pack-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let src = dir.join("staging-tech-src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(
+        src.join("plugin.ini"),
+        "format = 1\n\
+         id = tech-terms\n\
+         name = 科技詞表\n\
+         version = 1.0.0\n\
+         kind = data\n\
+         license = CC0-1.0\n\
+         author = te.ime\n\
+         homepage = https://github.com/Twcat0503/te.ime-plugins\n\
+         english_phrases = english.txt\n\
+         description = 測試用科技英文詞表\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("english.txt"),
+        "# Tech terms\nKubernetes\nkubectl\nappwrite\napple\n",
+    )
+    .unwrap();
+
+    let installed = te_core::plugins::install_from_folder(&dir, &src, false).unwrap();
+    assert_eq!(installed.id, "tech-terms");
+    assert_eq!(installed.author.as_deref(), Some("te.ime"));
+    assert_eq!(
+        installed.homepage.as_deref(),
+        Some("https://github.com/Twcat0503/te.ime-plugins")
+    );
+
+    let user = Arc::new(UserDictionary::open(&dir, true));
+    let make = || {
+        let mut engine = english_engine();
+        engine.set_user_dictionary(Some(Arc::clone(&user)));
+        engine
+    };
+
+    // Shorter key comes first among pack longer matches; built-in list still wins when present.
+    let (_, engine) = run_on(make(), "kube{down}");
+    assert_eq!(shown_candidates(&engine), "[kubectl] Kubernetes");
+    let (_, engine) = run_on(make(), "kuber");
+    assert_eq!(engine.completion().as_deref(), Some("Kubernetes"));
+    let (_, engine) = run_on(make(), "app{down}");
+    assert_eq!(
+        shown_candidates(&engine),
+        "[app] apple apply apples application appwrite"
+    );
+
+    // Disabling the pack drops its unlearned words on refresh.
+    assert!(user.set_disabled_plugins(&["tech-terms".to_owned()]));
+    assert!(user.refresh());
+    let (_, engine) = run_on(make(), "kube{down}");
+    assert_eq!(shown_candidates(&engine), "");
+    let (_, engine) = run_on(make(), "kuber");
+    assert_eq!(engine.completion(), None);
+
+    // Re-enabling brings them back.
+    assert!(user.set_disabled_plugins(&[]));
+    assert!(user.refresh());
+    let (_, engine) = run_on(make(), "kube{down}");
+    assert_eq!(shown_candidates(&engine), "[kubectl] Kubernetes");
+
+    // Choosing or accepting a pack word learns it into user English words, promoting it ahead of
+    // both built-in and remaining pack words.
+    let (doc, _) = run_on(make(), "kuber{tab}{enter}");
+    assert_eq!(doc, "Kubernetes");
+    let (_, engine) = run_on(make(), "kube{down}");
+    assert_eq!(shown_candidates(&engine), "[Kubernetes] kubectl");
+    let (doc, _) = run_on(make(), "app{down}6{enter}");
+    assert_eq!(doc, "appwrite");
+    let (_, engine) = run_on(make(), "app{down}");
+    assert_eq!(
+        shown_candidates(&engine),
+        "appwrite [app] apple apply apples application"
+    );
+
+    // Removing the plugin deletes it and drops its unlearned words on refresh (learned words stay).
+    assert!(te_core::plugins::remove(&dir, "tech-terms").unwrap());
+    assert!(user.refresh());
+    let (_, engine) = run_on(make(), "kubec{down}");
+    assert_eq!(shown_candidates(&engine), "");
+    let (_, engine) = run_on(make(), "kube{down}");
+    assert_eq!(shown_candidates(&engine), "[Kubernetes]");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

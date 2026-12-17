@@ -134,6 +134,14 @@
 
 #define TE_PLUGIN_PROGRAM 1
 
+// Return codes of `te_settings_editor_install_plugin_folder`
+// (docs/adr/0043-plugin-distribution-and-management.md).
+#define TE_PLUGIN_INSTALL_OK 0
+
+#define TE_PLUGIN_INSTALL_EXISTS 1
+
+#define TE_PLUGIN_INSTALL_ERROR 2
+
 // `TeAction::context`: where an action's keys are compared
 // (docs/adr/0035-keymap-actions-and-presets.md decision 3).
 #define TE_CONTEXT_GLOBAL 0
@@ -210,14 +218,23 @@ typedef struct TeKeyEvent {
   uint32_t time_ms;
 } TeKeyEvent;
 
-// One plugin as `te_settings_editor_plugin` reports it. The strings are UTF-8 and valid
-// until the editor is freed.
+// One plugin as `te_settings_editor_plugin` or `te_settings_editor_inspect_plugin_folder`
+// reports it. The strings are UTF-8 and valid until the next reload/inspect call or until
+// the editor is freed.
 typedef struct TePluginInfo {
   // The plugin's folder name, which is its ID.
   const char *id;
   // Empty when the plugin cannot be used.
   const char *name;
   const char *version;
+  // SPDX license identifier; empty when the plugin cannot be used.
+  const char *license;
+  // Author or maintainer; NULL when omitted or unusable.
+  const char *author;
+  // Validated `http(s)://` URL; NULL when omitted, invalid, or unusable.
+  const char *homepage;
+  // Short description; NULL when omitted or unusable.
+  const char *description;
   // Why the plugin cannot be used, as a phrase to show (Traditional Chinese); NULL when it
   // can be.
   const char *problem;
@@ -703,6 +720,55 @@ size_t te_settings_editor_plugin_count(const struct TeSettingsEditor *editor);
 bool te_settings_editor_plugin(const struct TeSettingsEditor *editor,
                                size_t index,
                                struct TePluginInfo *info);
+
+// Re-reads the plugin folders under `<ime_dir>/plugins` without discarding unsaved setting
+// edits. Returns the new plugin count (0 for NULL).
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+size_t te_settings_editor_reload_plugins(struct TeSettingsEditor *editor);
+
+// Validates an external plugin folder before installation (ADR-0043). When valid, fills `info`
+// (valid until the next inspect call or editor free) and sets `*already_installed` (if non-NULL)
+// to whether a plugin with the same ID already exists under `<ime_dir>/plugins`. On failure,
+// stores the reason in `te_settings_editor_plugin_error` and returns false.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `source_path` NULL or
+// a NUL-terminated UTF-8 path; `info` and `already_installed` NULL or writable.
+bool te_settings_editor_inspect_plugin_folder(struct TeSettingsEditor *editor,
+                                              const char *source_path,
+                                              struct TePluginInfo *info,
+                                              bool *already_installed);
+
+// Installs a validated plugin folder into `<ime_dir>/plugins/<id>/` (ADR-0043), refreshing the
+// editor's plugin list on success. Returns `TE_PLUGIN_INSTALL_OK`, `TE_PLUGIN_INSTALL_EXISTS`
+// (when already installed and `overwrite` is false), or `TE_PLUGIN_INSTALL_ERROR`. On non-OK,
+// stores the reason in `te_settings_editor_plugin_error`.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `source_path` NULL or
+// a NUL-terminated UTF-8 path.
+uint32_t te_settings_editor_install_plugin_folder(struct TeSettingsEditor *editor,
+                                                  const char *source_path,
+                                                  bool overwrite);
+
+// Removes `<ime_dir>/plugins/<id>/`, clears `id` from `disabled_plugins` in the edited settings,
+// and refreshes the editor's plugin list. Caller should call `te_settings_editor_save` to persist
+// the `disabled_plugins` cleanup. Returns false and records the reason in
+// `te_settings_editor_plugin_error` on failure or when not found.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `id` NULL or a
+// NUL-terminated UTF-8 plugin ID.
+bool te_settings_editor_remove_plugin(struct TeSettingsEditor *editor, const char *id);
+
+// Error message (Traditional Chinese UTF-8) from the last failed plugin inspect/install/remove
+// call, or `""` when the last call succeeded; NULL for NULL editor. Valid until the next call.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+const char *te_settings_editor_plugin_error(const struct TeSettingsEditor *editor);
 
 // Turns plugin `id` on or off in the edited settings (`disabled_plugins`). A plugin that is
 // not installed keeps its place there. Returns false, changing nothing, for text that is not

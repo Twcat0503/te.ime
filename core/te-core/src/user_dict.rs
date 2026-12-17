@@ -122,6 +122,7 @@ pub struct Loaded {
 #[derive(Debug, Default, Clone)]
 pub struct PackWords {
     by_reading: HashMap<Box<[u16]>, Vec<String>>,
+    en_by_key: BTreeMap<Box<str>, Vec<String>>,
     syllables: HashSet<u16>,
     max_syllables: usize,
     count: usize,
@@ -139,6 +140,20 @@ impl PackWords {
             self.count += 1;
             self.syllables.extend(reading.iter().copied());
             self.max_syllables = self.max_syllables.max(reading.len());
+        }
+        true
+    }
+
+    /// False when [`MAX_PACK_WORDS`] are held already.
+    fn add_english(&mut self, text: &str) -> bool {
+        if self.count >= MAX_PACK_WORDS {
+            return false;
+        }
+        let key = english::key_string(text).into_boxed_str();
+        let words = self.en_by_key.entry(key).or_default();
+        if !words.iter().any(|w| w == text) {
+            words.push(text.to_owned());
+            self.count += 1;
         }
         true
     }
@@ -304,6 +319,34 @@ impl UserWords {
         for (_, text) in decayed_learned {
             if !out.iter().any(|existing| existing == text) {
                 out.push(text.to_owned());
+            }
+        }
+        out
+    }
+
+    /// Data pack English words whose comparison key starts with `prefix_key`, ordered by
+    /// shortest key first (exact matches before longer words), then lexicographically by key and
+    /// pack order (ADR-0043).
+    pub fn pack_english_matches(&self, prefix_key: &str) -> Vec<String> {
+        if prefix_key.is_empty() || self.packs.en_by_key.is_empty() {
+            return Vec::new();
+        }
+        let mut matched: Vec<(usize, &str, &str)> = Vec::new();
+        for (key, words) in self
+            .packs
+            .en_by_key
+            .range::<str, _>((Bound::Included(prefix_key), Bound::Unbounded))
+            .take_while(|(k, _)| k.starts_with(prefix_key))
+        {
+            for word in words {
+                matched.push((key.len(), key.as_ref(), word.as_str()));
+            }
+        }
+        matched.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
+        let mut out = Vec::with_capacity(matched.len());
+        for (_, _, word) in matched {
+            if !out.iter().any(|existing| existing == word) {
+                out.push(word.to_owned());
             }
         }
         out
@@ -1561,20 +1604,30 @@ fn load_packs(dir: &Path, disabled: &[String]) -> PackWords {
         if plugin.kind != Kind::Data || disabled.contains(&plugin.id) {
             continue;
         }
-        let Some(text) = plugin
+        if let Some(text) = plugin
             .phrases_path()
             .and_then(|path| user_files::read(&path, MAX_PACK_BYTES))
-        else {
-            continue;
-        };
-        let Ok((phrases, loaded)) = parse_phrases(&text, MAX_PACK_BYTES) else {
-            continue;
-        };
-        log_pack_loaded(&loaded);
-        for (reading, word) in phrases {
-            if !packs.add(&reading, &word) {
-                log::warn!(target: log_target::DICT, "pack words past the limit of {MAX_PACK_WORDS} skipped");
-                return packs;
+            && let Ok((phrases, loaded)) = parse_phrases(&text, MAX_PACK_BYTES)
+        {
+            log_pack_loaded(&loaded);
+            for (reading, word) in phrases {
+                if !packs.add(&reading, &word) {
+                    log::warn!(target: log_target::DICT, "pack words past the limit of {MAX_PACK_WORDS} skipped");
+                    return packs;
+                }
+            }
+        }
+        if let Some(text) = plugin
+            .english_phrases_path()
+            .and_then(|path| user_files::read(&path, MAX_PACK_BYTES))
+            && let Ok((words, loaded)) = parse_english_words(&text, MAX_PACK_BYTES)
+        {
+            log_pack_loaded(&loaded);
+            for word in words {
+                if !packs.add_english(&word) {
+                    log::warn!(target: log_target::DICT, "pack words past the limit of {MAX_PACK_WORDS} skipped");
+                    return packs;
+                }
             }
         }
     }
@@ -1861,7 +1914,11 @@ fn compact_english(files: &mut Files) {
 }
 
 fn parse_custom_english_text(text: &str) -> Result<(Vec<String>, Loaded), LoadError> {
-    if text.len() > MAX_FILE_BYTES {
+    parse_english_words(text, MAX_FILE_BYTES)
+}
+
+fn parse_english_words(text: &str, max_bytes: usize) -> Result<(Vec<String>, Loaded), LoadError> {
+    if text.len() > max_bytes {
         log::warn!(target: log_target::DICT, "custom English file too large bytes={}", text.len());
         return Err(LoadError::TooLarge);
     }

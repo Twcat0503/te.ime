@@ -128,6 +128,20 @@ impl EnglishWords {
         user_words: &[String],
         max: usize,
     ) -> Vec<String> {
+        self.candidates_with_user_and_pack(input, variants, user_words, &[], max)
+    }
+
+    /// Like [`EnglishWords::candidates_with_user`], also appending data-pack English words
+    /// (`pack_words`, ADR-0043) after built-in words of the same match class (exact before longer)
+    /// without overriding user or built-in words.
+    pub fn candidates_with_user_and_pack(
+        &self,
+        input: &str,
+        variants: CaseVariants,
+        user_words: &[String],
+        pack_words: &[String],
+        max: usize,
+    ) -> Vec<String> {
         if !is_word(input) {
             return Vec::new();
         }
@@ -142,6 +156,22 @@ impl EnglishWords {
             } else if !word.ends_with("'s") {
                 // Possessives (and `it's`-like contractions) are only offered for their own key.
                 longer.push((tier, word));
+            }
+        }
+        let mut pack_exact = Vec::new();
+        let mut pack_longer = Vec::new();
+        for word in pack_words {
+            if !is_word(word) {
+                continue;
+            }
+            let mut wkey = word_key(word);
+            if !key.iter().all(|&b| wkey.next() == Some(b)) {
+                continue;
+            }
+            if wkey.next().is_none() {
+                pack_exact.push(render(word));
+            } else if !word.ends_with("'s") {
+                pack_longer.push(render(word));
             }
         }
         let mut exact: Vec<(u8, String, &str)> = exact
@@ -163,12 +193,19 @@ impl EnglishWords {
         for (_, text, _) in &exact {
             push(&mut out, text.clone());
         }
-        let case_forms: Vec<String> = match (variants, exact.first()) {
+        for text in &pack_exact {
+            push(&mut out, text.clone());
+        }
+        let primary_exact = exact
+            .first()
+            .map(|(_, text, _)| text.as_str())
+            .or_else(|| pack_exact.first().map(String::as_str));
+        let case_forms: Vec<String> = match (variants, primary_exact) {
             // `iPhone` capitalized would be `IPhone`, which no one means.
-            (CaseVariants::All, Some((_, text, _))) if has_upper(text) => {
+            (CaseVariants::All, Some(text)) if has_upper(text) => {
                 vec![text.to_ascii_uppercase()]
             }
-            (CaseVariants::All, Some((_, text, _))) => {
+            (CaseVariants::All, Some(text)) => {
                 vec![capitalized(text), text.to_ascii_uppercase()]
             }
             _ => Vec::new(),
@@ -183,6 +220,12 @@ impl EnglishWords {
             }
             push(&mut out, render(word));
         }
+        for text in pack_longer {
+            if out.len() - before >= room {
+                break;
+            }
+            push(&mut out, text);
+        }
         for text in case_forms {
             push(&mut out, text);
         }
@@ -192,7 +235,7 @@ impl EnglishWords {
     /// The first of [`EnglishWords::candidates`], found without listing the rest: the completion
     /// asked for on every key (docs/adr/0038-english-word-selection.md decisions 3 and 11).
     pub fn first(&self, input: &str, variants: CaseVariants) -> Option<String> {
-        self.first_with_user(input, variants, &[])
+        self.first_with_user_and_pack(input, variants, &[], &[])
     }
 
     /// Like [`EnglishWords::first`], preferring the first matching user word when present.
@@ -201,6 +244,18 @@ impl EnglishWords {
         input: &str,
         variants: CaseVariants,
         user_words: &[String],
+    ) -> Option<String> {
+        self.first_with_user_and_pack(input, variants, user_words, &[])
+    }
+
+    /// Like [`EnglishWords::first_with_user`], falling back to data-pack English words
+    /// (`pack_words`, ADR-0043) in the same order as [`EnglishWords::candidates_with_user_and_pack`].
+    pub fn first_with_user_and_pack(
+        &self,
+        input: &str,
+        variants: CaseVariants,
+        user_words: &[String],
+        pack_words: &[String],
     ) -> Option<String> {
         if !is_word(input) {
             return None;
@@ -233,11 +288,29 @@ impl EnglishWords {
                 longer = Some((tier, word));
             }
         }
-        match (exact, longer) {
-            (Some((_, text, _)), _) => Some(text),
-            (None, Some((_, word))) => Some(style.render(word, input, variants)),
-            (None, None) => None,
+        if let Some((_, text, _)) = exact {
+            return Some(text);
         }
+        let mut pack_longer: Option<String> = None;
+        for word in pack_words {
+            if !is_word(word) {
+                continue;
+            }
+            let mut wkey = word_key(word);
+            if !key.iter().all(|&b| wkey.next() == Some(b)) {
+                continue;
+            }
+            if wkey.next().is_none() {
+                return Some(style.render(word, input, variants));
+            }
+            if pack_longer.is_none() && !word.ends_with("'s") {
+                pack_longer = Some(style.render(word, input, variants));
+            }
+        }
+        if let Some((_, word)) = longer {
+            return Some(style.render(word, input, variants));
+        }
+        pack_longer
     }
 
     /// Words whose key starts with `prefix`, in stored order (so those whose key is `prefix`
@@ -594,5 +667,33 @@ mod tests {
         let canonical = list.candidates("ab", CaseVariants::Canonical, 9);
         assert_eq!(canonical.len(), 9);
         assert_eq!(canonical[8], "abah");
+    }
+
+    #[test]
+    fn first_matches_candidates_with_pack_words() {
+        let list = words();
+        let pack: Vec<String> = ["kubectl", "Kubernetes", "appwrite", "app"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        for input in ["app", "appl", "appw", "kube", "kubectl", "kuber", "KUBE"] {
+            for variants in [
+                CaseVariants::Canonical,
+                CaseVariants::All,
+                CaseVariants::Off,
+            ] {
+                assert_eq!(
+                    list.first_with_user_and_pack(input, variants, &[], &pack),
+                    list.candidates_with_user_and_pack(input, variants, &[], &pack, 1)
+                        .into_iter()
+                        .next(),
+                    "{input} {variants:?}"
+                );
+            }
+        }
+        assert_eq!(
+            list.candidates_with_user_and_pack("app", CaseVariants::Canonical, &[], &pack, 10),
+            ["app", "apple", "apply", "apples", "application", "appwrite"]
+        );
     }
 }

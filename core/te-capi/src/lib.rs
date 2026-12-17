@@ -42,7 +42,7 @@ use te_core::code_mode::{
 };
 use te_core::keycheck::{self, Finding, Issue};
 use te_core::keymap::{self, Action, Context, Preset};
-use te_core::plugins::{self, Kind, Listed};
+use te_core::plugins::{self, InstallError, Kind, Listed, Plugin};
 use te_core::punctuation::MARKS;
 use te_core::settings::{Problem, ProblemKind};
 use te_core::{
@@ -131,6 +131,12 @@ pub const TE_CANDIDATES_PER_PAGE: usize = 9;
 /// (docs/adr/0027-plugin-descriptor-and-data-packs.md).
 pub const TE_PLUGIN_DATA: u32 = 0;
 pub const TE_PLUGIN_PROGRAM: u32 = 1;
+
+/// Return codes of `te_settings_editor_install_plugin_folder`
+/// (docs/adr/0043-plugin-distribution-and-management.md).
+pub const TE_PLUGIN_INSTALL_OK: u32 = 0;
+pub const TE_PLUGIN_INSTALL_EXISTS: u32 = 1;
+pub const TE_PLUGIN_INSTALL_ERROR: u32 = 2;
 
 /// `TeAction::context`: where an action's keys are compared
 /// (docs/adr/0035-keymap-actions-and-presets.md decision 3).
@@ -1331,6 +1337,10 @@ pub struct TeSettingsEditor {
     recent_apps: Vec<CString>,
     /// Structured Code mode rules across `code_mode_apps` and `code_mode_exclude_apps`.
     code_apps: Vec<EditorCodeApp>,
+    /// Last plugin inspected by `te_settings_editor_inspect_plugin_folder`.
+    inspected_plugin: Option<EditorPlugin>,
+    /// Traditional Chinese error from the last failed plugin inspect/install/remove call.
+    plugin_error: CString,
     value: CString,
 }
 
@@ -1479,42 +1489,82 @@ struct EditorPlugin {
     c_id: CString,
     name: CString,
     version: CString,
+    license: CString,
+    author: Option<CString>,
+    homepage: Option<CString>,
+    description: Option<CString>,
     problem: Option<CString>,
     kind: u32,
 }
 
 impl EditorPlugin {
-    fn new(listed: &Listed) -> Self {
-        let (name, version, problem, kind) = match &listed.plugin {
-            Ok(plugin) => (
-                to_c_string(&plugin.name),
-                to_c_string(&plugin.version),
-                None,
-                match plugin.kind {
-                    Kind::Data => TE_PLUGIN_DATA,
-                    Kind::Program => TE_PLUGIN_PROGRAM,
-                },
-            ),
-            Err(problem) => (
-                CString::default(),
-                CString::default(),
-                Some(to_c_string(&problem.to_string())),
-                TE_PLUGIN_DATA,
-            ),
-        };
+    fn from_plugin(plugin: &Plugin) -> Self {
         Self {
-            id: listed.folder.clone(),
-            c_id: to_c_string(&listed.folder),
-            name,
-            version,
-            problem,
-            kind,
+            id: plugin.id.clone(),
+            c_id: to_c_string(&plugin.id),
+            name: to_c_string(&plugin.name),
+            version: to_c_string(&plugin.version),
+            license: to_c_string(&plugin.license),
+            author: plugin.author.as_deref().map(to_c_string),
+            homepage: plugin.homepage.as_deref().map(to_c_string),
+            description: plugin.description.as_deref().map(to_c_string),
+            problem: None,
+            kind: match plugin.kind {
+                Kind::Data => TE_PLUGIN_DATA,
+                Kind::Program => TE_PLUGIN_PROGRAM,
+            },
+        }
+    }
+
+    fn new(listed: &Listed) -> Self {
+        match &listed.plugin {
+            Ok(plugin) => Self::from_plugin(plugin),
+            Err(problem) => Self {
+                id: listed.folder.clone(),
+                c_id: to_c_string(&listed.folder),
+                name: CString::default(),
+                version: CString::default(),
+                license: CString::default(),
+                author: None,
+                homepage: None,
+                description: None,
+                problem: Some(to_c_string(&problem.to_string())),
+                kind: TE_PLUGIN_DATA,
+            },
+        }
+    }
+
+    fn to_info(&self, enabled: bool) -> TePluginInfo {
+        TePluginInfo {
+            id: self.c_id.as_ptr(),
+            name: self.name.as_ptr(),
+            version: self.version.as_ptr(),
+            license: self.license.as_ptr(),
+            author: self
+                .author
+                .as_ref()
+                .map_or(std::ptr::null(), |s| s.as_ptr()),
+            homepage: self
+                .homepage
+                .as_ref()
+                .map_or(std::ptr::null(), |s| s.as_ptr()),
+            description: self
+                .description
+                .as_ref()
+                .map_or(std::ptr::null(), |s| s.as_ptr()),
+            problem: self
+                .problem
+                .as_ref()
+                .map_or(std::ptr::null(), |problem| problem.as_ptr()),
+            kind: self.kind,
+            enabled,
         }
     }
 }
 
-/// One plugin as `te_settings_editor_plugin` reports it. The strings are UTF-8 and valid
-/// until the editor is freed.
+/// One plugin as `te_settings_editor_plugin` or `te_settings_editor_inspect_plugin_folder`
+/// reports it. The strings are UTF-8 and valid until the next reload/inspect call or until
+/// the editor is freed.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct TePluginInfo {
@@ -1523,6 +1573,14 @@ pub struct TePluginInfo {
     /// Empty when the plugin cannot be used.
     pub name: *const c_char,
     pub version: *const c_char,
+    /// SPDX license identifier; empty when the plugin cannot be used.
+    pub license: *const c_char,
+    /// Author or maintainer; NULL when omitted or unusable.
+    pub author: *const c_char,
+    /// Validated `http(s)://` URL; NULL when omitted, invalid, or unusable.
+    pub homepage: *const c_char,
+    /// Short description; NULL when omitted or unusable.
+    pub description: *const c_char,
     /// Why the plugin cannot be used, as a phrase to show (Traditional Chinese); NULL when it
     /// can be.
     pub problem: *const c_char,
@@ -1583,6 +1641,8 @@ pub extern "C" fn te_settings_editor_new() -> *mut TeSettingsEditor {
         custom_layouts,
         recent_apps,
         code_apps,
+        inspected_plugin: None,
+        plugin_error: CString::default(),
         value: CString::default(),
     }))
 }
@@ -1722,18 +1782,195 @@ pub unsafe extern "C" fn te_settings_editor_plugin(
     let Some(plugin) = editor.plugins.get(index) else {
         return false;
     };
-    *info = TePluginInfo {
-        id: plugin.c_id.as_ptr(),
-        name: plugin.name.as_ptr(),
-        version: plugin.version.as_ptr(),
-        problem: plugin
-            .problem
-            .as_ref()
-            .map_or(std::ptr::null(), |problem| problem.as_ptr()),
-        kind: plugin.kind,
-        enabled: plugin.problem.is_none() && !editor.settings.disabled_plugins.contains(&plugin.id),
-    };
+    let enabled =
+        plugin.problem.is_none() && !editor.settings.disabled_plugins.contains(&plugin.id);
+    *info = plugin.to_info(enabled);
     true
+}
+
+/// Re-reads the plugin folders under `<ime_dir>/plugins` without discarding unsaved setting
+/// edits. Returns the new plugin count (0 for NULL).
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_reload_plugins(editor: *mut TeSettingsEditor) -> usize {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(editor) = (unsafe { editor.as_mut() }) else {
+        return 0;
+    };
+    editor.plugins = editor
+        .path
+        .as_deref()
+        .and_then(Path::parent)
+        .map(plugins::list)
+        .unwrap_or_default()
+        .iter()
+        .map(EditorPlugin::new)
+        .collect();
+    editor.plugins.len()
+}
+
+/// Validates an external plugin folder before installation (ADR-0043). When valid, fills `info`
+/// (valid until the next inspect call or editor free) and sets `*already_installed` (if non-NULL)
+/// to whether a plugin with the same ID already exists under `<ime_dir>/plugins`. On failure,
+/// stores the reason in `te_settings_editor_plugin_error` and returns false.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `source_path` NULL or
+/// a NUL-terminated UTF-8 path; `info` and `already_installed` NULL or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_inspect_plugin_folder(
+    editor: *mut TeSettingsEditor,
+    source_path: *const c_char,
+    info: *mut TePluginInfo,
+    already_installed: *mut bool,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(editor) = (unsafe { editor.as_mut() }) else {
+        return false;
+    };
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(source_path), Some(info)) =
+        (unsafe { c_text(source_path) }, unsafe { info.as_mut() })
+    else {
+        editor.plugin_error = to_c_string("路徑無效");
+        return false;
+    };
+    match plugins::inspect_folder(Path::new(source_path)) {
+        Ok(plugin) => {
+            let exists = editor
+                .path
+                .as_deref()
+                .and_then(Path::parent)
+                .is_some_and(|dir| dir.join(plugins::PLUGINS_DIR).join(&plugin.id).exists());
+            // SAFETY: guaranteed by the caller contract above.
+            if let Some(flag) = unsafe { already_installed.as_mut() } {
+                *flag = exists;
+            }
+            let wrapped = EditorPlugin::from_plugin(&plugin);
+            *info = wrapped.to_info(true);
+            editor.inspected_plugin = Some(wrapped);
+            editor.plugin_error = CString::default();
+            true
+        }
+        Err(error) => {
+            editor.inspected_plugin = None;
+            editor.plugin_error = to_c_string(&error.to_string());
+            false
+        }
+    }
+}
+
+/// Installs a validated plugin folder into `<ime_dir>/plugins/<id>/` (ADR-0043), refreshing the
+/// editor's plugin list on success. Returns `TE_PLUGIN_INSTALL_OK`, `TE_PLUGIN_INSTALL_EXISTS`
+/// (when already installed and `overwrite` is false), or `TE_PLUGIN_INSTALL_ERROR`. On non-OK,
+/// stores the reason in `te_settings_editor_plugin_error`.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `source_path` NULL or
+/// a NUL-terminated UTF-8 path.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_install_plugin_folder(
+    editor: *mut TeSettingsEditor,
+    source_path: *const c_char,
+    overwrite: bool,
+) -> u32 {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(editor) = (unsafe { editor.as_mut() }) else {
+        return TE_PLUGIN_INSTALL_ERROR;
+    };
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(source_path) = (unsafe { c_text(source_path) }) else {
+        editor.plugin_error = to_c_string("路徑無效");
+        return TE_PLUGIN_INSTALL_ERROR;
+    };
+    let Some(ime_dir) = editor.path.as_deref().and_then(Path::parent) else {
+        editor.plugin_error = to_c_string("找不到存放設定的資料夾");
+        return TE_PLUGIN_INSTALL_ERROR;
+    };
+    match plugins::install_from_folder(ime_dir, Path::new(source_path), overwrite) {
+        Ok(_) => {
+            editor.plugin_error = CString::default();
+            editor.plugins = plugins::list(ime_dir)
+                .iter()
+                .map(EditorPlugin::new)
+                .collect();
+            TE_PLUGIN_INSTALL_OK
+        }
+        Err(error @ InstallError::AlreadyInstalled(_)) => {
+            editor.plugin_error = to_c_string(&error.to_string());
+            TE_PLUGIN_INSTALL_EXISTS
+        }
+        Err(error) => {
+            editor.plugin_error = to_c_string(&error.to_string());
+            TE_PLUGIN_INSTALL_ERROR
+        }
+    }
+}
+
+/// Removes `<ime_dir>/plugins/<id>/`, clears `id` from `disabled_plugins` in the edited settings,
+/// and refreshes the editor's plugin list. Caller should call `te_settings_editor_save` to persist
+/// the `disabled_plugins` cleanup. Returns false and records the reason in
+/// `te_settings_editor_plugin_error` on failure or when not found.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `id` NULL or a
+/// NUL-terminated UTF-8 plugin ID.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_remove_plugin(
+    editor: *mut TeSettingsEditor,
+    id: *const c_char,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(editor) = (unsafe { editor.as_mut() }) else {
+        return false;
+    };
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(id) = (unsafe { c_text(id) }) else {
+        editor.plugin_error = to_c_string("外掛 ID 不合法");
+        return false;
+    };
+    let Some(ime_dir) = editor.path.as_deref().and_then(Path::parent) else {
+        editor.plugin_error = to_c_string("找不到存放設定的資料夾");
+        return false;
+    };
+    match plugins::remove(ime_dir, id) {
+        Ok(true) => {
+            editor.settings.set_plugin_enabled(id, true);
+            editor.plugin_error = CString::default();
+            editor.plugins = plugins::list(ime_dir)
+                .iter()
+                .map(EditorPlugin::new)
+                .collect();
+            true
+        }
+        Ok(false) => {
+            editor.plugin_error = to_c_string("找不到這個外掛資料夾");
+            editor.plugins = plugins::list(ime_dir)
+                .iter()
+                .map(EditorPlugin::new)
+                .collect();
+            false
+        }
+        Err(error) => {
+            editor.plugin_error = to_c_string(&error.to_string());
+            false
+        }
+    }
+}
+
+/// Error message (Traditional Chinese UTF-8) from the last failed plugin inspect/install/remove
+/// call, or `""` when the last call succeeded; NULL for NULL editor. Valid until the next call.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_plugin_error(
+    editor: *const TeSettingsEditor,
+) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { editor.as_ref() }.map_or(std::ptr::null(), |editor| editor.plugin_error.as_ptr())
 }
 
 /// Turns plugin `id` on or off in the edited settings (`disabled_plugins`). A plugin that is
@@ -2964,6 +3201,8 @@ mod tests {
             plugins: Vec::new(),
             problems: Vec::new(),
             findings: Vec::new(),
+            inspected_plugin: None,
+            plugin_error: CString::default(),
             value: CString::default(),
         };
         let editor: *mut TeSettingsEditor = &mut editor;
@@ -3117,6 +3356,10 @@ mod tests {
             id: std::ptr::null(),
             name: std::ptr::null(),
             version: std::ptr::null(),
+            license: std::ptr::null(),
+            author: std::ptr::null(),
+            homepage: std::ptr::null(),
+            description: std::ptr::null(),
             problem: std::ptr::null(),
             kind: TE_PLUGIN_PROGRAM,
             enabled: true,
@@ -3133,7 +3376,8 @@ mod tests {
         std::fs::write(
             pack.join("plugin.ini"),
             "id = places\nname = 地名\nversion = 1.2\nkind = data\nlicense = CC0-1.0\n\
-             phrases = phrases.txt\n",
+             author = 測試作者\nhomepage = https://example.com/places\n\
+             description = 台灣常見地名\nphrases = phrases.txt\n",
         )
         .unwrap();
         std::fs::create_dir_all(dir.join("plugins").join("broken")).unwrap();
@@ -3180,6 +3424,13 @@ mod tests {
             assert_eq!(read(info.id).as_deref(), Some("places"));
             assert_eq!(read(info.name).as_deref(), Some("地名"));
             assert_eq!(read(info.version).as_deref(), Some("1.2"));
+            assert_eq!(read(info.license).as_deref(), Some("CC0-1.0"));
+            assert_eq!(read(info.author).as_deref(), Some("測試作者"));
+            assert_eq!(
+                read(info.homepage).as_deref(),
+                Some("https://example.com/places")
+            );
+            assert_eq!(read(info.description).as_deref(), Some("台灣常見地名"));
             assert!(info.problem.is_null());
             assert_eq!(info.kind, TE_PLUGIN_DATA);
             assert!(info.enabled);
@@ -3240,6 +3491,112 @@ mod tests {
             te_settings_editor_free(editor);
         }
         assert_eq!(te_user_words_forget(), -1);
+        *SETTINGS.lock().unwrap() = None;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_settings_editor_inspects_installs_and_removes_plugins() {
+        let _mode = exclusive_smart_mode();
+        let dir = std::env::temp_dir().join(format!("te-capi-plugin-mgr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ime_dir = dir.join("ime");
+        let src = dir.join("source-pack");
+        std::fs::create_dir_all(&ime_dir).unwrap();
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(
+            src.join("plugin.ini"),
+            "format = 1\nid = tech\nname = 科技詞表\nversion = 1.0.0\nkind = data\n\
+             license = CC0-1.0\nauthor = 維護者\ndescription = 科技英文詞\n\
+             english_phrases = en.txt\n",
+        )
+        .unwrap();
+        std::fs::write(src.join("en.txt"), "Kubernetes\nkubectl\n").unwrap();
+
+        let path = ime_dir.join(settings::FILE_NAME);
+        *SETTINGS.lock().unwrap() = Some(SettingsFile::new(Some(path.clone()), Platform::Linux));
+        let src_c = CString::new(src.to_str().unwrap()).unwrap();
+        // SAFETY: editor is live until te_settings_editor_free; pointers are valid C strings.
+        unsafe {
+            let editor = te_settings_editor_new();
+            assert_eq!(te_settings_editor_plugin_count(editor), 0);
+
+            let mut info = no_plugin();
+            let mut exists = true;
+            assert!(te_settings_editor_inspect_plugin_folder(
+                editor,
+                src_c.as_ptr(),
+                &mut info,
+                &mut exists
+            ));
+            assert!(!exists);
+            assert_eq!(read(info.id).as_deref(), Some("tech"));
+            assert_eq!(read(info.license).as_deref(), Some("CC0-1.0"));
+            assert_eq!(read(info.author).as_deref(), Some("維護者"));
+            assert_eq!(read(info.description).as_deref(), Some("科技英文詞"));
+
+            assert_eq!(
+                te_settings_editor_install_plugin_folder(editor, src_c.as_ptr(), false),
+                TE_PLUGIN_INSTALL_OK
+            );
+            assert_eq!(te_settings_editor_plugin_count(editor), 1);
+
+            // Inspect now reports already_installed = true; install without overwrite returns EXISTS.
+            assert!(te_settings_editor_inspect_plugin_folder(
+                editor,
+                src_c.as_ptr(),
+                &mut info,
+                &mut exists
+            ));
+            assert!(exists);
+            assert_eq!(
+                te_settings_editor_install_plugin_folder(editor, src_c.as_ptr(), false),
+                TE_PLUGIN_INSTALL_EXISTS
+            );
+            assert!(
+                read(te_settings_editor_plugin_error(editor)).is_some_and(|e| e.contains("tech"))
+            );
+            assert_eq!(
+                te_settings_editor_install_plugin_folder(editor, src_c.as_ptr(), true),
+                TE_PLUGIN_INSTALL_OK
+            );
+            assert_eq!(
+                read(te_settings_editor_plugin_error(editor)).as_deref(),
+                Some("")
+            );
+
+            // Disable, then remove: remove clears disabled_plugins and refreshes list.
+            assert!(te_settings_editor_set_plugin_enabled(
+                editor,
+                c"tech".as_ptr(),
+                false
+            ));
+            assert!(te_settings_editor_remove_plugin(editor, c"tech".as_ptr()));
+            assert_eq!(te_settings_editor_plugin_count(editor), 0);
+            assert_eq!(
+                read(te_settings_editor_get(editor, c"disabled_plugins".as_ptr())).as_deref(),
+                Some("")
+            );
+            assert_eq!(te_settings_editor_reload_plugins(editor), 0);
+
+            // NULL safety
+            let null = std::ptr::null_mut();
+            assert_eq!(te_settings_editor_reload_plugins(null), 0);
+            assert!(!te_settings_editor_inspect_plugin_folder(
+                null,
+                src_c.as_ptr(),
+                &mut info,
+                &mut exists
+            ));
+            assert_eq!(
+                te_settings_editor_install_plugin_folder(null, src_c.as_ptr(), false),
+                TE_PLUGIN_INSTALL_ERROR
+            );
+            assert!(!te_settings_editor_remove_plugin(null, c"tech".as_ptr()));
+            assert!(te_settings_editor_plugin_error(null).is_null());
+
+            te_settings_editor_free(editor);
+        }
         *SETTINGS.lock().unwrap() = None;
         std::fs::remove_dir_all(&dir).unwrap();
     }

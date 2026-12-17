@@ -5,7 +5,9 @@
 
 use std::fmt;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::log_target;
 
@@ -15,8 +17,26 @@ pub const DESCRIPTOR: &str = "plugin.ini";
 pub const FORMAT: u32 = 1;
 /// A larger descriptor is not one anyone wrote: the plugin is skipped.
 pub const MAX_DESCRIPTOR_BYTES: u64 = 64 * 1024;
+/// Size limit for a single data pack payload file (phrases or English word list).
+pub const MAX_DATA_FILE_BYTES: u64 = 4 * 1024 * 1024;
+/// Size limit for an independent program plugin executable copied during offline install.
+pub const MAX_PROGRAM_FILE_BYTES: u64 = 64 * 1024 * 1024;
+/// Size limit for optional plain-text license/readme files copied alongside a plugin.
+const MAX_DOC_FILE_BYTES: u64 = 256 * 1024;
 /// Plugin IDs are folder names, kept to a set every file system and the settings file accept.
 pub const MAX_ID_CHARS: usize = 64;
+const MAX_HOMEPAGE_BYTES: usize = 512;
+const OPTIONAL_DOC_FILES: &[&str] = &[
+    "LICENSE",
+    "LICENSE.txt",
+    "LICENSE.md",
+    "NOTICE",
+    "NOTICE.txt",
+    "COPYING",
+    "README.md",
+    "README.txt",
+];
+static STAGING_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -33,11 +53,16 @@ pub struct Plugin {
     pub version: String,
     pub kind: Kind,
     pub license: String,
+    pub author: Option<String>,
+    /// Validated `https://` or `http://` URL, when declared.
+    pub homepage: Option<String>,
     pub description: Option<String>,
     /// Oldest te.ime version the plugin works with.
     pub min_te_ime: Option<String>,
     /// Data packs: the phrases file, relative to the plugin's folder.
     pub phrases: Option<String>,
+    /// Data packs: the English word list file, relative to the plugin's folder.
+    pub english_phrases: Option<String>,
     /// Program plugins: the program, relative to the plugin's folder.
     pub program: Option<String>,
     pub dir: PathBuf,
@@ -47,6 +72,13 @@ impl Plugin {
     /// The phrases file of a data pack, if it names one inside its own folder.
     pub fn phrases_path(&self) -> Option<PathBuf> {
         self.phrases.as_deref().map(|name| self.dir.join(name))
+    }
+
+    /// The English word list file of a data pack, if it names one inside its own folder.
+    pub fn english_phrases_path(&self) -> Option<PathBuf> {
+        self.english_phrases
+            .as_deref()
+            .map(|name| self.dir.join(name))
     }
 
     pub fn program_path(&self) -> Option<PathBuf> {
@@ -127,9 +159,269 @@ fn read(folder: &Path, name: &str) -> Result<Plugin, Problem> {
     plugin
 }
 
+/// Why an offline install or removal could not complete (ADR-0043).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InstallError {
+    NotAFolder,
+    InvalidPlugin(Problem),
+    MissingPayload(String),
+    PayloadNotRegularFile(String),
+    PayloadTooLarge { file: String, max_bytes: u64 },
+    SameAsInstalled,
+    AlreadyInstalled(String),
+    InvalidId,
+    UnsafeTarget,
+    Io(String),
+}
+
+impl fmt::Display for InstallError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            InstallError::NotAFolder => write!(f, "選擇的路徑不是資料夾"),
+            InstallError::InvalidPlugin(problem) => write!(f, "{problem}"),
+            InstallError::MissingPayload(name) => write!(f, "資料夾缺少宣告的檔案：{name}"),
+            InstallError::PayloadNotRegularFile(name) => {
+                write!(f, "不支援符號連結或非一般檔案：{name}")
+            }
+            InstallError::PayloadTooLarge { file, max_bytes } => {
+                let mib = (*max_bytes / (1024 * 1024)).max(1);
+                write!(f, "{file} 超過大小上限（{mib} MiB）")
+            }
+            InstallError::SameAsInstalled => write!(f, "來源資料夾已經在外掛資料夾內"),
+            InstallError::AlreadyInstalled(id) => write!(f, "外掛「{id}」已經安裝"),
+            InstallError::InvalidId => write!(f, "外掛 ID 不合法"),
+            InstallError::UnsafeTarget => write!(f, "目標不是有效的外掛資料夾"),
+            InstallError::Io(kind) => write!(f, "無法讀寫外掛資料夾（{kind}）"),
+        }
+    }
+}
+
+impl std::error::Error for InstallError {}
+
+impl From<io::Error> for InstallError {
+    fn from(error: io::Error) -> Self {
+        InstallError::Io(error.kind().to_string())
+    }
+}
+
+/// Validates an external plugin folder before installation (ADR-0043). Unlike [`list`], the
+/// source folder's own name does not have to match `id` in `plugin.ini`, so a downloaded and
+/// extracted folder such as `my-pack-1.0` can be installed cleanly into `plugins/<id>/`.
+pub fn inspect_folder(source: &Path) -> Result<Plugin, InstallError> {
+    let dir_meta = fs::metadata(source).map_err(|_| InstallError::NotAFolder)?;
+    if !dir_meta.is_dir() {
+        return Err(InstallError::NotAFolder);
+    }
+    let descriptor = source.join(DESCRIPTOR);
+    let desc_meta = fs::symlink_metadata(&descriptor)
+        .map_err(|_| InstallError::InvalidPlugin(Problem::NoDescriptor))?;
+    if !desc_meta.file_type().is_file() {
+        return Err(InstallError::PayloadNotRegularFile(DESCRIPTOR.to_owned()));
+    }
+    if desc_meta.len() > MAX_DESCRIPTOR_BYTES {
+        return Err(InstallError::InvalidPlugin(Problem::TooLarge));
+    }
+    let bytes =
+        fs::read(&descriptor).map_err(|_| InstallError::InvalidPlugin(Problem::Unreadable))?;
+    let plugin = parse_descriptor(&String::from_utf8_lossy(&bytes), source, None)
+        .map_err(InstallError::InvalidPlugin)?;
+    for (file, limit) in declared_files(&plugin) {
+        validate_source_file(source, file, limit)?;
+    }
+    Ok(plugin)
+}
+
+/// Copies a validated plugin folder into `<ime_dir>/plugins/<id>/` via a staging directory and
+/// atomic rename (ADR-0043). Only `plugin.ini`, the declared payload files, and standard
+/// top-level license/readme files are copied.
+pub fn install_from_folder(
+    ime_dir: &Path,
+    source: &Path,
+    overwrite: bool,
+) -> Result<Plugin, InstallError> {
+    let plugin = inspect_folder(source)?;
+    let plugins_dir = ime_dir.join(PLUGINS_DIR);
+    fs::create_dir_all(&plugins_dir)?;
+    let target = plugins_dir.join(&plugin.id);
+
+    let target_meta = match fs::symlink_metadata(&target) {
+        Ok(meta) => {
+            if !meta.file_type().is_dir() {
+                return Err(InstallError::UnsafeTarget);
+            }
+            if let (Ok(src_canon), Ok(dst_canon)) =
+                (fs::canonicalize(source), fs::canonicalize(&target))
+                && src_canon == dst_canon
+            {
+                return Err(InstallError::SameAsInstalled);
+            }
+            if !overwrite {
+                return Err(InstallError::AlreadyInstalled(plugin.id));
+            }
+            Some(meta)
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
+
+    let seq = STAGING_SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let staging = plugins_dir.join(format!(".staging-{}-{pid}-{seq}", plugin.id));
+    let _ = fs::remove_dir_all(&staging);
+    fs::create_dir_all(&staging)?;
+
+    let copy_result = copy_whitelisted_files(source, &staging, &plugin)
+        .and_then(|()| read(&staging, &plugin.id).map_err(InstallError::InvalidPlugin));
+    if let Err(error) = copy_result {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(error);
+    }
+
+    if target_meta.is_some() {
+        let backup = plugins_dir.join(format!(".backup-{}-{pid}-{seq}", plugin.id));
+        let _ = fs::remove_dir_all(&backup);
+        if let Err(error) = fs::rename(&target, &backup) {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(error.into());
+        }
+        if let Err(error) = fs::rename(&staging, &target) {
+            let _ = fs::rename(&backup, &target);
+            let _ = fs::remove_dir_all(&staging);
+            return Err(error.into());
+        }
+        let _ = fs::remove_dir_all(&backup);
+    } else if let Err(error) = fs::rename(&staging, &target) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(error.into());
+    }
+
+    let installed = read(&target, &plugin.id).map_err(InstallError::InvalidPlugin)?;
+    log::info!(target: log_target::DICT, "plugin installed id={}", installed.id);
+    Ok(installed)
+}
+
+/// Removes `<ime_dir>/plugins/<id>/` after verifying `id` and ensuring the target is a real
+/// directory (never a symlink). Returns `Ok(false)` when no such folder exists.
+pub fn remove(ime_dir: &Path, id: &str) -> Result<bool, InstallError> {
+    if !valid_id(id) {
+        return Err(InstallError::InvalidId);
+    }
+    let target = ime_dir.join(PLUGINS_DIR).join(id);
+    let meta = match fs::symlink_metadata(&target) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+    if !meta.file_type().is_dir() {
+        return Err(InstallError::UnsafeTarget);
+    }
+    fs::remove_dir_all(&target)?;
+    log::info!(target: log_target::DICT, "plugin removed id={id}");
+    Ok(true)
+}
+
+fn declared_files(plugin: &Plugin) -> Vec<(&str, u64)> {
+    let mut files = Vec::new();
+    match plugin.kind {
+        Kind::Data => {
+            if let Some(phrases) = plugin.phrases.as_deref() {
+                files.push((phrases, MAX_DATA_FILE_BYTES));
+            }
+            if let Some(en) = plugin.english_phrases.as_deref()
+                && !files.iter().any(|(existing, _)| *existing == en)
+            {
+                files.push((en, MAX_DATA_FILE_BYTES));
+            }
+        }
+        Kind::Program => {
+            if let Some(program) = plugin.program.as_deref() {
+                files.push((program, MAX_PROGRAM_FILE_BYTES));
+            }
+        }
+    }
+    files
+}
+
+fn validate_source_file(source: &Path, name: &str, max_bytes: u64) -> Result<(), InstallError> {
+    let path = source.join(name);
+    let meta = match fs::symlink_metadata(&path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(InstallError::MissingPayload(name.to_owned()));
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if !meta.file_type().is_file() {
+        return Err(InstallError::PayloadNotRegularFile(name.to_owned()));
+    }
+    if meta.len() > max_bytes {
+        return Err(InstallError::PayloadTooLarge {
+            file: name.to_owned(),
+            max_bytes,
+        });
+    }
+    Ok(())
+}
+
+fn copy_whitelisted_files(source: &Path, dest: &Path, plugin: &Plugin) -> Result<(), InstallError> {
+    let mut copied: Vec<String> = Vec::new();
+    let mut copy_one = |name: &str, keep_exec: bool| -> Result<(), InstallError> {
+        if copied.iter().any(|done| done == name) {
+            return Ok(());
+        }
+        let from = source.join(name);
+        let to = dest.join(name);
+        fs::copy(&from, &to)?;
+        set_installed_permissions(&from, &to, keep_exec)?;
+        copied.push(name.to_owned());
+        Ok(())
+    };
+
+    copy_one(DESCRIPTOR, false)?;
+    for (file, _) in declared_files(plugin) {
+        let is_program = plugin.kind == Kind::Program && plugin.program.as_deref() == Some(file);
+        copy_one(file, is_program)?;
+    }
+    for &doc in OPTIONAL_DOC_FILES {
+        let path = source.join(doc);
+        if let Ok(meta) = fs::symlink_metadata(&path)
+            && meta.file_type().is_file()
+            && meta.len() <= MAX_DOC_FILE_BYTES
+        {
+            copy_one(doc, false)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn set_installed_permissions(from: &Path, to: &Path, keep_exec: bool) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = if keep_exec {
+        let src_mode = fs::symlink_metadata(from)?.permissions().mode();
+        if src_mode & 0o111 != 0 { 0o755 } else { 0o644 }
+    } else {
+        0o644
+    };
+    fs::set_permissions(to, fs::Permissions::from_mode(mode))
+}
+
+#[cfg(not(unix))]
+fn set_installed_permissions(_from: &Path, _to: &Path, _keep_exec: bool) -> io::Result<()> {
+    Ok(())
+}
+
 /// Reads a descriptor of the plugin in `folder`, whose name is `name`: `key = value` lines as
 /// in the settings file. Unknown keys are ignored, so later versions can add some.
 pub fn parse(text: &str, folder: &Path, name: &str) -> Result<Plugin, Problem> {
+    parse_descriptor(text, folder, Some(name))
+}
+
+fn parse_descriptor(
+    text: &str,
+    folder: &Path,
+    expected_folder_name: Option<&str>,
+) -> Result<Plugin, Problem> {
     let mut values: Vec<(String, String)> = Vec::new();
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     for line in text.lines() {
@@ -162,7 +454,9 @@ pub fn parse(text: &str, folder: &Path, name: &str) -> Result<Plugin, Problem> {
     if !valid_id(&id) {
         return Err(Problem::InvalidValue("id"));
     }
-    if id != name {
+    if let Some(name) = expected_folder_name
+        && id != name
+    {
         return Err(Problem::IdMismatch);
     }
     let kind = match required("kind")?.to_ascii_lowercase().as_str() {
@@ -185,24 +479,39 @@ pub fn parse(text: &str, folder: &Path, name: &str) -> Result<Plugin, Problem> {
         }
     };
     let phrases = file("phrases")?;
+    let english_phrases = file("english_phrases")?;
     let program = file("program")?;
     match kind {
-        Kind::Data if phrases.is_none() => return Err(Problem::MissingKey("phrases")),
+        Kind::Data if phrases.is_none() && english_phrases.is_none() => {
+            return Err(Problem::MissingKey("phrases"));
+        }
         Kind::Program if program.is_none() => return Err(Problem::MissingKey("program")),
         _ => {}
     }
+    let homepage = get("homepage").filter(|url| valid_homepage(url));
     Ok(Plugin {
         id,
         name: required("name")?,
         version: required("version")?,
         kind,
         license: required("license")?,
+        author: get("author"),
+        homepage,
         description: get("description"),
         min_te_ime,
         phrases,
+        english_phrases,
         program,
         dir: folder.to_path_buf(),
     })
+}
+
+fn valid_homepage(url: &str) -> bool {
+    (url.starts_with("https://") || url.starts_with("http://"))
+        && url.len() <= MAX_HOMEPAGE_BYTES
+        && !url
+            .bytes()
+            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
 }
 
 /// Lowercase ASCII letters, digits, `-` and `_`, starting with a letter or digit.
@@ -373,5 +682,114 @@ mod tests {
         assert!(listed[1].plugin.is_ok());
         fs::remove_dir_all(&dir).unwrap();
         assert!(list(&dir).is_empty());
+    }
+
+    #[test]
+    fn reads_english_only_data_pack_and_optional_metadata() {
+        let text = "format = 1\nid = tech\nname = 科技\nversion = 1.0.0\nkind = data\n\
+                    license = CC0-1.0\nauthor = 維護者\nhomepage = https://example.com/tech\n\
+                    english_phrases = en.txt\n";
+        let plugin = parse(text, Path::new("tech"), "tech").unwrap();
+        assert_eq!(plugin.phrases, None);
+        assert_eq!(
+            plugin.english_phrases_path(),
+            Some(PathBuf::from("tech").join("en.txt"))
+        );
+        assert_eq!(plugin.author.as_deref(), Some("維護者"));
+        assert_eq!(plugin.homepage.as_deref(), Some("https://example.com/tech"));
+
+        // Non-http(s) homepage URLs are ignored rather than failing the plugin.
+        let unsafe_url = "id = tech\nname = 科技\nversion = 1.0\nkind = data\nlicense = CC0-1.0\n\
+                          homepage = javascript:alert(1)\nenglish_phrases = en.txt\n";
+        assert_eq!(
+            parse(unsafe_url, Path::new("tech"), "tech")
+                .unwrap()
+                .homepage,
+            None
+        );
+    }
+
+    #[test]
+    fn offline_install_overwrite_and_remove_from_folder() {
+        let root =
+            std::env::temp_dir().join(format!("te-ime-plugin-install-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let ime_dir = root.join("ime");
+        let src = root.join("downloaded-pack-v1");
+        fs::create_dir_all(src.join("extra-subdir")).unwrap();
+        fs::write(src.join("extra-subdir").join("ignored.txt"), "skip").unwrap();
+        fs::write(src.join("evil.sh"), "#!/bin/sh\n").unwrap();
+        fs::write(src.join("LICENSE.txt"), "CC0").unwrap();
+        fs::write(
+            src.join(DESCRIPTOR),
+            "format = 1\nid = my-pack\nname = 測試包\nversion = 1.0.0\nkind = data\n\
+             license = CC0-1.0\nphrases = phrases.txt\n",
+        )
+        .unwrap();
+        fs::write(src.join("phrases.txt"), "測試\tㄘㄜˋ ㄕˋ\n").unwrap();
+
+        let inspected = inspect_folder(&src).unwrap();
+        assert_eq!(inspected.id, "my-pack");
+
+        let installed = install_from_folder(&ime_dir, &src, false).unwrap();
+        assert_eq!(installed.version, "1.0.0");
+        let target = ime_dir.join(PLUGINS_DIR).join("my-pack");
+        assert!(target.join(DESCRIPTOR).is_file());
+        assert!(target.join("phrases.txt").is_file());
+        assert!(target.join("LICENSE.txt").is_file());
+        // Unrelated scripts and subdirectories are never copied into plugins/<id>/.
+        assert!(!target.join("evil.sh").exists());
+        assert!(!target.join("extra-subdir").exists());
+
+        // Self-install and non-overwrite collisions are rejected.
+        assert_eq!(
+            install_from_folder(&ime_dir, &target, true),
+            Err(InstallError::SameAsInstalled)
+        );
+        assert_eq!(
+            install_from_folder(&ime_dir, &src, false),
+            Err(InstallError::AlreadyInstalled("my-pack".to_owned()))
+        );
+
+        // Overwrite upgrades cleanly.
+        fs::write(
+            src.join(DESCRIPTOR),
+            "format = 1\nid = my-pack\nname = 測試包\nversion = 2.0.0\nkind = data\n\
+             license = CC0-1.0\nphrases = phrases.txt\n",
+        )
+        .unwrap();
+        let upgraded = install_from_folder(&ime_dir, &src, true).unwrap();
+        assert_eq!(upgraded.version, "2.0.0");
+
+        // Removal rejects invalid IDs and cleanly deletes valid installed plugins.
+        assert_eq!(remove(&ime_dir, "../ime"), Err(InstallError::InvalidId));
+        assert!(remove(&ime_dir, "my-pack").unwrap());
+        assert!(!remove(&ime_dir, "my-pack").unwrap());
+        assert!(list(&ime_dir).is_empty());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn inspect_rejects_missing_payload_and_invalid_folder() {
+        let root =
+            std::env::temp_dir().join(format!("te-ime-plugin-invalid-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join(DESCRIPTOR),
+            "id = missing\nname = 缺檔\nversion = 1\nkind = data\nlicense = MIT\n\
+             phrases = absent.txt\n",
+        )
+        .unwrap();
+        assert_eq!(
+            inspect_folder(&root),
+            Err(InstallError::MissingPayload("absent.txt".to_owned()))
+        );
+        assert_eq!(
+            inspect_folder(&root.join(DESCRIPTOR)),
+            Err(InstallError::NotAFolder)
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 }
