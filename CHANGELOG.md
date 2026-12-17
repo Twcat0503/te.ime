@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+### Added
+- Complete English word selection & learning (ADR-0038 Phase 4):
+  - Learn chosen/completed English words on commit into `learned/en-words.txt` and `learned/en-journal-<PID>.txt` (separate 10,000-word quota, logical-clock decay & `Shift+Delete` tombstones), support custom English words in `user-english.txt` (up to 1 MiB) as Layer 1 candidates, and include English learned words in "Forget learned words" (`te_user_words_forget`).
+  - Sync `user-english.txt` and learned English words (including tombstones and global resets) in `te-sync` using a backward-compatible optional snapshot section (`learned_en`).
+  - Add remaining ADR-0038 & ADR-0019 settings: `english_popup_auto` (auto-open English candidates without Space paging, digit `1–9` fallback when select keys are letters, suppressed in Code mode), `english_select_append_space` (`off`/`smart`/`on`), `english_learning`, `english_in_english_mode` (suppressed in Code mode), `smart_english` (`off` disables Smart English detection/splitting with same-slot Zhuyin replacement and clears invalid completed syllables), and `bare_initial` (`english`/`zhuyin`).
+  - Add all 10 English & Smart-mode controls to the "詞庫與英文" tab across macOS SwiftUI, Linux GTK 4, and Windows Win32 settings windows. Four-platform hands-on typing/GUI and Windows MSVC build of the updated settings window not yet verified on target hardware.
+
+### Fixed
+- macOS: add `CFBundleIconFile` (`AppIcon`) to `Info.plist` and generate a full 10-size `AppIcon.icns` during `frontends/macos/build.sh` so `TeIME.app` displays the dark rounded "te" icon in Finder, Launchpad, and System Settings instead of the generic placeholder grid icon (installed bundle & `NSWorkspace` resolution verified; Finder/System Settings visual confirmation pending).
+
 ## [0.1.0-beta.6] - 2026-12-17
 
 第六個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.6.md)）。

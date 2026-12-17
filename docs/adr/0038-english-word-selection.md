@@ -67,6 +67,7 @@
 8. **關閉智慧轉英**（`smart_english`，預設 `on`）：
    - `off` 時智慧模式不再自動把按鍵判斷成英文（ADR-0017 決策 3 不作用），也不做「英文接注音」的切分；Shift＋字母照舊是大寫英文（ADR-0021），單按 Shift 照舊切到英文模式。模式仍只有智慧注音與英文兩種（[ADR-0003](0003-smart-and-english-modes.md)）。
    - 打不成讀音的鍵怎麼處理（開始新的讀音或忽略），實作前查證小麥注音與新酷音的做法（[研究 07](../research/07-popular-ime-behaviors.md)）後補進本 ADR，再寫 golden 測試。
+   （2026-12-17 查證上游原始碼與實作補充：小麥注音 `openvanilla/McBopomofo` `Source/Engine/Mandarin/Mandarin.h` 與 `Source/KeyHandler.mm` 以槽位 bitmask 直接取代同槽位注音，送出無效完整音節時預設清掉讀音緩衝區；新酷音 `codeberg.org/chewing/libchewing` `src/zhuyin/syllable.rs` 與 `src/editor/mod.rs` 同樣採同槽位取代、無效完整音節預設清空緩衝區，並在未完成讀音期間吸收非注音鍵不中斷讀音。`te-core` 在 `smart_english = off` 時比照實作：同槽位取代（`replace_slot_key`）、聲調送出無效音節時清掉未完成讀音、未完成讀音期間忽略非注音按鍵，並停用自動轉英與英文接注音切分。）
 
 9. **選項**
 
@@ -110,4 +111,9 @@
 - 修掉英文段按 ↓ 會被切斷的現有問題；在本 ADR 實作前，這個問題照舊存在。
 - 2026-12-15 實作第二部分（決策 3，決策 9 的 `english_autocomplete`、`english_min_chars`）：C ABI 新增 `te_engine_completion`，四個前端在讀音提示的位置顯示補全；按鍵表多了 `key.comp.accept_completion`。設定視窗還沒有這兩個選項。
 - 2026-12-15 實作第一部分（決策 1、2、5，決策 7 的選詞後定案，決策 9 的 `english_candidates`、`english_case_variants`）：英文候選沿用 `te_engine_candidate*`，C ABI 介面與 `te_ime.h` 不變；C ABI 的 `te_engine_new` 與 Windows 前端掛上內建的候選詞表。設定視窗還沒有這兩個選項。還沒做的（第二部分完成決策 3 之後）：決策 4、6（含第 2 層之前的英文學習詞與 `user-english.txt`）、7 的其他部分、8，以及決策 9 其他的設定。
-- 未驗證、要實機確認的：四個前端的補全顯示位置、Tab 在各 app 裡是否被 app 先拿走（例如表單的 Tab 換欄位：只有組字中才攔）、自動跳出候選時的打字手感。
+- 2026-12-17 實作第三部分（完成本 ADR 剩餘決策 4、6、7、8、9，另補上 ADR-0019 決策 8 預留的 `bare_initial` 設定）：
+  - `te-core`：`user_files.rs` 與 `user_dict.rs` 支援 `user-english.txt`（1 MiB 上限）與 `learned/en-words.txt`／`en-journal-*.txt`／`en-journal-sync.txt`（`# te.ime user english 1`，共用 `learned/lock` 與邏輯時鐘、獨立 10,000 筆配額），`english.rs` 合併第 1 層使用者英文詞，`engine.rs` 實作英文學習與 `Shift+Delete` 遺忘、`english_popup_auto`（Code 模式停用、Space 不翻頁、字母選字鍵退回 `1–9`）、`english_select_append_space`（`off`/`smart`/`on`）、`english_in_english_mode`（Code 模式停用）與 `smart_english = off`；`settings.rs` 新增 6 個設定（`LISTED = 35`），C ABI 無需改動 `te_ime.h`（`te_user_words_forget` 與 `te_settings_editor_*` 自動涵蓋）。
+  - `te-sync`：同步清單新增 `user-english.txt`，快照以向下相容的選用區段 `learned_en` 同步英文學習詞、墓碑與全域清除。
+  - 三平台設定視窗（macOS SwiftUI、Linux GTK 4、Windows Win32）的「詞庫與英文」分頁補齊全部 10 個英文與智慧判斷選項（含 `bare_initial`）。
+  - 效能與評測（Apple Silicon release，`cargo bench -p te-data`）：轉換 127／140（90.7%）、混打英文 26／28、100 音節含 10k 學習詞＋10k 資料包 p99 654.3 µs、英文 ↓ p50 1.75 µs／p99 1.21 ms、補全連同 Tab 每鍵 p50 0.79 µs／p99 20.8 µs，全數在 5 ms 目標內。
+- 未驗證、要實機確認的：四個前端的補全顯示位置、Tab 在各 app 裡是否被 app 先拿走（例如表單的 Tab 換欄位：只有組字中才攔）、自動跳出候選時的打字手感、`english_in_english_mode` 與 `smart_english = off` 實機打字，以及三平台「詞庫與英文」設定視窗（Windows MSVC 建置另待 CI／Windows 主機驗證）。

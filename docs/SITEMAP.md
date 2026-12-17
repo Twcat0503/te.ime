@@ -106,7 +106,7 @@
 | `frontends/linux/settings/ibus-setup-teime.desktop.in` | GNOME 設定打開 IBus 輸入來源設定時找的 desktop 檔（`NoDisplay`） |
 | `frontends/macos/Package.swift` | SwiftPM 設定（不使用 `.xcodeproj`）：`CTeIME`、`HintLayout`、`KeyMapping`、`SettingsModel`、`TeIME`、`HintLayoutTests`、`KeyMappingTests`、`SettingsModelTests` |
 | `frontends/macos/build.sh` | 建置 Rust 核心與 Swift，組成 `.app`（含授權檔、在地化名稱、建置時畫的圖示）、ad-hoc 簽章、選用安裝 |
-| `frontends/macos/make-icon.swift` | 建置時畫輸入方式的 template 圖示 `MenuIcon.pdf`（22×16 pt，和系統的輸入方式徽章同大小；「te」和 Windows 圖示相同） |
+| `frontends/macos/make-icon.swift` | 建置時畫輸入方式的 template 圖示 `MenuIcon.pdf`（22×16 pt，和系統的輸入方式徽章同大小）與 app bundle 圖示 `AppIcon.icns`（10 種尺寸，配 `CFBundleIconFile`） |
 | `frontends/macos/package.sh` | 把 `TeIME.app` 包成安裝到 `/Library/Input Methods` 的 `.pkg`（不可搬移、未簽章；檢查 `Info.plist` 版本與 `Cargo.toml` 一致；ADR-0016） |
 | `frontends/macos/Resources/Info.plist` | IMK 輸入法 bundle 設定（含圖示標籤「te」與圖示檔名；`LSUIElement`，才能顯示設定視窗，ADR-0029） |
 | `frontends/macos/Resources/en.lproj/InfoPlist.strings`、`frontends/macos/Resources/zh-Hant.lproj/InfoPlist.strings` | 輸入方式的顯示名稱「te.ime 注音」（沒有時系統設定與選單列顯示 input mode ID） |

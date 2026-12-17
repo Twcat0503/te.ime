@@ -66,8 +66,14 @@ Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時�
 | `code_mode_exclude_apps` | 逗號分隔（支援 `*` 萬用字元） | 空白 | 不要自動開啟 Code 模式的 app 例外清單 |
 | `english_candidates` | `on`、`off` | `on` | 在組字中的英文按 ↓ 列出英文單字（見下方「英文候選」）。`off` 時不列出，英文照樣保留 |
 | `english_autocomplete` | `on`、`off` | `on` | 打英文時在讀音提示的位置顯示一個補全，按 Tab 或在組字結尾按 → 接受（見下方「英文補全」） |
-| `english_min_chars` | `1`–`5` | `2` | 英文打到幾個字母才顯示補全 |
+| `english_popup_auto` | `on`、`off` | `off` | 智慧模式打英文達 `english_min_chars` 個字母時自動跳出英文候選（Space 不翻頁，選字鍵為字母時改用 1–9，Code 模式下停用） |
+| `english_min_chars` | `1`–`5` | `2` | 英文打到幾個字母才顯示補全或自動跳出候選 |
 | `english_case_variants` | `canonical`、`all`、`off` | `canonical` | 英文候選的大小寫：`canonical` 是詞表的寫法（`iphone` 列出 `iPhone`）；`all` 再加開頭大寫與全大寫（本來就有大寫的詞只加全大寫）；`off` 每個打過的字母照打的大小寫（`iPhone` 照樣是 `iPhone`） |
+| `english_select_append_space` | `off`、`smart`、`on` | `off` | 選英文候選或接受補全後自動加空白：`off` 不加、`smart` 下一個鍵是英文字母時才補、`on` 一律加 |
+| `english_learning` | `on`、`off` | `on` | 記住選過或補全送出的英文詞，存在 `learned/en-words.txt`（`learning = off` 時也不記） |
+| `english_in_english_mode` | `on`、`off` | `off` | 英文模式也組字並提供英文候選與補全（Code 模式下停用；終端機與密碼欄行為會不同） |
+| `smart_english` | `on`、`off` | `on` | 智慧模式自動判斷英文與「英文接注音」切分；`off` 時只打注音（Shift＋字母仍可打大寫英文） |
+| `bare_initial` | `english`、`zhuyin` | `english` | 智慧模式單一裸聲母鍵（如 `a`、`s`）直接按 Space 時送出英文（`english`）或注音符號本身（`zhuyin`） |
 
 開關類的值也可以寫 `true`／`false`、`yes`／`no`、`1`／`0`。
 
@@ -232,21 +238,24 @@ Windows 的設定視窗「按鍵與快捷鍵」分頁，每個動作一列，列
 
 ### 英文候選
 
-智慧注音模式打英文時，按 ↓ 列出英文單字（[ADR-0038](adr/0038-english-word-selection.md)）。設定視窗還沒有這兩個選項，要在設定檔裡改。
+智慧注音模式打英文時，按 ↓ 列出英文單字（[ADR-0038](adr/0038-english-word-selection.md)）。三個設定視窗的「詞庫與英文」分頁都提供以下所有英文與智慧判斷選項。
 
 - 游標在正在打的英文後面，或在組字區裡的一段英文之中或後面時，↓ 列出英文單字；選中的詞取代整段英文。游標後面緊接著注音時，照舊列出中文（`candidate_anchor = before` 時先看游標前的英文）。
-- 列出的順序：詞表裡和打的字相同的寫法（`iphone` → `iPhone`、`cia` → `CIA`、`dont` → `don't`），再來是以它開頭、比較長的字，依常用程度、長短、字母排列，最多 45 個（5 頁）。比較長的字跟著打的大小寫：全小寫給詞表的寫法，開頭大寫給開頭大寫（`App` → `Apple`），兩個字以上全大寫給全大寫。所有格（`apple's`）只在打完整個字（`apples`）時列出。
-- 選字鍵、翻頁、Enter、Esc 和中文的候選窗相同。沒有可以列出的字時，↓ 不做事，英文也不會被切斷。
-- 選了英文以後，那段英文就定案：後面接著打的注音從頭判斷；組字只有英文時按 Space，連同空白送出。
-- 詞表是內建的 SCOWLv2 美式 size 35／50／60（[data-sources](data-sources.md)），size 越小越常用。還沒有記住選過的英文詞與自訂英文詞，`Shift+Delete` 在英文候選上不做事。
+- 列出的順序：先列使用者記住的英文詞（`learned/en-words.txt`）與自訂英文詞（`user-english.txt`）中以輸入開頭的詞（最近選過的在前），再列詞表裡和打的字相同的寫法（`iphone` → `iPhone`、`cia` → `CIA`、`dont` → `don't`），接著是以它開頭、比較長的字，依常用程度、長短、字母排列，最多 45 個（5 頁）。比較長的字跟著打的大小寫：全小寫給詞表的寫法，開頭大寫給開頭大寫（`App` → `Apple`），兩個字以上全大寫給全大寫。所有格（`apple's`）只在打完整個字（`apples`）時列出。
+- 選字鍵、翻頁、Enter、Esc 和中文的候選窗相同。沒有可以列出的字時，↓ 不做事，英文也不會被切斷。在英文候選上按 `Shift+Delete`（Mac 風格也支援 `⇧⌫`）會就地遺忘高亮的英文學習詞並同步到其他程式與 `te-sync`（自訂英文詞不受影響）。
+- 選了英文以後，那段英文就定案：後面接著打的注音從頭判斷；組字只有英文時按 Space，連同空白送出。若設定 `english_select_append_space`：`on` 選詞後一律補空白，`smart` 只在接著輸入英文字母時補空白。
+- `english_popup_auto = on` 時，英文打滿 `english_min_chars` 個字母會自動跳出英文候選（Code 模式下不自動跳出）：此時 Space 照常加空白或送出而不翻頁（翻頁用 PageDown／PageUp）；若選字鍵是字母（如 `asdfghjkl`），自動跳出的英文候選暫改用數字 `1–9` 選字，讓字母繼續拼字。
+- `english_in_english_mode = on` 時，英文模式也會組字並提供英文候選與補全（Code 模式下自動停用）。
+- `smart_english = off` 時，智慧模式不再自動把按鍵轉成英文或切分英文接注音（同槽位注音取代、打不成有效音節時清掉未完成讀音；Shift＋字母仍可輸入大寫英文，單按 Shift 照舊切到英文模式）。`bare_initial = zhuyin` 時，單一裸聲母鍵（如 `a`、`s`）直接按 Space 會打出注音符號本身。
+- 詞表是內建的 SCOWLv2 美式 size 35／50／60（[data-sources](data-sources.md)），size 越小越常用。
 
 ### 英文補全
 
-智慧注音模式打英文時，讀音提示的位置會顯示一個以它開頭、比較長的英文字（[ADR-0038](adr/0038-english-word-selection.md) 決策 3），按 Tab，或在組字結尾按 →，就換成那個字。設定視窗還沒有這兩個選項，要在設定檔裡改。
+智慧注音模式打英文時，讀音提示的位置會顯示一個以它開頭、比較長的英文字（[ADR-0038](adr/0038-english-word-selection.md) 決策 3），按 Tab，或在組字結尾按 →，就換成那個字。可在三個設定視窗的「詞庫與英文」分頁設定。
 
-- 補全是 ↓ 列出的第一個英文候選，而且要比打的字長：打 `appl` 顯示 `apple`，打 `app` 時第一個候選就是 `app`，不顯示補全；`dont` 顯示 `don't`。大小寫的規則和英文候選相同（`english_case_variants`）。
-- 英文至少要有 `english_min_chars` 個字母（預設 2）；游標要在正在打的英文後面，或緊接在組字區裡的一段英文後面。候選窗開著、正在標記片段、讀音提示有注音時不顯示。
-- 接受以後和選了英文候選一樣定案。不想要補全就繼續打字，補全會跟著更新或消失；沒有補全時 Tab 和以前一樣不做事。
+- 補全是 ↓ 列出的第一個英文候選（含使用者學習與自訂英文詞），而且要比打的字長：打 `appl` 顯示 `apple`，打 `app` 時第一個候選就是 `app`，不顯示補全；`dont` 顯示 `don't`。大小寫的規則和英文候選相同（`english_case_variants`）。
+- 英文至少要有 `english_min_chars` 個字母（預設 2）；游標要在正在打的英文後面，或緊接在組字區裡的一段英文後面。候選窗開著、正在標記片段、讀音提示有注音或處於 Code 模式時不顯示。
+- 接受以後和選了英文候選一樣定案（並依 `english_select_append_space` 處理空白，送出後寫入英文學習詞）。不想要補全就繼續打字，補全會跟著更新或消失；沒有補全時 Tab 和以前一樣不做事。
 - 接受補全的鍵可以在 `key.comp.accept_completion` 改，→ 一律只在組字結尾接受。
 
 ### Code 模式（開發者）
@@ -275,18 +284,19 @@ te.ime 會記住你在候選窗選過的詞（[ADR-0025](adr/0025-user-dictionar
 - `Delete`／`Home`／`End`：在組字區向後刪除游標後的單位，或跳至開頭／結尾（[ADR-0032](adr/0032-editing-keys-and-candidate-navigation.md)）。
 - 候選窗 `PageDown`／`PageUp`／`Shift+Space`：雙向翻頁，`Home`／`End` 跳至第一項／最後一項，單純 `Delete` 關閉清單。
 - 就地加詞：組字區以 `Shift+←`／`Shift+→` 標記一段已轉換的連續字詞後按 `Enter`，直接寫進 `user-phrases.txt` 並立即生效（`Esc` 只取消標記）。
-- 就地刪詞：候選窗高亮某一已學習詞時按 `Shift+Delete`，立即遺忘該筆誤學詞（自訂詞不受影響），並同步到其他程式與 `te-sync`。
+- 就地刪詞：候選窗高亮某一已學習詞（含英文學習詞）時按 `Shift+Delete`，立即遺忘該筆誤學詞（自訂詞不受影響），並同步到其他程式與 `te-sync`。
 
-最多記 10,000 筆學習紀錄，超過時忘掉最久沒用的。
+中、英文學習紀錄各自最多記 10,000 筆（互不佔配額），超過時忘掉最久沒用的。
 
 這些檔案和設定檔放在同一個資料夾（上表的 `te.ime` 資料夾）：
 
 | 檔案 | 內容 |
 | --- | --- |
-| `user-phrases.txt` | **自訂詞**，自己用文字編輯器建立。一行一個 `詞<Tab>讀音`，讀音是以空白分隔的注音，例如 `妳好<Tab>ㄋㄧˇ ㄏㄠˇ`；`#` 開頭的是註解。一個詞最多 32 個字、16 個音節，檔案超過 1 MiB 整個不讀。存檔後切換視窗就會生效 |
-| `learned` 資料夾 | **記住的詞**，由 te.ime 寫入：`words.txt` 是整理好的一份，`journal-<數字>.txt` 是每個執行中的 te.ime 各自新記的詞，累積到一定數量時合併進 `words.txt`；`journal-sync.txt` 是同步外掛從其他裝置帶來的詞。`lock` 用來避免同時寫入，`reset` 記錄最近一次清除 |
+| `user-phrases.txt` | **中文自訂詞**，自己用文字編輯器建立。一行一個 `詞<Tab>讀音`，讀音是以空白分隔的注音，例如 `妳好<Tab>ㄋㄧˇ ㄏㄠˇ`；`#` 開頭的是註解。一個詞最多 32 個字、16 個音節，檔案超過 1 MiB 整個不讀。存檔後切換視窗就會生效 |
+| `user-english.txt` | **英文自訂詞**，自己用文字編輯器建立。一行一個純英文字母與撇號組成的詞（例如 `OpenAI`、`Kubernetes`）；`#` 開頭的是註解，每個詞最多 64 字元，檔案超過 1 MiB 整個不讀。存檔後切換視窗就會生效 |
+| `learned` 資料夾 | **記住的詞**，由 te.ime 寫入：中文存在 `words.txt`、`journal-<數字>.txt` 與 `journal-sync.txt`，英文存在 `en-words.txt`、`en-journal-<數字>.txt` 與 `en-journal-sync.txt`，各自累積到一定數量時合併回基準檔；`lock` 用來避免同時寫入，`reset` 記錄最近一次清除 |
 
-- 想全部忘掉：在設定視窗按「清除記住的詞…」，或刪除 `learned` 資料夾。正在打字的程式切換視窗之後就會忘掉，不必先關掉。自訂詞不受影響。有使用同步外掛時，其他裝置下次同步也會清除（[ADR-0026](adr/0026-forgetting-and-the-shared-folder.md)）。
+- 想全部忘掉：在設定視窗按「清除記住的詞…」，或刪除 `learned` 資料夾（會一併清除中文與英文學習詞）。正在打字的程式切換視窗之後就會忘掉，不必先關掉。自訂詞（`user-phrases.txt` 與 `user-english.txt`）不受影響。有使用同步外掛時，其他裝置下次同步也會清除（[ADR-0026](adr/0026-forgetting-and-the-shared-folder.md)）。
 - 自訂詞裡的音節即使內建詞庫沒有（例如「覅 ㄈㄧㄠˋ」），智慧注音模式也會把那串按鍵當成注音。
 - Windows 的 Store app 讀得到其他程式記住的詞、自訂詞與資料包，但在 Store app 裡選的詞只記在那個 app 裡、關掉就忘記。
 
