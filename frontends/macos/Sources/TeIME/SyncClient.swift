@@ -83,64 +83,84 @@ final class SyncClient: @unchecked Sendable {
         return try SyncModel.parseMessage(out)
     }
 
+    /// A sync can take a while, and waiting for it blocks: that is not allowed in async code
+    /// and would hold a thread of the cooperative pool, so it waits on a Dispatch thread.
     private func run(args: [String], stdinText: String?) async throws -> String {
         let executable = programURL
-        let imePath = imeDirURL.path
-        return try await Task.detached(priority: .userInitiated) {
-            let process = Process()
-            process.executableURL = executable
-            process.arguments = ["--ime-dir", imePath] + args
-
-            let stdoutPipe = Pipe()
-            let stderrPipe = Pipe()
-            process.standardOutput = stdoutPipe
-            process.standardError = stderrPipe
-
-            var stdinPipe: Pipe?
-            if stdinText != nil {
-                let pipe = Pipe()
-                process.standardInput = pipe
-                stdinPipe = pipe
-            } else {
-                process.standardInput = FileHandle.nullDevice
-            }
-
-            try process.run()
-
-            if let stdinPipe, let stdinText {
-                if let data = stdinText.data(using: .utf8) {
-                    try stdinPipe.fileHandleForWriting.write(contentsOf: data)
-                }
-                try? stdinPipe.fileHandleForWriting.close()
-            }
-
-            // Drain stdout and stderr concurrently before waitUntilExit() to avoid pipe deadlocks.
-            let group = DispatchGroup()
-            var stdoutData = Data()
-            var stderrData = Data()
-
-            group.enter()
+        let arguments = ["--ime-dir", imeDirURL.path] + args
+        return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-                group.leave()
+                continuation.resume(
+                    with: Result {
+                        try Self.runBlocking(
+                            executable: executable, arguments: arguments, stdinText: stdinText)
+                    })
             }
-            group.enter()
-            DispatchQueue.global(qos: .userInitiated).async {
-                stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-                group.leave()
-            }
+        }
+    }
 
-            process.waitUntilExit()
-            group.wait()
+    private static func runBlocking(
+        executable: URL, arguments: [String], stdinText: String?
+    ) throws -> String {
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = arguments
 
-            let stdoutStr = String(data: stdoutData, encoding: .utf8) ?? ""
-            if !stdoutStr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return stdoutStr
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        process.standardOutput = stdoutPipe
+        process.standardError = stderrPipe
+
+        var stdinPipe: Pipe?
+        if stdinText != nil {
+            let pipe = Pipe()
+            process.standardInput = pipe
+            stdinPipe = pipe
+        } else {
+            process.standardInput = FileHandle.nullDevice
+        }
+
+        try process.run()
+
+        final class DataBox: @unchecked Sendable {
+            var data = Data()
+        }
+
+        // Both pipes drain while the secrets are written and the program runs, so neither
+        // side can fill a pipe and stall the other.
+        let group = DispatchGroup()
+        let stdoutBox = DataBox()
+        let stderrBox = DataBox()
+
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            stdoutBox.data = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+            group.leave()
+        }
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            stderrBox.data = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+            group.leave()
+        }
+
+        if let stdinPipe, let stdinText {
+            if let data = stdinText.data(using: .utf8) {
+                try? stdinPipe.fileHandleForWriting.write(contentsOf: data)
             }
-            let stderrStr = String(data: stderrData, encoding: .utf8)?.trimmingCharacters(
-                in: .whitespacesAndNewlines)
-            throw SyncModelError(
-                stderrStr?.isEmpty == false ? stderrStr! : "te-sync 未回傳資料（exit \(process.terminationStatus)）")
-        }.value
+            try? stdinPipe.fileHandleForWriting.close()
+        }
+
+        process.waitUntilExit()
+        group.wait()
+
+        let stdoutStr = String(data: stdoutBox.data, encoding: .utf8) ?? ""
+        if !stdoutStr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return stdoutStr
+        }
+        let stderrStr = String(data: stderrBox.data, encoding: .utf8)?.trimmingCharacters(
+            in: .whitespacesAndNewlines)
+        throw SyncModelError(
+            stderrStr?.isEmpty == false
+                ? stderrStr! : "te-sync 未回傳資料（exit \(process.terminationStatus)）")
     }
 }
