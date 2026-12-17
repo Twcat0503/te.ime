@@ -21,7 +21,7 @@
 - 模式指示：每個前端都能看到目前模式
 - 讀音提示框：Windows 與 macOS 自繪浮動視窗
 - 確認失焦／切換輸入法時不遺失、不重複（[ISSUE-0005](../issues/0005-focus-out-commit-policy.md)）
-- 清償 beta.1–beta.5 實機下載安裝檢查，並將主流應用程式（Electron／VS Code、Chrome／Edge、Office、終端機）的基礎組字與送出相容性驗證前移至 M1 收斂
+- 清償 beta.1–beta.6 實機下載安裝檢查，並將主流應用程式（Electron／VS Code、Chrome／Edge、Office、終端機）的基礎組字與送出相容性驗證前移至 M1 收斂
 
 完成條件：四個前端（Windows、IBus、Fcitx5、macOS）各有一份完整實機驗證紀錄（devlog），golden 測試對應的行為在實機上一致。
 
@@ -43,7 +43,7 @@
 - 英文詞表（SCOWLv2 size 50 已內嵌）
 - 英文單字選詞與自動完成（[ADR-0038](../adr/0038-english-word-selection.md) 已接受）：英文段按 ↓ 開英文候選，補全先顯示在讀音提示框、Tab 或組字結尾的 → 接受，詞頻先用 SCOWLv2 分級；之後與中文的下一字建議、聯想詞統一介面（F-06）
 - 避開智慧輸入法常見的問題：數字／時間／版號誤轉保護（`1945`、`3:30`、`v1.2`）、bigram `<NUM>`／`<ENG>` 虛擬前詞，以及智慧猜錯時的一鍵反悔轉英機制（[ISSUE-0017](../issues/0017-mixed-number-misconversion-and-escape.md)；其中 `Action::CommitRaw` 已隨 [ADR-0042](../adr/0042-code-mode.md) 實作）
-- 開發者 Code 模式（[ADR-0042](../adr/0042-code-mode.md) 已接受）：作為疊加層支援 IDE／終端機／自訂 App 自動開啟（`code_mode_*`）、識別字鎖定與半形標點保護、不阻塞 IDE 成對括號、Vim 友善 `Esc`／`Ctrl+[` 切英，以及跨平台選單與設定介面（核心、C ABI、macOS／Linux／Windows 實作中；實機未驗證）
+- 開發者 Code 模式（[ADR-0042](../adr/0042-code-mode.md) 已接受）：作為疊加層支援 IDE／終端機／自訂 App 自動開啟（`code_mode_*` 與 `*` 萬用字元、`:smart`/`:english`）、識別字鎖定與半形標點保護、不阻塞 IDE 成對括號、Vim 友善 `Esc`／`Ctrl+[` 切英，以及跨平台選單就地釘選與三平台設定介面 App 選擇器（核心、C ABI、macOS／Linux／Windows 程式碼與自動化測試已完成；實機未驗證）
 - 可選「中英自動加空格（盤古之白）」設定（預設關閉，F-22）
 
 完成條件：中英混打評測集達到設定的準確率（包含顯著提升 `number` 類別準確度）；混打 golden 測試覆蓋主要情境。

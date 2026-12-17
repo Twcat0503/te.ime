@@ -4,21 +4,19 @@
 
 ## [Unreleased]
 
+## [0.1.0-beta.6] - 2026-12-17
+
+第六個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.6.md)）。
+
 ### Added
 - Support developer **Code mode** as an overlay above Smart/English modes with automatic switching on built-in IDEs/editors/terminals (`code_mode_auto_ide`), entry mode choice (`code_mode_entry = smart | english` with per-app `:smart`/`:english` suffixes and leave-restore), Vim-friendly `Esc` / `Ctrl+[` switch to English (`code_vim_mode`), and custom include/exclude wildcard app lists (`code_mode_apps`, `code_mode_exclude_apps` supporting general `*` wildcards) (ADR-0042).
 - Add `key.global.toggle_code_mode` (default unbound) and `key.comp.commit_raw` (default `ctrl+shift+enter`) to commit the exact typed keys of a composition without learning (ADR-0042).
-- Export Code mode, app pinning, and built-in IDE list APIs in the C ABI (`te_engine_code_mode`, `te_engine_set_code_mode`, `te_engine_set_terminal`, `te_engine_app_id`, `te_engine_code_app_rule`, `te_engine_code_app_entry`, `te_engine_pin_code_app`, `te_builtin_ide_app*`, `te_code_app_is_builtin`, `te_settings_editor_recent_app*`, `te_settings_editor_code_app*`), plus in-menu per-app pin/exclude actions and native app pickers across macOS (`.app` picker, drag-and-drop, running/recent apps), IBus (`has-focus-id` + `IBUS_INPUT_PURPOSE_TERMINAL`), Fcitx5, Linux GTK 4 settings (`GAppInfo` & file picker), and Windows TSF/settings (modal manager with running windows & `.exe`/`.lnk` picker).
+- Export Code mode, app pinning, and built-in IDE list APIs in the C ABI (`te_engine_code_mode`, `te_engine_set_code_mode`, `te_engine_set_terminal`, `te_engine_app_id`, `te_engine_code_app_rule`, `te_engine_code_app_entry`, `te_engine_pin_code_app`, `te_builtin_ide_app*`, `te_code_app_is_builtin`, `te_settings_editor_recent_app*`, `te_settings_editor_code_app*`), plus in-menu per-app pin/exclude actions and native app pickers across macOS (`.app` picker, drag-and-drop, running/recent apps), IBus (`has-focus-id` + `IBUS_INPUT_PURPOSE_TERMINAL`), Fcitx5, Linux GTK 4 settings (`GAppInfo` & file picker), and Windows TSF/settings (modal manager with running windows & `.exe`/`.lnk` picker). Windows MSVC build (`#[cfg(windows)]`) and 4-platform hands-on typing not yet verified on target hardware.
 - Support 41-key Zhuyin layouts (`standard`, `eten41`, `ibm`, and `custom:<name>` under `<dir>/keymaps/<name>.ini`) via `zhuyin_layout` and Smart-mode letter-tone key deferral/protection (e.g. IBM `m`) against `word_list` collisions (ADR-0037, ADR-0041).
 - Support `punctuation_preset` (`standard` and `mac`, with `mac` as the macOS default: `\`→`、`, `'`/`"` ASCII, `Option+;`→`；`, `Option+-`→`—`, `Option+Shift+,/.`→`《》`) plus `punct.<key>` and `mod_punct.<combo>` custom punctuation overrides (ADR-0037, ADR-0041).
 - Add `Option+Shift+H` (`alt+shift+h`) to the punctuation width toggle dropdown in the macOS, Linux GTK 4, and Windows settings windows (default remains off).
 - Add Zhuyin layout picker, Keymaps folder button, punctuation preset picker, and dynamic punctuation mark checkboxes to all three platform settings windows.
 - Export `TeZhuyinLayout`, `TePunctuationPreset`, `te_zhuyin_layout*`, `te_punctuation_preset*`, `te_settings_editor_punctuation_mark*`, `te_settings_editor_custom_layout*`, and `TE_PROBLEM_INVALID_KEYMAP` / `TE_PROBLEM_PUNCTUATION_ON_ZHUYIN_KEY` in the C ABI.
-
-### Fixed
-- Map all 47 physical `kVK_ANSI_*` virtual key codes directly in the macOS frontend so non-ANSI (e.g. JIS) keyboards do not misplace symbol keys under `overrideKeyboard` (ADR-0041).
-
-### Added
-
 - 英文補全（ADR-0038 第二部分）：智慧模式打英文時，讀音提示的位置顯示一個以它開頭、比較長的英文字（↓ 列出的第一個英文候選，例如打 `appl` 顯示 `apple`），按 Tab，或在組字結尾按 →，就換成那個字並定案。設定檔新增 `english_autocomplete`（預設 `on`）與 `english_min_chars`（1–5，預設 2），按鍵表新增 `key.comp.accept_completion`（預設 `tab`）；設定視窗還沒有這兩個選項。C ABI 新增 `te_engine_completion`，四個前端都改成讀音是空的時候顯示它；`te-core` 新增 `Engine::completion`、`set_english_autocomplete`、`set_english_min_chars` 與 `EnglishWords::first`。各平台實機未確認。
 - 英文候選（ADR-0038 第一部分）：智慧模式打英文時按 ↓ 列出英文單字，選中的詞取代那段英文。先列詞表裡同一個字的正確寫法（`iphone` → `iPhone`、`cia` → `CIA`、`dont` → `don't`），再列以它開頭、比較長的字，跟著打的大小寫（`App` → `Apple`、`APP` → `APPLE`），依常用程度排序，最多 45 個。游標在組字區裡的一段英文之中或後面時也可以按 ↓。詞表是內建 SCOWLv2 的 size 35／50／60，安裝檔約大 1.1 MB。設定檔新增 `english_candidates`（預設 `on`）與 `english_case_variants`（`canonical`、`all`、`off`；預設 `canonical`），設定視窗還沒有這兩個選項。英文候選用現有的候選窗與 `te_engine_candidate*`，C ABI 介面不變；`te-core` 新增 `english` 模組（`EnglishWords`、`CaseVariants`）與 `Engine::set_english_words`、`set_english_candidates`、`set_english_case_variants`，`te-data` 新增 `english_words`。還沒有補全（Tab）、記住選過的英文詞與自訂英文詞。macOS 已在實機確認，Windows 與 Linux 實機未確認。
 - 自訂按鍵（ADR-0035 第一期；Shift 的比對見 ADR-0039）：設定檔新增 `preset`（按鍵的內建風格：`pc` 是之前的按鍵，`mac` 見下一項）與 23 個 `key.<範圍>.<動作>`，例如 `key.comp.commit = enter, ctrl+m`、`key.cand.next = j`、`key.global.toggle_mode = tap:ctrl_l`，可以改組字時的送出、清除、刪除、游標移動、標記、加入自訂詞、開候選窗，候選窗的移動、翻頁、選擇、關閉、遺忘，以及切換中英、切換全形／半形標點的按鍵。按鍵可以用 F1–F24、Insert、單按左右 Ctrl；寫了 `key.global.*` 就取代 `shift_toggle`、`punctuation_toggle_key`。沒寫的動作照舊，設定檔只記你自己設的 `key.*`，設定視窗存檔時不會加上。送出、清除、刪除、候選窗的選擇與關閉至少要留一個鍵，否則那一行略過、照舊用預設的鍵並記在 runtime log。Windows 的設定視窗可以設定（見下方「Windows 設定視窗」）；macOS 與 Linux 的設定視窗列出每個動作的鍵，還不能改。寫法見 `docs/settings.md` 的「按鍵」。各平台實機未確認。
@@ -51,7 +49,7 @@
 - `te-core` 的 `ShiftSide` 改名 `Side`（左右 Ctrl、Alt、Super 共用）；`Engine::set_shift_toggle`、`Engine::set_punctuation_toggle_key` 改成設定 `key.global.toggle_mode`、`key.global.toggle_punctuation` 這兩個動作的按鍵。
 
 ### Fixed
-
+- Map all 47 physical `kVK_ANSI_*` virtual key codes directly in the macOS frontend so non-ANSI (e.g. JIS) keyboards do not misplace symbol keys under `overrideKeyboard` (ADR-0041).
 - 智慧模式正在打的英文按 ↓ 時，畫面沒有變化，英文卻被切斷：後面接著打的字母變成新的一段，注音也會分開判斷。現在 ↓ 列出英文候選；沒有候選時不做事，英文保持原樣（ADR-0038 決策 1）。
 - `te-sync` 把其他裝置的設定整份取代 `settings.ini` 時沒有拿 `settings.lock`，可能和同時存檔的設定視窗或快捷鍵互相蓋掉。現在在鎖內讀本機的外掛開關、寫入並改名；te.ime 正在存檔時這一輪同步回報錯誤，下一輪再同步設定檔。`te-core` 新增 `settings::hold_lock`。
 - 用快捷鍵或選單切換全形／半形標點時，設定檔裡其他設定的行會被改寫成標準寫法（`yes` 變成 `on`，不合法的值變成預設值）。現在快捷鍵、選單與三個設定視窗存檔時只改有變的設定那幾行（ADR-0034 決策 5）。
@@ -216,7 +214,8 @@
 - 專案授權：Apache-2.0（`LICENSE`、`NOTICE`）。
 - 社群文件：行為準則（Contributor Covenant 2.1 正體中文版）、安全政策（GitHub 私下回報）、issue 表單與 PR 範本；README 加上 CI 與授權徽章、英文簡介，以及與華碩無關的聲明。
 
-[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.5...HEAD
+[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.6...HEAD
+[0.1.0-beta.6]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.6
 [0.1.0-beta.5]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.5
 [0.1.0-beta.4]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.4
 [0.1.0-beta.3]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.3
