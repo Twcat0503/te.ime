@@ -200,5 +200,8 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
   - `frontends/windows/settings/src/choices.rs` 於「詞庫與英文」分頁補齊全部 10 個英文與智慧判斷選項（含 `bare_initial`，助記鍵全頁不重複）；`te-windows-settings` 18 個單元測試與 `cargo clippy` 在 macOS 與 Linux 容器通過（**已驗證**）。
   - 本次改動後的 Windows MSVC 建置（`build.ps1`），以及英文學習詞／`user-english.txt`／`Shift+Delete` 忘詞／自動跳出候選／`english_select_append_space`／`english_in_english_mode`／`smart_english = off`／`bare_initial = zhuyin` 與設定視窗「詞庫與英文」操作皆**未驗證**。
 - 2026-12-17（外掛管理 Phase 0 與英文資料包，[ADR-0043](../adr/0043-plugin-distribution-and-management.md)）：
-  - `frontends/windows/settings/src/{choices.rs,dialogs.rs,window.rs}` 解除 `MAX_PLUGINS_SHOWN = 12` 硬上限，改為動態重建外掛列並顯示授權／作者／說明／首頁與每列「移除…」按鈕，外掛分頁新增「從資料夾安裝外掛(&I)…」（`IFileOpenDialog`＋`FOS_PICKFOLDERS`）與「重新整理(&R)」；`te-windows-settings` 18 個單元測試與 `cargo clippy` 在 macOS 與 Linux 容器通過（**已驗證**）。
-  - Windows MSVC 建置（`build.ps1`、`#[cfg(windows)]` `dialogs.rs`／`window.rs`）與實機操作（資料夾選擇器、安裝／覆蓋／移除確認、超過 12 個外掛捲動、英文資料包實機打字）皆**未驗證**。
+  - `frontends/windows/settings/src/{choices.rs,dialogs.rs,window.rs}` 解除 `MAX_PLUGINS_SHOWN = 12` 硬上限，改為動態重建外掛列並顯示授權／作者／說明／首頁與每列「移除…」按鈕，外掛分頁新增「從資料夾安裝外掛(&I)…」（`IFileOpenDialog`＋`FOS_PICKFOLDERS`）與「重新整理(&R)」；`te-windows-settings` 單元測試、`cargo clippy`、`build.ps1` 與本機 `install.ps1`（`aba47a6`）通過（**已驗證**）。
+  - 實機操作（資料夾選擇器、安裝／覆蓋／移除確認、超過 12 個外掛捲動、英文資料包實機打字）皆**未驗證**。
+- 2026-12-17（`te-sync` Windows「設定同步…」Modal 對話框與選擇性同步）：
+  - `frontends/windows/settings/src/{main.rs,choices.rs,window.rs,sync_client.rs,sync_dialog.rs}` 實作「外掛 → 設定同步…」Modal 對話框（背景執行緒＋`WM_APP + 1`、`ES_PASSWORD`、`dialogs::open_folder`、同步開關、6 項快速與進階 `local_settings`、排程開關／間隔與關閉後重讀設定）；`cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（含 `te-windows-settings` 31 個）、`frontends/windows/build.ps1` 與暫存目錄解壓 `te-sync.exe` CLI E2E 通過（**已驗證**）。
+  - 尚未重新安裝新版 `te-settings.exe`，Windows 桌面下實際點擊「設定同步…」對話框（資料夾與 `te-hub` 設定精靈、DPAPI 加密、`autostart` 工作排程、跨裝置同步與 Store App ACL 效果）皆**未驗證**。

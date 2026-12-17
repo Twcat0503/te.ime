@@ -80,3 +80,6 @@ IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙�
 - 2026-12-17（外掛管理 Phase 0 與英文資料包，[ADR-0043](../adr/0043-plugin-distribution-and-management.md)）：
   - `frontends/linux/settings/{choices.h,choices.c,choices_test.c,window.c}` 改為動態重建外掛清單，顯示授權／作者／說明／首頁，新增「從資料夾安裝外掛…」（`gtk_file_dialog_select_folder`）、「重新整理」與「移除…」。`docker compose run --rm linux`（含 `cbindgen --verify`、GTK 4／IBus／Fcitx5 零警告編譯、`ctest` 2/2 含 `te_plugin_subtitle` 測試、`==> OK`）通過（**已驗證**，容器）。
   - 桌面環境下的外掛安裝／覆蓋／移除對話框與英文詞表資料包實機打字皆**未驗證**。
+- 2026-12-17（`te-sync` Linux GTK 4「設定同步…」Modal 對話框與選擇性同步）：
+  - 新增 `frontends/linux/settings/{sync_model.h,sync_model.c,sync_dialog.h,sync_dialog.c}` 並整合至 `CMakeLists.txt`、`window.c`（`sync` 外掛列「設定同步…」按鈕與關閉重讀設定）與 `choices_test.c`；`docker compose run --rm linux`（GTK 4／IBus／Fcitx5 零警告編譯、`ctest` 2/2 含 `sync_model_parses_json_and_local_settings`、`==> OK`）通過（**已驗證**，容器）。
+  - Ubuntu 桌面環境下實機點擊「設定同步…」操作（`GtkFileDialog`、`GSubprocess` 呼叫解壓版 `te-sync`、Secret Service／systemd user timer 與跨裝置同步即時套用）皆**未驗證**。

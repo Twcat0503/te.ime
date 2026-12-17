@@ -209,3 +209,6 @@
 - 2026-12-17（外掛管理 Phase 0 與英文資料包，[ADR-0043](../adr/0043-plugin-distribution-and-management.md)）：
   - 設定視窗「外掛」分頁更新為顯示授權／作者／說明／首頁，新增「從資料夾安裝外掛…」（`NSOpenPanel`＋確認／覆蓋／獨立程式安全警語）、Finder 拖放資料夾、「重新整理」與「移除…」；`sh frontends/macos/build.sh --install`、`diff -rq`、`codesign --verify --deep --strict` 與 `swift test`（41 個，含 `SettingsModelTests` 11 個）通過，維護者於本機實機確認新版設定視窗外掛管理可用（**已驗證**）。
   - 英文詞表資料包（`english_phrases`）實機候選與 Tab 補全仍待專項確認（**未驗證**）。
+- 2026-12-17（`te-sync` 跨裝置同步「設定同步…」Modal 與選擇性同步）：
+  - 新增 `Sources/SettingsModel/SyncModel.swift`、`Tests/SettingsModelTests/SyncModelTests.swift`、`Sources/TeIME/{SyncClient,SyncSettingsView}.swift`，更新 `SettingsStore.swift` 與 `SettingsView.swift`（讀取 `te_settings_editor_plugin_program_path`、在「外掛」分頁 `sync` 列加上「設定同步…」開啟 SwiftUI sheet、關閉後重讀設定）；在 Windows 環境無法編譯 Swift，**未驗證**。
+  - 待 Mac／CI 驗證：`sh frontends/macos/build.sh` 與 `swift test --package-path frontends/macos -Xlinker -L"$PWD/target/release"`（含 `SyncModelTests`）無警告通過；安裝後實機確認「設定同步…」安裝／加入群組、Keychain 保存、`local_settings` 保留 `font_scale`/`preset`/`punctuation_preset`、四項開關與 LaunchAgent 排程。

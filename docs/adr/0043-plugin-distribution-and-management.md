@@ -95,4 +95,5 @@
 - 三平台設定視窗補齊 ADR-0024 要求的授權與說明顯示，並提供無需手動複製檔案的離線安裝、重新整理與移除流程；Windows 同步解除 12 個外掛的顯示上限。
 - 資料包支援 `english_phrases` 後，官方科技與開發者英文詞表即可在不修改內建 SCOWLv2 詞表與不影響既有評測基準的前提下作為資料包發佈。
 - `TePluginInfo` 結構擴增欄位屬於 C ABI 介面變更，須在容器內以 `cbindgen` 重新產生 `core/te-capi/include/te_ime.h` 並通過 `--verify`。
-- Phase 1–3 的具體索引欄位與 CLI 旗標若在實作時有微調，於本 ADR 補記或另開 ADR 說明。
+- Phase 1（2026-12-17 實作）：`scripts/package-plugins.py` 以 Python 標準函式庫實作 `te-sync` 三平台與資料包標準 `.zip` 打包及安全驗證（`self-test` 納入 `ci.yml`），`release.yml` 同步產出並驗證 `te-plugin-sync-<version>-<target>.zip` 與 `te-plugin-example-pack-<version>.zip` 納入 `SHA256SUMS`。
+- Phase 2–3 的具體索引欄位與 CLI 旗標若在實作時有微調，於本 ADR 補記或另開 ADR 說明。
