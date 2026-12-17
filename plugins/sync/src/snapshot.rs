@@ -1,15 +1,40 @@
 //! What one device uploads, before encryption: its synced files, each with the version that
 //! decides which device's copy wins, and its learned words (docs/adr/0028-sync-plugin.md).
 
+use te_core::zhuyin::{KEYMAPS_DIR, MAX_KEYMAP_BYTES, valid_custom_name};
+
 const HEADER: &str = "te-sync snapshot 1";
-/// Files of the te.ime folder that are synced, and the size te.ime itself reads them up to.
+/// Fixed files of the te.ime folder that are synced, and the size te.ime itself reads them up to.
 pub const SYNCED_FILES: [(&str, usize); 3] = [
     ("settings.ini", 64 * 1024),
     ("user-phrases.txt", 1 << 20),
     ("user-english.txt", 1 << 20),
 ];
+/// Maximum custom Zhuyin keymap files synced in one snapshot (`keymaps/<name>.ini`).
+pub const MAX_KEYMAPS: usize = 64;
 /// The learned words of a full user dictionary take well under this.
 pub const MAX_LEARNED_BYTES: usize = 8 << 20;
+
+/// Whether `name` is a valid synced custom Zhuyin keymap path (`keymaps/<valid_name>.ini`).
+pub fn is_keymap_file(name: &str) -> bool {
+    let prefix = format!("{KEYMAPS_DIR}/");
+    let Some(stem) = name
+        .strip_prefix(&prefix)
+        .and_then(|rest| rest.strip_suffix(".ini"))
+    else {
+        return false;
+    };
+    valid_custom_name(stem)
+}
+
+/// Returns the byte limit for a synced file path (`settings.ini`, custom word lists, or
+/// `keymaps/<name>.ini`), or `None` when `name` is not a recognized synced path.
+pub fn file_size_limit(name: &str) -> Option<usize> {
+    if let Some((_, max)) = SYNCED_FILES.iter().find(|(n, _)| *n == name) {
+        return Some(*max);
+    }
+    is_keymap_file(name).then_some(MAX_KEYMAP_BYTES as usize)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {
@@ -95,6 +120,7 @@ impl Snapshot {
             learned: String::new(),
             learned_english: String::new(),
         };
+        let mut keymap_count = 0usize;
         loop {
             let line = reader.line()?;
             let fields: Vec<&str> = line.split(' ').collect();
@@ -103,10 +129,7 @@ impl Snapshot {
                 ["time", time] => snapshot.time = time.parse().ok()?,
                 ["cleared", through] => snapshot.cleared = through.parse().ok()?,
                 ["file", name, version, author, len] => {
-                    let max = SYNCED_FILES
-                        .iter()
-                        .find(|(n, _)| n == name)
-                        .map(|(_, max)| *max);
+                    let max = file_size_limit(name);
                     let content = match *len {
                         "-" => None,
                         len => {
@@ -116,6 +139,12 @@ impl Snapshot {
                     };
                     // Files a later version syncs are skipped, not refused.
                     if max.is_some() && valid_device(author) {
+                        if is_keymap_file(name) {
+                            if keymap_count >= MAX_KEYMAPS {
+                                continue;
+                            }
+                            keymap_count += 1;
+                        }
                         snapshot.files.push(FileEntry {
                             name: (*name).to_owned(),
                             version: version.parse().ok()?,
@@ -229,6 +258,46 @@ mod tests {
         );
         let snapshot = Snapshot::parse(text.as_bytes()).unwrap();
         assert!(snapshot.files.is_empty());
+    }
+
+    #[test]
+    fn custom_keymap_files_are_validated_and_round_tripped() {
+        assert!(is_keymap_file("keymaps/my-layout_1.ini"));
+        assert_eq!(
+            file_size_limit("keymaps/my-layout_1.ini"),
+            Some(MAX_KEYMAP_BYTES as usize)
+        );
+        for bad in [
+            "keymaps/.ini",
+            "keymaps/../settings.ini",
+            "keymaps/sub/a.ini",
+            "keymaps/bad name.ini",
+            "keymaps/a.txt",
+            "other/a.ini",
+        ] {
+            assert!(!is_keymap_file(bad), "{bad}");
+            assert_eq!(file_size_limit(bad), None, "{bad}");
+        }
+
+        let mut snapshot = sample();
+        snapshot.files.push(FileEntry {
+            name: "keymaps/dvorak_bpmf.ini".to_owned(),
+            version: 2,
+            author: "0123456789abcdef".to_owned(),
+            content: Some(b"# te.ime keymap 1\n".to_vec()),
+        });
+        assert_eq!(Snapshot::parse(&snapshot.to_bytes()), Some(snapshot));
+
+        // Path traversal entries in a snapshot are ignored, never accepted.
+        let bad_snap = format!(
+            "{HEADER}\ndevice 0123456789abcdef\nfile keymaps/../evil.ini 1 0123456789abcdef 3\nabc\nend\n"
+        );
+        assert!(
+            Snapshot::parse(bad_snap.as_bytes())
+                .unwrap()
+                .files
+                .is_empty()
+        );
     }
 
     #[test]

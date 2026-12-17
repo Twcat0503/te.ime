@@ -1,12 +1,15 @@
 //! te-sync, the sync plugin of te.ime (docs/adr/0024-extensions-and-sync.md,
-//! docs/adr/0028-sync-plugin.md): keeps the settings, custom words and learned words of the
-//! user's devices alike through a folder or a hub, encrypted with a password only the devices
-//! know. te.ime itself never runs it.
+//! docs/adr/0028-sync-plugin.md): keeps the settings, custom words, custom keymaps and learned
+//! words of the user's devices alike through a folder or a hub, encrypted with a password only
+//! the devices know. te.ime itself never runs it.
 
+mod acl;
+mod autostart;
 mod crypto;
 mod http;
 mod hub;
 mod prompt;
+mod secret;
 mod snapshot;
 mod state;
 mod store;
@@ -20,8 +23,10 @@ use std::time::Duration;
 use te_core::settings::{self, FILE_NAME};
 use te_core::{Platform, Settings};
 
+use crate::autostart::Overrides;
 use crate::crypto::Kdf;
-use crate::state::{Backend, State};
+use crate::secret::Purpose;
+use crate::state::{Backend, State, SyncOptions, parse_local_settings_spec};
 use crate::sync::{Paths, Report};
 
 /// The plugin's ID: `disabled_plugins = sync` in the settings turns it off.
@@ -31,15 +36,29 @@ const DEFAULT_EVERY: u64 = 300;
 const MIN_EVERY: u64 = 30;
 const DEFAULT_LISTEN: &str = "127.0.0.1:7651";
 
-const USAGE: &str = "te-sync：在多台裝置之間同步 te.ime 的設定、使用者詞庫與記住的詞（端對端加密）
+const USAGE: &str = "te-sync：在多台裝置之間同步 te.ime 的設定、自訂鍵位、使用者詞庫與記住的詞（端對端加密）
 
 用法：
-  te-sync setup folder <資料夾>   用雲端硬碟等會自動同步的資料夾
-  te-sync setup hub <網址>        用自架的 hub（te-sync hub serve）或 Cloudflare Worker
-  te-sync now                     立即同步一次
+  te-sync setup folder <資料夾> [--stdin-secrets] [--json]
+                                  用雲端硬碟等會自動同步的資料夾
+  te-sync setup hub <網址> [--stdin-secrets] [--json]
+                                  用自架的 hub（te-sync hub serve）或 Cloudflare Worker
+  te-sync group-exists folder <資料夾> [--json]
+  te-sync group-exists hub <網址> [--stdin-secrets] [--json]
+                                  檢查目標是否已建立同步群組
+  te-sync now [--json]            立即同步一次
   te-sync watch [--every <秒>]    持續同步，預設每 300 秒
-  te-sync status                  顯示這台裝置的同步設定
-  te-sync forget                  刪除這台裝置的同步設定（不影響其他裝置與已同步的資料）
+  te-sync status [--json]         顯示這台裝置的同步設定與選項
+  te-sync config show [--json]    顯示選擇性同步開關與本機保留設定欄位
+  te-sync config set [--settings on|off] [--keymaps on|off] [--custom-words on|off] [--learned on|off] [--local-settings <欄位|default|none>] [--json]
+                                  修改這台裝置的選擇性同步選項
+  te-sync autostart enable [--every <秒>] [--json]
+                                  啟用登入後背景定期同步（Windows 排程／macOS LaunchAgent／Linux systemd）
+  te-sync autostart disable [--json]
+                                  停用登入後背景定期同步
+  te-sync autostart status [--json]
+                                  查看背景自動同步排程狀態
+  te-sync forget [--json]         刪除這台裝置的同步設定（不影響其他裝置與已同步的資料）
   te-sync hub serve [--listen <位址:埠>] [--data <資料夾>]
                                   執行 hub，預設只聽 127.0.0.1:7651
   te-sync hub secret [--data <資料夾>]
@@ -48,14 +67,22 @@ const USAGE: &str = "te-sync：在多台裝置之間同步 te.ime 的設定、�
 選項：
   --ime-dir <資料夾>    te.ime 的資料夾（預設是設定檔所在的資料夾）
   --state-dir <資料夾>  這台裝置的同步設定資料夾
+  --stdin-secrets       非互動從標準輸入逐行讀取密碼／hub 密鑰（供設定視窗子行程使用）
+  --json                以 JSON 格式輸出
+  -V, --version         顯示版本號
 ";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let wants_json = args.iter().any(|arg| arg == "--json");
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            eprintln!("te-sync：{message}");
+            if wants_json {
+                println!("{{\"ok\":false,\"error\":{}}}", json_str(&message));
+            } else {
+                eprintln!("te-sync：{message}");
+            }
             ExitCode::FAILURE
         }
     }
@@ -68,7 +95,25 @@ struct Args {
     every: Option<u64>,
     listen: Option<String>,
     data: Option<PathBuf>,
+    json: bool,
+    stdin_secrets: bool,
+    opt_settings: Option<bool>,
+    opt_keymaps: Option<bool>,
+    opt_custom_words: Option<bool>,
+    opt_learned: Option<bool>,
+    opt_local_settings: Option<String>,
     words: Vec<String>,
+}
+
+fn parse_on_off_flag(flag: &str, raw: &str) -> Result<bool, String> {
+    let v = raw.trim();
+    if v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("true") || v == "1" {
+        Ok(true)
+    } else if v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("false") || v == "0" {
+        Ok(false)
+    } else {
+        Err(format!("{flag} 只接受 on 或 off：{raw}"))
+    }
 }
 
 fn parse(args: &[String]) -> Result<Args, String> {
@@ -78,6 +123,13 @@ fn parse(args: &[String]) -> Result<Args, String> {
         every: None,
         listen: None,
         data: None,
+        json: false,
+        stdin_secrets: false,
+        opt_settings: None,
+        opt_keymaps: None,
+        opt_custom_words: None,
+        opt_learned: None,
+        opt_local_settings: None,
         words: Vec::new(),
     };
     let mut args = args.iter();
@@ -96,6 +148,26 @@ fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--listen" => parsed.listen = Some(value()?),
             "--data" => parsed.data = Some(PathBuf::from(value()?)),
+            "--json" => parsed.json = true,
+            "--stdin-secrets" => parsed.stdin_secrets = true,
+            "--settings" => {
+                let raw = value()?;
+                parsed.opt_settings = Some(parse_on_off_flag("--settings", &raw)?);
+            }
+            "--keymaps" => {
+                let raw = value()?;
+                parsed.opt_keymaps = Some(parse_on_off_flag("--keymaps", &raw)?);
+            }
+            "--custom-words" => {
+                let raw = value()?;
+                parsed.opt_custom_words = Some(parse_on_off_flag("--custom-words", &raw)?);
+            }
+            "--learned" => {
+                let raw = value()?;
+                parsed.opt_learned = Some(parse_on_off_flag("--learned", &raw)?);
+            }
+            "--local-settings" => parsed.opt_local_settings = Some(value()?),
+            "-V" | "--version" => parsed.words = vec!["version".to_owned()],
             "-h" | "--help" => parsed.words = vec!["help".to_owned()],
             option if option.starts_with("--") => return Err(format!("不認得的選項：{option}")),
             word => parsed.words.push(word.to_owned()),
@@ -104,12 +176,73 @@ fn parse(args: &[String]) -> Result<Args, String> {
     Ok(parsed)
 }
 
+fn read_secret(args: &Args, prompt_label: &str) -> Result<String, String> {
+    if args.stdin_secrets {
+        prompt::stdin_line().map_err(|e| e.to_string())
+    } else {
+        prompt::hidden(prompt_label).map_err(|e| e.to_string())
+    }
+}
+
 fn run(args: &[String]) -> Result<(), String> {
     let args = parse(args)?;
     let words: Vec<&str> = args.words.iter().map(String::as_str).collect();
     match words.as_slice() {
         [] | ["help"] => {
             print!("{USAGE}");
+            Ok(())
+        }
+        ["version"] => {
+            println!("te-sync {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        ["group-exists", "folder", folder] => {
+            let folder = PathBuf::from(folder);
+            if !folder.is_dir() {
+                return Err(format!("資料夾不存在：{}", folder.display()));
+            }
+            let paths = paths(&args)?;
+            let exists = sync::group_exists(&paths, &Backend::Folder(folder))?;
+            if args.json {
+                println!("{{\"ok\":true,\"exists\":{exists}}}");
+            } else {
+                println!(
+                    "{}",
+                    if exists {
+                        "已有同步群組"
+                    } else {
+                        "尚未建立同步群組"
+                    }
+                );
+            }
+            Ok(())
+        }
+        ["group-exists", "hub", url] => {
+            http::Url::parse(url)?;
+            let secret = read_secret(&args, "hub 密鑰：")?;
+            if !http::valid_secret(&secret) {
+                return Err("hub 密鑰不正確".to_owned());
+            }
+            let paths = paths(&args)?;
+            let exists = sync::group_exists(
+                &paths,
+                &Backend::Hub {
+                    url: (*url).to_owned(),
+                    secret,
+                },
+            )?;
+            if args.json {
+                println!("{{\"ok\":true,\"exists\":{exists}}}");
+            } else {
+                println!(
+                    "{}",
+                    if exists {
+                        "已有同步群組"
+                    } else {
+                        "尚未建立同步群組"
+                    }
+                );
+            }
             Ok(())
         }
         ["setup", "folder", folder] => {
@@ -121,7 +254,7 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         ["setup", "hub", url] => {
             http::Url::parse(url)?;
-            let secret = prompt::hidden("hub 密鑰：").map_err(|e| e.to_string())?;
+            let secret = read_secret(&args, "hub 密鑰：")?;
             if !http::valid_secret(&secret) {
                 return Err("hub 密鑰不正確".to_owned());
             }
@@ -136,7 +269,11 @@ fn run(args: &[String]) -> Result<(), String> {
         ["now"] => {
             let (paths, mut state) = load(&args)?;
             let report = sync::sync_once(&paths, &mut state)?;
-            println!("{}", describe(&report));
+            if args.json {
+                println!("{}", report_json(&report));
+            } else {
+                println!("{}", describe(&report));
+            }
             Ok(())
         }
         ["watch"] => {
@@ -156,14 +293,115 @@ fn run(args: &[String]) -> Result<(), String> {
             }
         }
         ["status"] => status(&args),
+        ["config", "show"] => {
+            let (_paths, state) = load_configured_state(&args)?;
+            if args.json {
+                println!(
+                    "{{\"ok\":true,\"options\":{}}}",
+                    options_json(&state.options)
+                );
+            } else {
+                print_options(&state.options);
+            }
+            Ok(())
+        }
+        ["config", "set"] => {
+            let (paths, mut state) = load_configured_state(&args)?;
+            if let Some(v) = args.opt_settings {
+                state.options.settings = v;
+            }
+            if let Some(v) = args.opt_keymaps {
+                state.options.keymaps = v;
+            }
+            if let Some(v) = args.opt_custom_words {
+                state.options.custom_words = v;
+            }
+            if let Some(v) = args.opt_learned {
+                state.options.learned = v;
+            }
+            if let Some(spec) = args.opt_local_settings.as_deref() {
+                state.options.local_settings = parse_local_settings_spec(spec)?;
+            }
+            state
+                .save(&paths.state)
+                .map_err(|e| format!("無法儲存同步設定：{e}"))?;
+            if args.json {
+                println!(
+                    "{{\"ok\":true,\"options\":{}}}",
+                    options_json(&state.options)
+                );
+            } else {
+                print_options(&state.options);
+            }
+            Ok(())
+        }
+        ["autostart", "enable"] => {
+            let every = args.every.unwrap_or(DEFAULT_EVERY).max(MIN_EVERY);
+            let state_dir = state_dir(&args)?;
+            let exe = std::env::current_exe()
+                .map_err(|e| format!("找不到目前的 te-sync 執行檔路徑：{e}"))?;
+            let overrides = Overrides {
+                ime_dir: args.ime_dir.as_deref(),
+                state_dir: args.state_dir.as_deref(),
+            };
+            let message = autostart::enable(&exe, every, &overrides, &state_dir)?;
+            if args.json {
+                let st = autostart::status();
+                println!(
+                    "{{\"ok\":true,\"message\":{},\"autostart\":{}}}",
+                    json_str(&message),
+                    autostart_json(&st)
+                );
+            } else {
+                println!("{message}");
+            }
+            Ok(())
+        }
+        ["autostart", "disable"] => {
+            let message = autostart::disable()?;
+            if args.json {
+                let st = autostart::status();
+                println!(
+                    "{{\"ok\":true,\"message\":{},\"autostart\":{}}}",
+                    json_str(&message),
+                    autostart_json(&st)
+                );
+            } else {
+                println!("{message}");
+            }
+            Ok(())
+        }
+        ["autostart", "status"] => {
+            let st = autostart::status();
+            if args.json {
+                println!("{}", autostart_json(&st));
+            } else if st.enabled {
+                match st.every {
+                    Some(every) => println!("自動同步：已啟用（每 {every} 秒，{}）", st.detail),
+                    None => println!("自動同步：已啟用（{}）", st.detail),
+                }
+            } else {
+                println!("自動同步：未啟用（{}）", st.mechanism);
+            }
+            Ok(())
+        }
         ["forget"] => {
             let state_dir = state_dir(&args)?;
-            match std::fs::remove_file(State::path(&state_dir)) {
-                Ok(()) => println!("已刪除這台裝置的同步設定。"),
+            if let Some(device) = State::peek_device(&state_dir) {
+                secret::delete(Purpose::GroupKey, &device);
+                secret::delete(Purpose::HubSecret, &device);
+            }
+            let message = match std::fs::remove_file(State::path(&state_dir)) {
+                Ok(()) => "已刪除這台裝置的同步設定。",
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    println!("這台裝置沒有同步設定。");
+                    "這台裝置沒有同步設定。"
                 }
                 Err(error) => return Err(error.to_string()),
+            };
+            if args.json {
+                println!("{{\"ok\":true,\"message\":{}}}", json_str(message));
+            } else {
+                println!("{message}");
             }
             Ok(())
         }
@@ -233,61 +471,115 @@ fn disabled(ime: &Path) -> bool {
     })
 }
 
-fn load(args: &Args) -> Result<(Paths, State), String> {
+fn load_configured_state(args: &Args) -> Result<(Paths, State), String> {
     let paths = paths(args)?;
-    if disabled(&paths.ime) {
-        return Err("同步外掛在 te.ime 設定中已關閉（disabled_plugins）".to_owned());
-    }
     let state = State::load(&paths.state)
         .map_err(|e| e.to_string())?
         .ok_or("這台裝置還沒設定同步：請先執行 te-sync setup")?;
     Ok((paths, state))
 }
 
+fn load(args: &Args) -> Result<(Paths, State), String> {
+    let (paths, state) = load_configured_state(args)?;
+    if disabled(&paths.ime) {
+        return Err("同步外掛在 te.ime 設定中已關閉（disabled_plugins）".to_owned());
+    }
+    Ok((paths, state))
+}
+
 fn setup(args: &Args, backend: Backend) -> Result<(), String> {
     let paths = paths(args)?;
     let joining = sync::group_exists(&paths, &backend)?;
-    let password = prompt::hidden("同步密碼：").map_err(|e| e.to_string())?;
+    let password = read_secret(args, "同步密碼：")?;
     if !joining {
         if password.chars().count() < MIN_PASSWORD_CHARS {
             return Err(format!("密碼至少要 {MIN_PASSWORD_CHARS} 個字"));
         }
-        let again = prompt::hidden("再輸入一次同步密碼：").map_err(|e| e.to_string())?;
-        if again != password {
-            return Err("兩次輸入的密碼不同".to_owned());
+        if !args.stdin_secrets {
+            let again = prompt::hidden("再輸入一次同步密碼：").map_err(|e| e.to_string())?;
+            if again != password {
+                return Err("兩次輸入的密碼不同".to_owned());
+            }
         }
     }
-    println!("正在產生金鑰……");
-    let (mut state, made) = sync::setup(&paths, backend, &password, Kdf::DEFAULT)?;
-    if made {
-        println!("已建立新的同步群組。其他裝置用同一個資料夾或 hub 與同一個密碼加入。");
-    } else {
-        println!("已加入同步群組。");
+    if !args.json {
+        println!("正在產生金鑰……");
     }
+    let (mut state, made) = sync::setup(&paths, backend, &password, Kdf::DEFAULT)?;
     let report = sync::sync_once(&paths, &mut state)?;
-    println!("{}", describe(&report));
+    if args.json {
+        println!(
+            "{{\"ok\":true,\"made\":{made},\"secret_storage\":{},\"report\":{}}}",
+            json_str(state.secret_storage.id()),
+            report_json(&report)
+        );
+    } else {
+        if made {
+            println!("已建立新的同步群組。其他裝置用同一個資料夾或 hub 與同一個密碼加入。");
+        } else {
+            println!("已加入同步群組。");
+        }
+        println!("金鑰保存：{}", state.secret_storage.label());
+        println!("{}", describe(&report));
+    }
     Ok(())
+}
+
+fn print_options(options: &SyncOptions) {
+    let on_off = |on: bool| if on { "on" } else { "off" };
+    println!("同步設定檔（settings.ini）：{}", on_off(options.settings));
+    println!("同步自訂鍵位（keymaps）：{}", on_off(options.keymaps));
+    println!("同步自訂詞庫：{}", on_off(options.custom_words));
+    println!("同步記住的詞與清除紀錄：{}", on_off(options.learned));
+    if options.local_settings.is_empty() {
+        println!("保留本機設定欄位：僅 disabled_plugins");
+    } else {
+        println!(
+            "保留本機設定欄位：{}（另有永遠保留的 disabled_plugins）",
+            options.local_settings.join(", ")
+        );
+    }
 }
 
 fn status(args: &Args) -> Result<(), String> {
     let paths = paths(args)?;
+    let is_disabled = disabled(&paths.ime);
+    let auto = autostart::status();
     let Some(state) = State::load(&paths.state).map_err(|e| e.to_string())? else {
-        println!("這台裝置還沒設定同步。");
+        if args.json {
+            println!("{}", status_json(None, &paths, is_disabled, &auto));
+        } else {
+            println!("這台裝置還沒設定同步。");
+        }
         return Ok(());
     };
+    if args.json {
+        println!("{}", status_json(Some(&state), &paths, is_disabled, &auto));
+        return Ok(());
+    }
     println!("裝置：{}", state.device);
     match &state.backend {
         Backend::Folder(folder) => println!("同步資料夾：{}", folder.display()),
         Backend::Hub { url, .. } => println!("hub：{url}"),
     }
     println!("te.ime 資料夾：{}", paths.ime.display());
+    println!("金鑰保存：{}", state.secret_storage.label());
     if state.last_sync == 0 {
         println!("還沒同步過。");
     } else {
         let minutes = sync::now_seconds().saturating_sub(state.last_sync) / 60;
         println!("上次同步：{minutes} 分鐘前");
     }
-    if disabled(&paths.ime) {
+    print_options(&state.options);
+    if auto.enabled {
+        match auto.every {
+            Some(every) => println!("自動同步：已啟用（每 {every} 秒，{}）", auto.detail),
+            None => println!("自動同步：已啟用（{}）", auto.detail),
+        }
+    } else {
+        println!("自動同步：未啟用");
+    }
+    if is_disabled {
         println!("同步外掛在 te.ime 設定中已關閉。");
     }
     Ok(())
@@ -313,9 +605,97 @@ fn describe(report: &Report) -> String {
     parts.join("，")
 }
 
+fn json_str(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn options_json(options: &SyncOptions) -> String {
+    let local: Vec<String> = options.local_settings.iter().map(|k| json_str(k)).collect();
+    format!(
+        "{{\"settings\":{},\"keymaps\":{},\"custom_words\":{},\"learned\":{},\"local_settings\":[{}]}}",
+        options.settings,
+        options.keymaps,
+        options.custom_words,
+        options.learned,
+        local.join(",")
+    )
+}
+
+fn autostart_json(st: &autostart::Status) -> String {
+    let every = st
+        .every
+        .map_or_else(|| "null".to_owned(), |v| v.to_string());
+    format!(
+        "{{\"enabled\":{},\"every\":{every},\"mechanism\":{},\"detail\":{}}}",
+        st.enabled,
+        json_str(st.mechanism),
+        json_str(&st.detail)
+    )
+}
+
+fn report_json(report: &Report) -> String {
+    let files: Vec<String> = report.files.iter().map(|f| json_str(f)).collect();
+    format!(
+        "{{\"ok\":true,\"devices\":{},\"skipped\":{},\"words\":{},\"files\":[{}],\"forgot\":{},\"uploaded\":{}}}",
+        report.devices,
+        report.skipped,
+        report.words,
+        files.join(","),
+        report.forgot,
+        report.uploaded
+    )
+}
+
+fn status_json(
+    state: Option<&State>,
+    paths: &Paths,
+    is_disabled: bool,
+    auto: &autostart::Status,
+) -> String {
+    let auto_obj = autostart_json(auto);
+    let ime = json_str(&paths.ime.to_string_lossy());
+    match state {
+        None => format!(
+            "{{\"ok\":true,\"configured\":false,\"disabled\":{is_disabled},\"ime_dir\":{ime},\"autostart\":{auto_obj}}}"
+        ),
+        Some(state) => {
+            let (backend, target) = match &state.backend {
+                Backend::Folder(folder) => ("folder", folder.to_string_lossy().into_owned()),
+                Backend::Hub { url, .. } => ("hub", url.clone()),
+            };
+            format!(
+                "{{\"ok\":true,\"configured\":true,\"disabled\":{is_disabled},\"device\":{},\"backend\":{},\"target\":{},\"ime_dir\":{ime},\"last_sync\":{},\"secret_storage\":{},\"options\":{},\"autostart\":{auto_obj}}}",
+                json_str(&state.device),
+                json_str(backend),
+                json_str(&target),
+                state.last_sync,
+                json_str(state.secret_storage.id()),
+                options_json(&state.options)
+            )
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::crypto::{GroupKey, KEY_LEN, SALT_LEN, TEST_KDF};
+    use crate::secret::StorageKind;
+    use std::collections::BTreeMap;
 
     #[test]
     fn options_and_words_are_read() {
@@ -328,6 +708,38 @@ mod tests {
             (parsed.every, parsed.words.as_slice()),
             (Some(60), ["watch".to_owned()].as_slice())
         );
+        let config_args: Vec<String> = [
+            "config",
+            "set",
+            "--settings",
+            "off",
+            "--keymaps",
+            "on",
+            "--custom-words",
+            "off",
+            "--learned",
+            "on",
+            "--local-settings",
+            "font_scale,preset",
+            "--stdin-secrets",
+            "--json",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let parsed_cfg = parse(&config_args).unwrap();
+        assert!(parsed_cfg.json && parsed_cfg.stdin_secrets);
+        assert_eq!(parsed_cfg.opt_settings, Some(false));
+        assert_eq!(parsed_cfg.opt_keymaps, Some(true));
+        assert_eq!(parsed_cfg.opt_custom_words, Some(false));
+        assert_eq!(parsed_cfg.opt_learned, Some(true));
+        assert_eq!(
+            parsed_cfg.opt_local_settings.as_deref(),
+            Some("font_scale,preset")
+        );
+        assert_eq!(parsed_cfg.words, ["config", "set"]);
+
+        assert_eq!(parse(&["--version".to_owned()]).unwrap().words, ["version"]);
+        assert!(parse(&["--settings".to_owned(), "maybe".to_owned()]).is_err());
         assert!(parse(&["--every".to_owned()]).is_err());
         assert!(parse(&["--every".to_owned(), "x".to_owned()]).is_err());
         assert!(parse(&["--what".to_owned()]).is_err());
@@ -344,16 +756,49 @@ mod tests {
     }
 
     #[test]
-    fn reports_say_what_changed() {
+    fn reports_and_json_format_cleanly() {
         let report = Report {
             devices: 2,
             words: 3,
-            files: vec!["settings.ini".to_owned()],
+            files: vec![
+                "settings.ini".to_owned(),
+                "keymaps/my-layout.ini".to_owned(),
+            ],
+            uploaded: true,
             ..Report::default()
         };
         assert_eq!(
             describe(&report),
-            "已同步：讀到 2 台其他裝置，加入 3 個記住的詞，更新 settings.ini"
+            "已同步：讀到 2 台其他裝置，加入 3 個記住的詞，更新 settings.ini、keymaps/my-layout.ini"
         );
+        assert_eq!(
+            report_json(&report),
+            "{\"ok\":true,\"devices\":2,\"skipped\":0,\"words\":3,\"files\":[\"settings.ini\",\"keymaps/my-layout.ini\"],\"forgot\":false,\"uploaded\":true}"
+        );
+        let state = State {
+            device: "0123456789abcdef".to_owned(),
+            backend: Backend::Folder(PathBuf::from("C:\\sync")),
+            key: GroupKey::from_parts([1; SALT_LEN], TEST_KDF, [2; KEY_LEN]),
+            secret_storage: StorageKind::Dpapi,
+            options: SyncOptions::default(),
+            founder: true,
+            files: BTreeMap::new(),
+            last_sync: 123,
+            uploaded: None,
+        };
+        let paths = Paths {
+            ime: PathBuf::from("C:\\ime"),
+            state: PathBuf::from("C:\\state"),
+        };
+        let auto = autostart::Status {
+            enabled: false,
+            every: None,
+            mechanism: "windows-task-scheduler",
+            detail: "未啟用".to_owned(),
+        };
+        let status = status_json(Some(&state), &paths, false, &auto);
+        assert!(status.contains("\"options\":{\"settings\":true,\"keymaps\":true,\"custom_words\":true,\"learned\":true,\"local_settings\":[\"font_scale\",\"preset\",\"punctuation_preset\"]}"));
+        assert!(status.contains("\"secret_storage\":\"windows-dpapi\""));
+        assert_eq!(json_str("a\"b\\c\n\x01"), "\"a\\\"b\\\\c\\n\\u0001\"");
     }
 }

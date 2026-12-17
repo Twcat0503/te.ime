@@ -1,20 +1,24 @@
 //! Joining a sync group and one round of sync (docs/adr/0028-sync-plugin.md): read every other
 //! device's snapshot, take what is newer, then upload this device's own.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use te_core::Platform;
 use te_core::settings::{self, FILE_NAME as SETTINGS_FILE};
 use te_core::user_dict::{
     forget_learned, import_learned, import_learned_english, read_learned_state,
 };
-use te_core::{Platform, Settings};
+use te_core::zhuyin::{KEYMAPS_DIR, ZhuyinLayout};
 
-use crate::crypto::{GroupKey, Kdf, SALT_LEN, hex, random, unhex};
-use crate::snapshot::{FileEntry, SYNCED_FILES, Snapshot};
-use crate::state::{Backend, State, Tracked};
+use crate::crypto::{GroupKey, Kdf, SALT_LEN, hex, random, unhex, unhex_vec};
+use crate::snapshot::{
+    FileEntry, MAX_KEYMAPS, SYNCED_FILES, Snapshot, file_size_limit, is_keymap_file,
+};
+use crate::state::{Backend, State, SyncOptions, Tracked};
 use crate::store::{GROUP, SNAPSHOT_EXTENSION, Store};
 
 /// Sealed into the group file, so a joining device knows a wrong password before it syncs.
@@ -60,11 +64,7 @@ impl Group {
             return None;
         }
         let number = |key| value(key)?.parse::<u32>().ok();
-        let check = value("check")?;
-        let check = (0..check.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(check.get(i..i + 2)?, 16).ok())
-            .collect::<Option<Vec<u8>>>()?;
+        let check = unhex_vec(value("check")?)?;
         let kdf = Kdf {
             memory_kib: number("memory_kib")?,
             passes: number("passes")?,
@@ -124,10 +124,12 @@ pub fn setup(
         Ok(Some(state)) => state.device,
         _ => hex(&random::<8>().map_err(|e| e.to_string())?),
     };
-    let state = State {
+    let mut state = State {
         device,
         backend,
         key,
+        secret_storage: crate::secret::StorageKind::File,
+        options: SyncOptions::default(),
         founder: made,
         files: Default::default(),
         last_sync: 0,
@@ -176,7 +178,7 @@ pub fn sync_once(paths: &Paths, state: &mut State) -> Result<Report, String> {
     if !group.is_some_and(|g| g.salt == state.key.salt && g.kdf == state.key.kdf) {
         return Err("同步群組不見了或已重新建立：請重新執行 te-sync setup".to_owned());
     }
-    note_local_changes(&paths.ime, state);
+    note_tracked_local_changes(&paths.ime, state);
 
     let mut report = Report::default();
     let own = format!("{}{SNAPSHOT_EXTENSION}", state.device);
@@ -204,25 +206,33 @@ pub fn sync_once(paths: &Paths, state: &mut State) -> Result<Report, String> {
     report.devices = remotes.len();
 
     // Forgetting first, so that words forgotten elsewhere are not taken back in.
-    let local = read_learned_state(&paths.ime);
-    let cleared = remotes.iter().map(|s| s.cleared).max().unwrap_or(0);
-    if cleared > local.forgotten_through {
-        forget_learned(&paths.ime, Some(cleared)).map_err(|e| fail("無法清除記住的詞", e))?;
-        report.forgot = true;
-    }
-    for remote in &remotes {
-        report.words += import_learned(&paths.ime, &remote.learned)
-            .map_err(|e| fail("無法加入其他裝置記住的詞", e))?;
-        if !remote.learned_english.is_empty() {
-            report.words += import_learned_english(&paths.ime, &remote.learned_english)
-                .map_err(|e| fail("無法加入其他裝置記住的英文詞", e))?;
+    if state.options.learned {
+        let local = read_learned_state(&paths.ime);
+        let cleared = remotes.iter().map(|s| s.cleared).max().unwrap_or(0);
+        if cleared > local.forgotten_through {
+            forget_learned(&paths.ime, Some(cleared)).map_err(|e| fail("無法清除記住的詞", e))?;
+            report.forgot = true;
+        }
+        for remote in &remotes {
+            if !remote.learned.is_empty() {
+                report.words += import_learned(&paths.ime, &remote.learned)
+                    .map_err(|e| fail("無法加入其他裝置記住的詞", e))?;
+            }
+            if !remote.learned_english.is_empty() {
+                report.words += import_learned_english(&paths.ime, &remote.learned_english)
+                    .map_err(|e| fail("無法加入其他裝置記住的英文詞", e))?;
+            }
         }
     }
-    for (name, max) in SYNCED_FILES {
+    let candidate_files = collect_sync_targets(&paths.ime, state, &remotes);
+    for (name, max) in &candidate_files {
+        if !file_enabled(name, &state.options) {
+            continue;
+        }
         let best = remotes
             .iter()
             .flat_map(|s| &s.files)
-            .filter(|f| f.name == name && f.content.as_ref().is_none_or(|c| c.len() <= max))
+            .filter(|f| f.name == *name && f.content.as_ref().is_none_or(|c| c.len() <= *max))
             .max_by(|a, b| (a.version, &a.author).cmp(&(b.version, &b.author)));
         let Some(best) = best else {
             continue;
@@ -235,61 +245,90 @@ pub fn sync_once(paths: &Paths, state: &mut State) -> Result<Report, String> {
             // Under the lock te.ime's saves take, so a settings window or a shortcut saving at
             // the same moment is neither undone halfway nor read half written
             // (docs/adr/0034-punctuation-width.md decision 5).
-            let _lock = match name {
+            let _lock = match name.as_str() {
                 SETTINGS_FILE => Some(
                     settings::hold_lock(&paths.ime.join(name))
                         .map_err(|e| fail(&format!("無法更新 {name}"), e))?,
                 ),
                 _ => None,
             };
-            let content = match name {
-                SETTINGS_FILE => keep_local_plugins(&paths.ime, best.content.as_deref()),
+            let content = match name.as_str() {
+                SETTINGS_FILE => keep_local_settings(
+                    &paths.ime,
+                    best.content.as_deref(),
+                    &state.options.local_settings,
+                ),
                 _ => best.content.clone(),
             };
             apply_file(&paths.ime, name, content.as_deref())
                 .map_err(|e| fail(&format!("無法更新 {name}"), e))?;
             state.files.insert(
-                name.to_owned(),
+                name.clone(),
                 Tracked {
                     version: best.version,
                     author: best.author.clone(),
-                    hash: content.as_deref().map(fnv1a),
+                    hash: content
+                        .as_deref()
+                        .map(|bytes| file_change_hash(name, bytes, &state.options)),
                 },
             );
-            report.files.push(name.to_owned());
+            report.files.push(name.clone());
         }
     }
+    if (!report.files.is_empty() || report.words > 0 || report.forgot) && paths.ime.is_dir() {
+        let _ = crate::acl::allow_app_containers(&paths.ime);
+    }
 
-    let learned = read_learned_state(&paths.ime);
-    let files = SYNCED_FILES
-        .iter()
-        .filter_map(|&(name, max)| {
-            let tracked = state.files.get(name)?;
-            let content = read_file(&paths.ime.join(name), max).ok()?;
-            Some(FileEntry {
-                name: name.to_owned(),
-                version: tracked.version,
-                author: tracked.author.clone(),
-                content,
-            })
-        })
-        .collect();
-    let learned_english = if learned.english_text.lines().count() > 1 {
-        learned.english_text
+    note_untracked_local_files(&paths.ime, state);
+
+    let mut keymap_count = 0usize;
+    let mut files = Vec::new();
+    for (name, tracked) in &state.files {
+        if !file_enabled(name, &state.options) {
+            continue;
+        }
+        let Some(max) = file_size_limit(name) else {
+            continue;
+        };
+        if is_keymap_file(name) {
+            if keymap_count >= MAX_KEYMAPS {
+                continue;
+            }
+            keymap_count += 1;
+        }
+        let Ok(content) = read_file(&paths.ime.join(name), max) else {
+            continue;
+        };
+        files.push(FileEntry {
+            name: name.clone(),
+            version: tracked.version,
+            author: tracked.author.clone(),
+            content,
+        });
+    }
+    let (cleared, learned, learned_english) = if state.options.learned {
+        let learned = read_learned_state(&paths.ime);
+        let learned_english = if learned.english_text.lines().count() > 1 {
+            learned.english_text
+        } else {
+            String::new()
+        };
+        (learned.forgotten_through, learned.text, learned_english)
     } else {
-        String::new()
+        (0, String::new(), String::new())
     };
     let mut snapshot = Snapshot {
         device: state.device.clone(),
         time: 0,
-        cleared: learned.forgotten_through,
+        cleared,
         files,
-        learned: learned.text,
+        learned,
         learned_english,
     };
     // Every round would otherwise upload: a cloud drive syncing the file each time, a hub on a
-    // free plan running out of writes.
-    let content = fnv1a(&snapshot.to_bytes());
+    // free plan running out of writes. Hash settings after normalizing local-only keys so
+    // changing e.g. `font_scale` or `disabled_plugins` neither bumps versions nor re-uploads.
+    let content = snapshot_digest(&snapshot, &state.options);
     snapshot.time = now_seconds();
     if !published || state.uploaded != Some(content) {
         let sealed = state
@@ -307,56 +346,149 @@ pub fn sync_once(paths: &Paths, state: &mut State) -> Result<Report, String> {
     Ok(report)
 }
 
-/// Files changed here since the last round get a new version authored by this device. A device
-/// joining a group takes the group's copies first: its own count for nothing until then.
-fn note_local_changes(ime: &Path, state: &mut State) {
-    let first_version = u64::from(state.founder || state.last_sync > 0);
-    for (name, max) in SYNCED_FILES {
-        // Too large or unreadable: left out of this round, neither changed nor deleted.
-        let Ok(content) = read_file(&ime.join(name), max) else {
+/// Collects the fixed synced files plus any custom keymap files (`keymaps/<name>.ini`) known
+/// locally, tracked previously, or present in remote snapshots.
+fn collect_sync_targets(ime: &Path, state: &State, remotes: &[Snapshot]) -> Vec<(String, usize)> {
+    let mut out: Vec<(String, usize)> = SYNCED_FILES
+        .iter()
+        .map(|&(name, max)| (name.to_owned(), max))
+        .collect();
+    let mut keymaps = BTreeSet::new();
+    for stem in ZhuyinLayout::list_custom_layouts(ime) {
+        keymaps.insert(format!("{KEYMAPS_DIR}/{stem}.ini"));
+    }
+    for name in state.files.keys() {
+        if is_keymap_file(name) {
+            keymaps.insert(name.clone());
+        }
+    }
+    for remote in remotes {
+        for entry in &remote.files {
+            if is_keymap_file(&entry.name) {
+                keymaps.insert(entry.name.clone());
+            }
+        }
+    }
+    for name in keymaps.into_iter().take(MAX_KEYMAPS) {
+        if let Some(max) = file_size_limit(&name) {
+            out.push((name, max));
+        }
+    }
+    out
+}
+
+fn file_enabled(name: &str, options: &SyncOptions) -> bool {
+    match name {
+        SETTINGS_FILE => options.settings,
+        "user-phrases.txt" | "user-english.txt" => options.custom_words,
+        other if is_keymap_file(other) => options.keymaps,
+        _ => false,
+    }
+}
+
+fn snapshot_digest(snapshot: &Snapshot, options: &SyncOptions) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    let feed = |h: &mut u64, bytes: &[u8]| {
+        for &b in bytes {
+            *h = (*h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+        }
+        *h = (*h ^ 0xff).wrapping_mul(0x0100_0000_01b3);
+    };
+    feed(&mut hash, snapshot.device.as_bytes());
+    feed(&mut hash, &snapshot.cleared.to_le_bytes());
+    feed(&mut hash, snapshot.learned.as_bytes());
+    feed(&mut hash, snapshot.learned_english.as_bytes());
+    for file in &snapshot.files {
+        feed(&mut hash, file.name.as_bytes());
+        feed(&mut hash, &file.version.to_le_bytes());
+        feed(&mut hash, file.author.as_bytes());
+        match &file.content {
+            Some(bytes) => {
+                let fh = file_change_hash(&file.name, bytes, options);
+                feed(&mut hash, &fh.to_le_bytes());
+            }
+            None => feed(&mut hash, &[0]),
+        }
+    }
+    hash
+}
+
+fn file_change_hash(name: &str, bytes: &[u8], options: &SyncOptions) -> u64 {
+    if name == SETTINGS_FILE {
+        let normalized = settings::normalize_for_sync_hash(
+            &String::from_utf8_lossy(bytes),
+            &options.local_settings,
+            Platform::current(),
+        );
+        fnv1a(normalized.as_bytes())
+    } else {
+        fnv1a(bytes)
+    }
+}
+
+/// Already-tracked files changed here since the last round get a bumped version authored by
+/// this device before reading remotes so intentional edits still propagate.
+fn note_tracked_local_changes(ime: &Path, state: &mut State) {
+    let targets = collect_sync_targets(ime, state, &[]);
+    for (name, max) in targets {
+        if !file_enabled(&name, &state.options) {
+            continue;
+        }
+        let Some(tracked) = state.files.get_mut(&name) else {
             continue;
         };
-        let hash = content.as_deref().map(fnv1a);
-        match state.files.get_mut(name) {
-            Some(tracked) if tracked.hash == hash => {}
-            Some(tracked) => {
-                tracked.version += 1;
-                tracked.author.clone_from(&state.device);
-                tracked.hash = hash;
-            }
-            None if hash.is_none() => {}
-            None => {
-                state.files.insert(
-                    name.to_owned(),
-                    Tracked {
-                        version: first_version,
-                        author: state.device.clone(),
-                        hash,
-                    },
-                );
-            }
+        // Too large or unreadable: left out of this round, neither changed nor deleted.
+        let Ok(content) = read_file(&ime.join(&name), max) else {
+            continue;
+        };
+        let hash = content
+            .as_deref()
+            .map(|bytes| file_change_hash(&name, bytes, &state.options));
+        if tracked.hash != hash {
+            tracked.version += 1;
+            tracked.author.clone_from(&state.device);
+            tracked.hash = hash;
         }
     }
 }
 
-/// Another device's settings with this device's `disabled_plugins`: plugins are installed per
-/// device, and a device whose sync was turned off elsewhere could never hear it turned on.
-fn keep_local_plugins(ime: &Path, remote: Option<&[u8]>) -> Option<Vec<u8>> {
-    let platform = Platform::current();
-    let local = fs::read(ime.join(SETTINGS_FILE))
-        .map(|bytes| {
-            Settings::parse(&String::from_utf8_lossy(&bytes), platform)
-                .settings
-                .disabled_plugins
-        })
-        .unwrap_or_default();
-    let text = remote.map(String::from_utf8_lossy).unwrap_or_default();
-    let mut settings = Settings::parse(&text, platform).settings;
-    if settings.disabled_plugins == local {
-        return remote.map(<[u8]>::to_vec);
+/// Untracked local files are recorded after pulling remotes so remote group copies always win on
+/// first join or when re-enabling a category, avoiding version-1 device-ID tie races.
+fn note_untracked_local_files(ime: &Path, state: &mut State) {
+    let targets = collect_sync_targets(ime, state, &[]);
+    for (name, max) in targets {
+        if !file_enabled(&name, &state.options) || state.files.contains_key(&name) {
+            continue;
+        }
+        let Ok(Some(content)) = read_file(&ime.join(&name), max) else {
+            continue;
+        };
+        let hash = file_change_hash(&name, &content, &state.options);
+        state.files.insert(
+            name,
+            Tracked {
+                version: 1,
+                author: state.device.clone(),
+                hash: Some(hash),
+            },
+        );
     }
-    settings.disabled_plugins = local;
-    Some(settings.write_into(&text, platform).into_bytes())
+}
+
+/// Another device's settings with this device's `disabled_plugins` and `local_keys` kept intact.
+fn keep_local_settings(
+    ime: &Path,
+    remote: Option<&[u8]>,
+    local_keys: &[String],
+) -> Option<Vec<u8>> {
+    let remote = remote?;
+    let local_bytes = fs::read(ime.join(SETTINGS_FILE)).unwrap_or_default();
+    let local_text = String::from_utf8_lossy(&local_bytes);
+    let remote_text = String::from_utf8_lossy(remote);
+    Some(
+        settings::merge_local_keys(&remote_text, &local_text, local_keys, Platform::current())
+            .into_bytes(),
+    )
 }
 
 /// `None` for a missing file.
@@ -371,11 +503,22 @@ fn read_file(path: &Path, max: usize) -> io::Result<Option<Vec<u8>>> {
 
 /// Written beside the file, then moved over it, so te.ime never reads half of it.
 fn apply_file(ime: &Path, name: &str, content: Option<&[u8]>) -> io::Result<()> {
+    if file_size_limit(name).is_none() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "不支援同步此檔案路徑",
+        ));
+    }
     let path = ime.join(name);
     match content {
         Some(content) => {
-            fs::create_dir_all(ime)?;
-            let temporary = ime.join(format!("{name}.sync"));
+            let parent = path.parent().unwrap_or(ime);
+            fs::create_dir_all(parent)?;
+            let file_name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "檔名無效"))?;
+            let temporary = parent.join(format!("{file_name}.sync"));
             fs::write(&temporary, content)?;
             fs::rename(&temporary, &path).inspect_err(|_| {
                 let _ = fs::remove_file(&temporary);
@@ -399,7 +542,7 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 mod tests {
     use super::*;
     use crate::crypto::TEST_KDF;
-    use te_core::UserDictionary;
+    use te_core::{Settings, UserDictionary, keymap::Preset};
 
     const PASSWORD: &str = "a long password";
 
@@ -494,13 +637,13 @@ mod tests {
         let backend = Backend::Folder(root.join("drive"));
         let a = Device::new(&root, "a");
         let b = Device::new(&root, "b");
-        a.write("settings.ini", "font_scale = 150\n");
+        a.write("settings.ini", "shift_tap_timeout_ms = 350\n");
         a.write("user-phrases.txt", "伊班\tㄧ ㄅㄢ\n");
         a.learn("ㄊㄚ", "她");
         a.setup(&backend).unwrap();
         a.sync();
         // A joining device takes the group's files over its own
-        b.write("settings.ini", "font_scale = 90\n");
+        b.write("settings.ini", "shift_tap_timeout_ms = 150\n");
         b.learn("ㄋㄧˇ", "妳");
         b.setup(&backend).unwrap();
         let report = b.sync();
@@ -508,7 +651,7 @@ mod tests {
         assert_eq!(report.files, ["settings.ini", "user-phrases.txt"]);
         assert_eq!(
             b.read("settings.ini").as_deref(),
-            Some("font_scale = 150\n")
+            Some("shift_tap_timeout_ms = 350\n")
         );
         assert_eq!(b.words(), 2);
         // And the other way round
@@ -516,12 +659,12 @@ mod tests {
         assert_eq!((report.words, report.files.len()), (1, 0));
         assert_eq!(a.words(), 2);
         // The latest edit wins, wherever it was made; deleting a file is an edit too
-        b.write("settings.ini", "font_scale = 200\n");
+        b.write("settings.ini", "shift_tap_timeout_ms = 400\n");
         b.sync();
         assert_eq!(a.sync().files, ["settings.ini"]);
         assert_eq!(
             a.read("settings.ini").as_deref(),
-            Some("font_scale = 200\n")
+            Some("shift_tap_timeout_ms = 400\n")
         );
         fs::remove_file(a.paths.ime.join("user-phrases.txt")).unwrap();
         a.sync();
@@ -549,7 +692,7 @@ mod tests {
         let backend = Backend::Folder(root.join("drive"));
         let a = Device::new(&root, "a");
         let b = Device::new(&root, "b");
-        a.write("settings.ini", "font_scale = 150\n");
+        a.write("settings.ini", "shift_tap_timeout_ms = 350\n");
         a.setup(&backend).unwrap();
         a.sync();
         b.setup(&backend).unwrap();
@@ -561,7 +704,7 @@ mod tests {
         assert_eq!(b.sync().files, ["settings.ini"]);
         assert_eq!(
             b.read("settings.ini").as_deref(),
-            Some("font_scale = 150\n")
+            Some("shift_tap_timeout_ms = 350\n")
         );
         fs::remove_dir_all(&root).unwrap();
     }
@@ -574,7 +717,7 @@ mod tests {
         let b = Device::new(&root, "b");
         a.write(
             "settings.ini",
-            "font_scale = 150\ndisabled_plugins = sync\n",
+            "shift_tap_timeout_ms = 350\ndisabled_plugins = sync\n",
         );
         b.write("settings.ini", "disabled_plugins = places\n");
         a.setup(&backend).unwrap();
@@ -584,13 +727,135 @@ mod tests {
         let settings = |device: &Device| {
             Settings::parse(&device.read("settings.ini").unwrap(), Platform::current()).settings
         };
-        assert_eq!(settings(&b).font_scale, 150);
+        assert_eq!(settings(&b).shift_tap_timeout_ms, 350);
         assert_eq!(settings(&b).disabled_plugins, ["places"]);
         // What was written is not an edit of its own: nothing goes back and forth
         assert!(b.sync().files.is_empty());
         assert!(a.sync().files.is_empty());
         assert_eq!(settings(&a).disabled_plugins, ["sync"]);
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn default_local_settings_preserve_font_scale_and_presets_without_uploading() {
+        let root = root("local-defaults");
+        let backend = Backend::Folder(root.join("drive"));
+        let a = Device::new(&root, "a");
+        let b = Device::new(&root, "b");
+        a.write(
+            "settings.ini",
+            "shift_tap_timeout_ms = 350\nfont_scale = 150\npreset = mac\npunctuation_preset = mac\n",
+        );
+        b.write(
+            "settings.ini",
+            "font_scale = 100\npreset = pc\npunctuation_preset = standard\n",
+        );
+        a.setup(&backend).unwrap();
+        a.sync();
+        b.setup(&backend).unwrap();
+        assert_eq!(b.sync().files, ["settings.ini"]);
+        let parsed = |device: &Device| {
+            Settings::parse(&device.read("settings.ini").unwrap(), Platform::current()).settings
+        };
+        assert_eq!(parsed(&b).shift_tap_timeout_ms, 350);
+        assert_eq!(parsed(&b).font_scale, 100);
+        assert_eq!(parsed(&b).preset, Preset::Pc);
+        assert_eq!(
+            parsed(&b).punctuation_preset,
+            te_core::PunctuationPreset::Standard
+        );
+        // Editing a local-only setting on B must not bump version or upload.
+        b.write(
+            "settings.ini",
+            "shift_tap_timeout_ms = 350\nfont_scale = 200\npreset = pc\npunctuation_preset = standard\n",
+        );
+        let report = b.sync();
+        assert!(!report.uploaded);
+        assert!(a.sync().files.is_empty());
+        assert_eq!(parsed(&a).font_scale, 150);
+
+        // Clearing local_settings lets font_scale sync once synced to a higher version.
+        {
+            let mut st = State::load(&a.paths.state).unwrap().unwrap();
+            st.options.local_settings.clear();
+            st.save(&a.paths.state).unwrap();
+        }
+        assert!(a.sync().uploaded);
+        b.sync();
+        {
+            let mut st = State::load(&b.paths.state).unwrap().unwrap();
+            st.options.local_settings.clear();
+            st.save(&b.paths.state).unwrap();
+        }
+        b.write(
+            "settings.ini",
+            "shift_tap_timeout_ms = 350\nfont_scale = 200\n",
+        );
+        assert!(b.sync().uploaded);
+        assert_eq!(a.sync().files, ["settings.ini"]);
+        assert_eq!(parsed(&a).font_scale, 200);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn selective_sync_toggles_skip_pull_and_never_delete_remote() {
+        let root = root("selective");
+        let backend = Backend::Folder(root.join("drive"));
+        let a = Device::new(&root, "a");
+        let b = Device::new(&root, "b");
+        fs::create_dir_all(a.paths.ime.join(KEYMAPS_DIR)).unwrap();
+        a.write("settings.ini", "shift_tap_timeout_ms = 350\n");
+        a.write("keymaps/custom.ini", "# te.ime keymap 1\n1 = ㄅ\n");
+        a.write("user-phrases.txt", "伊班\tㄧ ㄅㄢ\n");
+        a.learn("ㄊㄚ", "她");
+        a.setup(&backend).unwrap();
+        a.sync();
+
+        b.setup(&backend).unwrap();
+        {
+            let mut st = State::load(&b.paths.state).unwrap().unwrap();
+            st.options.settings = false;
+            st.options.keymaps = false;
+            st.options.custom_words = false;
+            st.options.learned = false;
+            st.save(&b.paths.state).unwrap();
+        }
+        b.write("settings.ini", "shift_tap_timeout_ms = 180\n");
+        b.write("user-phrases.txt", "自己\tㄗˋ ㄐㄧˇ\n");
+        b.learn("ㄋㄧˇ", "妳");
+        let report = b.sync();
+        assert!(report.files.is_empty());
+        assert_eq!(report.words, 0);
+        assert_eq!(
+            b.read("settings.ini").as_deref(),
+            Some("shift_tap_timeout_ms = 180\n")
+        );
+        assert_eq!(b.read("keymaps/custom.ini"), None);
+        assert_eq!(b.words(), 1);
+
+        // Device A's data must not be overwritten or deleted by B having toggles off.
+        let report_a = a.sync();
+        assert!(report_a.files.is_empty());
+        assert_eq!(report_a.words, 0);
+        assert_eq!(
+            a.read("user-phrases.txt").as_deref(),
+            Some("伊班\tㄧ ㄅㄢ\n")
+        );
+        assert!(a.read("keymaps/custom.ini").is_some());
+
+        // Re-enabling custom_words on B pulls A's copy cleanly.
+        {
+            let mut st = State::load(&b.paths.state).unwrap().unwrap();
+            st.options.custom_words = true;
+            st.save(&b.paths.state).unwrap();
+        }
+        let report_b2 = b.sync();
+        assert_eq!(report_b2.files, ["user-phrases.txt"]);
+        assert_eq!(
+            b.read("user-phrases.txt").as_deref(),
+            Some("伊班\tㄧ ㄅㄢ\n")
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -696,6 +961,50 @@ mod tests {
             assert!(words.lookup(&ta).iter().all(|w| w.text != "她"));
             assert_eq!(words.lookup_in_context("你", &ta)[0].text, "他");
         }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn custom_keymaps_sync_and_delete_between_devices() {
+        let root = root("keymaps");
+        let backend = Backend::Folder(root.join("drive"));
+        let a = Device::new(&root, "a");
+        let b = Device::new(&root, "b");
+        fs::create_dir_all(a.paths.ime.join(KEYMAPS_DIR)).unwrap();
+        a.write("settings.ini", "zhuyin_layout = custom:my-layout\n");
+        a.write("keymaps/my-layout.ini", "# te.ime keymap 1\n1 = ㄅ\n");
+        a.setup(&backend).unwrap();
+        a.sync();
+
+        b.setup(&backend).unwrap();
+        let report = b.sync();
+        assert_eq!(report.files, ["settings.ini", "keymaps/my-layout.ini"]);
+        assert_eq!(
+            b.read("keymaps/my-layout.ini").as_deref(),
+            Some("# te.ime keymap 1\n1 = ㄅ\n")
+        );
+
+        // Editing on B propagates back to A.
+        b.write(
+            "keymaps/my-layout.ini",
+            "# te.ime keymap 1\n1 = ㄅ\nq = ㄆ\n",
+        );
+        b.sync();
+        assert_eq!(a.sync().files, ["keymaps/my-layout.ini"]);
+        assert_eq!(
+            a.read("keymaps/my-layout.ini").as_deref(),
+            Some("# te.ime keymap 1\n1 = ㄅ\nq = ㄆ\n")
+        );
+
+        // Deleting on A removes the custom keymap on B too.
+        fs::remove_file(a.paths.ime.join("keymaps/my-layout.ini")).unwrap();
+        a.sync();
+        assert_eq!(b.sync().files, ["keymaps/my-layout.ini"]);
+        assert_eq!(b.read("keymaps/my-layout.ini"), None);
+
+        // Steady state does not re-upload.
+        assert!(!a.sync().uploaded);
+        assert!(!b.sync().uploaded);
         let _ = fs::remove_dir_all(&root);
     }
 

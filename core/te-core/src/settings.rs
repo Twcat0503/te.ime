@@ -422,6 +422,16 @@ impl Settings {
     /// [`Settings::write_into`] for the settings in `fields` only: lines of other known keys
     /// stay as the user wrote them, `yes` or a value out of range included.
     fn write_fields_into(&self, original: &str, platform: Platform, fields: &[Field]) -> String {
+        self.write_fields_with_missing(original, platform, fields, true)
+    }
+
+    fn write_fields_with_missing(
+        &self,
+        original: &str,
+        platform: Platform,
+        fields: &[Field],
+        add_all_missing: bool,
+    ) -> String {
         let defaults = Settings::defaults(platform);
         let newline = if original.contains("\r\n") {
             "\r\n"
@@ -464,23 +474,34 @@ impl Settings {
             }
             out.push((*line).to_owned());
         }
-        let missing: Vec<Field> = all_fields_for(self, None)
-            .into_iter()
-            .filter(|field| field.listed(self))
-            .filter(|field| {
-                !active.contains(field)
-                    && !written.contains(field)
-                    && !lines.iter().any(|l| example_field(l) == Some(*field))
-            })
-            .collect();
+        let missing: Vec<Field> = if add_all_missing {
+            all_fields_for(self, None)
+                .into_iter()
+                .filter(|field| field.listed(self))
+                .filter(|field| {
+                    !active.contains(field)
+                        && !written.contains(field)
+                        && !lines.iter().any(|l| example_field(l) == Some(*field))
+                })
+                .collect()
+        } else {
+            fields
+                .iter()
+                .copied()
+                .filter(|field| field.listed(self))
+                .filter(|field| !active.contains(field) && !written.contains(field))
+                .collect()
+        };
         if !missing.is_empty() {
-            if out.iter().all(|line| line.trim().is_empty()) {
+            if add_all_missing && out.iter().all(|line| line.trim().is_empty()) {
                 out.clear();
                 out.extend(HEADER.lines().map(str::to_owned));
             }
             for field in missing {
-                out.push(String::new());
-                out.push(field.comment().into_owned());
+                if add_all_missing {
+                    out.push(String::new());
+                    out.push(field.comment().into_owned());
+                }
                 let line = field.line(self, None);
                 let is_default = match field {
                     Field::Punct(k) => !self.punct_overrides.contains_key(&k),
@@ -488,7 +509,9 @@ impl Settings {
                     _ => field.value(self) == field.value(&defaults),
                 };
                 if is_default {
-                    out.push(format!("# {line}"));
+                    if add_all_missing {
+                        out.push(format!("# {line}"));
+                    }
                 } else {
                     out.push(line);
                 }
@@ -762,6 +785,90 @@ fn lock(path: &Path) -> io::Result<Lock> {
 /// with `WouldBlock`.
 pub fn hold_lock(path: &Path) -> io::Result<impl Sized + use<>> {
     lock(path)
+}
+
+/// Whether `key` is a valid setting key in `settings.ini` (listed keys, `key.*`, `punct.*`,
+/// or `mod_punct.*`).
+pub fn is_valid_key(key: &str) -> bool {
+    Field::named(key.trim()).is_some()
+}
+
+fn copy_field(src: &Settings, dst: &mut Settings, field: Field) {
+    match field {
+        Field::HalfWidthPunctuation => dst.half_width_punctuation = src.half_width_punctuation,
+        Field::DisabledPlugins => dst.disabled_plugins.clone_from(&src.disabled_plugins),
+        Field::Key(action) => match src.keys.get(action) {
+            Some(keys) => dst.keys.set(action, keys.to_vec()),
+            None => dst.keys.clear(action),
+        },
+        Field::Punct(k) => match src.punct_overrides.get(&k) {
+            Some(ov) => {
+                dst.punct_overrides.insert(k, ov.clone());
+            }
+            None => {
+                dst.punct_overrides.remove(&k);
+            }
+        },
+        Field::ModPunct(k) => match src.mod_punct_overrides.get(&k) {
+            Some(ov) => {
+                dst.mod_punct_overrides.insert(k, ov.clone());
+            }
+            None => {
+                dst.mod_punct_overrides.remove(&k);
+            }
+        },
+        _ => {
+            let _ = field.set(dst, &field.value(src));
+        }
+    }
+}
+
+fn local_field_list(local_keys: &[String]) -> Vec<Field> {
+    let mut fields = vec![Field::DisabledPlugins];
+    for key in local_keys {
+        if let Some(field) = Field::named(key.trim())
+            && !fields.contains(&field)
+        {
+            fields.push(field);
+        }
+    }
+    fields
+}
+
+/// Applies `local_text`'s values for `disabled_plugins` and every valid key in `local_keys` onto
+/// `remote_text`, preserving all unrelated remote settings, comments, and formatting.
+pub fn merge_local_keys(
+    remote_text: &str,
+    local_text: &str,
+    local_keys: &[String],
+    platform: Platform,
+) -> String {
+    let remote = Settings::parse(remote_text, platform).settings;
+    let local = Settings::parse(local_text, platform).settings;
+    let fields = local_field_list(local_keys);
+    let mut merged = remote.clone();
+    let mut changed = Vec::new();
+    for field in fields {
+        copy_field(&local, &mut merged, field);
+        if field.differs(&merged, &remote) {
+            changed.push(field);
+        }
+    }
+    if changed.is_empty() {
+        return remote_text.to_owned();
+    }
+    merged.write_fields_with_missing(remote_text, platform, &changed, false)
+}
+
+/// Canonicalizes `text` with `disabled_plugins` and `local_keys` reset to `platform` defaults so
+/// `te-sync` change detection ignores device-local settings.
+pub fn normalize_for_sync_hash(text: &str, local_keys: &[String], platform: Platform) -> String {
+    let defaults = Settings::defaults(platform);
+    let mut settings = Settings::parse(text, platform).settings;
+    for field in local_field_list(local_keys) {
+        copy_field(&defaults, &mut settings, field);
+    }
+    settings.write_into("", platform)
 }
 
 /// The text of the file at `path`, or "" when there is none.
@@ -2751,5 +2858,58 @@ mod tests {
         assert!(text.contains("# custom comment"));
         assert!(text.contains("font_scale = 125"));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn sync_local_key_helpers_preserve_remote_and_ignore_local_in_hash() {
+        assert!(is_valid_key("font_scale"));
+        assert!(is_valid_key("KEY.COMP.COMMIT"));
+        assert!(is_valid_key("punct.comma"));
+        assert!(is_valid_key("mod_punct.alt+comma"));
+        assert!(!is_valid_key("not_a_setting"));
+
+        let local_keys = vec![
+            "font_scale".to_owned(),
+            "preset".to_owned(),
+            "key.comp.commit".to_owned(),
+        ];
+        let remote = "# remote note\nshift_tap_timeout_ms = 350\nfont_scale = 200\n\
+                      disabled_plugins = sync\nkey.comp.commit = ctrl+m\n";
+        let local = "font_scale = 150\ndisabled_plugins = places\n";
+        let merged = merge_local_keys(remote, local, &local_keys, Platform::Windows);
+        assert!(merged.contains("# remote note"));
+        assert!(merged.contains("shift_tap_timeout_ms = 350"));
+        assert!(merged.contains("font_scale = 150"));
+        assert!(merged.contains("disabled_plugins = places"));
+        assert!(merged.contains("# key.comp.commit = "));
+        assert!(!merged.contains("\nkey.comp.commit = ctrl+m"));
+
+        // Minimal remote with missing local override appends only the changed local key.
+        let minimal = merge_local_keys(
+            "shift_tap_timeout_ms = 350\n",
+            "font_scale = 150\n",
+            &local_keys,
+            Platform::Windows,
+        );
+        assert_eq!(minimal, "shift_tap_timeout_ms = 350\nfont_scale = 150\n");
+
+        // Changing only local keys leaves normalize_for_sync_hash identical.
+        let h1 = normalize_for_sync_hash(
+            "shift_tap_timeout_ms = 350\nfont_scale = 150\ndisabled_plugins = places\n",
+            &local_keys,
+            Platform::Windows,
+        );
+        let h2 = normalize_for_sync_hash(
+            "shift_tap_timeout_ms = 350\nfont_scale = 200\ndisabled_plugins = sync\n",
+            &local_keys,
+            Platform::Windows,
+        );
+        let h3 = normalize_for_sync_hash(
+            "shift_tap_timeout_ms = 400\nfont_scale = 150\ndisabled_plugins = places\n",
+            &local_keys,
+            Platform::Windows,
+        );
+        assert_eq!(h1, h2);
+        assert_ne!(h1, h3);
     }
 }

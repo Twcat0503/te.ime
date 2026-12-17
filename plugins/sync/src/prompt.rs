@@ -23,6 +23,17 @@ pub fn hidden(prompt: &str) -> io::Result<String> {
     Ok(line.trim_end_matches(['\r', '\n']).to_owned())
 }
 
+/// Reads one secret line from stdin without printing an interactive prompt (used with
+/// `--stdin-secrets` by settings GUI subprocesses).
+pub fn stdin_line() -> io::Result<String> {
+    let mut line = String::new();
+    if io::stdin().lock().read_line(&mut line)? == 0 {
+        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "沒有輸入"));
+    }
+    let line = line.strip_prefix('\u{feff}').unwrap_or(&line);
+    Ok(line.trim_end_matches(['\r', '\n']).to_owned())
+}
+
 /// Echo turned off while alive.
 struct Echo {
     #[cfg(windows)]

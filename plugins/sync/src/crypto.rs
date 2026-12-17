@@ -179,6 +179,18 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+pub fn unhex_vec(text: &str) -> Option<Vec<u8>> {
+    let text = text.trim();
+    if !text.len().is_multiple_of(2) || !text.is_ascii() {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(text.len() / 2);
+    for i in (0..text.len()).step_by(2) {
+        bytes.push(u8::from_str_radix(&text[i..i + 2], 16).ok()?);
+    }
+    Some(bytes)
+}
+
 pub fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
     let text = text.trim();
     if text.len() != N * 2 || !text.is_ascii() {
@@ -249,5 +261,9 @@ mod tests {
         assert_eq!(unhex::<4>("0001feff"), Some(bytes));
         assert_eq!(unhex::<4>("0001fe"), None);
         assert_eq!(unhex::<2>("zz00"), None);
+        assert_eq!(unhex_vec("0001feff"), Some(bytes.to_vec()));
+        assert_eq!(unhex_vec(""), Some(Vec::new()));
+        assert_eq!(unhex_vec("001"), None);
+        assert_eq!(unhex_vec("zz"), None);
     }
 }
