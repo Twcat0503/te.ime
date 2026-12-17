@@ -1,4 +1,5 @@
 #include "choices.h"
+#include "catalog_model.h"
 #include "sync_model.h"
 
 #include <stdio.h>
@@ -414,6 +415,82 @@ static void sync_model_parses_json_and_local_settings(void) {
     CHECK(strcmp(err, "尚未設定同步") == 0, "error message: %s", err);
 }
 
+static void catalog_model_parses_json_and_formats_labels(void) {
+    const char *cat_json =
+        "{\"ok\":true,\"official\":true,\"catalog_url\":\"https://example.com/catalog.ini\","
+        "\"target\":\"linux-x64\",\"updated\":\"2026-12-17\","
+        "\"plugins\":[{\"id\":\"sync\",\"name\":\"跨裝置同步\",\"version\":\"0.1.0-beta.6\","
+        "\"kind\":\"program\",\"trust\":\"official\",\"license\":\"Apache-2.0\","
+        "\"supported\":true,\"installed\":false,\"update_available\":false,\"sha256\":\"abcd\","
+        "\"installed_version\":null,\"author\":\"Authors\",\"homepage\":\"https://example.com\","
+        "\"description\":\"Sync desc\",\"size\":2048}]}";
+    TeCatalogResponse resp;
+    char err[256] = "";
+    CHECK(te_catalog_parse_response_json(cat_json, &resp, err, sizeof(err)), "catalog: %s", err);
+    CHECK(resp.official && resp.count == 1 && strcmp(resp.target, "linux-x64") == 0,
+          "catalog header");
+    CHECK(strcmp(resp.plugins[0].id, "sync") == 0 && resp.plugins[0].has_size &&
+              resp.plugins[0].size == 2048u,
+          "catalog entry");
+    char row[256];
+    te_catalog_format_row(&resp.plugins[0], row, sizeof(row));
+    CHECK(strstr(row, "[官方]") != NULL && strstr(row, "可安裝") != NULL, "row: %s", row);
+
+    TePluginInstallResult inst;
+    CHECK(te_catalog_parse_install_json(
+              "{\"ok\":true,\"id\":\"sync\",\"name\":\"跨裝置同步\",\"version\":\"0.1.0-beta.6\","
+              "\"kind\":\"program\",\"trust\":\"official\",\"license\":\"Apache-2.0\"}",
+              &inst, err, sizeof(err)),
+          "install: %s", err);
+    CHECK(strcmp(inst.id, "sync") == 0, "install id");
+
+    TePluginInspectResult insp;
+    CHECK(te_catalog_parse_inspect_json(
+              "{\"ok\":true,\"id\":\"demo\",\"name\":\"Demo\",\"version\":\"1.0\","
+              "\"kind\":\"data\",\"license\":\"MIT\",\"author\":null,\"homepage\":null,"
+              "\"description\":null,\"archive_url\":\"https://example.com/demo.zip\","
+              "\"sha256\":\"0123\",\"installed\":true,\"installed_version\":\"0.9\"}",
+              &insp, err, sizeof(err)),
+          "inspect: %s", err);
+    CHECK(insp.installed && strcmp(insp.installed_version, "0.9") == 0, "inspect values");
+
+    CHECK(!te_catalog_parse_response_json("{\"ok\":false,\"error\":\"下載失敗\"}", &resp, err,
+                                          sizeof(err)),
+          "catalog error");
+    CHECK(strcmp(err, "下載失敗") == 0, "catalog error msg: %s", err);
+}
+
+/* A name longer than its field ends on a character boundary, with nothing after the cut. */
+static void catalog_model_cuts_long_text_between_characters(void) {
+    char name[512] = "a";
+    for (int i = 0; i < 60; i++)
+        strcat(name, "測");
+    strcat(name, "b");
+    char json[1024];
+    snprintf(json, sizeof(json),
+             "{\"ok\":true,\"plugins\":[{\"id\":\"long\",\"name\":\"%s\",\"version\":\"1.0\"}]}",
+             name);
+    TeCatalogResponse resp;
+    char err[256] = "";
+    bool parsed = te_catalog_parse_response_json(json, &resp, err, sizeof(err)) && resp.count == 1;
+    CHECK(parsed, "long: %s", err);
+    if (parsed) {
+        const char *got = resp.plugins[0].name;
+        size_t len = strlen(got);
+        CHECK(len == 127, "long name cut at %zu", len);
+        if (len == 127) {
+            CHECK(got[0] == 'a' && got[len - 1] != 'b', "long name keeps only its start");
+            CHECK(((unsigned char)got[len - 3] & 0xF0u) == 0xE0u,
+                  "long name ends on a whole character");
+        }
+        CHECK(strcmp(resp.plugins[0].version, "1.0") == 0, "field after the long name");
+    }
+
+    CHECK(!te_catalog_parse_response_json("{\"ok\":true,\"plugins\":[{\"name\":\"\xE6\xB8\"}]}",
+                                          &resp, err, sizeof(err)),
+          "a split character is refused");
+}
+
 int main(void) {
     /* The editor reads the settings file; keep the user's out of the test. */
     char dir[] = "/tmp/te-ime-settings-test-XXXXXX";
@@ -436,6 +513,8 @@ int main(void) {
     ibus_names_the_input_field();
     plugin_titles();
     sync_model_parses_json_and_local_settings();
+    catalog_model_parses_json_and_formats_labels();
+    catalog_model_cuts_long_text_between_characters();
     size_t all_count = 0;
     const TeRow *all_rows = te_settings_rows(TE_FRAMEWORK_FCITX5, &all_count);
     int found_code_apps = 0;

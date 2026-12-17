@@ -133,7 +133,7 @@ const BUTTON_HEIGHT: i32 = 28;
 const BUTTON_WIDTH: i32 = 84;
 const WIDE_BUTTON_WIDTH: i32 = 120;
 /// Buttons among the settings, which have longer labels than those of the footer.
-const ROW_BUTTON_WIDTH: i32 = 160;
+const ROW_BUTTON_WIDTH: i32 = 200;
 const BUTTON_GAP: i32 = 8;
 
 fn scale(value: i32, dpi: u32) -> i32 {
@@ -1408,6 +1408,7 @@ impl App {
     fn run(&mut self, command: Command) -> Result<(), String> {
         match command {
             Command::ForgetLearned => self.forget_learned(),
+            Command::BrowsePluginCatalog => self.browse_plugin_catalog(),
             Command::InstallPluginFolder => self.install_plugin_folder(),
             Command::ReloadPlugins => {
                 let settings = self.read();
@@ -1753,6 +1754,16 @@ impl App {
     }
 
     /// Picks a local plugin folder, inspects it, asks confirmation, and installs into `plugins/<id>`.
+    fn browse_plugin_catalog(&mut self) -> Result<(), String> {
+        let dir = self.dir()?;
+        let exe = crate::catalog_client::find_te_plugin()?;
+        let font = self.fonts.as_ref().map(|f| f.text);
+        crate::catalog_dialog::show(self.window, font, &exe, &dir);
+        let settings = self.read();
+        self.rebuild_plugins(&settings);
+        Ok(())
+    }
+
     fn install_plugin_folder(&mut self) -> Result<(), String> {
         let dir = self.dir()?;
         let Some(source) = dialogs::open_folder(self.window, "選擇外掛資料夾") else {

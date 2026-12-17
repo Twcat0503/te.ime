@@ -18,7 +18,7 @@ $zip = Join-Path $root "dist\$name.zip"
 if (Test-Path (Join-Path $root 'dist\package')) {
     Remove-Item -Recurse -Force (Join-Path $root 'dist\package')
 }
-foreach ($file in @('x64\teime.dll', 'x86\teime.dll', 'te-settings.exe', 'LICENSE', 'NOTICE',
+foreach ($file in @('x64\teime.dll', 'x86\teime.dll', 'te-settings.exe', 'te-plugin.exe', 'LICENSE', 'NOTICE',
         'data\mcbopomofo\LICENSE.txt', 'data\scowl\Copyright', 'data\bigram\LICENSE.txt')) {
     $from = Join-Path $root "dist\windows\$file"
     if (-not (Test-Path $from)) {

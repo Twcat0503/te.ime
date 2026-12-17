@@ -39,6 +39,7 @@ if(NOT Corrosion_FOUND)
 endif()
 
 corrosion_import_crate(MANIFEST_PATH Cargo.toml CRATES te-capi CRATE_TYPES staticlib)
+corrosion_import_crate(MANIFEST_PATH Cargo.toml CRATES te-plugin CRATE_TYPES bin)
 
 add_library(teime_core INTERFACE)
 target_link_libraries(teime_core INTERFACE te_ime)

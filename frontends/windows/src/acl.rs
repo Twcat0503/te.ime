@@ -1,6 +1,6 @@
 //! Read access for text services inside app containers (Store applications, the Start menu
 //! search box): they may only read files that grant ALL APPLICATION PACKAGES or ALL RESTRICTED
-//! APPLICATION PACKAGES. Compiled into the DLL and into te-settings.exe.
+//! APPLICATION PACKAGES. Compiled into the DLL, te-settings.exe and te-plugin.exe.
 
 use std::ffi::c_void;
 use std::path::Path;

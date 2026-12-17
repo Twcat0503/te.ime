@@ -1,4 +1,5 @@
 #include "window.h"
+#include "catalog_dialog.h"
 #include "sync_dialog.h"
 
 #include <string.h>
@@ -1112,6 +1113,29 @@ static void on_plugin_remove_clicked(GtkButton *button, gpointer user_data) {
     g_free(detail);
 }
 
+static void on_catalog_dialog_closed(GtkWindow *window) {
+    State *state = state_of(window);
+    if (state == NULL)
+        return;
+    te_settings_editor_reload_plugins(state->editor);
+    gboolean was = state->showing;
+    state->showing = TRUE;
+    populate_plugins(state);
+    state->showing = was;
+}
+
+static void on_browse_catalog_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    GtkWindow *window = window_of(GTK_WIDGET(button));
+    char *dir = ime_dir();
+    if (dir == NULL) {
+        show_message(window, "無法瀏覽外掛目錄", "找不到存放設定的資料夾。");
+        return;
+    }
+    te_catalog_dialog_show(window, dir, on_catalog_dialog_closed);
+    g_free(dir);
+}
+
 static void on_sync_dialog_closed(GtkWindow *window) {
     State *state = state_of(window);
     if (state == NULL)
@@ -1197,6 +1221,8 @@ static void add_plugins(State *state, GtkWidget *content, const char *open_label
     GtkWidget *toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_widget_set_margin_top(toolbar, 6);
     gtk_widget_set_margin_bottom(toolbar, 6);
+    gtk_box_append(GTK_BOX(toolbar),
+                   button_new("瀏覽官方與已驗證外掛…", G_CALLBACK(on_browse_catalog_clicked)));
     gtk_box_append(GTK_BOX(toolbar),
                    button_new("從資料夾安裝外掛…", G_CALLBACK(on_install_plugin_clicked)));
     gtk_box_append(GTK_BOX(toolbar), button_new("重新整理", G_CALLBACK(on_reload_plugins_clicked)));

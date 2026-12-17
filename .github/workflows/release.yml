@@ -58,9 +58,10 @@ jobs:
           }
           & (Join-Path $package 'install.ps1')
           if (-not (Test-Path $tip)) { throw 'TSF profile was not registered' }
-          foreach ($file in 'x64/teime.dll', 'x86/teime.dll', 'te-settings.exe', 'LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt', 'data/scowl/Copyright', 'data/bigram/LICENSE.txt') {
+          foreach ($file in 'x64/teime.dll', 'x86/teime.dll', 'te-settings.exe', 'te-plugin.exe', 'LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt', 'data/scowl/Copyright', 'data/bigram/LICENSE.txt') {
             if (-not (Test-Path (Join-Path $env:ProgramFiles "te.ime/$file"))) { throw "$file was not installed" }
           }
+          & (Join-Path $env:ProgramFiles 'te.ime/te-plugin.exe') --version
           & (Join-Path $package 'install.ps1') -Uninstall
           if (Test-Path $tip) { throw 'TSF profile was not removed' }
       - name: package and verify te-sync plugin
@@ -95,6 +96,8 @@ jobs:
         run: |
           sudo apt-get install -y ./dist/linux/*.deb
           /usr/libexec/ibus-engine-teime --version
+          /usr/libexec/ibus-teime-plugin --version
+          /usr/libexec/te-ime-fcitx5-plugin --version
           test -s /usr/share/ibus/component/teime.xml
           test -s "/usr/lib/$(gcc -print-multiarch)/fcitx5/libteime.so"
           for package in te-ime-ibus te-ime-fcitx5; do
@@ -133,7 +136,8 @@ jobs:
       - name: install the package and remove it
         run: |
           sudo installer -pkg "dist/te.ime-${{ needs.version.outputs.version }}-macos.pkg" -target /
-          codesign --verify --verbose "/Library/Input Methods/TeIME.app"
+          codesign --verify --deep --verbose "/Library/Input Methods/TeIME.app"
+          "/Library/Input Methods/TeIME.app/Contents/Helpers/te-plugin" --version
           test -s "/Library/Input Methods/TeIME.app/Contents/Resources/LICENSE"
           test -s "/Library/Input Methods/TeIME.app/Contents/Resources/NOTICE"
           test -s "/Library/Input Methods/TeIME.app/Contents/Resources/data/mcbopomofo/LICENSE.txt"

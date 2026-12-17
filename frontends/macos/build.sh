@@ -11,12 +11,14 @@ APP="$ROOT/dist/macos/TeIME.app"
 TARGET_DIR=${CARGO_TARGET_DIR:-$ROOT/target}
 
 cargo build --manifest-path "$ROOT/Cargo.toml" -p te-capi --release
+cargo build --manifest-path "$ROOT/Cargo.toml" -p te-plugin --release
 swift build --package-path "$PKG" -c release -Xlinker -L"$TARGET_DIR/release"
 BIN="$(swift build --package-path "$PKG" -c release --show-bin-path)/TeIME"
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/TeIME"
+cp "$TARGET_DIR/release/te-plugin" "$APP/Contents/Helpers/te-plugin"
 cp "$PKG/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp -R "$PKG/Resources/"*.lproj "$APP/Contents/Resources/"
 # Drawn at build time like the Windows icon, so the repo keeps no image file.
@@ -30,8 +32,9 @@ cp "$ROOT/data/mcbopomofo/LICENSE.txt" "$APP/Contents/Resources/data/mcbopomofo/
 cp "$ROOT/data/scowl/Copyright" "$APP/Contents/Resources/data/scowl/"
 cp "$ROOT/data/bigram/LICENSE.txt" "$APP/Contents/Resources/data/bigram/"
 plutil -lint "$APP/Contents/Info.plist" "$APP/Contents/Resources/"*.lproj/InfoPlist.strings
+codesign --force --sign - --timestamp=none "$APP/Contents/Helpers/te-plugin"
 codesign --force --sign - --timestamp=none "$APP"
-codesign --verify --verbose "$APP"
+codesign --verify --deep --verbose "$APP"
 echo "built $APP"
 
 if [ "${1:-}" = "--install" ]; then

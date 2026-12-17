@@ -1,0 +1,595 @@
+//! Platform-neutral JSON models, confirmation builders, and (on Windows) background-safe
+//! `te-plugin` subprocess runner for browsing and installing official/verified and third-party
+//! plugins (ADR-0043 Phase 2–3).
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+pub const OFFICIAL_CATALOG_URL: &str =
+    "https://raw.githubusercontent.com/Twcat0503/te.ime-plugins/main/catalog.ini";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogPlugin {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub kind: String,
+    pub trust: String,
+    pub license: String,
+    pub author: Option<String>,
+    pub homepage: Option<String>,
+    pub description: Option<String>,
+    pub supported: bool,
+    pub installed: bool,
+    pub update_available: bool,
+    pub installed_version: Option<String>,
+    pub sha256: String,
+    pub size: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogResponse {
+    pub official: bool,
+    pub catalog_url: String,
+    pub target: String,
+    pub updated: Option<String>,
+    pub plugins: Vec<CatalogPlugin>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallResult {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub kind: String,
+    pub trust: String,
+    pub license: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InspectSourceResult {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub kind: String,
+    pub license: String,
+    pub author: Option<String>,
+    pub homepage: Option<String>,
+    pub description: Option<String>,
+    pub archive_url: String,
+    pub sha256: String,
+    pub installed: bool,
+    pub installed_version: Option<String>,
+}
+
+pub fn trust_label(trust: &str) -> &str {
+    match trust {
+        "official" => "官方",
+        "verified" => "已驗證",
+        _ => "第三方",
+    }
+}
+
+pub fn kind_label(kind: &str) -> &str {
+    match kind {
+        "program" => "獨立程式",
+        _ => "詞庫資料包",
+    }
+}
+
+pub fn status_label(plugin: &CatalogPlugin) -> &'static str {
+    if !plugin.supported {
+        "不支援此平台或版本"
+    } else if plugin.update_available {
+        "可更新"
+    } else if plugin.installed {
+        "已安裝"
+    } else {
+        "可安裝"
+    }
+}
+
+pub fn format_catalog_row(plugin: &CatalogPlugin) -> String {
+    format!(
+        "[{}] {}（{}・{}）— {}",
+        trust_label(&plugin.trust),
+        plugin.name,
+        kind_label(&plugin.kind),
+        plugin.version,
+        status_label(plugin)
+    )
+}
+
+pub fn format_plugin_detail(plugin: &CatalogPlugin) -> String {
+    let mut lines = vec![format!(
+        "名稱：{}（ID：{}）\n種類：{}　｜　版本：{}　｜　信任分級：{}\n授權：{}",
+        plugin.name,
+        plugin.id,
+        kind_label(&plugin.kind),
+        plugin.version,
+        trust_label(&plugin.trust),
+        plugin.license,
+    )];
+    if let Some(author) = &plugin.author {
+        lines.push(format!("作者：{author}"));
+    }
+    if let Some(desc) = &plugin.description {
+        lines.push(format!("說明：{desc}"));
+    }
+    if let Some(home) = &plugin.homepage {
+        lines.push(format!("首頁：{home}"));
+    }
+    if let Some(cur) = &plugin.installed_version {
+        lines.push(format!("本機已安裝版本：{cur}"));
+    }
+    if !plugin.sha256.is_empty() {
+        lines.push(format!("SHA-256：{}", plugin.sha256));
+    }
+    lines.join("\n")
+}
+
+pub fn confirm_install_message(plugin: &CatalogPlugin) -> String {
+    let action = if plugin.installed {
+        "更新／覆蓋安裝"
+    } else {
+        "安裝"
+    };
+    let mut lines = vec![format!(
+        "確定要{action}「{}」（{}，{}）嗎？",
+        plugin.name, plugin.id, plugin.version
+    )];
+    lines.push(format!(
+        "信任等級：{}　｜　授權：{}　｜　種類：{}",
+        trust_label(&plugin.trust),
+        plugin.license,
+        kind_label(&plugin.kind)
+    ));
+    if plugin.trust == "third-party" {
+        lines.push("注意：此項目來自自訂或第三方目錄，請確認您信任此來源。".to_owned());
+    }
+    if plugin.kind == "program" {
+        lines.push(
+            "安全提醒：這是獨立程式外掛，安裝後執行時將以您的使用者權限運作，te.ime 本體不會自動啟動它。"
+                .to_owned(),
+        );
+    }
+    lines.join("\n\n")
+}
+
+/// The hash of a third-party source usually comes from the same release as the file, so a
+/// match shows the download is intact, not that the publisher can be trusted.
+fn sha256_note(sha256: &str) -> String {
+    format!(
+        "下載內容符合 SHA-256：{sha256}\n（雜湊和檔案來自同一個來源時，只能確認下載完整，不代表發布者可信）"
+    )
+}
+
+pub fn confirm_source_message(info: &InspectSourceResult) -> String {
+    let action = if info.installed {
+        "覆蓋安裝"
+    } else {
+        "安裝"
+    };
+    let mut lines = vec![format!(
+        "確定要從第三方來源{action}「{}」（{}，{}）嗎？",
+        info.name, info.id, info.version
+    )];
+    lines.push(format!(
+        "種類：{}　｜　授權：{}\n下載網址：{}\n{}",
+        kind_label(&info.kind),
+        info.license,
+        info.archive_url,
+        sha256_note(&info.sha256)
+    ));
+    lines.push(
+        "高風險提醒：第三方來源未經 te.ime 官方目錄審核；若為獨立程式外掛，請先確認程式碼與發布者可信。"
+            .to_owned(),
+    );
+    lines.join("\n\n")
+}
+
+/// Released builds run only the `te-plugin` installed beside the settings program; the
+/// environment override is for debug builds.
+pub fn find_te_plugin() -> Result<PathBuf, String> {
+    if cfg!(debug_assertions)
+        && let Some(custom) = std::env::var_os("TE_PLUGIN_BIN")
+    {
+        let p = PathBuf::from(custom);
+        if p.is_file() {
+            return Ok(p);
+        }
+    }
+    let exe_name = if cfg!(windows) {
+        "te-plugin.exe"
+    } else {
+        "te-plugin"
+    };
+    if let Ok(self_exe) = std::env::current_exe()
+        && let Some(dir) = self_exe.parent()
+    {
+        let sibling = dir.join(exe_name);
+        if sibling.is_file() {
+            return Ok(sibling);
+        }
+    }
+    Err(format!(
+        "找不到外掛下載工具（{exe_name}）。請確認主程式安裝完整。"
+    ))
+}
+
+#[cfg(windows)]
+pub fn run_te_plugin(
+    exe: &std::path::Path,
+    ime_dir: &std::path::Path,
+    args: &[&str],
+) -> Result<String, String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let output = Command::new(exe)
+        .creation_flags(CREATE_NO_WINDOW)
+        .arg("--ime-dir")
+        .arg(ime_dir)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|err| format!("無法啟動外掛工具：{err}"))?;
+
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    if !stdout.trim().is_empty() {
+        return Ok(stdout);
+    }
+    if !stderr.is_empty() {
+        return Err(stderr);
+    }
+    Err(format!(
+        "te-plugin 未回傳資料（結束碼 {:?}）",
+        output.status.code()
+    ))
+}
+
+pub fn parse_catalog_json(text: &str) -> Result<CatalogResponse, String> {
+    let root = parse_root_object(text)?;
+    let official = get_bool(&root, "official").unwrap_or(false);
+    let catalog_url = get_str(&root, "catalog_url").unwrap_or_default();
+    let target = get_str(&root, "target").unwrap_or_default();
+    let updated = get_opt_str(&root, "updated");
+    let mut plugins = Vec::new();
+    if let Some(Json::Array(arr)) = root.get("plugins") {
+        for item in arr {
+            let Json::Object(map) = item else {
+                continue;
+            };
+            plugins.push(CatalogPlugin {
+                id: get_str(map, "id").unwrap_or_default(),
+                name: get_str(map, "name").unwrap_or_default(),
+                version: get_str(map, "version").unwrap_or_default(),
+                kind: get_str(map, "kind").unwrap_or_else(|| "data".to_owned()),
+                trust: get_str(map, "trust").unwrap_or_else(|| "third-party".to_owned()),
+                license: get_str(map, "license").unwrap_or_default(),
+                author: get_opt_str(map, "author"),
+                homepage: get_opt_str(map, "homepage"),
+                description: get_opt_str(map, "description"),
+                supported: get_bool(map, "supported").unwrap_or(false),
+                installed: get_bool(map, "installed").unwrap_or(false),
+                update_available: get_bool(map, "update_available").unwrap_or(false),
+                installed_version: get_opt_str(map, "installed_version"),
+                sha256: get_str(map, "sha256").unwrap_or_default(),
+                size: get_u64(map, "size"),
+            });
+        }
+    }
+    Ok(CatalogResponse {
+        official,
+        catalog_url,
+        target,
+        updated,
+        plugins,
+    })
+}
+
+pub fn parse_install_json(text: &str) -> Result<InstallResult, String> {
+    let root = parse_root_object(text)?;
+    Ok(InstallResult {
+        id: get_str(&root, "id").unwrap_or_default(),
+        name: get_str(&root, "name").unwrap_or_default(),
+        version: get_str(&root, "version").unwrap_or_default(),
+        kind: get_str(&root, "kind").unwrap_or_else(|| "data".to_owned()),
+        trust: get_str(&root, "trust").unwrap_or_else(|| "third-party".to_owned()),
+        license: get_str(&root, "license").unwrap_or_default(),
+    })
+}
+
+pub fn parse_inspect_source_json(text: &str) -> Result<InspectSourceResult, String> {
+    let root = parse_root_object(text)?;
+    Ok(InspectSourceResult {
+        id: get_str(&root, "id").unwrap_or_default(),
+        name: get_str(&root, "name").unwrap_or_default(),
+        version: get_str(&root, "version").unwrap_or_default(),
+        kind: get_str(&root, "kind").unwrap_or_else(|| "data".to_owned()),
+        license: get_str(&root, "license").unwrap_or_default(),
+        author: get_opt_str(&root, "author"),
+        homepage: get_opt_str(&root, "homepage"),
+        description: get_opt_str(&root, "description"),
+        archive_url: get_str(&root, "archive_url").unwrap_or_default(),
+        sha256: get_str(&root, "sha256").unwrap_or_default(),
+        installed: get_bool(&root, "installed").unwrap_or(false),
+        installed_version: get_opt_str(&root, "installed_version"),
+    })
+}
+
+// --- Minimal zero-dependency JSON parser matching te-plugin CLI outputs ---
+
+#[derive(Debug, Clone)]
+enum Json {
+    Null,
+    Bool(bool),
+    Num(u64),
+    Str(String),
+    Array(Vec<Json>),
+    Object(BTreeMap<String, Json>),
+}
+
+fn parse_root_object(text: &str) -> Result<BTreeMap<String, Json>, String> {
+    let mut parser = Parser {
+        bytes: text.as_bytes(),
+        pos: 0,
+    };
+    let val = parser.parse_value()?;
+    let Json::Object(map) = val else {
+        return Err("外掛工具回傳格式不是 JSON 物件".to_owned());
+    };
+    if !get_bool(&map, "ok").unwrap_or(false) {
+        let msg = get_str(&map, "error").unwrap_or_else(|| "外掛工具執行失敗".to_owned());
+        return Err(msg);
+    }
+    Ok(map)
+}
+
+fn get_bool(map: &BTreeMap<String, Json>, key: &str) -> Option<bool> {
+    match map.get(key) {
+        Some(Json::Bool(b)) => Some(*b),
+        _ => None,
+    }
+}
+
+fn get_u64(map: &BTreeMap<String, Json>, key: &str) -> Option<u64> {
+    match map.get(key) {
+        Some(Json::Num(n)) => Some(*n),
+        _ => None,
+    }
+}
+
+fn get_str(map: &BTreeMap<String, Json>, key: &str) -> Option<String> {
+    match map.get(key) {
+        Some(Json::Str(s)) => Some(s.clone()),
+        _ => None,
+    }
+}
+
+fn get_opt_str(map: &BTreeMap<String, Json>, key: &str) -> Option<String> {
+    match map.get(key) {
+        Some(Json::Str(s)) if !s.is_empty() => Some(s.clone()),
+        _ => None,
+    }
+}
+
+struct Parser<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn skip_ws(&mut self) {
+        while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_whitespace() {
+            self.pos += 1;
+        }
+    }
+
+    fn peek(&mut self) -> Option<u8> {
+        self.skip_ws();
+        self.bytes.get(self.pos).copied()
+    }
+
+    fn parse_value(&mut self) -> Result<Json, String> {
+        match self.peek() {
+            Some(b'n') if self.bytes[self.pos..].starts_with(b"null") => {
+                self.pos += 4;
+                Ok(Json::Null)
+            }
+            Some(b't') if self.bytes[self.pos..].starts_with(b"true") => {
+                self.pos += 4;
+                Ok(Json::Bool(true))
+            }
+            Some(b'f') if self.bytes[self.pos..].starts_with(b"false") => {
+                self.pos += 5;
+                Ok(Json::Bool(false))
+            }
+            Some(b'"') => self.parse_string().map(Json::Str),
+            Some(b'[') => self.parse_array(),
+            Some(b'{') => self.parse_object(),
+            Some(b'0'..=b'9') => self.parse_u64().map(Json::Num),
+            _ => Err("JSON 語法無效".to_owned()),
+        }
+    }
+
+    fn parse_u64(&mut self) -> Result<u64, String> {
+        self.skip_ws();
+        let start = self.pos;
+        while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_digit() {
+            self.pos += 1;
+        }
+        std::str::from_utf8(&self.bytes[start..self.pos])
+            .ok()
+            .and_then(|s| s.parse::<u64>().ok())
+            .ok_or_else(|| "JSON 數字格式無效".to_owned())
+    }
+
+    fn parse_array(&mut self) -> Result<Json, String> {
+        self.pos += 1;
+        let mut items = Vec::new();
+        if self.peek() == Some(b']') {
+            self.pos += 1;
+            return Ok(Json::Array(items));
+        }
+        loop {
+            items.push(self.parse_value()?);
+            match self.peek() {
+                Some(b',') => self.pos += 1,
+                Some(b']') => {
+                    self.pos += 1;
+                    return Ok(Json::Array(items));
+                }
+                _ => return Err("JSON 陣列格式錯誤".to_owned()),
+            }
+        }
+    }
+
+    fn parse_object(&mut self) -> Result<Json, String> {
+        self.pos += 1;
+        let mut map = BTreeMap::new();
+        if self.peek() == Some(b'}') {
+            self.pos += 1;
+            return Ok(Json::Object(map));
+        }
+        loop {
+            if self.peek() != Some(b'"') {
+                return Err("JSON 物件缺少鍵名".to_owned());
+            }
+            let key = self.parse_string()?;
+            if self.peek() != Some(b':') {
+                return Err("JSON 物件缺少冒號".to_owned());
+            }
+            self.pos += 1;
+            let val = self.parse_value()?;
+            map.insert(key, val);
+            match self.peek() {
+                Some(b',') => self.pos += 1,
+                Some(b'}') => {
+                    self.pos += 1;
+                    return Ok(Json::Object(map));
+                }
+                _ => return Err("JSON 物件格式錯誤".to_owned()),
+            }
+        }
+    }
+
+    fn parse_string(&mut self) -> Result<String, String> {
+        self.skip_ws();
+        if self.bytes.get(self.pos) != Some(&b'"') {
+            return Err("預期 JSON 字串".to_owned());
+        }
+        self.pos += 1;
+        let mut out = String::new();
+        while self.pos < self.bytes.len() {
+            let b = self.bytes[self.pos];
+            if b == b'"' {
+                self.pos += 1;
+                return Ok(out);
+            }
+            if b == b'\\' {
+                self.pos += 1;
+                let esc = *self
+                    .bytes
+                    .get(self.pos)
+                    .ok_or_else(|| "JSON 字串跳脫未結束".to_owned())?;
+                self.pos += 1;
+                match esc {
+                    b'"' => out.push('"'),
+                    b'\\' => out.push('\\'),
+                    b'/' => out.push('/'),
+                    b'b' => out.push('\u{0008}'),
+                    b'f' => out.push('\u{000C}'),
+                    b'n' => out.push('\n'),
+                    b'r' => out.push('\r'),
+                    b't' => out.push('\t'),
+                    b'u' => {
+                        let code = self.parse_u16_hex()?;
+                        if (0xD800..=0xDBFF).contains(&code)
+                            && self.bytes.get(self.pos..self.pos + 2) == Some(b"\\u")
+                        {
+                            self.pos += 2;
+                            let lo = self.parse_u16_hex()?;
+                            if (0xDC00..=0xDFFF).contains(&lo) {
+                                let cp = 0x10000
+                                    + (((u32::from(code) - 0xD800) << 10)
+                                        | (u32::from(lo) - 0xDC00));
+                                if let Some(ch) = char::from_u32(cp) {
+                                    out.push(ch);
+                                }
+                                continue;
+                            }
+                        }
+                        if let Some(ch) = char::from_u32(u32::from(code)) {
+                            out.push(ch);
+                        }
+                    }
+                    _ => return Err("不支援的 JSON 字串跳脫".to_owned()),
+                }
+                continue;
+            }
+            let ch_len = if b < 0x80 {
+                1
+            } else if b & 0xE0 == 0xC0 {
+                2
+            } else if b & 0xF0 == 0xE0 {
+                3
+            } else {
+                4
+            };
+            let slice = self
+                .bytes
+                .get(self.pos..self.pos + ch_len)
+                .ok_or_else(|| "JSON 字串截斷".to_owned())?;
+            let ch = std::str::from_utf8(slice)
+                .map_err(|_| "JSON UTF-8 無效".to_owned())?
+                .chars()
+                .next()
+                .unwrap();
+            out.push(ch);
+            self.pos += ch_len;
+        }
+        Err("JSON 字串未閉合".to_owned())
+    }
+
+    fn parse_u16_hex(&mut self) -> Result<u16, String> {
+        let hex = self
+            .bytes
+            .get(self.pos..self.pos + 4)
+            .ok_or_else(|| "JSON \\u 跳脫不足".to_owned())?;
+        let s = std::str::from_utf8(hex).map_err(|_| "JSON \\u 無效".to_owned())?;
+        self.pos += 4;
+        u16::from_str_radix(s, 16).map_err(|_| "JSON \\u 十六進位無效".to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_catalog_install_inspect_and_error_json() {
+        let cat_json = r#"{"ok":true,"official":true,"catalog_url":"https://example.com/catalog.ini","target":"windows-x64","updated":"2026-12-17","plugins":[{"id":"sync","name":"跨裝置同步","version":"0.1.0-beta.6","kind":"program","trust":"official","license":"Apache-2.0","supported":true,"installed":false,"update_available":false,"sha256":"abcd","installed_version":null,"author":"Authors","homepage":"https://github.com/Twcat0503/te.ime","description":"Sync","size":1024}]}"#;
+        let cat = parse_catalog_json(cat_json).unwrap();
+        assert!(cat.official);
+        assert_eq!(cat.plugins.len(), 1);
+        assert_eq!(cat.plugins[0].id, "sync");
+        assert!(format_catalog_row(&cat.plugins[0]).contains("[官方]"));
+        assert!(confirm_install_message(&cat.plugins[0]).contains("獨立程式外掛"));
+
+        let inspect_json = r#"{"ok":true,"id":"demo","name":"Demo","version":"1.0","kind":"data","trust":"third-party","license":"MIT","author":null,"homepage":null,"description":null,"archive_url":"https://example.com/demo.zip","sha256":"0123","installed":true,"installed_version":"0.9"}"#;
+        let inspected = parse_inspect_source_json(inspect_json).unwrap();
+        assert!(inspected.installed);
+        let confirm = confirm_source_message(&inspected);
+        assert!(confirm.contains("高風險提醒"));
+        assert!(confirm.contains("不代表發布者可信"));
+        assert!(!confirm.contains("已驗證 SHA-256"));
+
+        let err = parse_catalog_json(r#"{"ok":false,"error":"無法連線"}"#).unwrap_err();
+        assert_eq!(err, "無法連線");
+    }
+}

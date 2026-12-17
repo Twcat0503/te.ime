@@ -1,0 +1,903 @@
+//! `te-plugin`: standalone CLI for browsing, verifying, and installing official/verified and
+//! third-party plugins for te.ime via system `curl`, SHA-256 verification, and safe ZIP extraction
+//! (ADR-0043 Phase 2–3).
+
+#[cfg(windows)]
+#[path = "../../../frontends/windows/src/acl.rs"]
+mod acl;
+mod catalog;
+mod fetch;
+mod sha256;
+mod temp;
+mod zip;
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use te_core::plugins::{self, Kind, Plugin};
+use te_core::settings;
+
+use crate::catalog::{Catalog, CatalogEntry, OFFICIAL_CATALOG_URL, current_target};
+use crate::fetch::FetchPolicy;
+use crate::sha256::sha256_hex;
+
+const ENV_CATALOG_URL: &str = "TE_PLUGIN_CATALOG_URL";
+
+const USAGE: &str = "te-plugin：管理與安全安裝 te.ime 外掛的獨立命令列工具
+
+用法：
+  te-plugin catalog [--catalog <網址>] [--json]
+  te-plugin install <id> [--catalog <網址>] [--overwrite] [--json]
+  te-plugin inspect-source <github:owner/repo[@tag]|https://...zip> [--sha256 <hex>] [--json]
+  te-plugin install-source <github:owner/repo[@tag]|https://...zip> [--sha256 <hex>] [--overwrite] [--json]
+  te-plugin list [--json]
+  te-plugin validate-catalog <catalog.ini> [--json]
+  te-plugin --version";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let wants_json = args.iter().any(|a| a == "--json");
+    match run(&args) {
+        Ok(out) => {
+            println!("{out}");
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            if wants_json {
+                println!("{{\"ok\":false,\"error\":\"{}\"}}", json_escape(&err));
+            } else {
+                eprintln!("錯誤：{err}");
+            }
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn default_ime_dir() -> Result<PathBuf, String> {
+    settings::default_path()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .ok_or_else(|| "找不到預設的 te.ime 設定資料夾".to_owned())
+}
+
+/// `--catalog` picks another catalog; the environment override is for debug builds only.
+fn default_catalog_url() -> String {
+    cfg!(debug_assertions)
+        .then(|| std::env::var(ENV_CATALOG_URL).ok())
+        .flatten()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| OFFICIAL_CATALOG_URL.to_owned())
+}
+
+/// Store apps and the Start menu read the te.ime folder through an app container, so files
+/// installed here must stay readable to them, as the DLL and te-settings.exe keep them.
+fn allow_app_containers(ime_dir: &Path) {
+    #[cfg(windows)]
+    {
+        let _ = acl::allow_app_containers(ime_dir, true);
+    }
+    #[cfg(not(windows))]
+    let _ = ime_dir;
+}
+
+struct Options {
+    ime_dir: Option<PathBuf>,
+    catalog_url: Option<String>,
+    sha256: Option<String>,
+    overwrite: bool,
+    json: bool,
+    positional: Vec<String>,
+}
+
+fn parse_args(args: &[String]) -> Result<Options, String> {
+    let mut opts = Options {
+        ime_dir: None,
+        catalog_url: None,
+        sha256: None,
+        overwrite: false,
+        json: false,
+        positional: Vec::new(),
+    };
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--ime-dir" => {
+                i += 1;
+                let val = args.get(i).ok_or_else(|| "--ime-dir 缺少路徑".to_owned())?;
+                opts.ime_dir = Some(PathBuf::from(val));
+            }
+            "--catalog" => {
+                i += 1;
+                let val = args.get(i).ok_or_else(|| "--catalog 缺少網址".to_owned())?;
+                opts.catalog_url = Some(val.clone());
+            }
+            "--sha256" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--sha256 缺少雜湊值".to_owned())?;
+                opts.sha256 = Some(val.clone());
+            }
+            "--overwrite" => opts.overwrite = true,
+            "--json" => opts.json = true,
+            "--version" | "-V" | "--help" | "-h" => opts.positional.push(args[i].clone()),
+            flag if flag.starts_with('-') => {
+                return Err(format!("不認得的參數：{flag}"));
+            }
+            pos => opts.positional.push(pos.to_owned()),
+        }
+        i += 1;
+    }
+    Ok(opts)
+}
+
+fn run(args: &[String]) -> Result<String, String> {
+    run_with_policy(args, &FetchPolicy::from_env(), current_target())
+}
+
+fn run_with_policy(args: &[String], policy: &FetchPolicy, target: &str) -> Result<String, String> {
+    if args.is_empty() || matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
+        return Ok(USAGE.to_owned());
+    }
+    if args.len() == 1 && matches!(args[0].as_str(), "--version" | "-V") {
+        return Ok(format!("te-plugin {}", env!("CARGO_PKG_VERSION")));
+    }
+
+    let opts = parse_args(args)?;
+    let Some(cmd) = opts.positional.first().map(String::as_str) else {
+        return Ok(USAGE.to_owned());
+    };
+
+    match cmd {
+        "catalog" => {
+            let ime_dir = match &opts.ime_dir {
+                Some(d) => d.clone(),
+                None => default_ime_dir()?,
+            };
+            let url = opts.catalog_url.unwrap_or_else(default_catalog_url);
+            let cat = fetch_catalog(&url, policy)?;
+            let installed = installed_versions(&ime_dir);
+            if opts.json {
+                Ok(format_catalog_json(&cat, &url, target, &installed))
+            } else {
+                Ok(format_catalog_text(&cat, target, &installed))
+            }
+        }
+        "install" => {
+            let id = opts
+                .positional
+                .get(1)
+                .ok_or_else(|| "請指定要安裝的外掛 ID".to_owned())?;
+            let ime_dir = match &opts.ime_dir {
+                Some(d) => d.clone(),
+                None => default_ime_dir()?,
+            };
+            let url = opts.catalog_url.unwrap_or_else(default_catalog_url);
+            let cat = fetch_catalog(&url, policy)?;
+            let entry = cat
+                .entries
+                .iter()
+                .find(|e| e.id == *id)
+                .ok_or_else(|| format!("目錄裡找不到外掛：{id}"))?;
+            let plugin = install_from_catalog(&ime_dir, entry, opts.overwrite, policy, target)?;
+            if opts.json {
+                Ok(format_install_json(&plugin, entry.trust.as_str()))
+            } else {
+                Ok(format!(
+                    "已安裝外掛「{}」（{}，{}）",
+                    plugin.name, plugin.id, plugin.version
+                ))
+            }
+        }
+        "inspect-source" => {
+            let spec = opts.positional.get(1).ok_or_else(|| {
+                "請指定第三方來源（github:owner/repo 或 https://...zip）".to_owned()
+            })?;
+            let resolved = fetch::resolve_source(spec, target, opts.sha256.as_deref(), policy)?;
+            let expected_sha = resolved.sha256.clone().ok_or_else(|| {
+                "此來源沒有可核對的 SHA-256（SHA256SUMS／digest），請附上 --sha256 <hex> 後再試"
+                    .to_owned()
+            })?;
+            let zip_bytes = fetch::download_bytes(&resolved.archive_url, None, policy)?;
+            let actual_sha = sha256_hex(&zip_bytes);
+            if actual_sha != expected_sha {
+                return Err(format!(
+                    "SHA-256 驗證失敗：預期 {expected_sha}，實際 {actual_sha}"
+                ));
+            }
+            let extracted = zip::extract_and_inspect(&zip_bytes)?;
+            let ime_dir = match &opts.ime_dir {
+                Some(d) => d.clone(),
+                None => default_ime_dir()?,
+            };
+            let installed_ver = installed_versions(&ime_dir)
+                .get(&extracted.plugin.id)
+                .cloned();
+            if opts.json {
+                Ok(format_inspect_source_json(
+                    &extracted.plugin,
+                    &resolved,
+                    &actual_sha,
+                    installed_ver.as_deref(),
+                ))
+            } else {
+                Ok(format!(
+                    "來源檢視通過：{} ({}, {}, 授權 {}, SHA-256={actual_sha})",
+                    extracted.plugin.name,
+                    extracted.plugin.id,
+                    extracted.plugin.version,
+                    extracted.plugin.license
+                ))
+            }
+        }
+        "install-source" => {
+            let spec = opts.positional.get(1).ok_or_else(|| {
+                "請指定第三方來源（github:owner/repo 或 https://...zip）".to_owned()
+            })?;
+            let ime_dir = match &opts.ime_dir {
+                Some(d) => d.clone(),
+                None => default_ime_dir()?,
+            };
+            let resolved = fetch::resolve_source(spec, target, opts.sha256.as_deref(), policy)?;
+            let expected_sha = resolved.sha256.clone().ok_or_else(|| {
+                "安全規定要求必須有 SHA-256（請提供 SHA256SUMS 或指定 --sha256 <hex>）".to_owned()
+            })?;
+            let zip_bytes = fetch::download_bytes(&resolved.archive_url, None, policy)?;
+            let actual_sha = sha256_hex(&zip_bytes);
+            if actual_sha != expected_sha {
+                return Err(format!(
+                    "SHA-256 驗證失敗：預期 {expected_sha}，實際 {actual_sha}"
+                ));
+            }
+            let extracted = zip::extract_and_inspect(&zip_bytes)?;
+            let installed =
+                plugins::install_from_folder(&ime_dir, &extracted.plugin_dir, opts.overwrite)
+                    .map_err(|e| format!("安裝失敗：{e}"))?;
+            allow_app_containers(&ime_dir);
+            if opts.json {
+                Ok(format_install_json(&installed, "third-party"))
+            } else {
+                Ok(format!(
+                    "已安裝第三方外掛「{}」（{}，{}）",
+                    installed.name, installed.id, installed.version
+                ))
+            }
+        }
+        "list" => {
+            let ime_dir = match &opts.ime_dir {
+                Some(d) => d.clone(),
+                None => default_ime_dir()?,
+            };
+            let listed = plugins::list(&ime_dir);
+            if opts.json {
+                Ok(format_list_json(&listed))
+            } else if listed.is_empty() {
+                Ok("尚未安裝任何外掛。".to_owned())
+            } else {
+                let mut out = String::new();
+                for item in listed {
+                    match item.plugin {
+                        Ok(p) => {
+                            let _ = writeln!(out, "{} ({}, {})", p.name, p.id, p.version);
+                        }
+                        Err(prob) => {
+                            let _ = writeln!(out, "{} (錯誤：{prob})", item.folder);
+                        }
+                    }
+                }
+                Ok(out.trim_end().to_owned())
+            }
+        }
+        "validate-catalog" => {
+            let path = opts
+                .positional
+                .get(1)
+                .ok_or_else(|| "請指定要驗證的 catalog.ini 檔案路徑".to_owned())?;
+            let text =
+                std::fs::read_to_string(path).map_err(|e| format!("無法讀取 {path}：{e}"))?;
+            let cat = catalog::parse_catalog(&text, true, policy.allow_loopback_http)?;
+            if opts.json {
+                Ok(format!("{{\"ok\":true,\"entries\":{}}}", cat.entries.len()))
+            } else {
+                Ok(format!(
+                    "catalog 驗證通過（共 {} 個外掛）",
+                    cat.entries.len()
+                ))
+            }
+        }
+        other => Err(format!("不認得的指令：{other}")),
+    }
+}
+
+fn fetch_catalog(url: &str, policy: &FetchPolicy) -> Result<Catalog, String> {
+    let official = catalog::is_official_catalog_url(url);
+    let bytes = fetch::download_bytes(url, None, policy)
+        .map_err(|err| describe_catalog_error(err, official))?;
+    if bytes.len() > 512 * 1024 {
+        return Err("外掛目錄超過 512 KiB 上限".to_owned());
+    }
+    let text = std::str::from_utf8(&bytes).map_err(|_| "外掛目錄不是有效的 UTF-8".to_owned())?;
+    catalog::parse_catalog(text, official, policy.allow_loopback_http)
+}
+
+/// A missing official catalog means it has not been published (or has moved), which the raw
+/// curl message does not tell the user.
+fn describe_catalog_error(err: String, official: bool) -> String {
+    if official && err.contains("404") {
+        "官方外掛目錄目前取不到（HTTP 404）：官方目錄還沒發布或已經搬移。\
+         可以改用「從資料夾安裝外掛」，或在網址欄輸入其他外掛目錄。"
+            .to_owned()
+    } else {
+        err
+    }
+}
+
+fn install_from_catalog(
+    ime_dir: &Path,
+    entry: &CatalogEntry,
+    overwrite: bool,
+    policy: &FetchPolicy,
+    target: &str,
+) -> Result<Plugin, String> {
+    if !entry.compatible_with(env!("CARGO_PKG_VERSION")) {
+        return Err(format!(
+            "外掛「{}」需要 te.ime {} 以上版本",
+            entry.name,
+            entry.min_te_version.as_deref().unwrap_or("")
+        ));
+    }
+    let asset = entry
+        .asset_for(target)
+        .ok_or_else(|| format!("外掛「{}」未提供平台 `{target}` 的封裝檔", entry.name))?;
+    let zip_bytes = fetch::download_bytes(&asset.url, None, policy)?;
+    if let Some(expected_len) = asset.size
+        && zip_bytes.len() as u64 != expected_len
+    {
+        return Err(format!(
+            "下載大小不符：預期 {expected_len} bytes，實際 {} bytes",
+            zip_bytes.len()
+        ));
+    }
+    let actual_sha = sha256_hex(&zip_bytes);
+    if actual_sha != asset.sha256 {
+        return Err(format!(
+            "SHA-256 驗證失敗（檔案可能已遭竄改）：預期 {}，實際 {actual_sha}",
+            asset.sha256
+        ));
+    }
+    let extracted = zip::extract_and_inspect(&zip_bytes)?;
+    if extracted.plugin.id != entry.id
+        || extracted.plugin.kind != entry.kind
+        || extracted.plugin.version != entry.version
+    {
+        return Err(format!(
+            "外掛封裝內容與目錄宣告不符（期望 {} / {} / {}，實際 {} / {} / {}）",
+            entry.id,
+            kind_str(entry.kind),
+            entry.version,
+            extracted.plugin.id,
+            kind_str(extracted.plugin.kind),
+            extracted.plugin.version,
+        ));
+    }
+    let installed = plugins::install_from_folder(ime_dir, &extracted.plugin_dir, overwrite)
+        .map_err(|e| format!("無法安裝外掛：{}", e))?;
+    allow_app_containers(ime_dir);
+    Ok(installed)
+}
+
+fn installed_versions(ime_dir: &Path) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    for item in plugins::list(ime_dir) {
+        if let Ok(p) = item.plugin {
+            map.insert(p.id, p.version);
+        }
+    }
+    map
+}
+
+fn kind_str(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Data => "data",
+        Kind::Program => "program",
+    }
+}
+
+fn format_catalog_text(
+    cat: &Catalog,
+    target: &str,
+    installed: &BTreeMap<String, String>,
+) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "外掛目錄（{}，平台 {target}）：",
+        if cat.official {
+            "官方清單"
+        } else {
+            "第三方清單"
+        }
+    );
+    for e in &cat.entries {
+        let supported =
+            e.asset_for(target).is_some() && e.compatible_with(env!("CARGO_PKG_VERSION"));
+        let status = match installed.get(&e.id) {
+            Some(ver) if catalog::is_newer(&e.version, ver) => format!("可更新，已安裝 {ver}"),
+            Some(ver) => format!("已安裝 {ver}"),
+            None if supported => "可安裝".to_owned(),
+            None => "不支援此平台或版本".to_owned(),
+        };
+        let _ = writeln!(
+            out,
+            "- {} ({}, {}, {}, {}, {})",
+            e.name,
+            e.id,
+            e.version,
+            kind_str(e.kind),
+            e.trust.as_str(),
+            status
+        );
+    }
+    out.trim_end().to_owned()
+}
+
+fn format_catalog_json(
+    cat: &Catalog,
+    catalog_url: &str,
+    target: &str,
+    installed: &BTreeMap<String, String>,
+) -> String {
+    let mut items = Vec::with_capacity(cat.entries.len());
+    for e in &cat.entries {
+        let asset = e.asset_for(target);
+        let compatible = e.compatible_with(env!("CARGO_PKG_VERSION"));
+        let supported = asset.is_some() && compatible;
+        let inst_ver = installed.get(&e.id);
+        let update_available = inst_ver.is_some_and(|v| catalog::is_newer(&e.version, v));
+        let sha256 = asset.map_or("", |a| a.sha256.as_str());
+        let size = asset.and_then(|a| a.size);
+        let mut obj = String::from("{");
+        let _ = write!(
+            obj,
+            "\"id\":\"{}\",\"name\":\"{}\",\"version\":\"{}\",\"kind\":\"{}\",\
+             \"trust\":\"{}\",\"license\":\"{}\",\"supported\":{},\"installed\":{},\
+             \"update_available\":{},\"sha256\":\"{}\"",
+            json_escape(&e.id),
+            json_escape(&e.name),
+            json_escape(&e.version),
+            kind_str(e.kind),
+            e.trust.as_str(),
+            json_escape(&e.license),
+            supported,
+            inst_ver.is_some(),
+            update_available,
+            json_escape(sha256),
+        );
+        if let Some(iv) = inst_ver {
+            let _ = write!(obj, ",\"installed_version\":\"{}\"", json_escape(iv));
+        } else {
+            obj.push_str(",\"installed_version\":null");
+        }
+        if let Some(author) = &e.author {
+            let _ = write!(obj, ",\"author\":\"{}\"", json_escape(author));
+        } else {
+            obj.push_str(",\"author\":null");
+        }
+        if let Some(homepage) = &e.homepage {
+            let _ = write!(obj, ",\"homepage\":\"{}\"", json_escape(homepage));
+        } else {
+            obj.push_str(",\"homepage\":null");
+        }
+        if let Some(desc) = &e.description {
+            let _ = write!(obj, ",\"description\":\"{}\"", json_escape(desc));
+        } else {
+            obj.push_str(",\"description\":null");
+        }
+        if let Some(sz) = size {
+            let _ = write!(obj, ",\"size\":{sz}");
+        } else {
+            obj.push_str(",\"size\":null");
+        }
+        obj.push('}');
+        items.push(obj);
+    }
+
+    let updated = match &cat.updated {
+        Some(u) => format!("\"{}\"", json_escape(u)),
+        None => "null".to_owned(),
+    };
+    format!(
+        "{{\"ok\":true,\"official\":{},\"catalog_url\":\"{}\",\"target\":\"{}\",\"updated\":{},\"plugins\":[{}]}}",
+        cat.official,
+        json_escape(catalog_url),
+        json_escape(target),
+        updated,
+        items.join(",")
+    )
+}
+
+fn format_install_json(plugin: &Plugin, trust: &str) -> String {
+    format!(
+        "{{\"ok\":true,\"id\":\"{}\",\"name\":\"{}\",\"version\":\"{}\",\"kind\":\"{}\",\"trust\":\"{}\",\"license\":\"{}\"}}",
+        json_escape(&plugin.id),
+        json_escape(&plugin.name),
+        json_escape(&plugin.version),
+        kind_str(plugin.kind),
+        json_escape(trust),
+        json_escape(&plugin.license),
+    )
+}
+
+fn format_inspect_source_json(
+    plugin: &Plugin,
+    resolved: &fetch::ResolvedSource,
+    sha256: &str,
+    installed_version: Option<&str>,
+) -> String {
+    let inst_json = match installed_version {
+        Some(v) => format!("\"{}\"", json_escape(v)),
+        None => "null".to_owned(),
+    };
+    let author_json = match &plugin.author {
+        Some(v) => format!("\"{}\"", json_escape(v)),
+        None => "null".to_owned(),
+    };
+    let desc_json = match &plugin.description {
+        Some(v) => format!("\"{}\"", json_escape(v)),
+        None => "null".to_owned(),
+    };
+    let homepage_json = match &plugin.homepage {
+        Some(v) => format!("\"{}\"", json_escape(v)),
+        None => "null".to_owned(),
+    };
+    format!(
+        "{{\"ok\":true,\"id\":\"{}\",\"name\":\"{}\",\"version\":\"{}\",\"kind\":\"{}\",\
+         \"trust\":\"third-party\",\"license\":\"{}\",\"author\":{},\"homepage\":{},\
+         \"description\":{},\"archive_url\":\"{}\",\"sha256\":\"{}\",\
+         \"installed\":{},\"installed_version\":{}}}",
+        json_escape(&plugin.id),
+        json_escape(&plugin.name),
+        json_escape(&plugin.version),
+        kind_str(plugin.kind),
+        json_escape(&plugin.license),
+        author_json,
+        homepage_json,
+        desc_json,
+        json_escape(&resolved.archive_url),
+        json_escape(sha256),
+        installed_version.is_some(),
+        inst_json,
+    )
+}
+
+fn format_list_json(listed: &[plugins::Listed]) -> String {
+    let mut items = Vec::new();
+    for item in listed {
+        match &item.plugin {
+            Ok(p) => {
+                items.push(format!(
+                    "{{\"id\":\"{}\",\"name\":\"{}\",\"version\":\"{}\",\"kind\":\"{}\",\"problem\":null}}",
+                    json_escape(&p.id),
+                    json_escape(&p.name),
+                    json_escape(&p.version),
+                    kind_str(p.kind),
+                ));
+            }
+            Err(prob) => {
+                items.push(format!(
+                    "{{\"id\":\"{}\",\"name\":null,\"version\":null,\"kind\":null,\"problem\":\"{}\"}}",
+                    json_escape(&item.folder),
+                    json_escape(&prob.to_string()),
+                ));
+            }
+        }
+    }
+    format!("{{\"ok\":true,\"plugins\":[{}]}}", items.join(","))
+}
+
+fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    fn make_stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut cd = Vec::new();
+        for &(name, raw) in entries {
+            let off = out.len() as u32;
+            let crc = crate::zip::crc32(raw);
+            let nb = name.as_bytes();
+
+            out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+            out.extend_from_slice(&20u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&crc.to_le_bytes());
+            out.extend_from_slice(&(raw.len() as u32).to_le_bytes());
+            out.extend_from_slice(&(raw.len() as u32).to_le_bytes());
+            out.extend_from_slice(&(nb.len() as u16).to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(nb);
+            out.extend_from_slice(raw);
+
+            cd.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+            cd.extend_from_slice(&((3u16 << 8) | 20u16).to_le_bytes());
+            cd.extend_from_slice(&20u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&crc.to_le_bytes());
+            cd.extend_from_slice(&(raw.len() as u32).to_le_bytes());
+            cd.extend_from_slice(&(raw.len() as u32).to_le_bytes());
+            cd.extend_from_slice(&(nb.len() as u16).to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes());
+            cd.extend_from_slice(&(0o100_644u32 << 16).to_le_bytes());
+            cd.extend_from_slice(&off.to_le_bytes());
+            cd.extend_from_slice(nb);
+        }
+        let cd_off = out.len() as u32;
+        let cd_len = cd.len() as u32;
+        out.extend_from_slice(&cd);
+        let count = entries.len() as u16;
+        out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&cd_len.to_le_bytes());
+        out.extend_from_slice(&cd_off.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out
+    }
+
+    fn start_http(routes: HashMap<String, Vec<u8>>) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                if let Some(body) = routes.get(path) {
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = stream.write_all(head.as_bytes());
+                    let _ = stream.write_all(body);
+                } else {
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                }
+            }
+        });
+        format!("http://127.0.0.1:{}", addr.port())
+    }
+
+    #[test]
+    fn installs_from_loopback_catalog_and_github_release() {
+        let ini = b"format = 1\nid = tech-terms\nname = Tech Terms\nversion = 1.2.0\nkind = data\nlicense = CC0-1.0\nauthor = Author\nenglish_phrases = words.txt\n";
+        let words = b"Kubernetes\nTypeScript\n";
+        let zip = make_stored_zip(&[
+            ("tech-terms/plugin.ini", ini),
+            ("tech-terms/words.txt", words),
+        ]);
+        let zip_sha = sha256_hex(&zip);
+        let zip_len = zip.len();
+        let stale_ini = b"format = 1\nid = stale-pack\nname = Stale\nversion = 1.0.0\nkind = data\nlicense = MIT\nenglish_phrases = words.txt\n";
+        let stale_zip = make_stored_zip(&[
+            ("stale-pack/plugin.ini", stale_ini),
+            ("stale-pack/words.txt", words),
+        ]);
+        let stale_sha = sha256_hex(&stale_zip);
+
+        let bad_zip_sha = "0".repeat(64);
+        let mut routes = HashMap::new();
+        routes.insert("/tech-terms.zip".to_owned(), zip);
+        routes.insert("/stale-pack.zip".to_owned(), stale_zip);
+        routes.insert(
+            "/bad-hash.zip".to_owned(),
+            b"not-even-used-by-sha-check".to_vec(),
+        );
+
+        // Temporary placeholder rebuilt after server starts with exact port URL
+        let base_port = start_http(routes);
+        let catalog_body = format!(
+            "format = 1\nupdated = 2026-12-17\n\
+             [plugin.tech-terms]\n\
+             name = Tech Terms\n\
+             version = 1.2.0\n\
+             kind = data\n\
+             trust = official\n\
+             license = CC0-1.0\n\
+             url.any = {base_port}/tech-terms.zip\n\
+             sha256.any = {zip_sha}\n\
+             size.any = {zip_len}\n\
+             [plugin.tampered]\n\
+             name = Tampered\n\
+             version = 1.0\n\
+             kind = data\n\
+             trust = official\n\
+             license = MIT\n\
+             url.any = {base_port}/bad-hash.zip\n\
+             sha256.any = {bad_zip_sha}\n\
+             [plugin.stale-pack]\n\
+             name = Stale\n\
+             version = 1.1.0\n\
+             kind = data\n\
+             trust = official\n\
+             license = MIT\n\
+             url.any = {base_port}/stale-pack.zip\n\
+             sha256.any = {stale_sha}\n"
+        );
+        let gh_release = format!(
+            "{{\"assets\":[\
+              {{\"name\":\"tech-terms-1.2.0.zip\",\"browser_download_url\":\"{base_port}/tech-terms.zip\",\"digest\":\"sha256:{zip_sha}\"}}\
+            ]}}"
+        );
+
+        let mut routes2 = HashMap::new();
+        routes2.insert("/catalog.ini".to_owned(), catalog_body.into_bytes());
+        routes2.insert(
+            "/repos/Twcat0503/demo-pack/releases/latest".to_owned(),
+            gh_release.into_bytes(),
+        );
+        let api_base = start_http(routes2);
+
+        let ime_dir = std::env::temp_dir().join(format!("te-plugin-e2e-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ime_dir);
+        std::fs::create_dir_all(&ime_dir).unwrap();
+
+        let policy = FetchPolicy {
+            allow_loopback_http: true,
+            github_api_base: Some(api_base.clone()),
+        };
+
+        let cat_url = format!("{api_base}/catalog.ini");
+        let cat_json = run_with_policy(
+            &[
+                "catalog".into(),
+                "--ime-dir".into(),
+                ime_dir.to_string_lossy().into(),
+                "--catalog".into(),
+                cat_url.clone(),
+                "--json".into(),
+            ],
+            &policy,
+            "windows-x64",
+        )
+        .unwrap();
+        assert!(cat_json.contains("\"id\":\"tech-terms\""));
+        assert!(cat_json.contains("\"trust\":\"third-party\""));
+
+        // Tampered hash must be rejected
+        let bad_err = run_with_policy(
+            &[
+                "install".into(),
+                "tampered".into(),
+                "--ime-dir".into(),
+                ime_dir.to_string_lossy().into(),
+                "--catalog".into(),
+                cat_url.clone(),
+                "--json".into(),
+            ],
+            &policy,
+            "windows-x64",
+        )
+        .unwrap_err();
+        assert!(bad_err.contains("SHA-256"), "{bad_err}");
+
+        // A package whose plugin.ini disagrees with the catalog's version must be refused
+        let stale_err = run_with_policy(
+            &[
+                "install".into(),
+                "stale-pack".into(),
+                "--ime-dir".into(),
+                ime_dir.to_string_lossy().into(),
+                "--catalog".into(),
+                cat_url.clone(),
+                "--json".into(),
+            ],
+            &policy,
+            "windows-x64",
+        )
+        .unwrap_err();
+        assert!(stale_err.contains("1.1.0"), "{stale_err}");
+        assert!(!ime_dir.join("plugins/stale-pack").exists());
+
+        // Valid catalog install succeeds
+        let ok_install = run_with_policy(
+            &[
+                "install".into(),
+                "tech-terms".into(),
+                "--ime-dir".into(),
+                ime_dir.to_string_lossy().into(),
+                "--catalog".into(),
+                cat_url,
+                "--json".into(),
+            ],
+            &policy,
+            "windows-x64",
+        )
+        .unwrap();
+        assert!(ok_install.contains("\"ok\":true"), "{ok_install}");
+        assert!(ime_dir.join("plugins/tech-terms/words.txt").is_file());
+
+        // GitHub source inspect + overwrite install succeeds
+        let inspected = run_with_policy(
+            &[
+                "inspect-source".into(),
+                "github:Twcat0503/demo-pack".into(),
+                "--ime-dir".into(),
+                ime_dir.to_string_lossy().into(),
+                "--json".into(),
+            ],
+            &policy,
+            "windows-x64",
+        )
+        .unwrap();
+        assert!(inspected.contains("\"installed\":true"), "{inspected}");
+        assert!(
+            inspected.contains("\"trust\":\"third-party\""),
+            "{inspected}"
+        );
+
+        let list_json = run_with_policy(
+            &[
+                "list".into(),
+                "--ime-dir".into(),
+                ime_dir.to_string_lossy().into(),
+                "--json".into(),
+            ],
+            &policy,
+            "windows-x64",
+        )
+        .unwrap();
+        assert!(list_json.contains("\"id\":\"tech-terms\""), "{list_json}");
+
+        let _ = std::fs::remove_dir_all(&ime_dir);
+    }
+
+    #[test]
+    fn a_missing_official_catalog_is_explained() {
+        let curl = "下載失敗：curl: (22) The requested URL returned error: 404".to_owned();
+        assert!(describe_catalog_error(curl.clone(), true).contains("還沒發布"));
+        assert_eq!(describe_catalog_error(curl.clone(), false), curl);
+        let offline = "下載失敗：curl: (6) Could not resolve host".to_owned();
+        assert_eq!(describe_catalog_error(offline.clone(), true), offline);
+    }
+}

@@ -196,6 +196,7 @@ pub enum Row {
 pub enum Command {
     /// Forgets every learned word (docs/adr/0026-forgetting-and-the-shared-folder.md).
     ForgetLearned,
+    BrowsePluginCatalog,
     InstallPluginFolder,
     ReloadPlugins,
     OpenPlugins,
@@ -336,6 +337,7 @@ pub const PAGES: [Page; 5] = [
     Page {
         section: Section::Plugins,
         rows: &[
+            Row::Button("瀏覽官方與已驗證外掛(&B)…", Command::BrowsePluginCatalog),
             Row::Button("從資料夾安裝外掛(&I)…", Command::InstallPluginFolder),
             Row::Button("重新整理(&R)", Command::ReloadPlugins),
             Row::Button("開啟外掛資料夾(&G)", Command::OpenPlugins),

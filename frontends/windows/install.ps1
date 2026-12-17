@@ -181,6 +181,7 @@ foreach ($arch in $regsvr32.Keys) {
 
 # The DLLs open the settings window from the folder above theirs, from the taskbar's mode menu.
 $settingsExe = Join-Path $installDir 'te-settings.exe'
+$pluginCliExe = Join-Path $installDir 'te-plugin.exe'
 if ($Uninstall) {
     if (Test-Path $shortcut) {
         Remove-Item $shortcut -Force
@@ -188,6 +189,7 @@ if ($Uninstall) {
     }
 } else {
     Install-File (Join-Path $source 'te-settings.exe') $settingsExe
+    Install-File (Join-Path $source 'te-plugin.exe') $pluginCliExe
     # WScript.Shell saves a shortcut under its name in the system code page, which cannot
     # spell the Chinese name on, for example, an English system. So the shortcut is saved
     # under an ASCII name in the same folder, which also gives it that folder's permissions,

@@ -61,6 +61,9 @@ step "smoke: settings window is installed for both frameworks"
 for program in ibus-setup-teime te-ime-fcitx5-settings; do
     "$STAGE/usr/libexec/$program" --version
 done
+for helper in ibus-teime-plugin te-ime-fcitx5-plugin; do
+    "$STAGE/usr/libexec/$helper" --version
+done
 grep -qx "Exec=/usr/libexec/ibus-setup-teime" "$STAGE/usr/share/applications/ibus-setup-teime.desktop"
 grep -q "<setup>/usr/libexec/ibus-setup-teime</setup>" "$STAGE/usr/share/ibus/component/teime.xml"
 for conf in addon inputmethod; do

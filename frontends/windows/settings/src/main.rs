@@ -10,6 +10,9 @@
 #[cfg(windows)]
 #[path = "../../src/acl.rs"]
 mod acl;
+mod catalog_client;
+#[cfg(windows)]
+mod catalog_dialog;
 mod choices;
 #[cfg(windows)]
 mod code_apps;

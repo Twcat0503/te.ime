@@ -85,10 +85,18 @@ struct SettingsView: View {
         KeyGroup(id: UInt32(TE_CONTEXT_CANDIDATES), heading: "候選窗開著時"),
     ]
 
-    private struct SyncSheetTarget: Identifiable {
-        let id = UUID()
-        let programURL: URL
-        let imeDirURL: URL
+    private enum PluginSheet: Identifiable {
+        case sync(programURL: URL, imeDirURL: URL)
+        case catalog(imeDirURL: URL)
+
+        var id: String {
+            switch self {
+            case .sync(let programURL, let imeDirURL):
+                return "sync:\(programURL.path):\(imeDirURL.path)"
+            case .catalog(let imeDirURL):
+                return "catalog:\(imeDirURL.path)"
+            }
+        }
     }
 
     @ObservedObject var store: SettingsStore
@@ -101,7 +109,7 @@ struct SettingsView: View {
     @State private var showBuiltInApps = false
     @State private var isDropTargeted = false
     @State private var isPluginDropTargeted = false
-    @State private var syncSheetTarget: SyncSheetTarget?
+    @State private var activePluginSheet: PluginSheet?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -151,12 +159,17 @@ struct SettingsView: View {
             Text(verbatim: message.detail)
         }
         .sheet(
-            item: $syncSheetTarget,
+            item: $activePluginSheet,
             onDismiss: {
                 store.reload()
             }
         ) { target in
-            SyncSettingsView(programURL: target.programURL, imeDirURL: target.imeDirURL)
+            switch target {
+            case .sync(let programURL, let imeDirURL):
+                SyncSettingsView(programURL: programURL, imeDirURL: imeDirURL)
+            case .catalog(let imeDirURL):
+                PluginCatalogView(imeDirURL: imeDirURL)
+            }
         }
     }
 
@@ -323,6 +336,11 @@ struct SettingsView: View {
         Form {
             Section {
                 HStack(spacing: 8) {
+                    if let imeDir = store.imeDirURL {
+                        button("瀏覽官方與已驗證外掛…") {
+                            activePluginSheet = .catalog(imeDirURL: imeDir)
+                        }
+                    }
                     button("從資料夾安裝外掛…") {
                         if let url = choosePluginFolderPanel(),
                             let inspected = store.inspectPluginFolder(url)
@@ -375,7 +393,7 @@ struct SettingsView: View {
                             let imeDir = store.imeDirURL
                         {
                             Button {
-                                syncSheetTarget = SyncSheetTarget(
+                                activePluginSheet = .sync(
                                     programURL: URL(fileURLWithPath: programPath),
                                     imeDirURL: imeDir)
                             } label: {

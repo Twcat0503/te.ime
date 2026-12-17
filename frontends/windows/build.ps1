@@ -40,6 +40,11 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Copy-Item "target/$($targets['x64'])/$outDir/te-settings.exe" 'dist/windows' -Force
 Write-Host '==> dist/windows/te-settings.exe'
 
+cargo build -p te-plugin --profile $cargoProfile --target $targets['x64']
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+Copy-Item "target/$($targets['x64'])/$outDir/te-plugin.exe" 'dist/windows' -Force
+Write-Host '==> dist/windows/te-plugin.exe'
+
 # The DLLs embed a dictionary derived from McBopomofo data (MIT) and a word list from SCOWLv2,
 # so their notices and licenses go with them (ADR-0013, ADR-0019), at the paths NOTICE refers
 # to. install.ps1 reads the same list.
