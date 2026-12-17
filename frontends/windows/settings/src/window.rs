@@ -13,7 +13,8 @@ use te_core::keymap::{Action as KeyAction, Bindings, KeyTrigger, list_label};
 use te_core::plugins::{self, PLUGINS_DIR};
 use te_core::settings::{self as core_settings, Section};
 use te_core::user_dict::{self, LEARNED_DIR};
-use te_core::{KEYMAPS_DIR, Platform, Settings, SettingsFile, ZhuyinLayout};
+use te_core::zhuyin::KEYMAPS_DIR;
+use te_core::{Platform, Settings, SettingsFile, ZhuyinLayout};
 use windows::Win32::Foundation::{
     COLORREF, ERROR_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT,
     WPARAM,

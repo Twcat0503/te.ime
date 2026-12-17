@@ -301,7 +301,8 @@ pub fn set_mark_full_width(settings: &mut Settings, key: char, full_width: bool)
 }
 
 impl List {
-    pub fn entries(self, settings: &Settings) -> Entries {
+    #[cfg(test)]
+    fn entries(self, settings: &Settings) -> Entries {
         self.entries_with_custom(settings, &[])
     }
 
