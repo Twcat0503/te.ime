@@ -218,3 +218,9 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
   - 記事本打字，以桌面自動操作逐鍵送出：注音組字與讀音提示、「你好」「這個」、候選窗打開與 Esc 關閉、`hello` 加 Space、「你好ok 」、「你好，世界。」、單按右 Shift 切換（`shift_toggle = right`，左 Shift 不切換）、組字中 Ctrl+A 後 Backspace、`appl` 的補全顯示、英文候選自動跳出，都符合預期（**已驗證**）。`english_popup_auto = on` 時的 Backspace 與英文後接注音不符預期，見 [ISSUE-0020](0020-english-popup-auto-backspace-and-digits.md)；Backspace、數字鍵與 Enter 都在同日修正，重新安裝後在記事本確認（**已驗證**）。
   - 檢查清單其餘項目（其他 app、32 位元 app、縮放、自訂按鍵、Code 模式、華碩對照等）這次沒有測。
 - 2026-12-18（介面文字精簡）：設定程式、同步與外掛目錄對話框、工作列選單改成只放標籤（用語見 [ui-terms](../ui-terms.md)），上面「重現／驗證方式」已改用新的標籤。在 Windows 主機上 `cargo clippy`、`cargo test --workspace`（457 個）與 `build.ps1` 通過，設定資料夾指到暫存資料夾時截圖看過各分頁與對話框（**已驗證**）；安裝後的實機操作**未驗證**。上一則的同步畫面小問題：「上次同步」不再帶 epoch、「目前排程」那一行已刪除（**已驗證**，截圖）；回報文字變短，但一次更新很多檔案時仍可能超過兩行（**未處理**）。
+- 2026-12-18（同步視窗的重試按鈕）：讀不到同步狀態時顯示「重新整理」，不必關掉視窗再開。以視窗訊息操作本機建置的 `te-settings.exe`（100% 縮放，設定與狀態指到暫存資料夾）：`sync.ini` 壞掉時顯示按鈕，再按仍失敗時按鈕還在，修好後進入設定畫面；已設定時讀取失敗保留原畫面（12 項檢查，**已驗證**）。同日安裝後對安裝版重跑，12 項全部通過（**已驗證**）。
+- 2026-12-18（安裝版實測：介面文字精簡與重試按鈕，100% 縮放，`shift_toggle = right`、`english_popup_auto = on`）：
+  - 設定視窗五個分頁的新文字沒有被切掉（**已驗證**）；確認視窗沒有逐一看。
+  - 記事本，以桌面自動操作逐鍵送出：注音組字與讀音提示、「這個」「你好，世界。」、候選窗開啟與 Esc 關閉；英文候選自動跳出時 Backspace 一次刪一個字母、`hel` 加 Enter 送出 `hel`、`session1u/4` 是「session並」，按 ↓ 後才有編號與反白；`su3cl3ok` 加 Space；單按右 Shift 切換並顯示「英」「中」、左 Shift 不切換；Shift+← 的標記段與 Esc；← 後插字；Ctrl+Shift+Enter 送出 `su3`；組字中 Ctrl+A 後 Backspace；工作列圖示的提示文字與左鍵切換，都符合預期（**已驗證**）。
+  - `1945` 加 Space 是「敗之」，是已知問題（[ISSUE-0017](0017-mixed-number-misconversion-and-escape.md)）。
+  - 工作列右鍵選單的新文字、其他 app 與檢查清單其餘項目**未驗證**。

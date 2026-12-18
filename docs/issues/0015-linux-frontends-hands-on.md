@@ -88,3 +88,4 @@ IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙�
   - 之後依審查修正：`catalog_model.c` 的字串欄位只在 UTF-8 字元邊界截斷（原本會留下半個中文字；`choices_test.c` 加上測試）、release（`NDEBUG`）建置不讀 `TE_PLUGIN_BIN` 也不搜尋 PATH、第三方確認文字。修正後 `docker compose run --rm linux` 通過（`==> OK`、三個 C 檔重新編譯沒有警告、ctest 2/2 含新的截斷測試、release 的設定程式不含 `TE_PLUGIN_BIN`；**已驗證**，容器）。
   - 桌面環境下的對話框操作、`GSubprocess` 呼叫 `ibus-teime-plugin`／`te-ime-fcitx5-plugin`、從目錄安裝後外掛清單更新皆**未驗證**。
 - 2026-12-18（介面文字精簡）：設定、同步與外掛目錄視窗與 IBus、Fcitx5 的選單改成只放標籤（用語見 [ui-terms](../ui-terms.md)），上面「重現／驗證方式」已改用新的標籤。`docker compose run --rm linux` 通過（`==> OK`，**已驗證**，容器）；amd64 容器以 GTK 4.14.5 開啟每個確認與訊息視窗都沒有 GTK critical（**已驗證**，容器）；桌面環境的操作**未驗證**。
+- 2026-12-18（同步視窗的重試按鈕）：讀不到同步狀態時顯示「重新整理」，不必關掉視窗再開。`docker compose run --rm linux` 通過（`==> OK`）；容器裡以 Xvfb 執行實際的 `sync_dialog.c`，失敗、重試、恢復與 `te-sync` 不存在共 15 項檢查通過（**已驗證**，容器）；桌面環境的操作**未驗證**。
