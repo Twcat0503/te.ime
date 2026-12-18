@@ -220,4 +220,4 @@
   - 待 Mac 實機驗證：`Contents/Helpers/te-plugin --version`；打開 sheet 時官方目錄列出 `te-sync` 與範例資料包（2026-12-17 登錄 v0.1.0-beta.7 的 `.zip`），從目錄安裝 `te-sync`（macos-arm64）後 `sync` 那一列可以按「設定同步…」；改用自訂目錄網址時的清單、安裝與更新確認、第三方 `github:` 來源的檢視與安裝，裝完外掛清單出現新外掛。
 - 2026-12-17（`SyncClient.swift` 的 Swift 6 警告）：CI 的 macOS 建置警告 `SyncClient.swift:134` 在 async 環境呼叫 `DispatchGroup.wait()`；已改成在 Dispatch 執行緒上執行並等待 `te-sync`（`withCheckedThrowingContinuation`，同 `PluginCatalogClient.swift`），stdout／stderr 改在寫入 stdin 之前開始讀取。`e2e8721` 的 CI `50080423402`：macOS `build.sh` 沒有警告、`swift test` 46 個通過（**已驗證**）；「設定同步…」的實機操作照上面的步驟另外確認（**未驗證**）。
 - 2026-12-18（介面文字精簡）：設定、同步與外掛目錄視窗與輸入法選單改成只放標籤（用語見 [ui-terms](../ui-terms.md)），上面「重現／驗證方式」已改用新的標籤。Mac 上 `build.sh` 與 `swift test`（56 個）通過（**已驗證**）；新文字的視窗、確認視窗與選單的實機操作**未驗證**。
-- 2026-12-18（同步視窗的重試按鈕）：`SyncSettingsView.swift` 在讀不到同步狀態時顯示「重新整理」，不必關掉視窗再開。只以 `swiftc -parse` 檢查過語法；`build.sh`、`swift test` 與畫面**未驗證**。
+- 2026-12-18（同步視窗的重試按鈕）：`SyncSettingsView.swift` 在讀不到同步狀態時顯示「重新整理」，不必關掉視窗再開。CI `50321219079` 的 macOS `build.sh` 沒有警告、`swift test` 56 個通過（**已驗證**）；畫面**未驗證**。
