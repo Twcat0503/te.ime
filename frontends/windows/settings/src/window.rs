@@ -155,7 +155,7 @@ fn kept_within(top: i32, height: i32, area: Option<RECT>) -> i32 {
 }
 
 /// The work area of `monitor`.
-fn work_area(monitor: HMONITOR) -> Option<RECT> {
+pub fn work_area(monitor: HMONITOR) -> Option<RECT> {
     let mut info = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()

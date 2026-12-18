@@ -49,11 +49,11 @@ final class SyncSettingsViewModel: ObservableObject {
     func setupSync() async {
         let trimmedTarget = target.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTarget.isEmpty else {
-            alertMessage = isHub ? "請輸入 te-hub 伺服器網址。" : "請選擇或輸入共用資料夾路徑。"
+            alertMessage = isHub ? "請輸入 hub 網址。" : "請選擇或輸入共用資料夾路徑。"
             return
         }
         if isHub && serverSecret.isEmpty {
-            alertMessage = "請輸入 te-hub 的 Server Secret。"
+            alertMessage = "請輸入 hub 密鑰。"
             return
         }
         guard !passphrase.isEmpty else {
@@ -323,7 +323,7 @@ struct SyncSettingsView: View {
         guard let status = vm.status else { return "讀取同步狀態中…" }
         if status.disabled { return "「跨裝置同步」外掛目前在設定檔中已停用。" }
         if !status.configured { return "尚未設定同步群組。" }
-        let backendLabel = status.backend == "hub" ? "te-hub" : "共用資料夾"
+        let backendLabel = status.backend == "hub" ? "自架 hub" : "共用資料夾"
         return "已啟用（\(backendLabel)：\(status.target)）"
     }
 
@@ -348,7 +348,7 @@ struct SyncSettingsView: View {
             Section {
                 Picker("同步方式", selection: $vm.isHub) {
                     Text(verbatim: "共用資料夾（iCloud Drive / Dropbox / Google Drive）").tag(false)
-                    Text(verbatim: "Self-hosted te-hub（HTTP / HTTPS）").tag(true)
+                    Text(verbatim: "自架 hub（HTTP / HTTPS）").tag(true)
                 }
                 .pickerStyle(.radioGroup)
                 HStack {
@@ -364,7 +364,7 @@ struct SyncSettingsView: View {
                     }
                 }
                 if vm.isHub {
-                    SecureField("Server Secret", text: $vm.serverSecret)
+                    SecureField("hub 密鑰", text: $vm.serverSecret)
                 }
                 SecureField("端對端加密密碼", text: $vm.passphrase)
                 SecureField("確認密碼（首次建立新群組時必填）", text: $vm.confirmPassphrase)
@@ -391,7 +391,7 @@ struct SyncSettingsView: View {
             Section {
                 LabeledContent("裝置名稱") { Text(verbatim: status.device) }
                 LabeledContent("目標位置") {
-                    Text(verbatim: "[\(status.backend == "hub" ? "te-hub" : "共用資料夾")] \(status.target)")
+                    Text(verbatim: "[\(status.backend == "hub" ? "自架 hub" : "共用資料夾")] \(status.target)")
                         .textSelection(.enabled)
                 }
                 LabeledContent("上次同步") { Text(verbatim: formatLastSync(status.lastSync)) }

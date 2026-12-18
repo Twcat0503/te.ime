@@ -14,13 +14,14 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetActiveWindow}
 use windows::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_DEFPUSHBUTTON, BS_PUSHBUTTON,
     CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBS_DROPDOWNLIST, CreateWindowExW, DefWindowProcW,
-    DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL, ES_PASSWORD, GWLP_USERDATA, GetMessageW,
-    GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, HMENU, IDC_ARROW, IDCANCEL, IDYES,
-    IsDialogMessageW, LoadCursorW, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING,
-    MB_OK, MB_YESNO, MSG, MessageBoxW, PostMessageW, RegisterClassExW, SW_HIDE, SW_SHOW,
-    SendMessageW, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage, WM_APP,
-    WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC, WM_SETFONT, WNDCLASSEXW, WS_BORDER, WS_CAPTION,
-    WS_CHILD, WS_EX_DLGMODALFRAME, WS_GROUP, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL, ES_PASSWORD, GWLP_USERDATA, GetDlgCtrlID,
+    GetMessageW, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, HMENU, IDC_ARROW,
+    IDCANCEL, IDYES, IsDialogMessageW, LoadCursorW, MB_DEFBUTTON2, MB_ICONERROR,
+    MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_YESNO, MSG, MessageBoxW, PostMessageW,
+    RegisterClassExW, SW_HIDE, SW_SHOW, SendMessageW, SetWindowLongPtrW, SetWindowTextW,
+    ShowWindow, TranslateMessage, WM_APP, WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC, WM_SETFONT,
+    WNDCLASSEXW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME, WS_GROUP, WS_POPUP,
+    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -38,6 +39,7 @@ const ID_RADIO_HUB: i32 = 201;
 const ID_BROWSE_FOLDER: i32 = 202;
 const ID_SETUP_SUBMIT: i32 = 203;
 const ID_DISABLED_RELOAD: i32 = 204;
+const ID_SECRET_EDIT: i32 = 205;
 
 const ID_SYNC_NOW: i32 = 210;
 const ID_REFRESH: i32 = 211;
@@ -95,7 +97,6 @@ struct Controls {
     folder_only_controls: Vec<HWND>,
     dash_controls: Vec<HWND>,
 
-    radio_folder: HWND,
     radio_hub: HWND,
     target_edit: HWND,
     secret_edit: HWND,
@@ -201,7 +202,7 @@ fn show_box(owner: HWND, text: &str, icon: u32) {
 
 fn ask_forget(owner: HWND) -> bool {
     let text = HSTRING::from(
-        "確定要清除本機同步設定並移除本機同步金鑰嗎？\n\n遠端共用資料夾／te-hub 內的同步資料與您本機的輸入法詞庫不會被刪除，之後可再次加入。",
+        "確定要清除本機同步設定並移除本機同步金鑰嗎？\n\n共用資料夾或 hub 上的同步資料與您本機的輸入法詞庫不會被刪除，之後可再次加入。",
     );
     let title = HSTRING::from(TITLE);
     // SAFETY: `owner` is a live modal window and both strings outlive the call.
@@ -281,19 +282,12 @@ fn format_last_sync(ts: u64) -> String {
 
 fn update_backend_fields(c: &Controls) {
     let is_hub = get_check(c.radio_hub);
-    // Show setup sub-fields only when setup view is active.
-    let setup_visible = is_window_visible(c.radio_folder);
     for &ctrl in &c.folder_only_controls {
-        show_ctrl(ctrl, setup_visible && !is_hub);
+        enable_ctrl(ctrl, !is_hub);
     }
     for &ctrl in &c.hub_only_controls {
-        show_ctrl(ctrl, setup_visible && is_hub);
+        enable_ctrl(ctrl, is_hub);
     }
-}
-
-fn is_window_visible(hwnd: HWND) -> bool {
-    // SAFETY: `hwnd` is a live child control owned by this dialog.
-    unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(hwnd) }.as_bool()
 }
 
 fn apply_view_state(state: &DialogState) {
@@ -345,7 +339,7 @@ fn apply_view_state(state: &DialogState) {
     if !status.configured {
         set_text(
             c.banner,
-            "尚未設定跨裝置同步。請選擇「共用資料夾」或「self-hosted te-hub」，輸入目標與密碼建立或加入同步群組。",
+            "尚未設定跨裝置同步。請選擇「共用資料夾」或「自架 hub」，輸入目標位置與密碼建立或加入同步群組。",
         );
         for &h in &c.setup_controls {
             show_ctrl(h, true);
@@ -366,7 +360,7 @@ fn apply_view_state(state: &DialogState) {
     update_backend_fields(c);
 
     let backend_label = if status.backend == "hub" {
-        "te-hub"
+        "自架 hub"
     } else {
         "共用資料夾"
     };
@@ -813,7 +807,7 @@ fn handle_command(hwnd: HWND, id: i32, _notify: u16, cell: &RefCell<DialogState>
                 show_box(
                     hwnd,
                     if is_hub {
-                        "請輸入 te-hub 伺服器網址。"
+                        "請輸入 hub 網址。"
                     } else {
                         "請選擇或輸入共用資料夾路徑。"
                     },
@@ -823,7 +817,7 @@ fn handle_command(hwnd: HWND, id: i32, _notify: u16, cell: &RefCell<DialogState>
             }
             if is_hub && secret.is_empty() {
                 drop(state);
-                show_box(hwnd, "請輸入 te-hub 的 Server Secret。", MB_ICONWARNING.0);
+                show_box(hwnd, "請輸入 hub 密鑰。", MB_ICONWARNING.0);
                 return;
             }
             if passphrase.is_empty() {
@@ -904,6 +898,13 @@ unsafe extern "system" fn dialog_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     if msg == WM_CTLCOLORSTATIC {
+        // SAFETY: `lparam` is the child control that sent the message.
+        let id = unsafe { GetDlgCtrlID(HWND(lparam.0 as *mut _)) };
+        // A disabled edit box asks for its colors with this message too, and keeps the gray ones.
+        if id == ID_SECRET_EDIT {
+            // SAFETY: standard handling of a message this procedure was given.
+            return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+        }
         // SAFETY: `GetSysColorBrush` returns a process-shared system brush handle.
         return LRESULT(unsafe { GetSysColorBrush(COLOR_WINDOW) }.0 as isize);
     }
@@ -980,6 +981,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
     let dpi = unsafe { GetDpiForWindow(owner) }.max(96);
     let width = scale(590, dpi);
     let height = scale(570, dpi);
+    let (x, y) = dialogs::place_over(owner, width, height);
     let title = HSTRING::from(TITLE);
     // SAFETY: registered window class and valid owner HWND.
     let Ok(dialog) = (unsafe {
@@ -988,8 +990,8 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
             CLASS,
             &title,
             WS_POPUP | WS_CAPTION | WS_SYSMENU,
-            scale(60, dpi),
-            scale(60, dpi),
+            x,
+            y,
             width,
             height,
             Some(owner),
@@ -1051,14 +1053,14 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
     set_check(radio_folder, true);
     let radio_hub = ui.add(
         w!("BUTTON"),
-        "Self-hosted te-hub（HTTP / HTTPS）",
+        "自架 hub（HTTP / HTTPS）",
         WS_TABSTOP.0 | BS_AUTORADIOBUTTON as u32,
         ID_RADIO_HUB,
         [m, 108, cw, 22],
     );
     let target_lbl = ui.add(
         w!("STATIC"),
-        "目標位置（共用資料夾路徑或 te-hub 網址）：",
+        "目標位置（共用資料夾路徑或 hub 網址）：",
         SS_NOPREFIX.0,
         1011,
         [m, 138, cw, 18],
@@ -1079,7 +1081,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
     );
     let secret_lbl = ui.add(
         w!("STATIC"),
-        "Server Secret（僅 te-hub 伺服器需要）：",
+        "hub 密鑰（只有自架 hub 需要）：",
         SS_NOPREFIX.0,
         1013,
         [m, 192, cw, 18],
@@ -1088,7 +1090,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
         w!("EDIT"),
         "",
         WS_TABSTOP.0 | WS_BORDER.0 | ES_AUTOHSCROLL as u32 | ES_PASSWORD as u32,
-        1014,
+        ID_SECRET_EDIT,
         [m, 212, cw, 24],
     );
     let pw_lbl = ui.add(
@@ -1325,7 +1327,6 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
             btn_apply_autostart,
             autostart_detail,
         ],
-        radio_folder,
         radio_hub,
         target_edit,
         secret_edit,

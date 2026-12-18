@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use te_core::settings::{EXPORT_SECTIONS, Section};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::UI::Controls::{
     TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TDCBF_CANCEL_BUTTON, TDCBF_OK_BUTTON,
@@ -21,11 +22,36 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, HSTRING, Interface, PCWSTR, w};
 
-use crate::choices;
+use crate::{choices, window};
 
 const IDOK: i32 = 1;
 const RADIO_ALL: i32 = 100;
 const RADIO_KEYS: i32 = 101;
+
+/// Where a dialog of this size goes: centred on `owner`, inside the work area of its monitor.
+pub fn place_over(owner: HWND, width: i32, height: i32) -> (i32, i32) {
+    let mut rect = RECT::default();
+    // SAFETY: our own window and a writable rectangle; on failure the rectangle stays empty and
+    // the work area still keeps the dialog on the screen.
+    let monitor = unsafe {
+        let _ = GetWindowRect(owner, &mut rect);
+        MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST)
+    };
+    centered_on(rect, window::work_area(monitor), width, height)
+}
+
+/// The top left corner that centres a dialog on `owner`. A dialog that would stick out of
+/// `area` is moved back, its title bar first.
+fn centered_on(owner: RECT, area: Option<RECT>, width: i32, height: i32) -> (i32, i32) {
+    let x = owner.left + (owner.right - owner.left - width) / 2;
+    let y = owner.top + (owner.bottom - owner.top - height) / 2;
+    area.map_or((x, y), |area| {
+        (
+            x.min(area.right - width).max(area.left),
+            y.min(area.bottom - height).max(area.top),
+        )
+    })
+}
 
 /// Which sections to export, asked with radio buttons and a check box for plugins; `None`
 /// when cancelled.
@@ -252,5 +278,53 @@ pub fn menu(owner: HWND, button: HWND, items: &[Option<MenuItem>]) -> Option<u32
         );
         let _ = DestroyMenu(menu);
         u32::try_from(chosen.0).ok().filter(|&id| id != 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AREA: RECT = RECT {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1040,
+    };
+
+    fn rect(left: i32, top: i32, width: i32, height: i32) -> RECT {
+        RECT {
+            left,
+            top,
+            right: left + width,
+            bottom: top + height,
+        }
+    }
+
+    #[test]
+    fn a_dialog_is_centred_on_its_owner() {
+        let owner = rect(600, 100, 640, 800);
+        assert_eq!(centered_on(owner, Some(AREA), 600, 500), (620, 250));
+        assert_eq!(centered_on(owner, None, 600, 500), (620, 250));
+    }
+
+    #[test]
+    fn a_dialog_stays_inside_the_work_area() {
+        let left_above = rect(-300, -200, 400, 300);
+        assert_eq!(centered_on(left_above, Some(AREA), 600, 500), (0, 0));
+        let right_below = rect(1800, 900, 400, 300);
+        assert_eq!(centered_on(right_below, Some(AREA), 600, 500), (1320, 540));
+        let second_monitor = rect(-1900, 100, 640, 800);
+        let area = rect(-1920, 0, 1920, 1040);
+        assert_eq!(
+            centered_on(second_monitor, Some(area), 600, 500),
+            (-1880, 250)
+        );
+    }
+
+    #[test]
+    fn a_dialog_larger_than_the_work_area_keeps_its_title_bar() {
+        let owner = rect(600, 100, 640, 800);
+        assert_eq!(centered_on(owner, Some(AREA), 2000, 1200), (0, 0));
     }
 }

@@ -208,3 +208,6 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
 - 2026-12-17（外掛目錄與線上安裝，[ADR-0043](../adr/0043-plugin-distribution-and-management.md) Phase 2–3）：
   - `te-plugin.exe`（`core/te-plugin`）隨 `build.ps1`、`install.ps1`、`package.ps1` 放在 `te-settings.exe` 旁；設定程式新增 `catalog_client.rs`、`catalog_dialog.rs` 與「瀏覽官方與已驗證外掛(&B)…」按鈕。依審查修正：訊息框開著時收到的背景結果改由計時器稍後處理，不再丟掉（丟掉會讓對話框一直忙碌、關不掉）、release 建置不讀 `TE_PLUGIN_BIN` 與 `TE_PLUGIN_*` 測試變數、第三方確認文字、下載與解壓改用私有暫存資料夾、安裝時比對版本、`te-plugin` 改用共用的 `src/acl.rs`。`cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（445 個，`te-plugin` 11 個）、`build.ps1` 通過；release 版 `te-plugin.exe` 設了 `TE_PLUGIN_ALLOW_HTTP_LOOPBACK=1` 仍拒絕 `http://`、忽略 `TE_PLUGIN_CATALOG_URL`、官方目錄回 404 時顯示說明（**已驗證**）。
   - 尚未重新安裝（本機安裝的仍是 `aba47a6`，沒有 `te-plugin.exe`）；對話框的實際操作、從目錄安裝後 Store App 讀得到外掛（ACL）皆**未驗證**。
+- 2026-12-18（設定視窗的對話框，本機建置的 `te-settings.exe`，200% 縮放、單一螢幕）：
+  - 以視窗訊息操作並截圖：「設定同步…」、「瀏覽官方與已驗證外掛…」、「管理 App 清單…」都開在設定視窗中央；「設定同步…」切換「共用資料夾」／「自架 hub」時，hub 密鑰欄與「瀏覽資料夾…」跟著變灰或啟用；外掛目錄讀到官方目錄的 2 個外掛（**已驗證**）。
+  - 多螢幕、設定視窗靠近螢幕邊緣時的位置只有單元測試；實際建立同步群組、DPAPI 與排程仍**未驗證**。修正版沒有安裝到本機。

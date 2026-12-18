@@ -110,7 +110,7 @@
 | `frontends/linux/settings/sync_model.h` | Linux 設定程式的 `te-sync` JSON 資料結構、本機欄位快速清單／排程選項與純 C 解析介面（不依賴 GTK／GLib） |
 | `frontends/linux/settings/sync_model.c` | `te-sync --json` 各回應的純 C JSON 解析、`local_settings` 拆分／驗證合併與摘要文字格式化（零第三方依賴） |
 | `frontends/linux/settings/sync_dialog.h` | Linux 設定視窗「設定同步…」Modal 對話框進入點（`te_sync_dialog_show`） |
-| `frontends/linux/settings/sync_dialog.c` | GTK 4「設定同步…」Modal 對話框：非同步 `GSubprocess`＋`GCancellable`、停用提示、共用資料夾／self-hosted te-hub 設定精靈、同步開關、6 項快速與進階 `local_settings` 勾選及開關、`autostart` 排程與忘記設定確認 |
+| `frontends/linux/settings/sync_dialog.c` | GTK 4「設定同步…」Modal 對話框：非同步 `GSubprocess`＋`GCancellable`、停用提示、共用資料夾／自架 hub 設定精靈、同步開關、6 項快速與進階 `local_settings` 勾選及開關、`autostart` 排程與忘記設定確認 |
 | `frontends/linux/settings/catalog_model.h` | Linux 設定程式的 `te-plugin --json` 資料結構（目錄、安裝結果、第三方來源的檢視）、官方目錄網址與純 C 解析介面（不依賴 GTK／GLib） |
 | `frontends/linux/settings/catalog_model.c` | `te-plugin --json` 回應的純 C JSON 解析（固定長度欄位只在字元邊界截斷）、來源／種類／狀態標籤、目錄列與詳細資料的文字 |
 | `frontends/linux/settings/catalog_dialog.h` | Linux 設定視窗「瀏覽官方與已驗證外掛…」Modal 對話框進入點（`te_catalog_dialog_show`） |
@@ -141,7 +141,7 @@
 | `frontends/macos/Sources/SettingsModel/CatalogModel.swift` | 不依賴 AppKit 的 `te-plugin --json` `Codable` 模型、來源／種類／狀態標籤、大小文字與安裝確認文字 |
 | `frontends/macos/Sources/TeIME/SettingsStore.swift` | 設定視窗的資料：經 C ABI 的 `te_settings_editor_*` 讀寫設定（改了就存）、各動作的鍵（核心的標籤）與檢查結果、設定問題、只重設按鍵與全部重設、外掛清單／執行檔路徑與開關、清除記住的詞、用「文字編輯」開設定檔、打開外掛資料夾 |
 | `frontends/macos/Sources/TeIME/SyncClient.swift` | 以背景 `Task.detached` 與 `Process` 非同步呼叫 `te-sync`（經 stdin 傳遞秘密、同時抽空 stdout/stderr 避免 deadlock） |
-| `frontends/macos/Sources/TeIME/SyncSettingsView.swift` | SwiftUI「設定同步…」Modal sheet：停用提示、共用資料夾（`NSOpenPanel`）／self-hosted te-hub 設定精靈、同步開關、6 項快速與進階 `local_settings` 開關、`autostart` 排程與忘記設定確認 |
+| `frontends/macos/Sources/TeIME/SyncSettingsView.swift` | SwiftUI「設定同步…」Modal sheet：停用提示、共用資料夾（`NSOpenPanel`）／自架 hub 設定精靈、同步開關、6 項快速與進階 `local_settings` 開關、`autostart` 排程與忘記設定確認 |
 | `frontends/macos/Sources/TeIME/PluginCatalogClient.swift` | 在背景以 `Process` 呼叫 `.app` 內的 `Contents/Helpers/te-plugin`（同時抽空 stdout／stderr；release 建置不讀 `TE_PLUGIN_BIN`） |
 | `frontends/macos/Sources/TeIME/PluginCatalogView.swift` | SwiftUI「瀏覽官方與已驗證外掛…」sheet：官方與自訂目錄、外掛清單與詳細資料、安裝與更新前的確認、第三方來源先檢視再以同一個 SHA-256 安裝（ADR-0043） |
 | `frontends/macos/Sources/TeIME/AppPickerSupport.swift` | macOS Code 模式 `.app` 選擇器與執行中 App 讀取工具（ADR-0042） |
@@ -180,10 +180,10 @@
 | `frontends/windows/settings/te-settings.manifest` | common controls 6、Windows 10 相容性、per-monitor DPI v2 |
 | `frontends/windows/settings/src/main.rs` | 程式進入點（不開主控台視窗）；以 `#[path]` 共用 DLL 的 `src/keymap.rs`（錄製按鍵和打字時的轉換相同） |
 | `frontends/windows/settings/src/choices.rs` | 設定視窗的文字、五個分頁與每一列（ADR-0036 決策 1）、選項和 `Settings` 的對應、按鍵列的標籤與檢查結果的文字、加入與移除按鍵的判斷（拒絕、詢問、確認）、設定問題與匯入摘要的文字、按鈕的命令、外掛勾選框／執行檔驗證與 `disabled_plugins` 的對應與測試（不依賴 Win32） |
-| `frontends/windows/settings/src/dialogs.rs` | 系統對話框：選擇匯出內容的 task dialog、`IFileSaveDialog`／`IFileOpenDialog`（設定檔、外掛／同步資料夾與 `.exe`/`.lnk` 選擇）、按鍵列「其他…」的選單（ADR-0036 決策 3、7） |
+| `frontends/windows/settings/src/dialogs.rs` | 自製對話框的位置（疊在設定視窗中央、不超出工作區）；系統對話框：選擇匯出內容的 task dialog、`IFileSaveDialog`／`IFileOpenDialog`（設定檔、外掛／同步資料夾與 `.exe`/`.lnk` 選擇）、按鍵列「其他…」的選單（ADR-0036 決策 3、7） |
 | `frontends/windows/settings/src/code_apps.rs` | Windows 設定程式「管理 App 清單…」Modal 對話框：結構化規則清單、執行中視窗清單、`.exe`/`.lnk` 選擇與內建 IDE 清單檢視（ADR-0042） |
 | `frontends/windows/settings/src/sync_client.rs` | `te-sync --json` 平台中立 JSON 解析、快速／進階 `local_settings` 拆分與驗證合併、單元測試及 Windows `CREATE_NO_WINDOW` 子行程呼叫器 |
-| `frontends/windows/settings/src/sync_dialog.rs` | Windows 設定程式「設定同步…」Modal 對話框：背景執行緒＋`WM_APP + 1`、遮罩密碼輸入、資料夾／te-hub 精靈、4 項同步開關、6 項快速與進階 `local_settings`、排程設定與忘記金鑰確認 |
+| `frontends/windows/settings/src/sync_dialog.rs` | Windows 設定程式「設定同步…」Modal 對話框：背景執行緒＋`WM_APP + 1`、遮罩密碼輸入、資料夾／自架 hub 精靈、4 項同步開關、6 項快速與進階 `local_settings`、排程設定與忘記金鑰確認 |
 | `frontends/windows/settings/src/catalog_client.rs` | `te-plugin --json` 的平台中立 JSON 解析、目錄列與安裝確認文字、單元測試，以及 Windows 上以 `CREATE_NO_WINDOW` 呼叫和設定程式放在一起的 `te-plugin.exe`（release 建置不讀 `TE_PLUGIN_BIN`） |
 | `frontends/windows/settings/src/catalog_dialog.rs` | Windows 設定程式「瀏覽官方與已驗證外掛…」Modal 對話框：背景執行緒＋`WM_APP` 訊息（訊息框開著時收到的結果改由計時器稍後處理，不丟掉）、官方與自訂目錄、安裝與更新前的確認、第三方來源先檢視再以同一個 SHA-256 安裝（ADR-0043） |
 | `frontends/windows/settings/src/record.rs` | 錄製按鍵的子視窗（ADR-0036 決策 4）：自己的視窗類別、`WM_GETDLGCODE` 要所有按鍵、沒有輸入內容（te.ime 不組字）、把按鍵交給核心的 `Recorder` |

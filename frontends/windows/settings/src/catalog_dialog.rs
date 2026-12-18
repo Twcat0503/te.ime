@@ -28,6 +28,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 use crate::catalog_client::{
     self, CatalogPlugin, CatalogResponse, InspectSourceResult, InstallResult, OFFICIAL_CATALOG_URL,
 };
+use crate::dialogs;
 
 const CLASS: PCWSTR = w!("te.ime.settings.catalog");
 const TITLE: &str = "瀏覽官方與已驗證外掛（te-plugin）";
@@ -652,6 +653,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
     let dpi = unsafe { GetDpiForWindow(owner) }.max(96);
     let width = scale(650, dpi);
     let height = scale(610, dpi);
+    let (x, y) = dialogs::place_over(owner, width, height);
     let title = HSTRING::from(TITLE);
     // SAFETY: registered window class and valid owner HWND.
     let Ok(dialog) = (unsafe {
@@ -660,8 +662,8 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
             CLASS,
             &title,
             WS_POPUP | WS_CAPTION | WS_SYSMENU,
-            scale(50, dpi),
-            scale(50, dpi),
+            x,
+            y,
             width,
             height,
             Some(owner),

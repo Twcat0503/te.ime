@@ -187,14 +187,14 @@ static void apply_status_to_ui(SyncDialog *dlg) {
     if (!dlg->status.configured) {
         gtk_label_set_text(
             GTK_LABEL(dlg->banner_label),
-            "尚未設定跨裝置同步。請選擇「共用資料夾」或「self-hosted te-hub」建立或加入群組。");
+            "尚未設定跨裝置同步。請選擇「共用資料夾」或「自架 hub」建立或加入群組。");
         gtk_stack_set_visible_child_name(GTK_STACK(dlg->stack), "setup");
         update_setup_backend_visibility(dlg);
         return;
     }
 
     gtk_stack_set_visible_child_name(GTK_STACK(dlg->stack), "dashboard");
-    const char *backend_label = strcmp(dlg->status.backend, "hub") == 0 ? "te-hub" : "共用資料夾";
+    const char *backend_label = strcmp(dlg->status.backend, "hub") == 0 ? "自架 hub" : "共用資料夾";
     char *banner = g_strdup_printf("跨裝置同步已設定（%s：%s）", backend_label, dlg->status.target);
     gtk_label_set_text(GTK_LABEL(dlg->banner_label), banner);
     g_free(banner);
@@ -445,12 +445,12 @@ static void on_setup_submit_clicked(GtkButton *btn, gpointer user_data) {
     if (*target == '\0') {
         g_free(target);
         show_error(dlg, "請填寫目標位置",
-                   is_hub ? "請輸入 te-hub 伺服器網址。" : "請選擇或輸入共用資料夾路徑。");
+                   is_hub ? "請輸入 hub 網址。" : "請選擇或輸入共用資料夾路徑。");
         return;
     }
     if (is_hub && (secret == NULL || *secret == '\0')) {
         g_free(target);
-        show_error(dlg, "缺少 Server Secret", "請輸入 te-hub 的 Server Secret。");
+        show_error(dlg, "缺少 hub 密鑰", "請輸入 hub 密鑰。");
         return;
     }
     if (pw == NULL || *pw == '\0') {
@@ -705,7 +705,7 @@ static GtkWidget *build_setup_page(SyncDialog *dlg) {
 
     gtk_box_append(GTK_BOX(box), heading_label("同步方式"));
     dlg->radio_folder = gtk_check_button_new_with_label("共用資料夾（Syncthing / Dropbox / Nextcloud / NAS）");
-    dlg->radio_hub = gtk_check_button_new_with_label("Self-hosted te-hub（HTTP / HTTPS）");
+    dlg->radio_hub = gtk_check_button_new_with_label("自架 hub（HTTP / HTTPS）");
     gtk_check_button_set_group(GTK_CHECK_BUTTON(dlg->radio_hub),
                                GTK_CHECK_BUTTON(dlg->radio_folder));
     gtk_check_button_set_active(GTK_CHECK_BUTTON(dlg->radio_folder), TRUE);
@@ -714,7 +714,7 @@ static GtkWidget *build_setup_page(SyncDialog *dlg) {
     gtk_box_append(GTK_BOX(box), dlg->radio_folder);
     gtk_box_append(GTK_BOX(box), dlg->radio_hub);
 
-    gtk_box_append(GTK_BOX(box), heading_label("目標位置（資料夾路徑或 te-hub 網址）"));
+    gtk_box_append(GTK_BOX(box), heading_label("目標位置（資料夾路徑或 hub 網址）"));
     GtkWidget *target_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     dlg->target_entry = gtk_entry_new();
     gtk_widget_set_hexpand(dlg->target_entry, TRUE);
@@ -725,7 +725,7 @@ static GtkWidget *build_setup_page(SyncDialog *dlg) {
     gtk_box_append(GTK_BOX(box), target_row);
 
     dlg->secret_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_box_append(GTK_BOX(dlg->secret_box), heading_label("Server Secret（僅 te-hub 需要）"));
+    gtk_box_append(GTK_BOX(dlg->secret_box), heading_label("hub 密鑰（只有自架 hub 需要）"));
     dlg->secret_entry = gtk_password_entry_new();
     gtk_password_entry_set_show_peek_icon(GTK_PASSWORD_ENTRY(dlg->secret_entry), TRUE);
     gtk_box_append(GTK_BOX(dlg->secret_box), dlg->secret_entry);

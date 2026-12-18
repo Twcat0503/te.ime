@@ -419,6 +419,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, settings: &mut Settings) -> bool {
     let s = |px| scale(px, dpi);
     let width = s(520);
     let height = s(400);
+    let (x, y) = dialogs::place_over(owner, width, height);
     let title = HSTRING::from(choices::CODE_APPS_TITLE);
     // SAFETY: registered window class and valid owner HWND.
     let Ok(dialog) = (unsafe {
@@ -427,8 +428,8 @@ pub fn show(owner: HWND, font: Option<HFONT>, settings: &mut Settings) -> bool {
             CLASS,
             &title,
             WS_POPUP | WS_CAPTION | WS_SYSMENU,
-            s(80),
-            s(80),
+            x,
+            y,
             width,
             height,
             Some(owner),
