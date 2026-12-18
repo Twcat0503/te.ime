@@ -10,12 +10,7 @@ const char *const te_sync_quick_local_keys[TE_SYNC_QUICK_LOCAL_COUNT] = {
 };
 
 const char *const te_sync_quick_local_labels[TE_SYNC_QUICK_LOCAL_COUNT] = {
-    "提示框與候選窗字級 (font_scale)",
-    "按鍵風格 PC／Mac (preset)",
-    "標點風格 標準／Mac (punctuation_preset)",
-    "Caps Lock 行為 (caps_lock)",
-    "中英模式範圍 (mode_scope)",
-    "Code 模式 App 清單 (code_mode_*apps)",
+    "字級", "按鍵風格", "標點風格", "Caps Lock", "模式範圍", "Code 模式應用程式",
 };
 
 const uint64_t te_sync_intervals[TE_SYNC_INTERVAL_COUNT] = {60, 300, 900, 1800, 3600};
@@ -302,7 +297,8 @@ static bool skip_json_value(const char **pp) {
     return false;
 }
 
-static bool parse_string_list_into_csv(const char **pp, char *out, size_t cap, size_t *out_count) {
+static bool parse_string_list(const char **pp, char *out, size_t cap, size_t *out_count,
+                              const char *sep) {
     const char *p = skip_ws(*pp);
     if (*p != '[')
         return false;
@@ -321,7 +317,7 @@ static bool parse_string_list_into_csv(const char **pp, char *out, size_t cap, s
             return false;
         if (out != NULL && cap > 0) {
             if (out[0] != '\0')
-                append_str(out, cap, ",");
+                append_str(out, cap, sep);
             append_str(out, cap, item);
         }
         if (out_count != NULL)
@@ -367,8 +363,7 @@ static bool parse_options_obj(const char **pp, TeSyncOptions *out) {
         else if (strcmp(key, "learned") == 0)
             ok = parse_json_bool(&p, &out->learned);
         else if (strcmp(key, "local_settings") == 0)
-            ok = parse_string_list_into_csv(&p, out->local_settings, sizeof(out->local_settings),
-                                            NULL);
+            ok = parse_string_list(&p, out->local_settings, sizeof(out->local_settings), NULL, ",");
         else
             ok = skip_json_value(&p);
         if (!ok)
@@ -415,11 +410,7 @@ static bool parse_autostart_obj(const char **pp, TeSyncAutostart *out) {
                 ok = parse_json_u64(&p, &out->every);
                 out->has_every = ok;
             }
-        } else if (strcmp(key, "mechanism") == 0)
-            ok = parse_json_string(&p, out->mechanism, sizeof(out->mechanism));
-        else if (strcmp(key, "detail") == 0)
-            ok = parse_json_string(&p, out->detail, sizeof(out->detail));
-        else
+        } else
             ok = skip_json_value(&p);
         if (!ok)
             return false;
@@ -462,7 +453,7 @@ static bool parse_report_obj(const char **pp, TeSyncReport *out) {
         else if (strcmp(key, "words") == 0)
             ok = parse_json_u64(&p, &out->words);
         else if (strcmp(key, "files") == 0)
-            ok = parse_string_list_into_csv(&p, out->files, sizeof(out->files), &out->file_count);
+            ok = parse_string_list(&p, out->files, sizeof(out->files), &out->file_count, "、");
         else if (strcmp(key, "forgot") == 0)
             ok = parse_json_bool(&p, &out->forgot);
         else if (strcmp(key, "uploaded") == 0)
@@ -486,10 +477,8 @@ static bool parse_report_obj(const char **pp, TeSyncReport *out) {
 
 static bool extract_root_meta(const char *json, bool *ok_out, char *err, size_t err_cap) {
     const char *p = skip_ws(json);
-    if (p == NULL || *p != '{') {
-        copy_str(err, err_cap, "同步工具回傳不是 JSON 物件");
+    if (p == NULL || *p != '{')
         return false;
-    }
     p = skip_ws(p + 1);
     bool has_ok = false;
     bool ok_val = false;
@@ -497,15 +486,11 @@ static bool extract_root_meta(const char *json, bool *ok_out, char *err, size_t 
     if (*p != '}') {
         char key[64];
         for (;;) {
-            if (!parse_json_string(&p, key, sizeof(key))) {
-                copy_str(err, err_cap, "同步工具回傳格式錯誤");
+            if (!parse_json_string(&p, key, sizeof(key)))
                 return false;
-            }
             p = skip_ws(p);
-            if (*p != ':') {
-                copy_str(err, err_cap, "同步工具回傳格式錯誤");
+            if (*p != ':')
                 return false;
-            }
             p = skip_ws(p + 1);
             bool ok = true;
             if (strcmp(key, "ok") == 0) {
@@ -516,10 +501,8 @@ static bool extract_root_meta(const char *json, bool *ok_out, char *err, size_t 
             } else {
                 ok = skip_json_value(&p);
             }
-            if (!ok) {
-                copy_str(err, err_cap, "同步工具回傳格式錯誤");
+            if (!ok)
                 return false;
-            }
             p = skip_ws(p);
             if (*p == ',') {
                 p = skip_ws(p + 1);
@@ -529,23 +512,20 @@ static bool extract_root_meta(const char *json, bool *ok_out, char *err, size_t 
                 p = skip_ws(p + 1);
                 break;
             }
-            copy_str(err, err_cap, "同步工具回傳格式錯誤");
             return false;
         }
     }
-    if (*p != '\0') {
-        copy_str(err, err_cap, "同步工具回傳尾端有多餘資料");
+    if (*p != '\0')
         return false;
-    }
     if (!has_ok || !ok_val) {
-        copy_str(err, err_cap, root_err[0] != '\0' ? root_err : "同步工具執行失敗");
+        copy_str(err, err_cap, root_err[0] != '\0' ? root_err : "te-sync 執行失敗");
         return false;
     }
     *ok_out = true;
     return true;
 }
 
-bool te_sync_parse_status_json(const char *json, TeSyncStatus *out, char *err, size_t err_cap) {
+static bool parse_status(const char *json, TeSyncStatus *out, char *err, size_t err_cap) {
     memset(out, 0, sizeof(*out));
     options_init_default(&out->options);
     bool root_ok = false;
@@ -569,28 +549,20 @@ bool te_sync_parse_status_json(const char *json, TeSyncStatus *out, char *err, s
             ok = parse_json_bool(&p, &out->configured);
         else if (strcmp(key, "disabled") == 0)
             ok = parse_json_bool(&p, &out->disabled);
-        else if (strcmp(key, "device") == 0)
-            ok = parse_json_string(&p, out->device, sizeof(out->device));
         else if (strcmp(key, "backend") == 0)
             ok = parse_json_string(&p, out->backend, sizeof(out->backend));
         else if (strcmp(key, "target") == 0)
             ok = parse_json_string(&p, out->target, sizeof(out->target));
-        else if (strcmp(key, "ime_dir") == 0)
-            ok = parse_json_string(&p, out->ime_dir, sizeof(out->ime_dir));
         else if (strcmp(key, "last_sync") == 0)
             ok = parse_json_u64(&p, &out->last_sync);
-        else if (strcmp(key, "secret_storage") == 0)
-            ok = parse_json_string(&p, out->secret_storage, sizeof(out->secret_storage));
         else if (strcmp(key, "options") == 0)
             ok = parse_options_obj(&p, &out->options);
         else if (strcmp(key, "autostart") == 0)
             ok = parse_autostart_obj(&p, &out->autostart);
         else
             ok = skip_json_value(&p);
-        if (!ok) {
-            copy_str(err, err_cap, "同步狀態格式錯誤");
+        if (!ok)
             return false;
-        }
         p = skip_ws(p);
         if (*p == ',') {
             p = skip_ws(p + 1);
@@ -601,29 +573,23 @@ bool te_sync_parse_status_json(const char *json, TeSyncStatus *out, char *err, s
         return false;
     }
     if (!out->configured) {
-        out->device[0] = '\0';
         out->backend[0] = '\0';
         out->target[0] = '\0';
         out->last_sync = 0;
-        out->secret_storage[0] = '\0';
         options_init_default(&out->options);
     }
     return true;
 }
 
-bool te_sync_parse_report_json(const char *json, TeSyncReport *out, char *err, size_t err_cap) {
+static bool parse_report(const char *json, TeSyncReport *out, char *err, size_t err_cap) {
     bool root_ok = false;
     if (!extract_root_meta(json, &root_ok, err, err_cap))
         return false;
     const char *p = skip_ws(json);
-    if (!parse_report_obj(&p, out)) {
-        copy_str(err, err_cap, "同步報告格式錯誤");
-        return false;
-    }
-    return true;
+    return parse_report_obj(&p, out);
 }
 
-bool te_sync_parse_setup_json(const char *json, TeSyncSetupResult *out, char *err, size_t err_cap) {
+static bool parse_setup(const char *json, TeSyncSetupResult *out, char *err, size_t err_cap) {
     memset(out, 0, sizeof(*out));
     bool root_ok = false;
     if (!extract_root_meta(json, &root_ok, err, err_cap))
@@ -644,17 +610,13 @@ bool te_sync_parse_setup_json(const char *json, TeSyncSetupResult *out, char *er
             bool ok = true;
             if (strcmp(key, "made") == 0)
                 ok = parse_json_bool(&p, &out->made);
-            else if (strcmp(key, "secret_storage") == 0)
-                ok = parse_json_string(&p, out->secret_storage, sizeof(out->secret_storage));
             else if (strcmp(key, "report") == 0) {
                 ok = parse_report_obj(&p, &out->report);
                 has_report = ok;
             } else
                 ok = skip_json_value(&p);
-            if (!ok) {
-                copy_str(err, err_cap, "設定同步回應格式錯誤");
+            if (!ok)
                 return false;
-            }
             p = skip_ws(p);
             if (*p == ',') {
                 p = skip_ws(p + 1);
@@ -665,14 +627,10 @@ bool te_sync_parse_setup_json(const char *json, TeSyncSetupResult *out, char *er
             return false;
         }
     }
-    if (!has_report) {
-        copy_str(err, err_cap, "同步回應缺少 report 欄位");
-        return false;
-    }
-    return true;
+    return has_report;
 }
 
-bool te_sync_parse_group_exists_json(const char *json, bool *out_exists, char *err, size_t err_cap) {
+static bool parse_group_exists(const char *json, bool *out_exists, char *err, size_t err_cap) {
     *out_exists = false;
     bool root_ok = false;
     if (!extract_root_meta(json, &root_ok, err, err_cap))
@@ -707,14 +665,10 @@ bool te_sync_parse_group_exists_json(const char *json, bool *out_exists, char *e
             return false;
         }
     }
-    if (!found) {
-        copy_str(err, err_cap, "同步回應缺少 exists 欄位");
-        return false;
-    }
-    return true;
+    return found;
 }
 
-bool te_sync_parse_options_json(const char *json, TeSyncOptions *out, char *err, size_t err_cap) {
+static bool parse_options(const char *json, TeSyncOptions *out, char *err, size_t err_cap) {
     options_init_default(out);
     bool root_ok = false;
     if (!extract_root_meta(json, &root_ok, err, err_cap))
@@ -749,15 +703,10 @@ bool te_sync_parse_options_json(const char *json, TeSyncOptions *out, char *err,
             return false;
         }
     }
-    if (!found) {
-        copy_str(err, err_cap, "同步回應缺少 options 欄位");
-        return false;
-    }
-    return true;
+    return found;
 }
 
-bool te_sync_parse_message_json(const char *json, TeSyncMessageResult *out, char *err,
-                                size_t err_cap) {
+static bool parse_message(const char *json, TeSyncMessageResult *out, char *err, size_t err_cap) {
     memset(out, 0, sizeof(*out));
     bool root_ok = false;
     if (!extract_root_meta(json, &root_ok, err, err_cap))
@@ -782,10 +731,8 @@ bool te_sync_parse_message_json(const char *json, TeSyncMessageResult *out, char
             out->has_autostart = ok;
         } else
             ok = skip_json_value(&p);
-        if (!ok) {
-            copy_str(err, err_cap, "同步回應格式錯誤");
+        if (!ok)
             return false;
-        }
         p = skip_ws(p);
         if (*p == ',') {
             p = skip_ws(p + 1);
@@ -796,6 +743,51 @@ bool te_sync_parse_message_json(const char *json, TeSyncMessageResult *out, char
         return false;
     }
     return true;
+}
+
+/* Every reply that cannot be read gets one message; only an `error` text that te-sync itself
+ * sent is shown as it is. */
+static bool parsed(bool ok, char *err, size_t err_cap) {
+    if (!ok && err != NULL && err_cap > 0 && err[0] == '\0')
+        copy_str(err, err_cap, "te-sync 的回應無法解析");
+    return ok;
+}
+
+static void clear_text(char *err, size_t err_cap) {
+    if (err != NULL && err_cap > 0)
+        err[0] = '\0';
+}
+
+bool te_sync_parse_status_json(const char *json, TeSyncStatus *out, char *err, size_t err_cap) {
+    clear_text(err, err_cap);
+    return parsed(parse_status(json, out, err, err_cap), err, err_cap);
+}
+
+bool te_sync_parse_report_json(const char *json, TeSyncReport *out, char *err, size_t err_cap) {
+    clear_text(err, err_cap);
+    return parsed(parse_report(json, out, err, err_cap), err, err_cap);
+}
+
+bool te_sync_parse_setup_json(const char *json, TeSyncSetupResult *out, char *err, size_t err_cap) {
+    clear_text(err, err_cap);
+    return parsed(parse_setup(json, out, err, err_cap), err, err_cap);
+}
+
+bool te_sync_parse_group_exists_json(const char *json, bool *out_exists, char *err,
+                                     size_t err_cap) {
+    clear_text(err, err_cap);
+    return parsed(parse_group_exists(json, out_exists, err, err_cap), err, err_cap);
+}
+
+bool te_sync_parse_options_json(const char *json, TeSyncOptions *out, char *err, size_t err_cap) {
+    clear_text(err, err_cap);
+    return parsed(parse_options(json, out, err, err_cap), err, err_cap);
+}
+
+bool te_sync_parse_message_json(const char *json, TeSyncMessageResult *out, char *err,
+                                size_t err_cap) {
+    clear_text(err, err_cap);
+    return parsed(parse_message(json, out, err, err_cap), err, err_cap);
 }
 
 static void trim_lower_token(const char *start, size_t len, char *out, size_t cap) {
@@ -917,7 +909,7 @@ bool te_sync_merge_local_settings(const bool quick[TE_SYNC_QUICK_LOCAL_COUNT],
             trim_lower_token(p, len, token, sizeof(token));
             if (token[0] != '\0' && strcmp(token, "disabled_plugins") != 0) {
                 if (!is_valid_setting_key(token)) {
-                    snprintf(err, err_cap, "不認得的設定欄位名稱：%s", token);
+                    snprintf(err, err_cap, "不認得的設定：%s", token);
                     return false;
                 }
                 if (!csv_contains(spec_out, token)) {
@@ -940,10 +932,13 @@ void te_sync_describe_report(const TeSyncReport *report, char *out, size_t out_c
     if (out == NULL || out_cap == 0)
         return;
     out[0] = '\0';
-    snprintf(out, out_cap, "已同步：讀到 %llu 台其他裝置", (unsigned long long)report->devices);
+    if (report->devices == 0)
+        snprintf(out, out_cap, "已同步");
+    else
+        snprintf(out, out_cap, "已同步（其他 %llu 台裝置）", (unsigned long long)report->devices);
     if (report->words > 0) {
         char seg[64];
-        snprintf(seg, sizeof(seg), "・加入 %llu 個記住的詞", (unsigned long long)report->words);
+        snprintf(seg, sizeof(seg), "・新增 %llu 個詞", (unsigned long long)report->words);
         append_str(out, out_cap, seg);
     }
     if (report->file_count > 0) {
@@ -951,26 +946,12 @@ void te_sync_describe_report(const TeSyncReport *report, char *out, size_t out_c
         append_str(out, out_cap, report->files);
     }
     if (report->forgot)
-        append_str(out, out_cap, "・已清除他裝置忘記的詞");
+        append_str(out, out_cap, "・已清除記住的詞");
     if (report->uploaded)
-        append_str(out, out_cap, "・已上傳本機資料");
+        append_str(out, out_cap, "・已上傳");
     if (report->skipped > 0) {
         char seg[64];
-        snprintf(seg, sizeof(seg), "・%llu 份資料無法解開", (unsigned long long)report->skipped);
+        snprintf(seg, sizeof(seg), "・%llu 份無法讀取", (unsigned long long)report->skipped);
         append_str(out, out_cap, seg);
     }
-}
-
-const char *te_sync_secret_storage_label(const char *id) {
-    if (id == NULL)
-        return "未知";
-    if (strcmp(id, "windows-dpapi") == 0)
-        return "Windows DPAPI";
-    if (strcmp(id, "macos-keychain") == 0)
-        return "macOS Keychain";
-    if (strcmp(id, "linux-secret-service") == 0)
-        return "系統祕密服務（Secret Service / Keyring）";
-    if (strcmp(id, "file") == 0)
-        return "本機設定檔（僅限本人讀取）";
-    return id;
 }

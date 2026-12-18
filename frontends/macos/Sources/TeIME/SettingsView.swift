@@ -32,33 +32,28 @@ struct SettingsView: View {
 
         var title: String {
             switch self {
-            case .forget: return "要清除 te.ime 記住的所有詞嗎？"
-            case .resetKeys: return "要把所有按鍵與選字鍵還原成風格的預設嗎？"
-            case .resetAll: return "要把所有設定還原成預設值嗎？"
+            case .forget: return "清除所有記住的詞？"
+            case .resetKeys: return "重設所有按鍵？"
+            case .resetAll: return "重設所有設定？"
             case .installPlugin(let inspected):
                 return inspected.alreadyInstalled
-                    ? "要覆蓋安裝外掛「\(inspected.plugin.name)」嗎？"
-                    : "要安裝外掛「\(inspected.plugin.name)」嗎？"
+                    ? "覆蓋安裝「\(inspected.plugin.name)」？"
+                    : "安裝「\(inspected.plugin.name)」？"
             case .removePlugin(let plugin):
                 let display = plugin.name.isEmpty ? plugin.id : plugin.name
-                return "要移除外掛「\(display)」嗎？"
+                return "移除「\(display)」？"
             }
         }
 
         var detail: String {
             switch self {
-            case .forget:
-                return "自訂詞（user-phrases.txt、user-english.txt）與設定都不會變。清除後無法復原；有使用同步外掛時，其他裝置下次同步也會清除。"
-            case .resetKeys: return "設定檔裡 key. 開頭的設定會改成註解，其他設定不變。"
-            case .resetAll: return "目前的設定檔會先複製一份備份，放在同一個資料夾。自訂詞、記住的詞與外掛都不會變。"
+            case .forget: return "無法復原，同步的其他裝置也會清除。"
+            case .resetKeys: return "其他設定不變。"
+            case .resetAll: return "會先備份成 settings.ini.bak。"
             case .installPlugin(let inspected):
-                let p = inspected.plugin
                 return SettingsText.pluginInstallDetail(
-                    id: p.id, name: p.name, version: p.version, isProgram: p.isProgram,
-                    license: p.license, author: p.author, description: p.description,
-                    alreadyInstalled: inspected.alreadyInstalled)
-            case .removePlugin(let plugin):
-                return SettingsText.pluginRemoveDetail(id: plugin.id, isProgram: plugin.isProgram)
+                    isProgram: inspected.plugin.isProgram, license: inspected.plugin.license)
+            case .removePlugin: return SettingsText.pluginRemoveDetail
             }
         }
 
@@ -80,9 +75,9 @@ struct SettingsView: View {
     }
 
     private static let keyGroups = [
-        KeyGroup(id: UInt32(TE_CONTEXT_GLOBAL), heading: "全域（智慧注音模式，不論有沒有在打字）"),
+        KeyGroup(id: UInt32(TE_CONTEXT_GLOBAL), heading: "全域"),
         KeyGroup(id: UInt32(TE_CONTEXT_COMPOSING), heading: "組字時"),
-        KeyGroup(id: UInt32(TE_CONTEXT_CANDIDATES), heading: "候選窗開著時"),
+        KeyGroup(id: UInt32(TE_CONTEXT_CANDIDATES), heading: "選字時"),
     ]
 
     private enum PluginSheet: Identifiable {
@@ -156,7 +151,9 @@ struct SettingsView: View {
                 Text(verbatim: "好")
             }
         } message: { message in
-            Text(verbatim: message.detail)
+            if let detail = message.detail {
+                Text(verbatim: detail)
+            }
         }
         .sheet(
             item: $activePluginSheet,
@@ -187,33 +184,33 @@ struct SettingsView: View {
     private var general: some View {
         Form {
             Section {
-                picker("單按 Shift 切換中英", SettingKey.shiftToggle, SettingsChoices.shiftToggles)
+                picker("單按 Shift", SettingKey.shiftToggle, SettingsChoices.shiftToggles)
                 picker(
-                    "單按要在多久內放開", SettingKey.shiftTapTimeout,
+                    "單按時限", SettingKey.shiftTapTimeout,
                     SettingsChoices.shiftTapTimeouts(current: value(SettingKey.shiftTapTimeout)))
                 picker("Caps Lock", SettingKey.capsLock, SettingsChoices.capsLock)
-                picker("用按鍵切換時的組字", SettingKey.modeSwitchComposition, SettingsChoices.modeSwitchCompositions)
-                toggle("切換時在游標旁顯示「中」「英」「全」「半」", SettingKey.switchNotice)
+                picker("切換時的組字", SettingKey.modeSwitchComposition, SettingsChoices.modeSwitchCompositions)
+                toggle("切換提示", SettingKey.switchNotice)
             } header: {
                 Text(verbatim: "中英切換")
             }
             Section {
-                picker("中英模式", SettingKey.modeScope, SettingsChoices.modeScopes)
-                picker("開始時的模式", SettingKey.defaultMode, SettingsChoices.defaultModes)
+                picker("模式範圍", SettingKey.modeScope, SettingsChoices.modeScopes)
+                picker("預設模式", SettingKey.defaultMode, SettingsChoices.defaultModes)
             } header: {
                 Text(verbatim: "模式")
             }
             Section {
-                toggle("自動在常見 IDE 與終端機開啟 Code 模式", SettingKey.codeModeAutoIde)
-                picker("進入 Code App 時的起始模式", SettingKey.codeModeEntry, SettingsChoices.codeModeEntries)
-                toggle("Vim 友善：Code 智慧模式無組字按 Esc（或 Ctrl+[）切回純英文", SettingKey.codeVimMode)
+                toggle("自動開啟", SettingKey.codeModeAutoIde)
+                picker("起始模式", SettingKey.codeModeEntry, SettingsChoices.codeModeEntries)
+                toggle("Esc 切回英文", SettingKey.codeVimMode)
                 codeAppManager
             } header: {
-                Text(verbatim: "Code 模式（開發者）")
+                Text(verbatim: "Code 模式")
             }
             Section {
                 picker(
-                    "提示框與候選窗的字級", SettingKey.fontScale,
+                    "字級", SettingKey.fontScale,
                     SettingsChoices.fontScales(current: value(SettingKey.fontScale)))
             } header: {
                 Text(verbatim: "外觀")
@@ -230,23 +227,19 @@ struct SettingsView: View {
     private var keys: some View {
         Form {
             Section {
-                picker("按鍵的風格", SettingKey.preset, store.presets)
+                picker("按鍵風格", SettingKey.preset, store.presets)
                 picker(
-                    "注音鍵盤配置", SettingKey.zhuyinLayout,
+                    "注音鍵盤", SettingKey.zhuyinLayout,
                     SettingsChoices.zhuyinLayouts(
                         builtIn: store.builtInZhuyinLayouts,
                         custom: store.customZhuyinLayouts,
                         current: value(SettingKey.zhuyinLayout)))
-                button("打開鍵位資料夾") { store.openKeymapsFolder() }
+                button("開啟鍵位資料夾") { store.openKeymapsFolder() }
                 picker(
-                    "候選窗的選字鍵", SettingKey.candidateSelectKeys,
+                    "選字鍵", SettingKey.candidateSelectKeys,
                     SettingsChoices.selectKeys(current: value(SettingKey.candidateSelectKeys)))
-                picker("↓ 列出的詞", SettingKey.candidateAnchor, SettingsChoices.candidateAnchors)
+                picker("按 ↓ 列出", SettingKey.candidateAnchor, SettingsChoices.candidateAnchors)
                 picker("選字後的游標", SettingKey.cursorAfterChoose, SettingsChoices.cursorsAfterChoose)
-            } footer: {
-                Text(verbatim: "要改下面這些按鍵，請用「文字編輯」打開設定檔，加上 key. 開頭的設定（寫法見說明文件的「按鍵」）。之後的版本可以在這裡直接錄製。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             ForEach(Self.keyGroups) { group in
                 Section {
@@ -258,7 +251,7 @@ struct SettingsView: View {
                 }
             }
             Section {
-                button("只重設按鍵…") { confirming = .resetKeys }
+                button("重設按鍵…") { confirming = .resetKeys }
             }
         }
         .formStyle(.grouped)
@@ -268,29 +261,24 @@ struct SettingsView: View {
         Form {
             Section {
                 picker("標點風格", SettingKey.punctuationPreset, store.punctuationPresets)
-                toggle("智慧注音模式用符號鍵打全形中文標點", SettingKey.chinesePunctuation)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(verbatim: "打全形標點時，勾選的符號打全形，沒勾的打半形。半形是按鍵本身的字元，只有 Shift＋, . ' 是 , . ;")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    LazyVGrid(
-                        columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 7),
-                        alignment: .leading, spacing: 6
-                    ) {
-                        ForEach(store.marks) { mark in
-                            Toggle(isOn: store.mark(mark.key)) {
-                                Text(verbatim: mark.fullWidth)
-                            }
-                            .toggleStyle(.checkbox)
-                            .help(mark.typed)
+                toggle("全形標點", SettingKey.chinesePunctuation)
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 7),
+                    alignment: .leading, spacing: 6
+                ) {
+                    ForEach(store.marks) { mark in
+                        Toggle(isOn: store.mark(mark.key)) {
+                            Text(verbatim: mark.fullWidth)
                         }
+                        .toggleStyle(.checkbox)
+                        .help(mark.typed)
                     }
                 }
                 picker(
-                    "切換全形／半形標點的快捷鍵", SettingKey.punctuationToggleKey,
+                    "全形／半形切換鍵", SettingKey.punctuationToggleKey,
                     SettingsChoices.punctuationToggleKeys(
                         current: value(SettingKey.punctuationToggleKey), label: store.keyLabel))
-                toggle("用 Control＋, . ' ; / 與 Control＋Shift＋1 打「，。、；？！」", SettingKey.ctrlPunctuation)
+                toggle("Control＋符號鍵打全形標點", SettingKey.ctrlPunctuation)
             }
         }
         .formStyle(.grouped)
@@ -299,34 +287,30 @@ struct SettingsView: View {
     private var dictionary: some View {
         Form {
             Section {
-                toggle("記住在候選窗選過的詞，下次優先使用", SettingKey.learning)
-                toggle("記住選過與補全的英文詞", SettingKey.englishLearning)
+                toggle("記住選過的詞", SettingKey.learning)
+                toggle("記住英文詞", SettingKey.englishLearning)
                 button("清除記住的詞…") { confirming = .forget }
             } header: {
                 Text(verbatim: "記住的詞")
             }
             Section {
-                toggle("智慧模式自動判斷英文與英文後接注音", SettingKey.smartEnglish)
-                picker("只有單一聲母按 Space 時", SettingKey.bareInitial, SettingsChoices.bareInitials)
+                toggle("自動判斷英文", SettingKey.smartEnglish)
+                picker("單一聲母加 Space", SettingKey.bareInitial, SettingsChoices.bareInitials)
             } header: {
                 Text(verbatim: "智慧判斷")
             }
             Section {
-                toggle("英文段按 ↓ 列出英文候選", SettingKey.englishCandidates)
-                toggle("打英文時在提示框顯示補全，按 Tab 或 → 接受", SettingKey.englishAutocomplete)
-                toggle("打英文時自動跳出英文候選窗", SettingKey.englishPopupAuto)
-                picker("補全與自動跳出所需字母數", SettingKey.englishMinChars, SettingsChoices.englishMinChars)
-                picker("英文候選的大小寫", SettingKey.englishCaseVariants, SettingsChoices.englishCaseVariants)
+                toggle("按 ↓ 列候選", SettingKey.englishCandidates)
+                toggle("顯示補全", SettingKey.englishAutocomplete)
+                toggle("自動跳出候選", SettingKey.englishPopupAuto)
+                picker("最少字母數", SettingKey.englishMinChars, SettingsChoices.englishMinChars)
+                picker("候選大小寫", SettingKey.englishCaseVariants, SettingsChoices.englishCaseVariants)
                 picker(
-                    "選完英文詞後自動加空白", SettingKey.englishSelectAppendSpace,
+                    "選字後加空白", SettingKey.englishSelectAppendSpace,
                     SettingsChoices.englishSelectAppendSpaces)
-                toggle("英文模式也組字並提供英文候選與補全", SettingKey.englishInEnglishMode)
+                toggle("英文模式也組字", SettingKey.englishInEnglishMode)
             } header: {
-                Text(verbatim: "英文選詞與補全")
-            } footer: {
-                Text(verbatim: "開啟「英文模式也組字」後，終端機與密碼欄等英文輸入場合的行為會改變（Code 模式下不受影響）。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text(verbatim: "英文候選")
             }
         }
         .formStyle(.grouped)
@@ -337,11 +321,11 @@ struct SettingsView: View {
             Section {
                 HStack(spacing: 8) {
                     if let imeDir = store.imeDirURL {
-                        button("瀏覽官方與已驗證外掛…") {
+                        button("外掛目錄…") {
                             activePluginSheet = .catalog(imeDirURL: imeDir)
                         }
                     }
-                    button("從資料夾安裝外掛…") {
+                    button("從資料夾安裝…") {
                         if let url = choosePluginFolderPanel(),
                             let inspected = store.inspectPluginFolder(url)
                         {
@@ -349,10 +333,10 @@ struct SettingsView: View {
                         }
                     }
                     button("重新整理") { store.reloadPlugins() }
-                    button("打開外掛資料夾") { store.openPluginsFolder() }
+                    button("開啟資料夾") { store.openPluginsFolder() }
                 }
                 if store.plugins.isEmpty {
-                    Text(verbatim: "還沒有安裝外掛。可點上方「從資料夾安裝外掛…」，或將外掛資料夾拖放到這裡。")
+                    Text(verbatim: "還沒有外掛")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(store.plugins) { plugin in
@@ -411,10 +395,6 @@ struct SettingsView: View {
                         .controlSize(.small)
                     }
                 }
-            } footer: {
-                Text(verbatim: "外掛資料包由 te.ime 離線讀取；獨立程式外掛由你自行執行，te.ime 本體不連網也不會自動啟動。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -471,7 +451,7 @@ struct SettingsView: View {
             Button {
                 store.openSettingsFile()
             } label: {
-                Text(verbatim: "打開設定檔")
+                Text(verbatim: "開啟設定檔")
             }
             Button(role: .cancel) {
             } label: {
@@ -483,12 +463,9 @@ struct SettingsView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 12) {
-            Text(verbatim: "改了之後，切換到其他視窗再切回來就會生效。")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        HStack {
             Spacer()
-            button("用「文字編輯」打開設定檔") { store.openSettingsFile() }
+            button("開啟設定檔") { store.openSettingsFile() }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -519,25 +496,21 @@ struct SettingsView: View {
     private var codeAppManager: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Button("選擇應用程式…") {
+                Button("選擇 App…") {
                     for bundleId in chooseApplicationsPanel() {
                         store.setCodeAppRule(bundleId, actionKey: "follow")
                     }
                 }
-                Button("從執行中的 App 加入…") {
+                Button("執行中的 App…") {
                     runningApps = runningRegularApps { store.isBuiltInIde($0) }
                     showingRunningApps = true
                 }
                 .popover(isPresented: $showingRunningApps, arrowEdge: .bottom) {
                     runningAppsPopover
                 }
-                Spacer()
-                Text(verbatim: "可從 Finder 拖放 .app 到清單")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             HStack(spacing: 8) {
-                TextField("輸入 Bundle ID 或 * 萬用字元（例如 com.jetbrains.*）", text: $newCodeAppPattern)
+                TextField("Bundle ID，可用 *", text: $newCodeAppPattern)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { addManualCodeApp(actionKey: "follow") }
                 Button("加入") { addManualCodeApp(actionKey: "follow") }
@@ -547,7 +520,7 @@ struct SettingsView: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 if store.codeAppRules.isEmpty {
-                    Text(verbatim: "尚未設定額外 App 規則（或直接拖放 .app 到此處）。")
+                    Text(verbatim: "可拖放 App 到這裡")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.vertical, 6)
@@ -570,7 +543,7 @@ struct SettingsView: View {
             }
             if !store.recentApps.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(verbatim: "最近使用過的 App（僅暫存於記憶體，點按選擇操作）：")
+                    Text(verbatim: "最近使用的 App")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -578,17 +551,12 @@ struct SettingsView: View {
                             ForEach(store.recentApps, id: \.self) { app in
                                 let info = resolveAppInfo(for: app, isBuiltIn: store.isBuiltInIde(app))
                                 Menu {
-                                    Button("加入 Code 模式（跟隨預設）") {
-                                        store.setCodeAppRule(app, actionKey: "follow")
-                                    }
-                                    Button("加入 Code 模式（Code 智慧）") {
-                                        store.setCodeAppRule(app, actionKey: "smart")
-                                    }
-                                    Button("加入 Code 模式（進場純英文）") {
-                                        store.setCodeAppRule(app, actionKey: "english")
-                                    }
-                                    Button("排除此 App") {
-                                        store.setCodeAppRule(app, actionKey: "exclude")
+                                    ForEach(SettingsChoices.codeAppRuleActions, id: \.value) { choice in
+                                        Button {
+                                            store.setCodeAppRule(app, actionKey: choice.value)
+                                        } label: {
+                                            Text(verbatim: choice.label)
+                                        }
                                     }
                                 } label: {
                                     HStack(spacing: 4) {
@@ -609,7 +577,7 @@ struct SettingsView: View {
                 }
             }
             DisclosureGroup(
-                "檢視內建自動偵測的 IDE 與終端機（\(store.builtInIdeApps.count) 項）",
+                "內建清單（\(store.builtInIdeApps.count)）",
                 isExpanded: $showBuiltInApps
             ) {
                 ScrollView {
@@ -698,17 +666,17 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.borderless)
-            .help("移除此規則")
+            .help("移除")
         }
         .padding(.vertical, 2)
     }
 
     private var runningAppsPopover: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: "執行中的應用程式")
+            Text(verbatim: "執行中的 App")
                 .font(.headline)
             if runningApps.isEmpty {
-                Text(verbatim: "找不到其他執行中的應用程式。")
+                Text(verbatim: "沒有其他執行中的 App")
                     .foregroundStyle(.secondary)
             } else {
                 ScrollView {

@@ -43,7 +43,13 @@ final class SettingsStore: ObservableObject {
     struct Message: Identifiable {
         let id = UUID()
         let title: String
-        let detail: String
+        /// Left out when the title says it all.
+        let detail: String?
+
+        init(title: String, detail: String? = nil) {
+            self.title = title
+            self.detail = detail
+        }
     }
 
     /// An action keys can be bound to (docs/adr/0035-keymap-actions-and-presets.md), its keys
@@ -226,7 +232,7 @@ final class SettingsStore: ObservableObject {
     private func save() -> Bool {
         let saved = editor.save()
         if !saved {
-            message = Message(title: "無法儲存設定檔", detail: settingsURL?.path ?? "找不到存放設定的資料夾。")
+            message = Message(title: "無法儲存設定檔", detail: settingsURL?.path ?? "找不到設定資料夾")
         }
         readDerived()
         return saved
@@ -242,7 +248,7 @@ final class SettingsStore: ObservableObject {
     /// The core copies the file to settings.ini.bak first and writes it at once.
     func resetAll() {
         guard editor.resetAll() else {
-            message = Message(title: "無法重設設定檔", detail: settingsURL?.path ?? "找不到存放設定的資料夾。")
+            message = Message(title: "無法重設設定檔", detail: settingsURL?.path ?? "找不到設定資料夾")
             return
         }
         readAll()
@@ -253,9 +259,9 @@ final class SettingsStore: ObservableObject {
         if words < 0 {
             message = Message(
                 title: "無法清除記住的詞",
-                detail: settingsURL?.deletingLastPathComponent().appendingPathComponent("learned").path ?? "")
+                detail: settingsURL?.deletingLastPathComponent().appendingPathComponent("learned").path)
         } else {
-            message = Message(title: "已清除 \(words) 個記住的詞", detail: "正在使用的 app 切換視窗之後生效。")
+            message = Message(title: "已清除 \(words) 個記住的詞")
         }
     }
 
@@ -263,7 +269,7 @@ final class SettingsStore: ObservableObject {
     /// listed in comments.
     func openSettingsFile() {
         guard let url = settingsURL else {
-            message = Message(title: "無法開啟設定檔", detail: "找不到存放設定的資料夾。")
+            message = Message(title: "無法開啟設定檔", detail: "找不到設定資料夾")
             return
         }
         if !FileManager.default.fileExists(atPath: url.path), !save() {
@@ -305,9 +311,7 @@ final class SettingsStore: ObservableObject {
             inspected.sourcePath, overwrite: inspected.alreadyInstalled)
         plugins = editor.plugins()
         if result == UInt32(TE_PLUGIN_INSTALL_OK) {
-            message = Message(
-                title: "已安裝「\(inspected.plugin.name)」",
-                detail: "正在使用的 app 切換視窗之後生效。")
+            message = Message(title: "已安裝「\(inspected.plugin.name)」")
         } else {
             let reason = editor.pluginError()
             message = Message(
@@ -335,7 +339,7 @@ final class SettingsStore: ObservableObject {
 
     private func openFolder(_ url: URL?, title: String) {
         guard let url else {
-            message = Message(title: "無法開啟\(title)", detail: "找不到存放設定的資料夾。")
+            message = Message(title: "無法開啟\(title)", detail: "找不到設定資料夾")
             return
         }
         do {
@@ -509,7 +513,7 @@ private final class SettingsEditor {
         guard te_settings_editor_inspect_plugin_folder(handle, path, &info, &alreadyInstalled)
         else {
             let reason = pluginError()
-            return .failure(PluginError(message: reason.isEmpty ? "資料夾不是有效的外掛。" : reason))
+            return .failure(PluginError(message: reason.isEmpty ? "這不是外掛資料夾" : reason))
         }
         return .success((makePlugin(info), alreadyInstalled))
     }
@@ -536,7 +540,7 @@ private final class SettingsEditor {
         let version = String(cString: info.version)
         let license = String(cString: info.license)
         let isProgram = info.kind == UInt32(TE_PLUGIN_PROGRAM)
-        let kind = isProgram ? "程式" : "詞庫"
+        let kind = SettingsText.pluginKindLabel(isProgram: isProgram)
         let title = name.isEmpty ? id : "\(name)（\(kind)，\(version)）"
         let programPath = te_settings_editor_plugin_program_path(handle, id).map { String(cString: $0) }
         return SettingsStore.Plugin(

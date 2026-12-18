@@ -32,9 +32,7 @@ enum PluginCatalogClient {
         if FileManager.default.isExecutableFile(atPath: helperURL.path) {
             return helperURL
         }
-        throw PluginCatalogClientError(
-            "找不到外掛下載工具（Contents/Helpers/te-plugin）。請確認應用程式封裝完整。"
-        )
+        throw PluginCatalogClientError("找不到 te-plugin")
     }
 
     static func run(helperURL: URL, imeDirURL: URL, arguments: [String]) async throws -> String {
@@ -54,7 +52,7 @@ enum PluginCatalogClient {
                     try process.run()
                 } catch {
                     continuation.resume(
-                        throwing: PluginCatalogClientError("無法啟動外掛工具：\(error.localizedDescription)")
+                        throwing: PluginCatalogClientError("無法執行 te-plugin：\(error.localizedDescription)")
                     )
                     return
                 }
@@ -96,7 +94,7 @@ enum PluginCatalogClient {
                 }
                 continuation.resume(
                     throwing: PluginCatalogClientError(
-                        "te-plugin 未回傳資料（結束碼 \(process.terminationStatus)）"
+                        "te-plugin 沒有回應（結束碼 \(process.terminationStatus)）"
                     )
                 )
             }

@@ -25,19 +25,14 @@ typedef struct {
     bool enabled;
     bool has_every;
     uint64_t every;
-    char mechanism[64];
-    char detail[512];
 } TeSyncAutostart;
 
 typedef struct {
     bool configured;
     bool disabled;
-    char device[64];
     char backend[32];
     char target[1024];
-    char ime_dir[1024];
     uint64_t last_sync;
-    char secret_storage[64];
     TeSyncOptions options;
     TeSyncAutostart autostart;
 } TeSyncStatus;
@@ -46,6 +41,7 @@ typedef struct {
     uint64_t devices;
     uint64_t skipped;
     uint64_t words;
+    /* The names of the files updated, joined with "、" as the report shows them. */
     char files[1024];
     size_t file_count;
     bool forgot;
@@ -54,7 +50,6 @@ typedef struct {
 
 typedef struct {
     bool made;
-    char secret_storage[64];
     TeSyncReport report;
 } TeSyncSetupResult;
 
@@ -79,6 +74,5 @@ bool te_sync_merge_local_settings(const bool quick[TE_SYNC_QUICK_LOCAL_COUNT],
                                   char *err, size_t err_cap);
 
 void te_sync_describe_report(const TeSyncReport *report, char *out, size_t out_cap);
-const char *te_sync_secret_storage_label(const char *id);
 
 #endif

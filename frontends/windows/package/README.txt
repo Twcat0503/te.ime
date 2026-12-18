@@ -1,6 +1,6 @@
 te.ime @VERSION@（Windows 測試版）
 
-中英智慧輸入法（注音＋英文）：預設的智慧模式不用切換就能中英混打，
+中英智慧輸入法（注音＋英文）：預設的智慧注音不用切換就能中英混打，
 單按 Shift 切換英文。跨裝置同步外掛不在這個安裝檔裡。
 這是測試版，還不建議日常使用。已知限制見發佈頁面：
 https://github.com/Twcat0503/te.ime/releases
@@ -16,8 +16,8 @@ https://github.com/Twcat0503/te.ime/releases
    → 語言選項 → 新增鍵盤 → te.ime。
 
 設定
-在工作列的「中／英」按鈕上按右鍵 →「設定…」，或從開始功能表開「te.ime 設定」。
-可以調整單按哪個 Shift 切換、Caps Lock、每個程式各自記住中英模式、標點與字級。
+在工作列的「中／英」按鈕上按右鍵 →「設定…」，或從開始功能表開啟「te.ime 設定」。
+可以調整單按 Shift、Caps Lock、模式範圍、標點與字級。
 按「確定」後切換到其他視窗再切回來就會生效。設定存在 %APPDATA%\te.ime\settings.ini，
 也可以用記事本直接編輯（說明：https://github.com/Twcat0503/te.ime/blob/main/docs/settings.md）。
 

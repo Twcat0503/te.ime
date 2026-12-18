@@ -98,7 +98,7 @@ func choosePluginFolderPanel() -> URL? {
     panel.canChooseFiles = false
     panel.canChooseDirectories = true
     panel.allowsMultipleSelection = false
-    panel.prompt = "選擇外掛資料夾"
+    panel.prompt = "選擇"
     guard panel.runModal() == .OK else { return nil }
     return panel.url
 }

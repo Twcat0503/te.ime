@@ -106,7 +106,7 @@ impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Problem::NoDescriptor => write!(f, "沒有 {DESCRIPTOR}"),
-            Problem::Unreadable => write!(f, "{DESCRIPTOR} 無法讀取"),
+            Problem::Unreadable => write!(f, "讀不到 {DESCRIPTOR}"),
             Problem::TooLarge => write!(f, "{DESCRIPTOR} 太大"),
             Problem::UnknownFormat(format) => write!(f, "需要較新的 te.ime（格式 {format}）"),
             Problem::MissingKey(key) => write!(f, "{DESCRIPTOR} 缺少 {key}"),
@@ -177,20 +177,20 @@ pub enum InstallError {
 impl fmt::Display for InstallError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            InstallError::NotAFolder => write!(f, "選擇的路徑不是資料夾"),
+            InstallError::NotAFolder => write!(f, "不是資料夾"),
             InstallError::InvalidPlugin(problem) => write!(f, "{problem}"),
-            InstallError::MissingPayload(name) => write!(f, "資料夾缺少宣告的檔案：{name}"),
+            InstallError::MissingPayload(name) => write!(f, "缺少檔案：{name}"),
             InstallError::PayloadNotRegularFile(name) => {
-                write!(f, "不支援符號連結或非一般檔案：{name}")
+                write!(f, "不支援符號連結或特殊檔案：{name}")
             }
             InstallError::PayloadTooLarge { file, max_bytes } => {
                 let mib = (*max_bytes / (1024 * 1024)).max(1);
-                write!(f, "{file} 超過大小上限（{mib} MiB）")
+                write!(f, "{file} 超過 {mib} MiB")
             }
-            InstallError::SameAsInstalled => write!(f, "來源資料夾已經在外掛資料夾內"),
-            InstallError::AlreadyInstalled(id) => write!(f, "外掛「{id}」已經安裝"),
-            InstallError::InvalidId => write!(f, "外掛 ID 不合法"),
-            InstallError::UnsafeTarget => write!(f, "目標不是有效的外掛資料夾"),
+            InstallError::SameAsInstalled => write!(f, "這個資料夾已經在外掛資料夾裡"),
+            InstallError::AlreadyInstalled(id) => write!(f, "已安裝「{id}」"),
+            InstallError::InvalidId => write!(f, "外掛 ID 不正確"),
+            InstallError::UnsafeTarget => write!(f, "不是外掛資料夾"),
             InstallError::Io(kind) => write!(f, "無法讀寫外掛資料夾（{kind}）"),
         }
     }

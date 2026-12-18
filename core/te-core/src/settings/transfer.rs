@@ -70,10 +70,8 @@ pub enum ImportError {
 impl ImportError {
     pub fn describe(self) -> &'static str {
         match self {
-            ImportError::TooLarge => "檔案超過 64 KiB，不是 te.ime 的設定",
-            ImportError::NotSettings => {
-                "這個檔案不是 te.ime 的設定：第一行不是「# te.ime settings 1」，也沒有 te.ime 認得的設定"
-            }
+            ImportError::TooLarge => "檔案超過 64 KiB，不是 te.ime 設定檔",
+            ImportError::NotSettings => "不是 te.ime 設定檔",
         }
     }
 }

@@ -8,71 +8,71 @@
 #define COUNT(array) (sizeof(array) / sizeof((array)[0]))
 
 static const TeChoice SHIFT_TOGGLES[] = {
-    {"both", "左右兩側的 Shift"},
-    {"left", "只有左邊的 Shift"},
-    {"right", "只有右邊的 Shift"},
-    {"off", "不用 Shift 切換"},
+    {"both", "左右皆可"},
+    {"left", "左 Shift"},
+    {"right", "右 Shift"},
+    {"off", "關閉"},
 };
 static const TeChoice CAPS_LOCK[] = {
-    {"upper", "鎖定大寫，照樣打注音"},
-    {"lower", "打英文，按住 Shift 打大寫"},
+    {"upper", "鎖定大寫"},
+    {"lower", "打英文"},
 };
 static const TeChoice MODE_SWITCH_COMPOSITIONS[] = {
-    {"keep", "保留，中英並排（預設）"},
-    {"commit", "先送出"},
+    {"keep", "保留（預設）"},
+    {"commit", "送出"},
     {"clear", "清除"},
 };
 static const TeChoice MODE_SCOPES[] = {
-    {"global", "所有程式共用"},
-    {"app", "每個程式各自記住"},
+    {"global", "所有應用程式共用"},
+    {"app", "每個應用程式分開"},
 };
-/* IBus does not tell the engine which program it serves, so each input field keeps its own. */
+/* IBus does not tell the engine which application it serves, so each input field keeps its own. */
 static const TeChoice MODE_SCOPES_IBUS[] = {
-    {"global", "所有程式共用"},
-    {"app", "每個輸入框各自記住"},
+    {"global", "所有應用程式共用"},
+    {"app", "每個輸入框分開"},
 };
 static const TeChoice DEFAULT_MODES[] = {
     {"smart", "智慧注音"},
     {"english", "英文"},
 };
 static const TeChoice CODE_MODE_ENTRIES[] = {
-    {"smart", "Code 智慧模式（可中英混打，半形標點）"},
-    {"english", "進 IDE 自動切純英文（離開後還原）"},
+    {"smart", "智慧注音"},
+    {"english", "英文（離開後還原）"},
 };
 static const TeChoice CANDIDATE_ANCHORS[] = {
-    {"auto", "游標後是注音就往後，否則到游標為止（預設）"},
-    {"after", "從游標往後"},
-    {"before", "到游標為止"},
+    {"auto", "自動（預設）"},
+    {"after", "游標之後"},
+    {"before", "游標之前"},
 };
 static const TeChoice CURSORS_AFTER_CHOOSE[] = {
-    {"stay", "留在原處（預設）"},
-    {"after_word", "移到選中的詞後面"},
+    {"stay", "不動（預設）"},
+    {"after_word", "移到詞後"},
 };
 static const TeChoice BARE_INITIALS[] = {
-    {"english", "當成英文（預設）"},
-    {"zhuyin", "打出注音符號"},
+    {"english", "英文（預設）"},
+    {"zhuyin", "注音符號"},
 };
 static const TeChoice ENGLISH_MIN_CHARS[] = {
-    {"1", "1 個字母"},
-    {"2", "2 個字母（預設）"},
-    {"3", "3 個字母"},
-    {"4", "4 個字母"},
-    {"5", "5 個字母"},
+    {"1", "1"},
+    {"2", "2（預設）"},
+    {"3", "3"},
+    {"4", "4"},
+    {"5", "5"},
 };
 static const TeChoice ENGLISH_CASE_VARIANTS[] = {
-    {"canonical", "詞表的寫法，如 iPhone（預設）"},
-    {"all", "加上開頭大寫與全大寫"},
-    {"off", "照輸入的大小寫"},
+    {"canonical", "詞表寫法（預設）"},
+    {"all", "全部列出"},
+    {"off", "照輸入"},
 };
 static const TeChoice ENGLISH_SELECT_APPEND_SPACES[] = {
     {"off", "不加（預設）"},
-    {"smart", "接著打英文時自動補"},
-    {"on", "一律加空白"},
+    {"smart", "接英文時才加"},
+    {"on", "一律加"},
 };
 /* None first: there is no key by default (docs/adr/0034-punctuation-width.md). The core labels
  * the keys. */
 static const TeChoice SHORTCUTS[] = {
-    {"", "不使用（預設）"}, {"ctrl+.", NULL},     {"ctrl+shift+.", NULL},
+    {"", "無（預設）"},     {"ctrl+.", NULL},      {"ctrl+shift+.", NULL},
     {"ctrl+shift+,", NULL}, {"alt+shift+h", NULL}, {"shift+space", NULL},
 };
 /* The digits, then the home row as other Zhuyin input methods offer it; the first is the
@@ -94,77 +94,62 @@ static const long DEFAULT_SHIFT_TAP_TIMEOUT = 250;
     {                                                                                             \
         PAGE("一般", "general"),                                                                  \
         HEADING("中英切換"),                                                                      \
-        LIST("單按 Shift 切換中英", "shift_toggle", SHIFT_TOGGLES),                               \
-        ROW(TE_ROW_NUMBERS, "單按要在多久內放開", "shift_tap_timeout_ms"),                        \
+        LIST("單按 Shift", "shift_toggle", SHIFT_TOGGLES),                                        \
+        ROW(TE_ROW_NUMBERS, "單按時限", "shift_tap_timeout_ms"),                                  \
         LIST("Caps Lock", "caps_lock", CAPS_LOCK),                                                \
-        LIST("用按鍵切換時的組字", "mode_switch_composition", MODE_SWITCH_COMPOSITIONS),          \
-        ROW(TE_ROW_SWITCH, "切換中英或全形／半形標點時顯示提示", "switch_notice"),                \
+        LIST("切換時的組字", "mode_switch_composition", MODE_SWITCH_COMPOSITIONS),                \
+        ROW(TE_ROW_SWITCH, "切換提示", "switch_notice"),                                          \
         HEADING("模式"),                                                                          \
-        LIST("中英模式", "mode_scope", mode_scopes),                                              \
-        LIST("開始時的模式", "default_mode", DEFAULT_MODES),                                      \
-        HEADING("Code 模式（開發者）"),                                                           \
-        ROW(TE_ROW_SWITCH, "自動在常見 IDE 與終端機開啟 Code 模式", "code_mode_auto_ide"),        \
-        LIST("進入 Code App 時的起始模式", "code_mode_entry", CODE_MODE_ENTRIES),                 \
-        ROW(TE_ROW_SWITCH, "Vim 友善：Code 智慧模式無組字按 Esc（或 Ctrl+[）切回純英文",          \
-            "code_vim_mode"),                                                                     \
+        LIST("模式範圍", "mode_scope", mode_scopes),                                              \
+        LIST("預設模式", "default_mode", DEFAULT_MODES),                                          \
+        HEADING("Code 模式"),                                                                     \
+        ROW(TE_ROW_SWITCH, "自動開啟", "code_mode_auto_ide"),                                     \
+        LIST("起始模式", "code_mode_entry", CODE_MODE_ENTRIES),                                   \
+        ROW(TE_ROW_SWITCH, "Esc 切回英文", "code_vim_mode"),                                      \
         ROW(TE_ROW_CODE_APPS, NULL, NULL),                                                        \
         HEADING("設定檔"),                                                                        \
         ROW(TE_ROW_RESET_ALL, "全部重設…", NULL),                                                 \
-        PAGE("按鍵與快捷鍵", "keys"),                                                             \
+        PAGE("按鍵", "keys"),                                                                     \
         HEADING(NULL),                                                                            \
-        {TE_ROW_PRESET, "按鍵的風格", "preset", NULL, 0, 0},                                      \
-        ROW(TE_ROW_ZHUYIN_LAYOUT, "注音鍵盤配置", "zhuyin_layout"),                               \
-        ROW(TE_ROW_OPEN_KEYMAPS, "打開鍵位資料夾", NULL),                                         \
-        ROW(TE_ROW_SELECT_KEYS, "候選窗的選字鍵", "candidate_select_keys"),                       \
-        LIST("↓ 列出的詞", "candidate_anchor", CANDIDATE_ANCHORS),                               \
+        {TE_ROW_PRESET, "按鍵風格", "preset", NULL, 0, 0},                                        \
+        ROW(TE_ROW_ZHUYIN_LAYOUT, "注音鍵盤", "zhuyin_layout"),                                   \
+        ROW(TE_ROW_OPEN_KEYMAPS, "開啟鍵位資料夾", NULL),                                         \
+        ROW(TE_ROW_SELECT_KEYS, "選字鍵", "candidate_select_keys"),                               \
+        LIST("按 ↓ 列出", "candidate_anchor", CANDIDATE_ANCHORS),                                 \
         LIST("選字後的游標", "cursor_after_choose", CURSORS_AFTER_CHOOSE),                        \
-        ROW(TE_ROW_NOTE,                                                                          \
-            "要改下面這些按鍵，請用文字編輯器打開設定檔，加上 key. 開頭的設定（寫法見說明文件的"  \
-            "「按鍵」）。之後的版本可以在這裡直接錄製。",                                          \
-            NULL),                                                                                \
-        HEADING("全域（智慧注音模式，不論有沒有在打字）"),                                        \
+        HEADING("全域"),                                                                          \
         KEYS(TE_CONTEXT_GLOBAL),                                                                  \
         HEADING("組字時"),                                                                        \
         KEYS(TE_CONTEXT_COMPOSING),                                                               \
-        HEADING("候選窗開著時"),                                                                  \
+        HEADING("選字時"),                                                                        \
         KEYS(TE_CONTEXT_CANDIDATES),                                                              \
-        ROW(TE_ROW_RESET_KEYS, "只重設按鍵…", NULL),                                              \
+        ROW(TE_ROW_RESET_KEYS, "重設按鍵…", NULL),                                                \
         PAGE("標點", "punctuation"),                                                              \
         HEADING(NULL),                                                                            \
         ROW(TE_ROW_PUNCTUATION_PRESET, "標點風格", "punctuation_preset"),                         \
-        ROW(TE_ROW_SWITCH, "智慧注音模式用符號鍵打全形中文標點",                                  \
-            "chinese_punctuation"),                                                               \
-        ROW(TE_ROW_MARKS,                                                                         \
-            "打全形標點時，勾選的符號打全形，沒勾的打半形。半形是按鍵本身的字元，"                 \
-            "只有 Shift＋, . ' 是 , . ;",                                                         \
-            NULL),                                                                                \
-        {TE_ROW_SHORTCUT, "切換全形／半形標點的快捷鍵", "punctuation_toggle_key", SHORTCUTS,     \
+        ROW(TE_ROW_SWITCH, "全形標點", "chinese_punctuation"),                                    \
+        ROW(TE_ROW_MARKS, NULL, NULL),                                                            \
+        {TE_ROW_SHORTCUT, "全形／半形切換鍵", "punctuation_toggle_key", SHORTCUTS,                \
          COUNT(SHORTCUTS), 0},                                                                    \
-        ROW(TE_ROW_SWITCH, "用 Ctrl＋, . ' ; / 與 Ctrl＋Shift＋1 打「，。、；？！」",             \
-            "ctrl_punctuation"),                                                                  \
+        ROW(TE_ROW_SWITCH, "Ctrl＋符號鍵打全形標點", "ctrl_punctuation"),                         \
         PAGE("詞庫與英文", "dictionary"),                                                         \
         HEADING("記住的詞"),                                                                      \
-        ROW(TE_ROW_SWITCH, "記住在候選窗選過的詞，下次優先使用", "learning"),                     \
-        ROW(TE_ROW_SWITCH, "記住選過與補全的英文詞", "english_learning"),                         \
+        ROW(TE_ROW_SWITCH, "記住選過的詞", "learning"),                                           \
+        ROW(TE_ROW_SWITCH, "記住英文詞", "english_learning"),                                     \
         ROW(TE_ROW_FORGET, "清除記住的詞…", NULL),                                                \
         HEADING("智慧判斷"),                                                                      \
-        ROW(TE_ROW_SWITCH, "智慧模式自動判斷英文與英文後接注音", "smart_english"),                \
-        LIST("只有單一聲母按 Space 時", "bare_initial", BARE_INITIALS),                           \
-        HEADING("英文選詞與補全"),                                                                \
-        ROW(TE_ROW_SWITCH, "英文段按 ↓ 列出英文候選", "english_candidates"),                     \
-        ROW(TE_ROW_SWITCH, "打英文時在提示框顯示補全，按 Tab 或 → 接受", "english_autocomplete"), \
-        ROW(TE_ROW_SWITCH, "打英文時自動跳出英文候選窗", "english_popup_auto"),                   \
-        LIST("補全與自動跳出所需字母數", "english_min_chars", ENGLISH_MIN_CHARS),                 \
-        LIST("英文候選的大小寫", "english_case_variants", ENGLISH_CASE_VARIANTS),                 \
-        LIST("選完英文詞後自動加空白", "english_select_append_space",                             \
-             ENGLISH_SELECT_APPEND_SPACES),                                                       \
-        ROW(TE_ROW_SWITCH, "英文模式也組字並提供英文候選與補全", "english_in_english_mode"),      \
-        ROW(TE_ROW_NOTE,                                                                          \
-            "開啟「英文模式也組字」後，終端機與密碼欄等英文輸入場合的行為會改變（Code 模式下不"  \
-            "受影響）。",                                                                         \
-            NULL),                                                                                \
+        ROW(TE_ROW_SWITCH, "自動判斷英文", "smart_english"),                                      \
+        LIST("單一聲母加 Space", "bare_initial", BARE_INITIALS),                                  \
+        HEADING("英文候選"),                                                                      \
+        ROW(TE_ROW_SWITCH, "按 ↓ 列候選", "english_candidates"),                                  \
+        ROW(TE_ROW_SWITCH, "顯示補全", "english_autocomplete"),                                   \
+        ROW(TE_ROW_SWITCH, "自動跳出候選", "english_popup_auto"),                                 \
+        LIST("最少字母數", "english_min_chars", ENGLISH_MIN_CHARS),                               \
+        LIST("候選大小寫", "english_case_variants", ENGLISH_CASE_VARIANTS),                       \
+        LIST("選字後加空白", "english_select_append_space", ENGLISH_SELECT_APPEND_SPACES),        \
+        ROW(TE_ROW_SWITCH, "英文模式也組字", "english_in_english_mode"),                          \
         PAGE("外掛", "plugins"),                                                                  \
-        ROW(TE_ROW_PLUGINS, "打開外掛資料夾", NULL),                                              \
+        ROW(TE_ROW_PLUGINS, "開啟資料夾", NULL),                                                  \
     }
 
 static const TeRow ROWS_FCITX5[] = ROWS(MODE_SCOPES);
@@ -221,7 +206,7 @@ static void number_entries(const char *current, TeEntries *out) {
         TeEntry *entry = &out->entries[i];
         snprintf(entry->value, sizeof(entry->value), "%ld", numbers[i]);
         if (numbers[i] == 0)
-            snprintf(entry->label, sizeof(entry->label), "不限時間");
+            snprintf(entry->label, sizeof(entry->label), "不限");
         else if (numbers[i] == DEFAULT_SHIFT_TAP_TIMEOUT)
             snprintf(entry->label, sizeof(entry->label), "%ld 毫秒（預設）", numbers[i]);
         else
@@ -391,7 +376,7 @@ void te_plugin_title(const char *id, const char *name, const char *version, bool
         snprintf(out, size, "%s", id);
         return;
     }
-    snprintf(out, size, "%s（%s，%s）", name, program ? "程式" : "詞庫",
+    snprintf(out, size, "%s（%s，%s）", name, program ? "程式" : "資料包",
              version != NULL ? version : "");
 }
 
@@ -416,14 +401,11 @@ void te_plugin_subtitle(const TePluginInfo *info, char *out, size_t size) {
         return;
     }
     size_t used = 0;
-    if (info->license != NULL && *info->license != '\0') {
-        append_text(out, size, &used, "授權：");
+    if (info->license != NULL && *info->license != '\0')
         append_text(out, size, &used, info->license);
-    }
     if (info->author != NULL && *info->author != '\0') {
         if (used > 0)
             append_text(out, size, &used, "・");
-        append_text(out, size, &used, "作者：");
         append_text(out, size, &used, info->author);
     }
     if (info->description != NULL && *info->description != '\0') {

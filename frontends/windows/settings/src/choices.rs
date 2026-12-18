@@ -18,43 +18,38 @@ use te_core::{
 };
 
 pub const TITLE: &str = "te.ime 設定";
-pub const NOTE: &str = "按「確定」或「套用」之後，切換到其他視窗再切回來就會生效。";
 pub const OPEN_FILE: &str = "開啟設定檔(&O)";
 pub const OK: &str = "確定";
 pub const CANCEL: &str = "取消";
 pub const APPLY: &str = "套用(&A)";
 pub const PROBLEMS_BUTTON: &str = "查看(&V)…";
-pub const NO_PLUGINS: &str =
-    "還沒有安裝外掛。可點上方「從資料夾安裝外掛…」，或放入外掛資料夾後按「重新整理」。";
+pub const NO_PLUGINS: &str = "還沒有外掛";
 pub const CONFIGURE_SYNC: &str = "設定同步…";
 pub const REMOVE_PLUGIN: &str = "移除…";
-pub const FORGET_QUESTION: &str = "要清除 te.ime 記住的所有詞嗎？\n\n\
-使用者詞庫（user-phrases.txt、user-english.txt）與設定都不會變。清除後無法復原；\
-有使用同步外掛時，其他裝置下次同步也會清除。";
-pub const RESET_ALL_QUESTION: &str = "要把所有設定還原成預設值嗎？\n\n\
-目前的設定檔會先備份成同一個資料夾裡的 settings.ini.bak。自訂詞、記住的詞與外掛的檔案都不會變；\
-視窗裡還沒套用的改動會一起捨棄。";
-pub const DISCARD_QUESTION: &str = "視窗裡還有沒套用的改動，匯入會捨棄它們。要繼續嗎？";
+pub const FORGET_QUESTION: &str = "清除所有記住的詞？\n\n無法復原，同步的其他裝置也會清除。";
+pub const RESET_ALL_QUESTION: &str = "重設所有設定？\n\n會先備份成 settings.ini.bak。";
+pub const DISCARD_QUESTION: &str = "捨棄沒套用的改動並匯入？";
+/// Shared by every confirmation of a plugin that runs on its own.
+pub const PROGRAM_WARNING: &str = "這是程式外掛，會以你的權限執行。";
 pub const RECORD: &str = "錄製";
 pub const STOP: &str = "取消";
 pub const MORE: &str = "其他…";
 pub const RESTORE: &str = "還原";
-pub const RECORDING: &str = "請按下按鍵…";
-pub const UNNAMED: &str = "這個鍵不能用，請按其他鍵";
+pub const RECORDING: &str = "按下按鍵…";
+pub const UNNAMED: &str = "不能用這個鍵";
 pub const CLEAR_ALL: &str = "全部清除";
-pub const EXPORT_TITLE: &str = "要匯出哪些設定？";
-pub const EXPORT_CONTENT: &str = "匯出視窗裡目前的設定，不含自訂詞與記住的詞。";
+pub const EXPORT_TITLE: &str = "匯出設定";
 pub const EXPORT_ALL: &str = "全部設定";
-pub const EXPORT_KEYS: &str = "只有按鍵與標點";
-pub const EXPORT_PLUGINS: &str = "包含外掛的開關（外掛要在每台裝置各自安裝）";
+pub const EXPORT_KEYS: &str = "按鍵與標點";
+pub const EXPORT_PLUGINS: &str = "含外掛開關";
 pub const EXPORT_FILE_NAME: &str = "te.ime 設定.ini";
 pub const FILE_TYPE: &str = "te.ime 設定";
-pub const EXE_FILE_TYPE: &str = "應用程式執行檔";
+pub const EXE_FILE_TYPE: &str = "應用程式";
 pub const ALL_FILES: &str = "所有檔案";
-pub const SAME_SETTINGS: &str = "這個檔案的設定和目前的相同，沒有要匯入的。";
-pub const CODE_APPS_TITLE: &str = "管理 Code 模式 App 清單";
+pub const SAME_SETTINGS: &str = "和目前的設定相同";
+pub const CODE_APPS_TITLE: &str = "Code 模式應用程式";
 
-/// One entry in the Windows Code mode App rules list dialog.
+/// One entry in the Code mode application rules list dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodeAppRow {
     pub pattern: String,
@@ -91,9 +86,9 @@ pub fn format_code_app_row(row: &CodeAppRow) -> String {
         "排除"
     } else {
         match row.entry {
-            None => "跟隨預設",
-            Some(CodeModeEntry::Smart) => "Code 智慧",
-            Some(CodeModeEntry::English) => "進場純英文",
+            None => "預設",
+            Some(CodeModeEntry::Smart) => "智慧注音",
+            Some(CodeModeEntry::English) => "英文",
         }
     };
     if row.builtin {
@@ -120,60 +115,42 @@ pub fn windows_builtin_ide_apps() -> Vec<&'static str> {
         .collect()
 }
 
-pub fn plugin_install_summary(plugin: &Plugin, already_installed: bool) -> String {
-    let kind = match plugin.kind {
+/// The word for a plugin's kind in lists and confirmations.
+pub fn kind_label(kind: Kind) -> &'static str {
+    match kind {
         Kind::Data => "資料包",
-        Kind::Program => "獨立程式",
-    };
+        Kind::Program => "程式",
+    }
+}
+
+pub fn plugin_install_summary(plugin: &Plugin, already_installed: bool) -> String {
     let title = if already_installed {
-        format!("要覆蓋安裝外掛「{}」嗎？", plugin.name)
+        format!("覆蓋安裝「{}」？", plugin.name)
     } else {
-        format!("要安裝外掛「{}」嗎？", plugin.name)
+        format!("安裝「{}」？", plugin.name)
     };
     let mut lines = vec![
         title,
         String::new(),
-        format!("{}（{kind}，{}）", plugin.name, plugin.version),
-        format!("ID：{}", plugin.id),
+        format!("{}・{}", kind_label(plugin.kind), plugin.license),
     ];
-    let mut meta = vec![format!("授權：{}", plugin.license)];
-    if let Some(author) = &plugin.author {
-        meta.push(format!("作者：{author}"));
-    }
-    lines.push(meta.join("・"));
-    if let Some(description) = &plugin.description {
-        lines.push(description.clone());
-    }
-    if already_installed {
-        lines.push("已安裝相同 ID 的外掛，繼續將會覆蓋現有版本。".to_owned());
-    }
     if plugin.kind == Kind::Program {
-        lines.push("注意：這是獨立程式外掛，包含可執行檔案。請只安裝你信任的來源。".to_owned());
+        lines.push(PROGRAM_WARNING.to_owned());
     }
     lines.join("\n")
 }
 
 pub fn plugin_installed_notice(name: &str) -> String {
-    format!("已安裝外掛「{name}」。正在使用的程式切換視窗之後生效。")
+    format!("已安裝「{name}」")
 }
 
-pub fn plugin_remove_question(id: &str, name: &str, is_program: bool) -> String {
+pub fn plugin_remove_question(id: &str, name: &str) -> String {
     let display = if name.is_empty() { id } else { name };
-    if is_program {
-        format!(
-            "要移除外掛「{display}」嗎？\n\n\
-             會刪除外掛資料夾裡的「{id}」。此程式在輸入法資料夾外儲存的獨立設定（例如同步設定）不會被刪除。"
-        )
-    } else {
-        format!(
-            "要移除外掛「{display}」嗎？\n\n\
-             會刪除外掛資料夾裡的「{id}」，自訂詞與設定都不會變。"
-        )
-    }
+    format!("移除「{display}」？\n\n會刪除外掛檔案。")
 }
 
 pub fn forgotten(words: usize) -> String {
-    format!("已清除 {words} 個記住的詞。正在使用的程式切換視窗之後生效。")
+    format!("已清除 {words} 個記住的詞")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,10 +159,8 @@ pub enum Row {
     List(&'static str, List),
     Check(&'static str, Check),
     Button(&'static str, Command),
-    /// A note, then a check box per punctuation mark: checked is full-width.
-    Marks(&'static str),
-    /// Secondary text.
-    Note(&'static str),
+    /// A check box per punctuation mark: checked is full-width.
+    Marks,
     /// A check box per installed plugin, and a note when there are none or too many.
     Plugins,
     /// A row per action of the context: its keys, the buttons and what the checks find.
@@ -224,127 +199,83 @@ pub const PAGES: [Page; 5] = [
         section: Section::General,
         rows: &[
             Row::Heading("中英切換"),
-            Row::List("單按 Shift 切換中英(&S)：", List::ShiftToggle),
-            Row::List("單按要在多久內放開(&T)：", List::ShiftTapTimeout),
+            Row::List("單按 Shift(&S)：", List::ShiftToggle),
+            Row::List("單按時限(&T)：", List::ShiftTapTimeout),
             Row::List("Caps Lock(&L)：", List::CapsLock),
-            Row::List("用按鍵切換時的組字(&C)：", List::ModeSwitchComposition),
-            Row::Check(
-                "切換時在游標旁顯示「中」「英」「全」「半」(&N)",
-                Check::SwitchNotice,
-            ),
+            Row::List("切換時的組字(&C)：", List::ModeSwitchComposition),
+            Row::Check("切換提示(&N)", Check::SwitchNotice),
             Row::Heading("模式"),
-            Row::List("中英模式(&M)：", List::ModeScope),
-            Row::List("開始時的模式(&D)：", List::DefaultMode),
-            Row::Heading("Code 模式（開發者）"),
-            Row::Check(
-                "自動在常見 IDE 與終端機開啟 Code 模式(&K)",
-                Check::CodeModeAutoIde,
-            ),
-            Row::List("進入 Code App 時的起始模式(&P)：", List::CodeModeEntry),
-            Row::Check(
-                "Vim 友善：Code 智慧模式無組字按 Esc（或 Ctrl+[）切回純英文(&B)",
-                Check::CodeVimMode,
-            ),
-            Row::Button("管理 App 清單(&G)…", Command::ManageCodeApps),
+            Row::List("模式範圍(&M)：", List::ModeScope),
+            Row::List("預設模式(&D)：", List::DefaultMode),
+            Row::Heading("Code 模式"),
+            Row::Check("自動開啟(&K)", Check::CodeModeAutoIde),
+            Row::List("起始模式(&P)：", List::CodeModeEntry),
+            Row::Check("Esc 切回英文(&B)", Check::CodeVimMode),
+            Row::Button("應用程式清單(&G)…", Command::ManageCodeApps),
             Row::Heading("外觀"),
-            Row::List("提示框與候選窗的字級(&F)：", List::FontScale),
+            Row::List("字級(&F)：", List::FontScale),
             Row::Heading("設定檔"),
-            Row::Button("匯出設定(&E)…", Command::Export),
-            Row::Button("匯入設定(&I)…", Command::Import),
+            Row::Button("匯出(&E)…", Command::Export),
+            Row::Button("匯入(&I)…", Command::Import),
             Row::Button("全部重設(&R)…", Command::ResetAll),
-            Row::Note(NOTE),
         ],
     },
     Page {
         section: Section::Keys,
         rows: &[
-            Row::List("按鍵的風格(&Y)：", List::Preset),
-            Row::List("注音鍵盤配置(&Z)：", List::ZhuyinLayout),
+            Row::List("按鍵風格(&Y)：", List::Preset),
+            Row::List("注音鍵盤(&Z)：", List::ZhuyinLayout),
             Row::Button("開啟鍵位資料夾(&J)", Command::OpenKeymaps),
-            Row::List("候選窗的選字鍵(&K)：", List::SelectKeys),
-            Row::List("↓ 列出的詞(&L)：", List::CandidateAnchor),
+            Row::List("選字鍵(&K)：", List::SelectKeys),
+            Row::List("按 ↓ 列出(&L)：", List::CandidateAnchor),
             Row::List("選字後的游標(&U)：", List::CursorAfterChoose),
-            Row::Note(
-                "按「錄製」再按下要用的鍵，只按一下左右 Shift 或 Ctrl 也可以。按了沒有反應的鍵，\
-                 可能是作業系統或其他程式先用掉了；單按 Shift、Ctrl 也可以從「其他」選。",
-            ),
-            Row::Heading("全域（智慧注音模式，不論有沒有在打字）"),
+            Row::Heading("全域"),
             Row::Keys(Context::Global),
             Row::Heading("組字時"),
             Row::Keys(Context::Composing),
-            Row::Heading("候選窗開著時"),
+            Row::Heading("選字時"),
             Row::Keys(Context::Candidates),
-            Row::Button("只重設按鍵(&R)", Command::ResetKeys),
+            Row::Button("重設按鍵(&R)", Command::ResetKeys),
         ],
     },
     Page {
         section: Section::Punctuation,
         rows: &[
             Row::List("標點風格(&S)：", List::PunctuationPreset),
-            Row::Check(
-                "智慧注音模式用符號鍵打全形中文標點(&P)",
-                Check::ChinesePunctuation,
-            ),
-            Row::Marks(
-                "打全形標點時，勾選的符號打全形，沒勾的打半形。半形是按鍵本身的字元，\
-                 只有 Shift＋, . ' 是 , . ;",
-            ),
-            Row::List(
-                "切換全形／半形標點的快捷鍵(&H)：",
-                List::PunctuationToggleKey,
-            ),
-            Row::Check(
-                "用 Ctrl＋, . ' ; / 與 Ctrl＋Shift＋1 打「，。、；？！」(&K)",
-                Check::CtrlPunctuation,
-            ),
+            Row::Check("全形標點(&P)", Check::ChinesePunctuation),
+            Row::Marks,
+            Row::List("全形／半形切換鍵(&H)：", List::PunctuationToggleKey),
+            Row::Check("Ctrl＋符號鍵打全形標點(&K)", Check::CtrlPunctuation),
         ],
     },
     Page {
         section: Section::Dictionary,
         rows: &[
             Row::Heading("記住的詞"),
-            Row::Check("記住在候選窗選過的詞，下次優先使用(&R)", Check::Learning),
-            Row::Check("記住選過與補全的英文詞(&L)", Check::EnglishLearning),
+            Row::Check("記住選過的詞(&R)", Check::Learning),
+            Row::Check("記住英文詞(&L)", Check::EnglishLearning),
             Row::Button("清除記住的詞(&C)…", Command::ForgetLearned),
             Row::Heading("智慧判斷"),
-            Row::Check(
-                "智慧模式自動判斷英文與英文後接注音(&S)",
-                Check::SmartEnglish,
-            ),
-            Row::List("只有單一聲母按 Space 時(&B)：", List::BareInitial),
-            Row::Heading("英文選詞與補全"),
-            Row::Check("英文段按 ↓ 列出英文候選(&D)", Check::EnglishCandidates),
-            Row::Check(
-                "打英文時在提示框顯示補全，按 Tab 或 → 接受(&T)",
-                Check::EnglishAutocomplete,
-            ),
-            Row::Check("打英文時自動跳出英文候選窗(&P)", Check::EnglishPopupAuto),
-            Row::List("補全與自動跳出所需字母數(&N)：", List::EnglishMinChars),
-            Row::List("英文候選的大小寫(&K)：", List::EnglishCaseVariants),
-            Row::List(
-                "選完英文詞後自動加空白(&U)：",
-                List::EnglishSelectAppendSpace,
-            ),
-            Row::Check(
-                "英文模式也組字並提供英文候選與補全(&E)",
-                Check::EnglishInEnglishMode,
-            ),
-            Row::Note(
-                "開啟「英文模式也組字」後，終端機與密碼欄等英文輸入場合的行為會改變（Code 模式下不受影響）。",
-            ),
+            Row::Check("自動判斷英文(&S)", Check::SmartEnglish),
+            Row::List("單一聲母加 Space(&B)：", List::BareInitial),
+            Row::Heading("英文候選"),
+            Row::Check("按 ↓ 列候選(&D)", Check::EnglishCandidates),
+            Row::Check("顯示補全(&T)", Check::EnglishAutocomplete),
+            Row::Check("自動跳出候選(&P)", Check::EnglishPopupAuto),
+            Row::List("最少字母數(&N)：", List::EnglishMinChars),
+            Row::List("候選大小寫(&K)：", List::EnglishCaseVariants),
+            Row::List("選字後加空白(&U)：", List::EnglishSelectAppendSpace),
+            Row::Check("英文模式也組字(&E)", Check::EnglishInEnglishMode),
         ],
     },
     Page {
         section: Section::Plugins,
         rows: &[
-            Row::Button("瀏覽官方與已驗證外掛(&B)…", Command::BrowsePluginCatalog),
-            Row::Button("從資料夾安裝外掛(&I)…", Command::InstallPluginFolder),
+            Row::Button("外掛目錄(&B)…", Command::BrowsePluginCatalog),
+            Row::Button("從資料夾安裝(&I)…", Command::InstallPluginFolder),
             Row::Button("重新整理(&R)", Command::ReloadPlugins),
-            Row::Button("開啟外掛資料夾(&G)", Command::OpenPlugins),
+            Row::Button("開啟資料夾(&G)", Command::OpenPlugins),
             Row::Plugins,
-            Row::Note(
-                "外掛資料包由 te.ime 離線讀取；獨立程式外掛由你自行執行，te.ime 本體不連網也不會自動啟動。",
-            ),
         ],
     },
 ];
@@ -421,33 +352,30 @@ pub struct Entries {
 }
 
 const SHIFT_TOGGLES: [(ShiftToggle, &str); 4] = [
-    (ShiftToggle::Both, "左右兩側的 Shift"),
-    (ShiftToggle::Left, "只有左邊的 Shift"),
-    (ShiftToggle::Right, "只有右邊的 Shift"),
-    (ShiftToggle::Off, "不切換（只用工作列按鈕）"),
+    (ShiftToggle::Both, "左右皆可"),
+    (ShiftToggle::Left, "左 Shift"),
+    (ShiftToggle::Right, "右 Shift"),
+    (ShiftToggle::Off, "關閉"),
 ];
 /// 0 is no limit, listed last.
 const SHIFT_TAP_TIMEOUTS: [u32; 5] = [150, 250, 400, 600, 0];
 const CAPS_LOCK: [(CapsLockCase, &str); 2] = [
-    (CapsLockCase::Upper, "鎖定大寫，照樣打注音"),
-    (CapsLockCase::Lower, "打英文，按住 Shift 打大寫"),
+    (CapsLockCase::Upper, "鎖定大寫"),
+    (CapsLockCase::Lower, "打英文"),
 ];
 const MODE_SWITCH_COMPOSITIONS: [(ModeSwitchComposition, &str); 3] = [
-    (ModeSwitchComposition::Keep, "保留，中英並排（預設）"),
-    (ModeSwitchComposition::Commit, "先送出"),
+    (ModeSwitchComposition::Keep, "保留（預設）"),
+    (ModeSwitchComposition::Commit, "送出"),
     (ModeSwitchComposition::Clear, "清除"),
 ];
 const MODE_SCOPES: [(ModeScope, &str); 2] = [
-    (ModeScope::Global, "所有程式共用"),
-    (ModeScope::App, "每個程式各自記住"),
+    (ModeScope::Global, "所有應用程式共用"),
+    (ModeScope::App, "每個應用程式分開"),
 ];
 const DEFAULT_MODES: [(Mode, &str); 2] = [(Mode::Smart, "智慧注音"), (Mode::English, "英文")];
 const CODE_MODE_ENTRIES: [(CodeModeEntry, &str); 2] = [
-    (
-        CodeModeEntry::Smart,
-        "Code 智慧模式（可中英混打，半形標點）",
-    ),
-    (CodeModeEntry::English, "進 IDE 自動切純英文（離開後還原）"),
+    (CodeModeEntry::Smart, "智慧注音"),
+    (CodeModeEntry::English, "英文（離開後還原）"),
 ];
 const FONT_SCALES: [u32; 7] = [75, 90, 100, 125, 150, 175, 200];
 const DEFAULT_FONT_SCALE: u32 = 100;
@@ -462,37 +390,29 @@ const PUNCTUATION_TOGGLE_KEYS: [&str; 5] = [
 /// The digits, then the home row as other Zhuyin input methods offer it.
 const SELECT_KEYS: [&str; 2] = ["123456789", "asdfghjkl"];
 const CANDIDATE_ANCHORS: [(CandidateAnchor, &str); 3] = [
-    (
-        CandidateAnchor::Auto,
-        "游標後是注音就往後，否則到游標為止（預設）",
-    ),
-    (CandidateAnchor::After, "從游標往後"),
-    (CandidateAnchor::Before, "到游標為止"),
+    (CandidateAnchor::Auto, "自動（預設）"),
+    (CandidateAnchor::After, "游標之後"),
+    (CandidateAnchor::Before, "游標之前"),
 ];
 const CURSORS_AFTER_CHOOSE: [(CursorAfterChoose, &str); 2] = [
-    (CursorAfterChoose::Stay, "留在原處（預設）"),
-    (CursorAfterChoose::AfterWord, "移到選中的詞後面"),
+    (CursorAfterChoose::Stay, "不動（預設）"),
+    (CursorAfterChoose::AfterWord, "移到詞後"),
 ];
 const BARE_INITIALS: [(BareInitial, &str); 2] = [
-    (BareInitial::English, "當成英文（預設）"),
-    (BareInitial::Zhuyin, "打出注音符號"),
+    (BareInitial::English, "英文（預設）"),
+    (BareInitial::Zhuyin, "注音符號"),
 ];
-const ENGLISH_MIN_CHARS: [(u32, &str); 5] = [
-    (1, "1 個字母"),
-    (2, "2 個字母（預設）"),
-    (3, "3 個字母"),
-    (4, "4 個字母"),
-    (5, "5 個字母"),
-];
+const ENGLISH_MIN_CHARS: [(u32, &str); 5] =
+    [(1, "1"), (2, "2（預設）"), (3, "3"), (4, "4"), (5, "5")];
 const ENGLISH_CASE_VARIANTS: [(CaseVariants, &str); 3] = [
-    (CaseVariants::Canonical, "詞表的寫法，如 iPhone（預設）"),
-    (CaseVariants::All, "加上開頭大寫與全大寫"),
-    (CaseVariants::Off, "照輸入的大小寫"),
+    (CaseVariants::Canonical, "詞表寫法（預設）"),
+    (CaseVariants::All, "全部列出"),
+    (CaseVariants::Off, "照輸入"),
 ];
 const ENGLISH_SELECT_APPEND_SPACES: [(EnglishAppendSpace, &str); 3] = [
     (EnglishAppendSpace::Off, "不加（預設）"),
-    (EnglishAppendSpace::Smart, "接著打英文時自動補"),
-    (EnglishAppendSpace::On, "一律加空白"),
+    (EnglishAppendSpace::Smart, "接英文時才加"),
+    (EnglishAppendSpace::On, "一律加"),
 ];
 
 /// `ctrl+shift+.` as `Ctrl＋Shift＋.`.
@@ -532,7 +452,7 @@ impl List {
                 settings.shift_tap_timeout_ms,
                 Value::ShiftTapTimeout,
                 |ms| match ms {
-                    0 => "不限時間".to_owned(),
+                    0 => "不限".to_owned(),
                     DEFAULT_SHIFT_TAP_TIMEOUT_MS => format!("{ms} 毫秒（預設）"),
                     _ => format!("{ms} 毫秒"),
                 },
@@ -688,7 +608,6 @@ pub struct PluginCheck {
     pub detail: String,
     pub id: String,
     pub name: String,
-    pub is_program: bool,
     pub program_path: Option<PathBuf>,
     pub usable: bool,
 }
@@ -698,17 +617,17 @@ impl PluginCheck {
     pub fn new(listed: &Listed) -> Self {
         match &listed.plugin {
             Ok(plugin) => {
-                let kind = match plugin.kind {
-                    Kind::Data => "詞庫",
-                    Kind::Program => "程式",
+                let label = format!(
+                    "{}（{}，{}）",
+                    plugin.name,
+                    kind_label(plugin.kind),
+                    plugin.version
+                );
+                let byline = match &plugin.author {
+                    Some(author) => format!("{}・{author}", plugin.license),
+                    None => plugin.license.clone(),
                 };
-                let label = format!("{}（{kind}，{}）", plugin.name, plugin.version);
-                let mut detail_lines = Vec::new();
-                let mut meta = vec![format!("授權：{}", plugin.license)];
-                if let Some(author) = &plugin.author {
-                    meta.push(format!("作者：{author}"));
-                }
-                detail_lines.push(meta.join("・"));
+                let mut detail_lines = vec![byline];
                 if let Some(description) = &plugin.description {
                     detail_lines.push(description.clone());
                 }
@@ -726,7 +645,6 @@ impl PluginCheck {
                     detail: detail_lines.join("\n"),
                     id: listed.folder.clone(),
                     name: plugin.name.clone(),
-                    is_program: plugin.kind == Kind::Program,
                     program_path,
                     usable: true,
                 }
@@ -736,7 +654,6 @@ impl PluginCheck {
                 detail: problem.to_string(),
                 id: listed.folder.clone(),
                 name: listed.folder.clone(),
-                is_program: false,
                 program_path: None,
                 usable: false,
             },
@@ -823,7 +740,7 @@ fn toggle_keys(current: Option<Hotkey>) -> Entries {
     Entries {
         labels: keys
             .iter()
-            .map(|key| key.map_or_else(|| "不使用（預設）".to_owned(), hotkey_label))
+            .map(|key| key.map_or_else(|| "無（預設）".to_owned(), hotkey_label))
             .collect(),
         values: keys
             .iter()
@@ -973,36 +890,31 @@ pub fn adding(settings: &Settings, action: KeyAction, key: KeyTrigger) -> Adding
             .count();
         if other.required() && left == 0 {
             return Adding::Refused(format!(
-                "「{label}」是「{}」唯一的按鍵，它至少要有一個按鍵。請先給「{}」其他的鍵。",
-                other.label(),
+                "「{label}」是「{}」唯一的按鍵，請先給它其他按鍵。",
                 other.label()
             ));
         }
     }
-    let mut paragraphs: Vec<String> = take_from
+    let mut paragraphs: Vec<String> = findings
         .iter()
-        .map(|other| {
-            format!(
-                "「{label}」已經是「{}」的按鍵；改給「{}」之後，「{}」就不再用這個鍵。",
-                other.label(),
-                action.label(),
-                other.label()
-            )
-        })
+        .filter(|finding| !matches!(finding.issue, Issue::SameKey(_)))
+        .map(|finding| format!("{}。", finding.describe()))
         .collect();
-    paragraphs.extend(
-        findings
-            .iter()
-            .filter(|finding| !matches!(finding.issue, Issue::SameKey(_)))
-            .map(|finding| format!("{}。", finding.describe())),
-    );
-    if paragraphs.is_empty() {
+    if paragraphs.is_empty() && take_from.is_empty() {
         return Adding::Add;
     }
     let ask = if take_from.is_empty() {
-        format!("仍要把「{label}」給「{}」嗎？", action.label())
+        format!("仍要把「{label}」給「{}」？", action.label())
     } else {
-        format!("要把「{label}」改給「{}」嗎？", action.label())
+        let owners: Vec<String> = take_from
+            .iter()
+            .map(|other| format!("「{}」", other.label()))
+            .collect();
+        format!(
+            "「{label}」已用於{}，要改給「{}」？",
+            owners.join("、"),
+            action.label()
+        )
     };
     paragraphs.push(ask);
     Adding::Ask {
@@ -1050,10 +962,7 @@ pub fn remove_key(
         None => Vec::new(),
     };
     if !action.takes(&left) {
-        return Err(format!(
-            "「{}」至少要有一個按鍵，沒有按鍵就無法結束組字或關閉候選窗。",
-            action.label()
-        ));
+        return Err(format!("「{}」至少要有一個按鍵。", action.label()));
     }
     settings.keys.set(action, left);
     Ok(())
@@ -1069,7 +978,7 @@ pub fn taps(action: KeyAction) -> Vec<KeyTrigger> {
 }
 
 pub fn problems_summary(count: usize) -> String {
-    format!("設定檔有 {count} 處沒有使用，那些設定照預設值。")
+    format!("設定檔有 {count} 處無效")
 }
 
 pub fn problem_line(problem: &Problem) -> String {
@@ -1086,9 +995,9 @@ pub fn problems_details(problems: &[Problem]) -> String {
     const MAX_LISTED: usize = 15;
     let mut lines: Vec<String> = problems.iter().take(MAX_LISTED).map(problem_line).collect();
     if problems.len() > MAX_LISTED {
-        lines.push(format!("另外還有 {} 處。", problems.len() - MAX_LISTED));
+        lines.push(format!("還有 {} 處", problems.len() - MAX_LISTED));
     }
-    format!("{}\n\n要用文字編輯器打開設定檔修改嗎？", lines.join("\n"))
+    format!("{}\n\n開啟設定檔？", lines.join("\n"))
 }
 
 /// What the window asks before importing `name`.
@@ -1098,11 +1007,11 @@ pub fn import_summary(name: &str, preview: &ImportPreview) -> String {
         let more = items.len().saturating_sub(MAX_LISTED);
         let mut shown: Vec<String> = items.into_iter().take(MAX_LISTED).collect();
         if more > 0 {
-            shown.push(format!("另外還有 {more} 項"));
+            shown.push(format!("還有 {more} 項"));
         }
         shown.join("\n")
     };
-    let mut paragraphs = vec![format!("要匯入「{name}」嗎？")];
+    let mut paragraphs = vec![format!("匯入「{name}」？")];
     paragraphs.push(format!(
         "會改變 {} 項設定：\n{}",
         preview.changed.len(),
@@ -1123,21 +1032,20 @@ pub fn import_summary(name: &str, preview: &ImportPreview) -> String {
     }
     if !preview.findings.is_empty() {
         paragraphs.push(format!(
-            "匯入後按鍵的檢查：\n{}",
+            "按鍵問題：\n{}",
             list(preview.findings.iter().map(finding_text).collect())
         ));
     }
     if let Some(platform) = preview.other_platform_keys {
         paragraphs.push(format!(
-            "這份設定是在 {} 匯出的：裡面用到 Super 的按鍵，在 Windows 是 Windows 鍵。",
+            "在 {} 匯出：Super 鍵在 Windows 是 Windows 鍵。",
             platform.label()
         ));
     }
     if preview.newer {
-        paragraphs
-            .push("這份設定是較新版的 te.ime 匯出的，這個版本不認得的設定會略過。".to_owned());
+        paragraphs.push("由較新版本匯出，不認得的設定會略過。".to_owned());
     }
-    paragraphs.push("匯入前，目前的設定檔會先備份成 settings.ini.bak。".to_owned());
+    paragraphs.push("會先備份成 settings.ini.bak。".to_owned());
     paragraphs.join("\n\n")
 }
 
@@ -1229,7 +1137,7 @@ mod tests {
                 "333 毫秒",
                 "400 毫秒",
                 "600 毫秒",
-                "不限時間"
+                "不限"
             ]
         );
         assert_eq!(timeouts.selected, 2);
@@ -1314,7 +1222,7 @@ mod tests {
         assert_eq!(
             entries.labels,
             [
-                "不使用（預設）",
+                "無（預設）",
                 "Ctrl＋.",
                 "Ctrl＋Shift＋.",
                 "Ctrl＋Shift＋,",
@@ -1339,10 +1247,7 @@ mod tests {
     fn zhuyin_layouts_and_punctuation_presets_list_every_option() {
         let mut settings = Settings::defaults(Platform::Windows);
         let punct = List::PunctuationPreset.entries(&settings);
-        assert_eq!(
-            punct.labels,
-            ["標準（小麥／新酷音）", "Mac 鍵盤（Apple 內建）"]
-        );
+        assert_eq!(punct.labels, ["標準", "Mac"]);
         assert_eq!(punct.selected, 0);
 
         settings.zhuyin_layout = ZhuyinLayoutSpec::Custom("gone".to_owned());
@@ -1350,7 +1255,7 @@ mod tests {
         assert_eq!(
             layouts.labels,
             [
-                "大千（標準）",
+                "大千（預設）",
                 "倚天 41 鍵",
                 "IBM",
                 "自訂：my",
@@ -1388,9 +1293,8 @@ mod tests {
             plugin: Ok(parsed.clone()),
         };
         let check = PluginCheck::new(&listed);
-        assert_eq!(check.label, "A&&B（詞庫，1.0）");
-        assert_eq!(check.detail, "授權：CC0-1.0・作者：維護者\n常用地名");
-        assert!(!check.is_program);
+        assert_eq!(check.label, "A&&B（資料包，1.0）");
+        assert_eq!(check.detail, "CC0-1.0・維護者\n常用地名");
         let mut settings = Settings::defaults(Platform::Windows);
         settings.disabled_plugins = vec!["gone".to_owned()];
         assert!(check.get(&settings));
@@ -1400,12 +1304,28 @@ mod tests {
         check.set(&mut settings, true);
         assert_eq!(settings.disabled_plugins, ["gone"]);
 
-        let summary = plugin_install_summary(&parsed, true);
-        assert!(summary.contains("覆蓋安裝"));
-        assert!(summary.contains("授權：CC0-1.0"));
-        assert!(plugin_remove_question("sync", "跨裝置同步", true).contains("獨立設定"));
-        assert!(plugin_remove_question("places", "A&B", false).contains("自訂詞"));
-        assert!(plugin_installed_notice("A&B").contains("A&B"));
+        assert_eq!(
+            plugin_install_summary(&parsed, true),
+            "覆蓋安裝「A&B」？\n\n資料包・CC0-1.0"
+        );
+        assert_eq!(
+            plugin_install_summary(&parsed, false),
+            "安裝「A&B」？\n\n資料包・CC0-1.0"
+        );
+        let program_text = "id = sync\nname = 同步\nversion = 0.1.0\nkind = program\n\
+                            license = Apache-2.0\nprogram = te-sync.exe\n";
+        let program = te_core::plugins::parse(program_text, &folder, "sync").unwrap();
+        assert_eq!(
+            plugin_install_summary(&program, false),
+            "安裝「同步」？\n\n程式・Apache-2.0\n這是程式外掛，會以你的權限執行。"
+        );
+        assert_eq!(
+            plugin_remove_question("sync", "跨裝置同步"),
+            "移除「跨裝置同步」？\n\n會刪除外掛檔案。"
+        );
+        assert!(plugin_remove_question("places", "").starts_with("移除「places」？"));
+        assert_eq!(plugin_installed_notice("A&B"), "已安裝「A&B」");
+        assert_eq!(forgotten(3), "已清除 3 個記住的詞");
 
         let broken = PluginCheck::new(&Listed {
             folder: "broken".to_owned(),
@@ -1439,7 +1359,7 @@ mod tests {
         let Adding::Refused(text) = adding(&settings, KeyAction::Commit, key("a")) else {
             panic!("a letter types while composing");
         };
-        assert_eq!(text, "「A」不能給「送出組字」：組字時這個鍵要用來打字。");
+        assert_eq!(text, "「A」不能給「送出」：組字時要用這個鍵打字。");
         assert!(matches!(
             adding(&settings, KeyAction::ToggleMode, key("a")),
             Adding::Refused(_)
@@ -1469,7 +1389,7 @@ mod tests {
         };
         assert_eq!(take_from, [KeyAction::Cancel]);
         assert!(
-            question.ends_with("要把「Ctrl＋G」改給「送出組字」嗎？"),
+            question.ends_with("「Ctrl＋G」已用於「清除標記或組字」，要改給「送出」？"),
             "{question}"
         );
         add_key(&mut settings, KeyAction::Commit, key("ctrl+g"), &take_from);
@@ -1486,7 +1406,7 @@ mod tests {
         // Escape is all Cancel has left: it cannot be taken.
         assert!(matches!(
             adding(&settings, KeyAction::Home, key("escape")),
-            Adding::Refused(text) if text.contains("至少要有一個按鍵")
+            Adding::Refused(text) if text.contains("唯一的按鍵")
         ));
     }
 
@@ -1501,11 +1421,8 @@ mod tests {
             panic!("Ctrl+Space opens and closes Chinese input methods");
         };
         assert!(take_from.is_empty());
-        assert!(
-            question.starts_with("Windows 用來開關中文輸入法"),
-            "{question}"
-        );
-        assert!(question.ends_with("仍要把「Ctrl＋Space」給「切換智慧注音／英文」嗎？"));
+        assert!(question.starts_with("Windows 用來開關輸入法"), "{question}");
+        assert!(question.ends_with("仍要把「Ctrl＋Space」給「切換中英」？"));
     }
 
     #[test]
@@ -1537,10 +1454,7 @@ mod tests {
         let findings = settings.key_findings(Platform::Windows);
         let (text, serious) = findings_text(&findings, KeyAction::Cancel);
         assert!(serious);
-        assert!(
-            text.contains("衝突　Enter：「送出組字」也用這個鍵"),
-            "{text}"
-        );
+        assert!(text.contains("衝突　Enter：「送出」也用這個鍵"), "{text}");
         let (text, serious) = findings_text(&findings, KeyAction::Home);
         assert_eq!((text.as_str(), serious), ("", false));
     }
@@ -1549,13 +1463,9 @@ mod tests {
     fn problems_and_imports_are_summed_up() {
         let parsed = Settings::parse("font_scale = 999\nwhat\n", Platform::Windows);
         let details = problems_details(&parsed.problems);
-        assert!(details.starts_with(
-            "第 1 行 font_scale：這個設定不接受這個值，沒有使用\n第 2 行：這一行沒有「=」，沒有使用"
-        ));
-        assert_eq!(
-            problems_summary(2),
-            "設定檔有 2 處沒有使用，那些設定照預設值。"
-        );
+        assert!(details.starts_with("第 1 行 font_scale：值不正確\n第 2 行：沒有「=」"));
+        assert!(details.ends_with("\n\n開啟設定檔？"));
+        assert_eq!(problems_summary(2), "設定檔有 2 處無效");
         let current = Settings::defaults(Platform::Windows);
         let preview = preview_import(
             &current,
@@ -1566,11 +1476,11 @@ mod tests {
         .unwrap();
         let summary = import_summary("backup.ini", &preview);
         assert!(summary.starts_with(
-            "要匯入「backup.ini」嗎？\n\n會改變 2 項設定：\nlearning\nkey.global.toggle_punctuation"
+            "匯入「backup.ini」？\n\n會改變 2 項設定：\nlearning\nkey.global.toggle_punctuation"
         ));
-        assert!(summary.contains("略過 1 行：\n第 4 行 foo：不認得的設定名稱，沒有使用"));
-        assert!(summary.contains("在 macOS 匯出的"));
-        assert!(summary.ends_with("settings.ini.bak。"));
+        assert!(summary.contains("略過 1 行：\n第 4 行 foo：不認得的設定"));
+        assert!(summary.contains("在 macOS 匯出：Super 鍵在 Windows 是 Windows 鍵。"));
+        assert!(summary.ends_with("會先備份成 settings.ini.bak。"));
     }
 
     #[test]
@@ -1592,10 +1502,7 @@ mod tests {
         ));
         let rows = code_app_rows(&settings);
         assert_eq!(rows.len(), 2);
-        assert_eq!(
-            format_code_app_row(&rows[0]),
-            "code.exe　[進場純英文・內建]"
-        );
+        assert_eq!(format_code_app_row(&rows[0]), "code.exe　[英文・內建]");
         assert_eq!(format_code_app_row(&rows[1]), "obsidian.exe　[排除]");
         assert!(apply_code_app_rule(
             &mut settings,

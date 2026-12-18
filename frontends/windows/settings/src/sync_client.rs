@@ -6,17 +6,14 @@ use std::fmt::Write as _;
 
 use te_core::settings::is_valid_key;
 
-/// Quick-toggle groups shown in the "保留本機、不同步的設定欄位" section across platforms.
+/// Quick-toggle groups shown in the 不同步 section across platforms.
 pub const QUICK_LOCAL_KEYS: [(&str, &str); 6] = [
-    ("font_scale", "提示框與候選窗字級 (font_scale)"),
-    ("preset", "按鍵風格 PC／Mac (preset)"),
-    (
-        "punctuation_preset",
-        "標點風格 標準／Mac (punctuation_preset)",
-    ),
-    ("caps_lock", "Caps Lock 行為 (caps_lock)"),
-    ("mode_scope", "中英模式範圍 (mode_scope)"),
-    ("code_mode_apps", "Code 模式 App 清單 (code_mode_*apps)"),
+    ("font_scale", "字級"),
+    ("preset", "按鍵風格"),
+    ("punctuation_preset", "標點風格"),
+    ("caps_lock", "Caps Lock"),
+    ("mode_scope", "模式範圍"),
+    ("code_mode_apps", "Code 模式應用程式"),
 ];
 
 /// Background sync interval choices in seconds.
@@ -57,20 +54,15 @@ impl Default for SyncOptions {
 pub struct AutostartStatus {
     pub enabled: bool,
     pub every: Option<u64>,
-    pub mechanism: String,
-    pub detail: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncStatus {
     pub configured: bool,
     pub disabled: bool,
-    pub device: String,
     pub backend: String,
     pub target: String,
-    pub ime_dir: String,
     pub last_sync: u64,
-    pub secret_storage: String,
     pub options: SyncOptions,
     pub autostart: AutostartStatus,
 }
@@ -88,7 +80,6 @@ pub struct SyncReport {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetupResult {
     pub made: bool,
-    pub secret_storage: String,
     pub report: SyncReport,
 }
 
@@ -153,7 +144,7 @@ pub fn merge_local_settings(checks: [bool; 6], extra_text: &str) -> Result<Strin
             continue;
         }
         if !is_valid_key(&key) {
-            return Err(format!("不認得的設定欄位名稱：{}", part.trim()));
+            return Err(format!("不認得的設定：{}", part.trim()));
         }
         push(&key);
     }
@@ -164,49 +155,71 @@ pub fn merge_local_settings(checks: [bool; 6], extra_text: &str) -> Result<Strin
     }
 }
 
+/// The same line `te-sync` prints for a report, so the window and the command line agree.
 pub fn describe_report(report: &SyncReport) -> String {
-    let mut parts = vec![format!("已同步：讀到 {} 台其他裝置", report.devices)];
+    let mut parts = vec![if report.devices == 0 {
+        "已同步".to_owned()
+    } else {
+        format!("已同步（其他 {} 台裝置）", report.devices)
+    }];
     if report.words > 0 {
-        parts.push(format!("加入 {} 個記住的詞", report.words));
+        parts.push(format!("新增 {} 個詞", report.words));
     }
     if !report.files.is_empty() {
         parts.push(format!("更新 {}", report.files.join("、")));
     }
     if report.forgot {
-        parts.push("依其他裝置清除了記住的詞".to_owned());
+        parts.push("已清除記住的詞".to_owned());
+    }
+    if report.uploaded {
+        parts.push("已上傳".to_owned());
     }
     if report.skipped > 0 {
-        parts.push(format!("{} 份資料無法讀取", report.skipped));
+        parts.push(format!("{} 份無法讀取", report.skipped));
     }
-    parts.join("，")
+    parts.join("・")
 }
 
-pub fn secret_storage_label(id: &str) -> &str {
-    match id {
-        "windows-dpapi" => "Windows DPAPI",
-        "macos-keychain" => "macOS Keychain",
-        "linux-secret-service" => "Linux Secret Service",
-        "file" => "本機設定檔（僅限本人讀取）",
-        other => other,
+/// How long ago the last sync was, in the largest whole unit from a minute up. A time after
+/// `now` (the clocks of two devices differ) reads as just now.
+pub fn last_sync_text(last_sync: u64, now: u64) -> String {
+    if last_sync == 0 {
+        return "尚未同步".to_owned();
+    }
+    let elapsed = now.saturating_sub(last_sync);
+    match elapsed {
+        0..60 => "剛剛".to_owned(),
+        60..3600 => format!("{} 分鐘前", elapsed / 60),
+        3600..86_400 => format!("{} 小時前", elapsed / 3600),
+        _ => format!("{} 天前", elapsed / 86_400),
+    }
+}
+
+/// What is wrong with the confirmation once it is known whether the group exists. The first
+/// device creates the group and so asks for the password twice; a later one joins with the
+/// password it already has and may leave the confirmation empty.
+pub fn confirm_problem(password: &str, confirm: &str, group_exists: bool) -> Option<&'static str> {
+    if !group_exists && confirm.is_empty() {
+        Some("第一台裝置請再輸入一次密碼")
+    } else if !confirm.is_empty() && confirm != password {
+        Some("兩次輸入的密碼不同")
+    } else {
+        None
     }
 }
 
 pub fn parse_status_json(text: &str) -> Result<SyncStatus, String> {
     let root = parse_root_object(text)?;
-    let autostart = parse_autostart_val(root.get("autostart"))?;
+    let autostart = parse_autostart_val(root.get("autostart"));
     let configured = get_bool(&root, "configured").unwrap_or(false);
     let disabled = get_bool(&root, "disabled").unwrap_or(false);
-    let ime_dir = get_str(&root, "ime_dir").unwrap_or_default();
     if !configured {
         return Ok(SyncStatus {
             configured: false,
             disabled,
-            device: String::new(),
             backend: String::new(),
             target: String::new(),
-            ime_dir,
             last_sync: 0,
-            secret_storage: String::new(),
             options: SyncOptions::default(),
             autostart,
         });
@@ -218,12 +231,9 @@ pub fn parse_status_json(text: &str) -> Result<SyncStatus, String> {
     Ok(SyncStatus {
         configured: true,
         disabled,
-        device: get_str(&root, "device").unwrap_or_default(),
         backend: get_str(&root, "backend").unwrap_or_default(),
         target: get_str(&root, "target").unwrap_or_default(),
-        ime_dir,
         last_sync: get_u64(&root, "last_sync").unwrap_or(0),
-        secret_storage: get_str(&root, "secret_storage").unwrap_or_default(),
         options,
         autostart,
     })
@@ -237,38 +247,32 @@ pub fn parse_report_json(text: &str) -> Result<SyncReport, String> {
 pub fn parse_setup_json(text: &str) -> Result<SetupResult, String> {
     let root = parse_root_object(text)?;
     let made = get_bool(&root, "made").unwrap_or(false);
-    let secret_storage = get_str(&root, "secret_storage").unwrap_or_default();
     let report = match root.get("report") {
         Some(Json::Object(map)) => report_from_map(map),
-        _ => return Err("同步回應缺少 report 欄位".to_owned()),
+        _ => return Err(UNREADABLE_REPLY.to_owned()),
     };
-    Ok(SetupResult {
-        made,
-        secret_storage,
-        report,
-    })
+    Ok(SetupResult { made, report })
 }
 
 pub fn parse_group_exists_json(text: &str) -> Result<bool, String> {
     let root = parse_root_object(text)?;
-    get_bool(&root, "exists").ok_or_else(|| "同步回應缺少 exists 欄位".to_owned())
+    get_bool(&root, "exists").ok_or_else(|| UNREADABLE_REPLY.to_owned())
 }
 
 pub fn parse_options_json(text: &str) -> Result<SyncOptions, String> {
     let root = parse_root_object(text)?;
     match root.get("options") {
         Some(Json::Object(map)) => Ok(parse_options_map(map)),
-        _ => Err("同步回應缺少 options 欄位".to_owned()),
+        _ => Err(UNREADABLE_REPLY.to_owned()),
     }
 }
 
 pub fn parse_message_json(text: &str) -> Result<(String, Option<AutostartStatus>), String> {
     let root = parse_root_object(text)?;
     let message = get_str(&root, "message").unwrap_or_default();
-    let autostart = match root.get("autostart") {
-        Some(val) => Some(parse_autostart_val(Some(val))?),
-        None => None,
-    };
+    let autostart = root
+        .get("autostart")
+        .map(|val| parse_autostart_val(Some(val)));
     Ok((message, autostart))
 }
 
@@ -302,11 +306,11 @@ pub fn run_te_sync(
     {
         stdin
             .write_all(secret_text.as_bytes())
-            .map_err(|e| format!("無法傳送密碼到 te-sync：{e}"))?;
+            .map_err(|e| format!("無法執行 te-sync：{e}"))?;
     }
     let output = child
         .wait_with_output()
-        .map_err(|e| format!("等待 te-sync 完成失敗：{e}"))?;
+        .map_err(|e| format!("無法執行 te-sync：{e}"))?;
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
     if output.status.success() {
@@ -323,19 +327,21 @@ pub fn run_te_sync(
     if !stdout.is_empty() {
         return Err(stdout);
     }
-    Err(format!("te-sync 失敗（結束碼 {:?}）", output.status.code()))
+    Err(format!(
+        "te-sync 沒有回應（結束碼 {}）",
+        output.status.code().unwrap_or(-1)
+    ))
 }
 
+/// What the window says for any reply it cannot read, whichever way it is malformed.
+const UNREADABLE_REPLY: &str = "te-sync 的回應無法解析";
+
 fn parse_root_object(text: &str) -> Result<BTreeMap<String, Json>, String> {
-    let Json::Object(map) = JsonParser::new(text)
-        .parse()
-        .map_err(|e| format!("無法讀取 te-sync 回應：{e}"))?
-    else {
-        return Err("te-sync 回應格式不是 JSON 物件".to_owned());
+    let Ok(Json::Object(map)) = JsonParser::new(text).parse() else {
+        return Err(UNREADABLE_REPLY.to_owned());
     };
     if get_bool(&map, "ok") == Some(false) {
-        let msg = get_str(&map, "error").unwrap_or_else(|| "te-sync 執行失敗".to_owned());
-        return Err(msg);
+        return Err(get_str(&map, "error").unwrap_or_else(|| "te-sync 執行失敗".to_owned()));
     }
     Ok(map)
 }
@@ -358,21 +364,17 @@ fn parse_options_map(map: &BTreeMap<String, Json>) -> SyncOptions {
     }
 }
 
-fn parse_autostart_val(val: Option<&Json>) -> Result<AutostartStatus, String> {
+fn parse_autostart_val(val: Option<&Json>) -> AutostartStatus {
     let Some(Json::Object(map)) = val else {
-        return Ok(AutostartStatus {
+        return AutostartStatus {
             enabled: false,
             every: None,
-            mechanism: String::new(),
-            detail: String::new(),
-        });
+        };
     };
-    Ok(AutostartStatus {
+    AutostartStatus {
         enabled: get_bool(map, "enabled").unwrap_or(false),
         every: get_u64(map, "every"),
-        mechanism: get_str(map, "mechanism").unwrap_or_default(),
-        detail: get_str(map, "detail").unwrap_or_default(),
-    })
+    }
 }
 
 fn report_from_map(map: &BTreeMap<String, Json>) -> SyncReport {
@@ -609,18 +611,19 @@ mod tests {
 
     #[test]
     fn parses_configured_and_unconfigured_status_json() {
+        // te-sync still sends the device, the folder and the key storage; the window ignores them.
         let unconf = r#"{"ok":true,"configured":false,"disabled":true,"ime_dir":"C:\\te.ime","autostart":{"enabled":false,"every":null,"mechanism":"windows-task-scheduler","detail":"未啟用"}}"#;
         let st = parse_status_json(unconf).unwrap();
         assert!(!st.configured);
         assert!(st.disabled);
-        assert_eq!(st.ime_dir, "C:\\te.ime");
         assert!(!st.autostart.enabled);
 
         let conf = r#"{"ok":true,"configured":true,"disabled":false,"device":"0123456789abcdef","backend":"folder","target":"D:\\OneDrive\\te","ime_dir":"C:\\te.ime","last_sync":1800000000,"secret_storage":"windows-dpapi","options":{"settings":true,"keymaps":false,"custom_words":true,"learned":true,"local_settings":["font_scale","preset","shift_toggle"]},"autostart":{"enabled":true,"every":300,"mechanism":"windows-task-scheduler","detail":"Windows"}}"#;
         let st = parse_status_json(conf).unwrap();
         assert!(st.configured);
         assert_eq!(st.backend, "folder");
-        assert_eq!(st.secret_storage, "windows-dpapi");
+        assert_eq!(st.target, "D:\\OneDrive\\te");
+        assert_eq!(st.last_sync, 1_800_000_000);
         assert!(!st.options.keymaps);
         assert_eq!(
             st.options.local_settings,
@@ -631,11 +634,9 @@ mod tests {
 
     #[test]
     fn parses_setup_report_error_and_local_settings_helpers() {
-        let err = r#"{"ok":false,"error":"密碼和這個同步群組的不同"}"#;
-        assert_eq!(
-            parse_status_json(err).unwrap_err(),
-            "密碼和這個同步群組的不同"
-        );
+        // What te-sync says in `error` is shown as it is.
+        let err = r#"{"ok":false,"error":"同步密碼不正確"}"#;
+        assert_eq!(parse_status_json(err).unwrap_err(), "同步密碼不正確");
 
         let setup = r#"{"ok":true,"made":true,"secret_storage":"windows-dpapi","report":{"ok":true,"devices":1,"skipped":0,"words":4,"files":["settings.ini","keymaps/k.ini"],"forgot":false,"uploaded":true}}"#;
         let res = parse_setup_json(setup).unwrap();
@@ -657,6 +658,106 @@ mod tests {
             "font_scale,code_mode_apps,code_mode_exclude_apps,default_mode,shift_toggle"
         );
         assert_eq!(merge_local_settings([false; 6], "").unwrap(), "none");
-        assert!(merge_local_settings([false; 6], "not_a_real_key").is_err());
+        assert_eq!(
+            merge_local_settings([false; 6], "not_a_real_key").unwrap_err(),
+            "不認得的設定：not_a_real_key"
+        );
+    }
+
+    #[test]
+    fn every_unreadable_reply_gets_one_message() {
+        let unreadable = "te-sync 的回應無法解析";
+        // Not JSON, not an object, and objects without what the caller needs.
+        assert_eq!(parse_status_json("oops").unwrap_err(), unreadable);
+        assert_eq!(parse_status_json("[1]").unwrap_err(), unreadable);
+        assert_eq!(parse_report_json("{\"ok\":tru").unwrap_err(), unreadable);
+        assert_eq!(parse_setup_json("{\"ok\":true}").unwrap_err(), unreadable);
+        assert_eq!(
+            parse_group_exists_json("{\"ok\":true}").unwrap_err(),
+            unreadable
+        );
+        assert_eq!(parse_options_json("{\"ok\":true}").unwrap_err(), unreadable);
+        assert_eq!(
+            parse_message_json("{\"ok\":true,\"x\":}").unwrap_err(),
+            unreadable
+        );
+        // A failure without a text of its own.
+        assert_eq!(
+            parse_status_json("{\"ok\":false}").unwrap_err(),
+            "te-sync 執行失敗"
+        );
+    }
+
+    #[test]
+    fn a_report_reads_like_the_command_line_says_it() {
+        let report = SyncReport {
+            devices: 2,
+            skipped: 0,
+            words: 3,
+            files: vec![
+                "settings.ini".to_owned(),
+                "keymaps/my-layout.ini".to_owned(),
+            ],
+            forgot: false,
+            uploaded: true,
+        };
+        assert_eq!(
+            describe_report(&report),
+            "已同步（其他 2 台裝置）・新增 3 個詞・更新 settings.ini、keymaps/my-layout.ini・已上傳"
+        );
+        let alone = SyncReport {
+            devices: 0,
+            skipped: 0,
+            words: 0,
+            files: Vec::new(),
+            forgot: false,
+            uploaded: false,
+        };
+        assert_eq!(describe_report(&alone), "已同步");
+        let partial = SyncReport {
+            devices: 1,
+            skipped: 2,
+            forgot: true,
+            ..alone
+        };
+        assert_eq!(
+            describe_report(&partial),
+            "已同步（其他 1 台裝置）・已清除記住的詞・2 份無法讀取"
+        );
+    }
+
+    #[test]
+    fn the_last_sync_reads_as_how_long_ago() {
+        let now = 1_800_000_000;
+        assert_eq!(last_sync_text(0, now), "尚未同步");
+        assert_eq!(last_sync_text(now + 30, now), "剛剛");
+        assert_eq!(last_sync_text(now, now), "剛剛");
+        assert_eq!(last_sync_text(now - 59, now), "剛剛");
+        assert_eq!(last_sync_text(now - 60, now), "1 分鐘前");
+        assert_eq!(last_sync_text(now - 180, now), "3 分鐘前");
+        assert_eq!(last_sync_text(now - 3599, now), "59 分鐘前");
+        assert_eq!(last_sync_text(now - 3600, now), "1 小時前");
+        assert_eq!(last_sync_text(now - 86_399, now), "23 小時前");
+        assert_eq!(last_sync_text(now - 86_400, now), "1 天前");
+        assert_eq!(last_sync_text(now - 3 * 86_400, now), "3 天前");
+    }
+
+    #[test]
+    fn the_first_device_confirms_the_password_and_a_later_one_may_not() {
+        assert_eq!(
+            confirm_problem("secret", "", false),
+            Some("第一台裝置請再輸入一次密碼")
+        );
+        assert_eq!(
+            confirm_problem("secret", "other", false),
+            Some("兩次輸入的密碼不同")
+        );
+        assert_eq!(confirm_problem("secret", "secret", false), None);
+        assert_eq!(confirm_problem("secret", "", true), None);
+        assert_eq!(
+            confirm_problem("secret", "other", true),
+            Some("兩次輸入的密碼不同")
+        );
+        assert_eq!(confirm_problem("secret", "secret", true), None);
     }
 }

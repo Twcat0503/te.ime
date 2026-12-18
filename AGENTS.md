@@ -78,6 +78,7 @@ frontends/windows/build.ps1            # Windows 前端 x64＋x86（只能在 Wi
 - 改了 `core/te-capi/src/lib.rs` 的公開介面，就重新產生 `te_ime.h` 並一起提交；**不可手改 header**（CI 會 `--verify`）。
 - 前端必須把左右 Shift 與其他修飾鍵的按下／放開都送進核心，並在 `TeKeyEvent.time_ms` 填單調時鐘毫秒，單按 Shift 的判斷才不會誤切。
 - 每次處理按鍵後，前端依序：送出 `te_engine_commit_text` → 顯示 `te_engine_preedit`（組字區；`te_engine_selection` 回報的標記段要畫得和其他部分不同）→ 顯示 `te_engine_reading`（讀音提示框；它是空字串時改顯示 `te_engine_completion` 的英文補全，兩者都空時隱藏）。沒有組字、組字區也沒顯示時，不要送出空的組字區更新（macOS 會因此取代 app 的選取內容）。
+- 介面文字的用語與寫法依 [docs/ui-terms.md](docs/ui-terms.md)：視窗只放標籤，說明寫在 [docs/settings.md](docs/settings.md)。
 - 每個 `unsafe` 區塊上方要有 `// SAFETY:` 說明；clippy 以 `-D warnings` 執行。
 - Windows 前端跑在每個 app 的行程裡：COM 方法的內容都用 `com::guard` 包住（panic 轉成錯誤，不可打掛 app）；持有 `RefCell` 借用時不可呼叫 TSF（edit session 與 compartment 會同步回呼）。
 - 隱私：log 與測試不可含使用者輸入內容（[logging](docs/architecture/logging.md)）。

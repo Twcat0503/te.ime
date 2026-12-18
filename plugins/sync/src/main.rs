@@ -36,7 +36,7 @@ const DEFAULT_EVERY: u64 = 300;
 const MIN_EVERY: u64 = 30;
 const DEFAULT_LISTEN: &str = "127.0.0.1:7651";
 
-const USAGE: &str = "te-sync：在多台裝置之間同步 te.ime 的設定、自訂鍵位、使用者詞庫與記住的詞（端對端加密）
+const USAGE: &str = "te-sync：在多台裝置之間同步 te.ime 的設定、自訂鍵位、自訂詞與記住的詞（端對端加密）
 
 用法：
   te-sync setup folder <資料夾> [--stdin-secrets] [--json]
@@ -279,10 +279,10 @@ fn run(args: &[String]) -> Result<(), String> {
         ["watch"] => {
             let every = args.every.unwrap_or(DEFAULT_EVERY).max(MIN_EVERY);
             let (paths, mut state) = load(&args)?;
-            println!("每 {every} 秒同步一次，按 Ctrl+C 結束。");
+            println!("每 {every} 秒同步一次，按 Ctrl+C 結束");
             loop {
                 if disabled(&paths.ime) {
-                    println!("同步外掛在設定中已關閉，暫停同步。");
+                    println!("同步外掛已停用，暫停同步");
                 } else {
                     match sync::sync_once(&paths, &mut state) {
                         Ok(report) => println!("{}", describe(&report)),
@@ -392,9 +392,9 @@ fn run(args: &[String]) -> Result<(), String> {
                 secret::delete(Purpose::HubSecret, &device);
             }
             let message = match std::fs::remove_file(State::path(&state_dir)) {
-                Ok(()) => "已刪除這台裝置的同步設定。",
+                Ok(()) => "已停止同步",
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    "這台裝置沒有同步設定。"
+                    "這台裝置還沒設定同步"
                 }
                 Err(error) => return Err(error.to_string()),
             };
@@ -428,7 +428,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{secret}");
             Ok(())
         }
-        _ => Err(format!("不認得的指令。\n\n{USAGE}")),
+        _ => Err(format!("不認得的指令\n\n{USAGE}")),
     }
 }
 
@@ -443,7 +443,7 @@ fn state_dir(args: &Args) -> Result<PathBuf, String> {
     args.state_dir
         .clone()
         .or_else(state::default_dir)
-        .ok_or_else(|| "找不到存放同步設定的資料夾，請用 --state-dir 指定".to_owned())
+        .ok_or_else(|| "找不到同步設定資料夾，請用 --state-dir 指定".to_owned())
 }
 
 fn hub_dir(args: &Args) -> Result<PathBuf, String> {
@@ -482,7 +482,7 @@ fn load_configured_state(args: &Args) -> Result<(Paths, State), String> {
 fn load(args: &Args) -> Result<(Paths, State), String> {
     let (paths, state) = load_configured_state(args)?;
     if disabled(&paths.ime) {
-        return Err("同步外掛在 te.ime 設定中已關閉（disabled_plugins）".to_owned());
+        return Err("同步外掛已停用（disabled_plugins）".to_owned());
     }
     Ok((paths, state))
 }
@@ -493,7 +493,7 @@ fn setup(args: &Args, backend: Backend) -> Result<(), String> {
     let password = read_secret(args, "同步密碼：")?;
     if !joining {
         if password.chars().count() < MIN_PASSWORD_CHARS {
-            return Err(format!("密碼至少要 {MIN_PASSWORD_CHARS} 個字"));
+            return Err(format!("同步密碼至少要 {MIN_PASSWORD_CHARS} 個字"));
         }
         if !args.stdin_secrets {
             let again = prompt::hidden("再輸入一次同步密碼：").map_err(|e| e.to_string())?;
@@ -503,7 +503,7 @@ fn setup(args: &Args, backend: Backend) -> Result<(), String> {
         }
     }
     if !args.json {
-        println!("正在產生金鑰……");
+        println!("產生金鑰中…");
     }
     let (mut state, made) = sync::setup(&paths, backend, &password, Kdf::DEFAULT)?;
     let report = sync::sync_once(&paths, &mut state)?;
@@ -514,13 +514,16 @@ fn setup(args: &Args, backend: Backend) -> Result<(), String> {
             report_json(&report)
         );
     } else {
-        if made {
-            println!("已建立新的同步群組。其他裝置用同一個資料夾或 hub 與同一個密碼加入。");
-        } else {
-            println!("已加入同步群組。");
-        }
-        println!("金鑰保存：{}", state.secret_storage.label());
+        println!(
+            "{}",
+            if made {
+                "已建立同步群組"
+            } else {
+                "已加入同步群組"
+            }
+        );
         println!("{}", describe(&report));
+        println!("金鑰保存：{}", state.secret_storage.label());
     }
     Ok(())
 }
@@ -529,8 +532,8 @@ fn print_options(options: &SyncOptions) {
     let on_off = |on: bool| if on { "on" } else { "off" };
     println!("同步設定檔（settings.ini）：{}", on_off(options.settings));
     println!("同步自訂鍵位（keymaps）：{}", on_off(options.keymaps));
-    println!("同步自訂詞庫：{}", on_off(options.custom_words));
-    println!("同步記住的詞與清除紀錄：{}", on_off(options.learned));
+    println!("同步自訂詞：{}", on_off(options.custom_words));
+    println!("同步記住的詞：{}", on_off(options.learned));
     if options.local_settings.is_empty() {
         println!("保留本機設定欄位：僅 disabled_plugins");
     } else {
@@ -549,7 +552,7 @@ fn status(args: &Args) -> Result<(), String> {
         if args.json {
             println!("{}", status_json(None, &paths, is_disabled, &auto));
         } else {
-            println!("這台裝置還沒設定同步。");
+            println!("這台裝置還沒設定同步");
         }
         return Ok(());
     };
@@ -565,7 +568,7 @@ fn status(args: &Args) -> Result<(), String> {
     println!("te.ime 資料夾：{}", paths.ime.display());
     println!("金鑰保存：{}", state.secret_storage.label());
     if state.last_sync == 0 {
-        println!("還沒同步過。");
+        println!("還沒同步過");
     } else {
         let minutes = sync::now_seconds().saturating_sub(state.last_sync) / 60;
         println!("上次同步：{minutes} 分鐘前");
@@ -580,29 +583,34 @@ fn status(args: &Args) -> Result<(), String> {
         println!("自動同步：未啟用");
     }
     if is_disabled {
-        println!("同步外掛在 te.ime 設定中已關閉。");
+        println!("同步外掛已停用");
     }
     Ok(())
 }
 
+/// The sync windows build this same line from the JSON report, so keep the two alike.
 fn describe(report: &Report) -> String {
-    let mut parts = vec![format!("已同步：讀到 {} 台其他裝置", report.devices)];
+    let mut parts = vec![if report.devices == 0 {
+        "已同步".to_owned()
+    } else {
+        format!("已同步（其他 {} 台裝置）", report.devices)
+    }];
     if report.words > 0 {
-        parts.push(format!("加入 {} 個記住的詞", report.words));
+        parts.push(format!("新增 {} 個詞", report.words));
     }
     if !report.files.is_empty() {
         parts.push(format!("更新 {}", report.files.join("、")));
     }
     if report.forgot {
-        parts.push("依其他裝置清除了記住的詞".to_owned());
+        parts.push("已清除記住的詞".to_owned());
+    }
+    if report.uploaded {
+        parts.push("已上傳".to_owned());
     }
     if report.skipped > 0 {
-        parts.push(format!(
-            "{} 份資料無法讀取（密碼不同或格式較新）",
-            report.skipped
-        ));
+        parts.push(format!("{} 份無法讀取", report.skipped));
     }
-    parts.join("，")
+    parts.join("・")
 }
 
 fn json_str(text: &str) -> String {
@@ -769,7 +777,18 @@ mod tests {
         };
         assert_eq!(
             describe(&report),
-            "已同步：讀到 2 台其他裝置，加入 3 個記住的詞，更新 settings.ini、keymaps/my-layout.ini"
+            "已同步（其他 2 台裝置）・新增 3 個詞・更新 settings.ini、keymaps/my-layout.ini・已上傳"
+        );
+        assert_eq!(describe(&Report::default()), "已同步");
+        let skipped = Report {
+            devices: 1,
+            forgot: true,
+            skipped: 2,
+            ..Report::default()
+        };
+        assert_eq!(
+            describe(&skipped),
+            "已同步（其他 1 台裝置）・已清除記住的詞・2 份無法讀取"
         );
         assert_eq!(
             report_json(&report),

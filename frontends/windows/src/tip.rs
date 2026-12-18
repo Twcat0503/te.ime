@@ -400,15 +400,15 @@ fn code_app_pin_info(
         &settings.code_mode_exclude_apps,
     ) {
         CodeAppRuleStatus::Included(_) => (
-            format!("取消「{exe}」的 Code 模式規則"),
+            format!("清除「{exe}」的 Code 模式規則"),
             CodeAppRuleAction::Clear,
         ),
         CodeAppRuleStatus::BuiltIn => (
-            format!("不要在「{exe}」自動開啟 Code 模式"),
+            format!("在「{exe}」不開啟 Code 模式"),
             CodeAppRuleAction::Exclude,
         ),
         CodeAppRuleStatus::None | CodeAppRuleStatus::Excluded => (
-            format!("一律在「{exe}」開啟 Code 模式"),
+            format!("在「{exe}」一律開啟 Code 模式"),
             CodeAppRuleAction::Include(None),
         ),
     };

@@ -65,7 +65,7 @@ public enum SettingsPage: String, CaseIterable, Sendable {
     public var label: String {
         switch self {
         case .general: return "一般"
-        case .keys: return "按鍵與快捷鍵"
+        case .keys: return "按鍵"
         case .punctuation: return "標點"
         case .dictionary: return "詞庫與英文"
         case .plugins: return "外掛"
@@ -75,68 +75,70 @@ public enum SettingsPage: String, CaseIterable, Sendable {
 
 public enum SettingsChoices {
     public static let shiftToggles = [
-        Choice("both", "左右兩側的 Shift"),
-        Choice("left", "只有左邊的 Shift"),
-        Choice("right", "只有右邊的 Shift"),
-        Choice("off", "不用 Shift 切換"),
+        Choice("both", "左右皆可"),
+        Choice("left", "左 Shift"),
+        Choice("right", "右 Shift"),
+        Choice("off", "關閉"),
     ]
     /// Mac Zhuyin input methods type English with Caps Lock on, so that comes first.
     public static let capsLock = [
-        Choice("lower", "打英文，按住 Shift 打大寫"),
-        Choice("upper", "鎖定大寫，照樣打注音"),
+        Choice("lower", "打英文"),
+        Choice("upper", "鎖定大寫"),
     ]
     public static let modeScopes = [
-        Choice("global", "所有 app 共用"),
-        Choice("app", "每個 app 各自記住"),
+        Choice("global", "所有 App 共用"),
+        Choice("app", "每個 App 分開"),
     ]
     public static let defaultModes = [
         Choice("smart", "智慧注音"),
         Choice("english", "英文"),
     ]
     public static let modeSwitchCompositions = [
-        Choice("keep", "保留，中英並排（預設）"),
-        Choice("commit", "先送出"),
+        Choice("keep", "保留（預設）"),
+        Choice("commit", "送出"),
         Choice("clear", "清除"),
     ]
     public static let candidateAnchors = [
-        Choice("auto", "游標後是注音就往後，否則到游標為止（預設）"),
-        Choice("after", "從游標往後"),
-        Choice("before", "到游標為止"),
+        Choice("auto", "自動（預設）"),
+        Choice("after", "游標之後"),
+        Choice("before", "游標之前"),
     ]
     public static let cursorsAfterChoose = [
-        Choice("stay", "留在原處（預設）"),
-        Choice("after_word", "移到選中的詞後面"),
+        Choice("stay", "不動（預設）"),
+        Choice("after_word", "移到詞後"),
     ]
     public static let codeModeEntries = [
-        Choice("smart", "Code 智慧模式（可中英混打，半形標點）"),
-        Choice("english", "進 IDE 自動切純英文（離開後還原）"),
+        Choice("smart", "智慧注音"),
+        Choice("english", "英文（離開後還原）"),
     ]
+    /// The window lists them for each application, and the recent applications menu offers the
+    /// same entries.
     public static let codeAppRuleActions = [
-        Choice("follow", "跟隨預設"),
-        Choice("smart", "Code 智慧"),
-        Choice("english", "進場純英文"),
+        Choice("follow", "預設"),
+        Choice("smart", "智慧注音"),
+        Choice("english", "英文"),
         Choice("exclude", "排除"),
     ]
     public static let bareInitials = [
-        Choice("english", "當成英文（預設）"),
-        Choice("zhuyin", "打出注音符號"),
+        Choice("english", "英文（預設）"),
+        Choice("zhuyin", "注音符號"),
     ]
     public static let englishMinChars = [
-        Choice("1", "1 個字母"),
-        Choice("2", "2 個字母（預設）"),
-        Choice("3", "3 個字母"),
-        Choice("4", "4 個字母"),
-        Choice("5", "5 個字母"),
+        Choice("1", "1"),
+        Choice("2", "2（預設）"),
+        Choice("3", "3"),
+        Choice("4", "4"),
+        Choice("5", "5"),
     ]
     public static let englishCaseVariants = [
-        Choice("canonical", "詞表的寫法，如 iPhone（預設）"),
-        Choice("all", "加上開頭大寫與全大寫"),
-        Choice("off", "照輸入的大小寫"),
+        Choice("canonical", "詞表寫法（預設）"),
+        Choice("all", "全部列出"),
+        Choice("off", "照輸入"),
     ]
     public static let englishSelectAppendSpaces = [
         Choice("off", "不加（預設）"),
-        Choice("smart", "接著打英文時自動補"),
-        Choice("on", "一律加空白"),
+        Choice("smart", "接英文時才加"),
+        Choice("on", "一律加"),
     ]
 
     private static func trim(_ text: Substring) -> String {
@@ -211,7 +213,7 @@ public enum SettingsChoices {
         if !keys.contains(current) {
             keys.append(current)
         }
-        return keys.map { Choice($0, $0.isEmpty ? "不使用（預設）" : label($0)) }
+        return keys.map { Choice($0, $0.isEmpty ? "無（預設）" : label($0)) }
     }
 
     static let shiftTapTimeoutPresets = [150, 250, 400, 600, 0]
@@ -223,7 +225,7 @@ public enum SettingsChoices {
     public static func shiftTapTimeouts(current: String) -> [Choice] {
         numbers(shiftTapTimeoutPresets, current: current) { ms in
             switch ms {
-            case 0: return "不限時間"
+            case 0: return "不限"
             case defaultShiftTapTimeout: return "\(ms) 毫秒（預設）"
             default: return "\(ms) 毫秒"
             }
@@ -272,61 +274,45 @@ public enum SettingsText {
     }
 
     public static func problemsSummary(count: Int) -> String {
-        "設定檔有 \(count) 處沒有使用，那些設定照預設值。"
+        "設定檔有 \(count) 處無效"
     }
 
     /// The first lines, so the alert fits on the screen.
     public static func problemsDetail(_ problems: [String]) -> String {
         var lines = Array(problems.prefix(problemsListed))
         if problems.count > problemsListed {
-            lines.append("另外還有 \(problems.count - problemsListed) 處。")
+            lines.append("還有 \(problems.count - problemsListed) 處")
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// The parts that are not empty, as the windows join them in one line.
+    static func joined(_ parts: [String]) -> String {
+        parts.filter { !$0.isEmpty }.joined(separator: "・")
     }
 
     public static func pluginMeta(license: String, author: String?) -> String {
-        var parts: [String] = []
-        if !license.isEmpty {
-            parts.append("授權：\(license)")
-        }
-        if let author, !author.isEmpty {
-            parts.append("作者：\(author)")
-        }
-        return parts.joined(separator: "・")
+        joined([license, author ?? ""])
     }
 
-    public static func pluginInstallDetail(
-        id: String,
-        name: String,
-        version: String,
-        isProgram: Bool,
-        license: String,
-        author: String?,
-        description: String?,
-        alreadyInstalled: Bool
-    ) -> String {
-        let kind = isProgram ? "獨立程式" : "資料包"
-        var lines = ["\(name)（\(kind)，\(version)）", "ID：\(id)"]
-        let meta = pluginMeta(license: license, author: author)
-        if !meta.isEmpty {
-            lines.append(meta)
-        }
-        if let description, !description.isEmpty {
-            lines.append(description)
-        }
-        if alreadyInstalled {
-            lines.append("已安裝相同 ID 的外掛，繼續將會覆蓋現有版本。")
-        }
+    public static func pluginKindLabel(isProgram: Bool) -> String {
+        isProgram ? "程式" : "資料包"
+    }
+
+    /// Any program plugin runs with the user's rights, so every confirmation says so.
+    public static let programPluginNotice = "這是程式外掛，會以你的權限執行。"
+
+    /// The catalogs and sources te.ime has not reviewed.
+    public static let unreviewedPluginNotice = "未經 te.ime 審核，請確認你信任發布者。"
+
+    /// The body of the folder install confirmation: what it is, and the safety line of a program.
+    public static func pluginInstallDetail(isProgram: Bool, license: String) -> String {
+        var lines = [joined([pluginKindLabel(isProgram: isProgram), license])]
         if isProgram {
-            lines.append("注意：這是獨立程式外掛，包含可執行檔案。請只安裝你信任的來源。")
+            lines.append(programPluginNotice)
         }
         return lines.joined(separator: "\n")
     }
 
-    public static func pluginRemoveDetail(id: String, isProgram: Bool) -> String {
-        if isProgram {
-            return "會刪除外掛資料夾裡的「\(id)」。此程式在輸入法資料夾外儲存的獨立設定（例如同步設定）不會被刪除。"
-        }
-        return "會刪除外掛資料夾裡的「\(id)」，自訂詞與設定都不會變。"
-    }
+    public static let pluginRemoveDetail = "會刪除外掛檔案。"
 }

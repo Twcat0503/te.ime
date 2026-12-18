@@ -61,8 +61,8 @@ impl CodeModeEntry {
 
     pub fn label(self) -> &'static str {
         match self {
-            CodeModeEntry::Smart => "Code 智慧模式（可中英混打，半形標點）",
-            CodeModeEntry::English => "進 IDE 自動切純英文（離開後還原）",
+            CodeModeEntry::Smart => "智慧注音",
+            CodeModeEntry::English => "英文（離開後還原）",
         }
     }
 

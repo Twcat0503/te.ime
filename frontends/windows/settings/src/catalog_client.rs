@@ -5,6 +5,8 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use crate::choices::PROGRAM_WARNING;
+
 pub const OFFICIAL_CATALOG_URL: &str =
     "https://raw.githubusercontent.com/Twcat0503/te.ime-plugins/main/catalog.ini";
 
@@ -23,7 +25,6 @@ pub struct CatalogPlugin {
     pub installed: bool,
     pub update_available: bool,
     pub installed_version: Option<String>,
-    pub sha256: String,
     pub size: Option<u64>,
 }
 
@@ -31,38 +32,28 @@ pub struct CatalogPlugin {
 pub struct CatalogResponse {
     pub official: bool,
     pub catalog_url: String,
-    pub target: String,
-    pub updated: Option<String>,
     pub plugins: Vec<CatalogPlugin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallResult {
-    pub id: String,
     pub name: String,
-    pub version: String,
-    pub kind: String,
-    pub trust: String,
-    pub license: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InspectSourceResult {
-    pub id: String,
     pub name: String,
-    pub version: String,
     pub kind: String,
     pub license: String,
-    pub author: Option<String>,
-    pub homepage: Option<String>,
-    pub description: Option<String>,
     pub archive_url: String,
     pub sha256: String,
     pub installed: bool,
-    pub installed_version: Option<String>,
 }
 
-pub fn trust_label(trust: &str) -> &str {
+/// Said beside every plugin that is not from te.ime's own catalog.
+const UNREVIEWED: &str = "未經 te.ime 審核，請確認你信任發布者。";
+
+pub fn trust_label(trust: &str) -> &'static str {
     match trust {
         "official" => "官方",
         "verified" => "已驗證",
@@ -70,122 +61,118 @@ pub fn trust_label(trust: &str) -> &str {
     }
 }
 
-pub fn kind_label(kind: &str) -> &str {
+pub fn kind_label(kind: &str) -> &'static str {
     match kind {
-        "program" => "獨立程式",
-        _ => "詞庫資料包",
+        "program" => "程式",
+        _ => "資料包",
     }
 }
 
-pub fn status_label(plugin: &CatalogPlugin) -> &'static str {
+/// Nothing for a plugin that can simply be installed.
+pub fn status_label(plugin: &CatalogPlugin) -> Option<&'static str> {
     if !plugin.supported {
-        "不支援此平台或版本"
+        Some("不支援")
     } else if plugin.update_available {
-        "可更新"
+        Some("可更新")
     } else if plugin.installed {
-        "已安裝"
+        Some("已安裝")
     } else {
-        "可安裝"
+        None
+    }
+}
+
+/// The word on the install button and in the question it asks.
+pub fn install_label(plugin: &CatalogPlugin) -> &'static str {
+    if plugin.update_available {
+        "更新"
+    } else if plugin.installed {
+        "重新安裝"
+    } else {
+        "安裝"
     }
 }
 
 pub fn format_catalog_row(plugin: &CatalogPlugin) -> String {
-    format!(
-        "[{}] {}（{}・{}）— {}",
-        trust_label(&plugin.trust),
+    let mut row = format!(
+        "{}　{}　[{}] [{}]",
         plugin.name,
-        kind_label(&plugin.kind),
         plugin.version,
-        status_label(plugin)
-    )
+        trust_label(&plugin.trust),
+        kind_label(&plugin.kind)
+    );
+    if let Some(status) = status_label(plugin) {
+        row.push('　');
+        row.push_str(status);
+    }
+    row
 }
 
+/// One line each, only what the catalog says.
 pub fn format_plugin_detail(plugin: &CatalogPlugin) -> String {
-    let mut lines = vec![format!(
-        "名稱：{}（ID：{}）\n種類：{}　｜　版本：{}　｜　信任分級：{}\n授權：{}",
-        plugin.name,
-        plugin.id,
-        kind_label(&plugin.kind),
-        plugin.version,
-        trust_label(&plugin.trust),
-        plugin.license,
-    )];
-    if let Some(author) = &plugin.author {
-        lines.push(format!("作者：{author}"));
+    let mut lines = Vec::new();
+    if let Some(description) = &plugin.description {
+        lines.push(description.clone());
     }
-    if let Some(desc) = &plugin.description {
-        lines.push(format!("說明：{desc}"));
+    let byline: Vec<&str> = [
+        Some(plugin.license.as_str()).filter(|license| !license.is_empty()),
+        plugin.author.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !byline.is_empty() {
+        lines.push(byline.join("・"));
     }
-    if let Some(home) = &plugin.homepage {
-        lines.push(format!("首頁：{home}"));
+    if let Some(homepage) = &plugin.homepage {
+        lines.push(homepage.clone());
     }
-    if let Some(cur) = &plugin.installed_version {
-        lines.push(format!("本機已安裝版本：{cur}"));
-    }
-    if !plugin.sha256.is_empty() {
-        lines.push(format!("SHA-256：{}", plugin.sha256));
+    if let Some(version) = &plugin.installed_version {
+        lines.push(format!("已安裝 {version}"));
     }
     lines.join("\n")
 }
 
 pub fn confirm_install_message(plugin: &CatalogPlugin) -> String {
-    let action = if plugin.installed {
-        "更新／覆蓋安裝"
-    } else {
-        "安裝"
-    };
-    let mut lines = vec![format!(
-        "確定要{action}「{}」（{}，{}）嗎？",
-        plugin.name, plugin.id, plugin.version
-    )];
-    lines.push(format!(
-        "信任等級：{}　｜　授權：{}　｜　種類：{}",
-        trust_label(&plugin.trust),
-        plugin.license,
-        kind_label(&plugin.kind)
-    ));
-    if plugin.trust == "third-party" {
-        lines.push("注意：此項目來自自訂或第三方目錄，請確認您信任此來源。".to_owned());
-    }
+    let mut lines = vec![
+        format!("{}「{}」？", install_label(plugin), plugin.name),
+        String::new(),
+        format!(
+            "{}・{}・{}",
+            kind_label(&plugin.kind),
+            trust_label(&plugin.trust),
+            plugin.license
+        ),
+    ];
     if plugin.kind == "program" {
-        lines.push(
-            "安全提醒：這是獨立程式外掛，安裝後執行時將以您的使用者權限運作，te.ime 本體不會自動啟動它。"
-                .to_owned(),
-        );
+        lines.push(PROGRAM_WARNING.to_owned());
     }
-    lines.join("\n\n")
+    if plugin.trust == "third-party" {
+        lines.push(UNREVIEWED.to_owned());
+    }
+    lines.join("\n")
 }
 
-/// The hash of a third-party source usually comes from the same release as the file, so a
-/// match shows the download is intact, not that the publisher can be trusted.
-fn sha256_note(sha256: &str) -> String {
-    format!(
-        "下載內容符合 SHA-256：{sha256}\n（雜湊和檔案來自同一個來源時，只能確認下載完整，不代表發布者可信）"
-    )
-}
-
+/// The hash of a third-party source usually comes from the same release as the file, so it
+/// shows the download is intact, not that the publisher can be trusted: the question only
+/// lists it and never calls the source verified.
 pub fn confirm_source_message(info: &InspectSourceResult) -> String {
-    let action = if info.installed {
+    let verb = if info.installed {
         "覆蓋安裝"
     } else {
         "安裝"
     };
-    let mut lines = vec![format!(
-        "確定要從第三方來源{action}「{}」（{}，{}）嗎？",
-        info.name, info.id, info.version
-    )];
-    lines.push(format!(
-        "種類：{}　｜　授權：{}\n下載網址：{}\n{}",
-        kind_label(&info.kind),
-        info.license,
-        info.archive_url,
-        sha256_note(&info.sha256)
-    ));
-    lines.push(
-        "高風險提醒：第三方來源未經 te.ime 官方目錄審核；若為獨立程式外掛，請先確認程式碼與發布者可信。"
-            .to_owned(),
-    );
-    lines.join("\n\n")
+    let mut lines = vec![
+        format!("{verb}第三方外掛「{}」？", info.name),
+        String::new(),
+        format!("{}・{}", kind_label(&info.kind), info.license),
+        info.archive_url.clone(),
+        format!("SHA-256：{}", info.sha256),
+    ];
+    if info.kind == "program" {
+        lines.push(PROGRAM_WARNING.to_owned());
+    }
+    lines.push(UNREVIEWED.to_owned());
+    lines.join("\n")
 }
 
 /// Released builds run only the `te-plugin` installed beside the settings program; the
@@ -212,9 +199,7 @@ pub fn find_te_plugin() -> Result<PathBuf, String> {
             return Ok(sibling);
         }
     }
-    Err(format!(
-        "找不到外掛下載工具（{exe_name}）。請確認主程式安裝完整。"
-    ))
+    Err("找不到 te-plugin".to_owned())
 }
 
 #[cfg(windows)]
@@ -236,7 +221,7 @@ pub fn run_te_plugin(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()
-        .map_err(|err| format!("無法啟動外掛工具：{err}"))?;
+        .map_err(|err| format!("無法執行 te-plugin：{err}"))?;
 
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
@@ -247,8 +232,8 @@ pub fn run_te_plugin(
         return Err(stderr);
     }
     Err(format!(
-        "te-plugin 未回傳資料（結束碼 {:?}）",
-        output.status.code()
+        "te-plugin 沒有回應（結束碼 {}）",
+        output.status.code().unwrap_or(-1)
     ))
 }
 
@@ -256,8 +241,6 @@ pub fn parse_catalog_json(text: &str) -> Result<CatalogResponse, String> {
     let root = parse_root_object(text)?;
     let official = get_bool(&root, "official").unwrap_or(false);
     let catalog_url = get_str(&root, "catalog_url").unwrap_or_default();
-    let target = get_str(&root, "target").unwrap_or_default();
-    let updated = get_opt_str(&root, "updated");
     let mut plugins = Vec::new();
     if let Some(Json::Array(arr)) = root.get("plugins") {
         for item in arr {
@@ -278,7 +261,6 @@ pub fn parse_catalog_json(text: &str) -> Result<CatalogResponse, String> {
                 installed: get_bool(map, "installed").unwrap_or(false),
                 update_available: get_bool(map, "update_available").unwrap_or(false),
                 installed_version: get_opt_str(map, "installed_version"),
-                sha256: get_str(map, "sha256").unwrap_or_default(),
                 size: get_u64(map, "size"),
             });
         }
@@ -286,8 +268,6 @@ pub fn parse_catalog_json(text: &str) -> Result<CatalogResponse, String> {
     Ok(CatalogResponse {
         official,
         catalog_url,
-        target,
-        updated,
         plugins,
     })
 }
@@ -295,30 +275,19 @@ pub fn parse_catalog_json(text: &str) -> Result<CatalogResponse, String> {
 pub fn parse_install_json(text: &str) -> Result<InstallResult, String> {
     let root = parse_root_object(text)?;
     Ok(InstallResult {
-        id: get_str(&root, "id").unwrap_or_default(),
         name: get_str(&root, "name").unwrap_or_default(),
-        version: get_str(&root, "version").unwrap_or_default(),
-        kind: get_str(&root, "kind").unwrap_or_else(|| "data".to_owned()),
-        trust: get_str(&root, "trust").unwrap_or_else(|| "third-party".to_owned()),
-        license: get_str(&root, "license").unwrap_or_default(),
     })
 }
 
 pub fn parse_inspect_source_json(text: &str) -> Result<InspectSourceResult, String> {
     let root = parse_root_object(text)?;
     Ok(InspectSourceResult {
-        id: get_str(&root, "id").unwrap_or_default(),
         name: get_str(&root, "name").unwrap_or_default(),
-        version: get_str(&root, "version").unwrap_or_default(),
         kind: get_str(&root, "kind").unwrap_or_else(|| "data".to_owned()),
         license: get_str(&root, "license").unwrap_or_default(),
-        author: get_opt_str(&root, "author"),
-        homepage: get_opt_str(&root, "homepage"),
-        description: get_opt_str(&root, "description"),
         archive_url: get_str(&root, "archive_url").unwrap_or_default(),
         sha256: get_str(&root, "sha256").unwrap_or_default(),
         installed: get_bool(&root, "installed").unwrap_or(false),
-        installed_version: get_opt_str(&root, "installed_version"),
     })
 }
 
@@ -339,13 +308,12 @@ fn parse_root_object(text: &str) -> Result<BTreeMap<String, Json>, String> {
         bytes: text.as_bytes(),
         pos: 0,
     };
-    let val = parser.parse_value()?;
-    let Json::Object(map) = val else {
-        return Err("外掛工具回傳格式不是 JSON 物件".to_owned());
+    // Whichever way the reply is malformed, the window says one thing.
+    let Ok(Json::Object(map)) = parser.parse_value() else {
+        return Err("te-plugin 的回應無法解析".to_owned());
     };
     if !get_bool(&map, "ok").unwrap_or(false) {
-        let msg = get_str(&map, "error").unwrap_or_else(|| "外掛工具執行失敗".to_owned());
-        return Err(msg);
+        return Err(get_str(&map, "error").unwrap_or_else(|| "te-plugin 執行失敗".to_owned()));
     }
     Ok(map)
 }
@@ -578,18 +546,115 @@ mod tests {
         assert!(cat.official);
         assert_eq!(cat.plugins.len(), 1);
         assert_eq!(cat.plugins[0].id, "sync");
-        assert!(format_catalog_row(&cat.plugins[0]).contains("[官方]"));
-        assert!(confirm_install_message(&cat.plugins[0]).contains("獨立程式外掛"));
+        assert_eq!(
+            format_catalog_row(&cat.plugins[0]),
+            "跨裝置同步　0.1.0-beta.6　[官方] [程式]"
+        );
+        assert_eq!(
+            format_plugin_detail(&cat.plugins[0]),
+            "Sync\nApache-2.0・Authors\nhttps://github.com/Twcat0503/te.ime"
+        );
+        let install = confirm_install_message(&cat.plugins[0]);
+        assert_eq!(
+            install,
+            "安裝「跨裝置同步」？\n\n程式・官方・Apache-2.0\n這是程式外掛，會以你的權限執行。"
+        );
+        assert!(!install.contains("未經 te.ime 審核"));
 
         let inspect_json = r#"{"ok":true,"id":"demo","name":"Demo","version":"1.0","kind":"data","trust":"third-party","license":"MIT","author":null,"homepage":null,"description":null,"archive_url":"https://example.com/demo.zip","sha256":"0123","installed":true,"installed_version":"0.9"}"#;
         let inspected = parse_inspect_source_json(inspect_json).unwrap();
         assert!(inspected.installed);
         let confirm = confirm_source_message(&inspected);
-        assert!(confirm.contains("高風險提醒"));
-        assert!(confirm.contains("不代表發布者可信"));
-        assert!(!confirm.contains("已驗證 SHA-256"));
+        assert_eq!(
+            confirm,
+            "覆蓋安裝第三方外掛「Demo」？\n\n資料包・MIT\nhttps://example.com/demo.zip\nSHA-256：0123\n未經 te.ime 審核，請確認你信任發布者。"
+        );
+        assert!(confirm.contains("未經 te.ime 審核"));
+        assert!(confirm.contains("SHA-256："));
+        assert!(!confirm.contains("已驗證"));
+        let program = InspectSourceResult {
+            kind: "program".to_owned(),
+            installed: false,
+            ..inspected
+        };
+        let confirm = confirm_source_message(&program);
+        assert!(confirm.starts_with("安裝第三方外掛「Demo」？\n\n程式・MIT\n"));
+        assert!(
+            confirm.ends_with(
+                "這是程式外掛，會以你的權限執行。\n未經 te.ime 審核，請確認你信任發布者。"
+            )
+        );
+
+        let installed = r#"{"ok":true,"id":"sync","name":"跨裝置同步","version":"0.1.0","kind":"program","trust":"official","license":"Apache-2.0"}"#;
+        assert_eq!(parse_install_json(installed).unwrap().name, "跨裝置同步");
 
         let err = parse_catalog_json(r#"{"ok":false,"error":"無法連線"}"#).unwrap_err();
         assert_eq!(err, "無法連線");
+    }
+
+    #[test]
+    fn every_unreadable_reply_gets_one_message() {
+        let unreadable = "te-plugin 的回應無法解析";
+        assert_eq!(parse_catalog_json("oops").unwrap_err(), unreadable);
+        assert_eq!(parse_install_json("[]").unwrap_err(), unreadable);
+        assert_eq!(
+            parse_inspect_source_json("{\"ok\":true,\"name\":").unwrap_err(),
+            unreadable
+        );
+        assert_eq!(
+            parse_catalog_json("{\"ok\":false}").unwrap_err(),
+            "te-plugin 執行失敗"
+        );
+    }
+
+    #[test]
+    fn rows_details_and_buttons_follow_the_state_of_the_plugin() {
+        let mut plugin = CatalogPlugin {
+            id: "demo".to_owned(),
+            name: "Demo".to_owned(),
+            version: "1.0".to_owned(),
+            kind: "data".to_owned(),
+            trust: "third-party".to_owned(),
+            license: "MIT".to_owned(),
+            author: None,
+            homepage: None,
+            description: None,
+            supported: true,
+            installed: false,
+            update_available: false,
+            installed_version: None,
+            size: None,
+        };
+        assert_eq!(format_catalog_row(&plugin), "Demo　1.0　[第三方] [資料包]");
+        assert_eq!(format_plugin_detail(&plugin), "MIT");
+        assert_eq!(install_label(&plugin), "安裝");
+        assert_eq!(
+            confirm_install_message(&plugin),
+            "安裝「Demo」？\n\n資料包・第三方・MIT\n未經 te.ime 審核，請確認你信任發布者。"
+        );
+
+        plugin.installed = true;
+        plugin.installed_version = Some("1.0".to_owned());
+        assert_eq!(
+            format_catalog_row(&plugin),
+            "Demo　1.0　[第三方] [資料包]　已安裝"
+        );
+        assert_eq!(format_plugin_detail(&plugin), "MIT\n已安裝 1.0");
+        assert_eq!(install_label(&plugin), "重新安裝");
+        assert!(confirm_install_message(&plugin).starts_with("重新安裝「Demo」？\n\n"));
+
+        plugin.update_available = true;
+        assert_eq!(
+            format_catalog_row(&plugin),
+            "Demo　1.0　[第三方] [資料包]　可更新"
+        );
+        assert_eq!(install_label(&plugin), "更新");
+        assert!(confirm_install_message(&plugin).starts_with("更新「Demo」？\n\n"));
+
+        plugin.supported = false;
+        assert_eq!(
+            format_catalog_row(&plugin),
+            "Demo　1.0　[第三方] [資料包]　不支援"
+        );
     }
 }

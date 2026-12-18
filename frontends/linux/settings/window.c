@@ -47,7 +47,7 @@ static State *edited_state(GtkWidget *widget) {
 
 static void show_message(GtkWindow *window, const char *title, const char *detail) {
     GtkAlertDialog *dialog = gtk_alert_dialog_new("%s", title);
-    if (detail != NULL)
+    if (detail != NULL && *detail != '\0')
         gtk_alert_dialog_set_detail(dialog, detail);
     /* GTK's own "Close" follows the system language; the window is in Chinese whatever it is. */
     const char *buttons[] = {"好", NULL};
@@ -85,7 +85,7 @@ static gboolean save(GtkWindow *window) {
     gboolean saved = te_settings_editor_save(state->editor);
     if (!saved) {
         const char *path = te_settings_path();
-        show_message(window, "無法儲存設定檔", path != NULL ? path : "找不到存放設定的資料夾。");
+        show_message(window, "無法儲存設定檔", path != NULL ? path : "找不到設定資料夾");
     }
     show_derived(window);
     return saved;
@@ -146,12 +146,12 @@ static void on_forget_chosen(GObject *source, GAsyncResult *result, gpointer use
             char *dir = ime_dir();
             char *learned = dir != NULL ? g_build_filename(dir, "learned", NULL) : NULL;
             show_message(window, "無法清除記住的詞",
-                         learned != NULL ? learned : "找不到存放設定的資料夾。");
+                         learned != NULL ? learned : "找不到設定資料夾");
             g_free(learned);
             g_free(dir);
         } else {
             char *title = g_strdup_printf("已清除 %" G_GINT64_FORMAT " 個記住的詞", words);
-            show_message(window, title, "正在使用的程式切換視窗之後生效。");
+            show_message(window, title, NULL);
             g_free(title);
         }
     }
@@ -160,10 +160,7 @@ static void on_forget_chosen(GObject *source, GAsyncResult *result, gpointer use
 
 static void on_forget_clicked(GtkButton *button, gpointer user_data) {
     (void)user_data;
-    /* No file name here: GTK 4.14 mis-measures a long unbreakable Latin word wrapped among
-     * Chinese in a dialog and logs a critical. */
-    ask(window_of(GTK_WIDGET(button)), "要清除 te.ime 記住的所有詞嗎？",
-        "自訂詞與設定都不會變。清除後無法復原；有使用同步外掛時，其他裝置下次同步也會清除。",
+    ask(window_of(GTK_WIDGET(button)), "清除所有記住的詞？", "無法復原，同步的其他裝置也會清除。",
         "取消", "清除", on_forget_chosen);
 }
 
@@ -197,7 +194,7 @@ static void launch(GtkWindow *window, const char *path) {
 static void open_file(GtkWindow *window) {
     const char *path = te_settings_path();
     if (path == NULL) {
-        show_message(window, "無法開啟設定檔", "找不到存放設定的資料夾。");
+        show_message(window, "無法開啟設定檔", "找不到設定資料夾");
         return;
     }
     if (!g_file_test(path, G_FILE_TEST_EXISTS) && !save(window))
@@ -215,7 +212,7 @@ static void open_subfolder(GtkButton *button, const char *folder, const char *op
     GtkWindow *window = window_of(GTK_WIDGET(button));
     char *dir = ime_dir();
     if (dir == NULL) {
-        show_message(window, open_err, "找不到存放設定的資料夾。");
+        show_message(window, open_err, "找不到設定資料夾");
         return;
     }
     char *path = g_build_filename(dir, folder, NULL);
@@ -265,8 +262,7 @@ static void on_reset_keys_chosen(GObject *source, GAsyncResult *result, gpointer
 
 static void on_reset_keys_clicked(GtkButton *button, gpointer user_data) {
     (void)user_data;
-    ask(window_of(GTK_WIDGET(button)), "要把所有按鍵與選字鍵還原成風格的預設嗎？",
-        "設定檔裡 key. 開頭的設定會改成註解，其他設定不變。", "取消", "重設",
+    ask(window_of(GTK_WIDGET(button)), "重設所有按鍵？", "其他設定不變。", "取消", "重設",
         on_reset_keys_chosen);
 }
 
@@ -279,8 +275,7 @@ static void on_reset_all_chosen(GObject *source, GAsyncResult *result, gpointer 
             show_all(window);
         } else {
             const char *path = te_settings_path();
-            show_message(window, "無法重設設定檔",
-                         path != NULL ? path : "找不到存放設定的資料夾。");
+            show_message(window, "無法重設設定檔", path != NULL ? path : "找不到設定資料夾");
         }
     }
     g_object_unref(window);
@@ -288,10 +283,10 @@ static void on_reset_all_chosen(GObject *source, GAsyncResult *result, gpointer 
 
 static void on_reset_all_clicked(GtkButton *button, gpointer user_data) {
     (void)user_data;
-    /* No file name, as for forgetting words. */
-    ask(window_of(GTK_WIDGET(button)), "要把所有設定還原成預設值嗎？",
-        "目前的設定檔會先複製一份備份，放在同一個資料夾。自訂詞、記住的詞與外掛都不會變。",
-        "取消", "全部重設", on_reset_all_chosen);
+    /* A Latin file name among Chinese once made GTK 4.14 log a critical in a dialog; when this
+     * text changes, check that the dialog still logs nothing. */
+    ask(window_of(GTK_WIDGET(button)), "重設所有設定？", "會先備份成 settings.ini.bak。", "取消",
+        "全部重設", on_reset_all_chosen);
 }
 
 static void on_problems_chosen(GObject *source, GAsyncResult *result, gpointer user_data) {
@@ -302,7 +297,7 @@ static void on_problems_chosen(GObject *source, GAsyncResult *result, gpointer u
 }
 
 static char *problems_summary(size_t count) {
-    return g_strdup_printf("設定檔有 %zu 處沒有使用，那些設定照預設值。", count);
+    return g_strdup_printf("設定檔有 %zu 處無效", count);
 }
 
 static void on_problems_clicked(GtkButton *button, gpointer user_data) {
@@ -320,9 +315,9 @@ static void on_problems_clicked(GtkButton *button, gpointer user_data) {
         g_string_append_printf(detail, "%s%s", detail->len > 0 ? "\n" : "", line);
     }
     if (count > MAX_PROBLEMS_LISTED)
-        g_string_append_printf(detail, "\n另外還有 %zu 處。", count - MAX_PROBLEMS_LISTED);
+        g_string_append_printf(detail, "\n還有 %zu 處", count - MAX_PROBLEMS_LISTED);
     char *title = problems_summary(count);
-    ask(window, title, detail->str, "關閉", "打開設定檔", on_problems_chosen);
+    ask(window, title, detail->str, "關閉", "開啟設定檔", on_problems_chosen);
     g_free(title);
     g_string_free(detail, TRUE);
 }
@@ -519,12 +514,11 @@ static void populate_code_apps(State *state) {
         gtk_box_remove(GTK_BOX(state->code_apps_list), child);
     size_t count = te_settings_editor_code_app_count(state->editor);
     if (count == 0) {
-        gtk_box_append(GTK_BOX(state->code_apps_list),
-                       dim_label("尚未設定額外 App 規則；可從上方加入或下方手動輸入。"));
+        gtk_box_append(GTK_BOX(state->code_apps_list), dim_label("沒有自訂應用程式"));
         return;
     }
     GList *desktop_apps = g_app_info_get_all();
-    static const char *const RULE_LABELS[] = {"跟隨預設", "Code 智慧", "進場純英文", "排除", NULL};
+    static const char *const RULE_LABELS[] = {"預設", "智慧注音", "英文", "排除", NULL};
     for (size_t i = 0; i < count; i++) {
         TeCodeAppEntry entry;
         if (!te_settings_editor_code_app(state->editor, i, &entry))
@@ -560,7 +554,7 @@ static void populate_code_apps(State *state) {
         gtk_box_append(GTK_BOX(text_col), title);
         g_free(title_text);
         if (entry.builtin)
-            gtk_box_append(GTK_BOX(text_col), dim_label("內建自動偵測"));
+            gtk_box_append(GTK_BOX(text_col), dim_label("內建"));
         gtk_box_append(GTK_BOX(row), text_col);
 
         guint selected = 0;
@@ -636,7 +630,7 @@ static void on_browse_program_clicked(GtkButton *button, gpointer user_data) {
     (void)user_data;
     GtkWindow *window = window_of(GTK_WIDGET(button));
     GtkFileDialog *dialog = gtk_file_dialog_new();
-    gtk_file_dialog_set_title(dialog, "選擇應用程式執行檔");
+    gtk_file_dialog_set_title(dialog, "選擇應用程式");
     gtk_file_dialog_open(dialog, window, NULL, on_browse_program_done, g_object_ref(window));
     g_object_unref(dialog);
 }
@@ -673,7 +667,7 @@ static void on_pick_installed_app_clicked(GtkButton *button, gpointer user_data)
     (void)user_data;
     GtkWindow *parent = window_of(GTK_WIDGET(button));
     GtkWidget *dialog = gtk_window_new();
-    gtk_window_set_title(GTK_WINDOW(dialog), "從已安裝的應用程式加入");
+    gtk_window_set_title(GTK_WINDOW(dialog), "已安裝的應用程式");
     gtk_window_set_transient_for(GTK_WINDOW(dialog), parent);
     gtk_window_set_modal(GTK_WINDOW(dialog), TRUE);
     gtk_window_set_default_size(GTK_WINDOW(dialog), 520, 480);
@@ -776,16 +770,13 @@ static GtkWidget *code_apps_new(State *state) {
 
     GtkWidget *toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_append(GTK_BOX(toolbar),
-                   button_new("從已安裝的應用程式加入…",
-                              G_CALLBACK(on_pick_installed_app_clicked)));
-    gtk_box_append(GTK_BOX(toolbar),
-                   button_new("瀏覽程式…", G_CALLBACK(on_browse_program_clicked)));
+                   button_new("已安裝的應用程式…", G_CALLBACK(on_pick_installed_app_clicked)));
+    gtk_box_append(GTK_BOX(toolbar), button_new("瀏覽…", G_CALLBACK(on_browse_program_clicked)));
     gtk_box_append(GTK_BOX(box), toolbar);
 
     GtkWidget *manual = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     state->code_app_entry = gtk_entry_new();
-    gtk_entry_set_placeholder_text(GTK_ENTRY(state->code_app_entry),
-                                   "手動輸入程式名或 * 萬用字元（例如 jetbrains-*）");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(state->code_app_entry), "執行檔名稱，可用 *");
     gtk_widget_set_hexpand(state->code_app_entry, TRUE);
     g_signal_connect(state->code_app_entry, "activate",
                      G_CALLBACK(on_code_app_entry_activate), NULL);
@@ -806,12 +797,8 @@ static GtkWidget *code_apps_new(State *state) {
         if (pat != NULL)
             g_string_append_printf(builtin_text, "%s%s", i > 0 ? ", " : "", pat);
     }
-    GtkWidget *expander = gtk_expander_new("檢視內建自動偵測的 IDE 與終端機");
-    GtkWidget *exp_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-    gtk_box_append(GTK_BOX(exp_box), dim_label(builtin_text->str));
-    gtk_box_append(GTK_BOX(exp_box),
-                   dim_label("提示：Flatpak／Wayland 程式若名稱不同，可於該視窗直接從 IBus／Fcitx5 選單點選「一律開啟」。"));
-    gtk_expander_set_child(GTK_EXPANDER(expander), exp_box);
+    GtkWidget *expander = gtk_expander_new("內建清單");
+    gtk_expander_set_child(GTK_EXPANDER(expander), dim_label(builtin_text->str));
     gtk_box_append(GTK_BOX(box), expander);
     g_string_free(builtin_text, TRUE);
     return box;
@@ -840,13 +827,12 @@ static void populate_marks(State *state) {
 }
 
 /* The marks in rows of seven, the full-width mark on each; the keys show as a tooltip. */
-static GtkWidget *marks_new(State *state, const char *note) {
+static GtkWidget *marks_new(State *state) {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_widget_set_margin_start(box, 12);
     gtk_widget_set_margin_end(box, 12);
     gtk_widget_set_margin_top(box, 8);
     gtk_widget_set_margin_bottom(box, 8);
-    gtk_box_append(GTK_BOX(box), dim_label(note));
     state->marks_grid = gtk_grid_new();
     gtk_grid_set_column_homogeneous(GTK_GRID(state->marks_grid), TRUE);
     gtk_grid_set_row_spacing(GTK_GRID(state->marks_grid), 4);
@@ -968,12 +954,12 @@ static void on_plugin_install_confirmed(GObject *source, GAsyncResult *result, g
             state->showing = was;
             if (res == TE_PLUGIN_INSTALL_OK) {
                 char *title = g_strdup_printf("已安裝「%s」", ctx->name);
-                show_message(ctx->window, title, "正在使用的程式切換視窗之後生效。");
+                show_message(ctx->window, title, NULL);
                 g_free(title);
             } else {
                 const char *err = te_settings_editor_plugin_error(state->editor);
                 show_message(ctx->window, "無法安裝外掛",
-                             (err != NULL && *err != '\0') ? err : "無法複製外掛檔案。");
+                             (err != NULL && *err != '\0') ? err : "無法複製外掛檔案");
             }
         }
     }
@@ -995,25 +981,16 @@ static void on_plugin_folder_selected(GObject *source, GAsyncResult *result, gpo
             if (!te_settings_editor_inspect_plugin_folder(state->editor, path, &info, &exists)) {
                 const char *err = te_settings_editor_plugin_error(state->editor);
                 show_message(window, "無法安裝外掛",
-                             (err != NULL && *err != '\0') ? err : "資料夾不是有效的外掛。");
+                             (err != NULL && *err != '\0') ? err : "這不是外掛資料夾");
             } else {
                 bool is_program = info.kind == TE_PLUGIN_PROGRAM;
-                char *question = g_strdup_printf(
-                    exists ? "要覆蓋安裝外掛「%s」嗎？" : "要安裝外掛「%s」嗎？", info.name);
-                GString *detail = g_string_new(NULL);
-                g_string_append_printf(detail, "%s（%s，%s）\nID：%s", info.name,
-                                       is_program ? "獨立程式" : "資料包", info.version, info.id);
+                char *question =
+                    g_strdup_printf(exists ? "覆蓋安裝「%s」？" : "安裝「%s」？", info.name);
+                GString *detail = g_string_new(is_program ? "程式" : "資料包");
                 if (info.license != NULL && *info.license != '\0')
-                    g_string_append_printf(detail, "\n授權：%s", info.license);
-                if (info.author != NULL && *info.author != '\0')
-                    g_string_append_printf(detail, "・作者：%s", info.author);
-                if (info.description != NULL && *info.description != '\0')
-                    g_string_append_printf(detail, "\n%s", info.description);
-                if (exists)
-                    g_string_append(detail, "\n已安裝相同 ID 的外掛，繼續將會覆蓋現有版本。");
+                    g_string_append_printf(detail, "・%s", info.license);
                 if (is_program)
-                    g_string_append(detail,
-                                    "\n注意：這是獨立程式外掛，包含可執行檔案。請只安裝你信任的來源。");
+                    g_string_append(detail, "\n這是程式外掛，會以你的權限執行。");
                 PluginInstallCtx *ctx = g_new0(PluginInstallCtx, 1);
                 ctx->window = g_object_ref(window);
                 ctx->path = g_strdup(path);
@@ -1088,21 +1065,15 @@ static void on_plugin_remove_clicked(GtkButton *button, gpointer user_data) {
     GtkWindow *window = window_of(GTK_WIDGET(button));
     const char *id = g_object_get_data(G_OBJECT(button), "te-plugin-id");
     const char *name = g_object_get_data(G_OBJECT(button), "te-plugin-name");
-    gboolean is_program = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "te-plugin-prog"));
     if (id == NULL)
         return;
     const char *display = (name != NULL && *name != '\0') ? name : id;
-    char *question = g_strdup_printf("要移除外掛「%s」嗎？", display);
-    char *detail =
-        is_program
-            ? g_strdup_printf("會刪除外掛資料夾裡的「%s」。此程式在輸入法資料夾外儲存的獨立設定不會被刪除。",
-                              id)
-            : g_strdup_printf("會刪除外掛資料夾裡的「%s」，自訂詞與設定都不會變。", id);
+    char *question = g_strdup_printf("移除「%s」？", display);
     PluginRemoveCtx *ctx = g_new0(PluginRemoveCtx, 1);
     ctx->window = g_object_ref(window);
     ctx->id = g_strdup(id);
     GtkAlertDialog *dialog = gtk_alert_dialog_new("%s", question);
-    gtk_alert_dialog_set_detail(dialog, detail);
+    gtk_alert_dialog_set_detail(dialog, "會刪除外掛檔案。");
     const char *buttons[] = {"取消", "移除", NULL};
     gtk_alert_dialog_set_buttons(dialog, buttons);
     gtk_alert_dialog_set_cancel_button(dialog, 0);
@@ -1110,7 +1081,6 @@ static void on_plugin_remove_clicked(GtkButton *button, gpointer user_data) {
     gtk_alert_dialog_choose(dialog, window, NULL, on_plugin_remove_confirmed, ctx);
     g_object_unref(dialog);
     g_free(question);
-    g_free(detail);
 }
 
 static void on_catalog_dialog_closed(GtkWindow *window) {
@@ -1129,7 +1099,7 @@ static void on_browse_catalog_clicked(GtkButton *button, gpointer user_data) {
     GtkWindow *window = window_of(GTK_WIDGET(button));
     char *dir = ime_dir();
     if (dir == NULL) {
-        show_message(window, "無法瀏覽外掛目錄", "找不到存放設定的資料夾。");
+        show_message(window, "無法開啟外掛目錄", "找不到設定資料夾");
         return;
     }
     te_catalog_dialog_show(window, dir, on_catalog_dialog_closed);
@@ -1157,7 +1127,7 @@ static void on_plugin_configure_sync_clicked(GtkButton *button, gpointer user_da
         return;
     char *dir = ime_dir();
     if (dir == NULL) {
-        show_message(window, "無法開啟同步設定", "找不到存放設定的資料夾。");
+        show_message(window, "無法開啟同步設定", "找不到設定資料夾");
         return;
     }
     te_sync_dialog_show(window, prog, dir, on_sync_dialog_closed);
@@ -1172,9 +1142,7 @@ static void populate_plugins(State *state) {
         gtk_box_remove(GTK_BOX(state->plugins_list), child);
     size_t count = te_settings_editor_plugin_count(state->editor);
     if (count == 0) {
-        section_add(state->plugins_list,
-                    row_new(NULL, NULL,
-                            dim_label("還沒有安裝外掛。可點上方「從資料夾安裝外掛…」，或將外掛資料夾放入外掛資料夾後按「重新整理」。")));
+        section_add(state->plugins_list, row_new(NULL, NULL, dim_label("還沒有外掛")));
         return;
     }
     for (size_t i = 0; i < count; i++) {
@@ -1209,8 +1177,6 @@ static void populate_plugins(State *state) {
         g_object_set_data_full(G_OBJECT(remove_btn), "te-plugin-id", g_strdup(info.id), g_free);
         g_object_set_data_full(G_OBJECT(remove_btn), "te-plugin-name",
                                g_strdup(info.name != NULL ? info.name : ""), g_free);
-        g_object_set_data(G_OBJECT(remove_btn), "te-plugin-prog",
-                          GINT_TO_POINTER(info.kind == TE_PLUGIN_PROGRAM));
         gtk_box_append(GTK_BOX(controls), remove_btn);
         section_add(state->plugins_list,
                     row_new(title, subtitle[0] != '\0' ? subtitle : NULL, controls));
@@ -1222,20 +1188,15 @@ static void add_plugins(State *state, GtkWidget *content, const char *open_label
     gtk_widget_set_margin_top(toolbar, 6);
     gtk_widget_set_margin_bottom(toolbar, 6);
     gtk_box_append(GTK_BOX(toolbar),
-                   button_new("瀏覽官方與已驗證外掛…", G_CALLBACK(on_browse_catalog_clicked)));
+                   button_new("外掛目錄…", G_CALLBACK(on_browse_catalog_clicked)));
     gtk_box_append(GTK_BOX(toolbar),
-                   button_new("從資料夾安裝外掛…", G_CALLBACK(on_install_plugin_clicked)));
+                   button_new("從資料夾安裝…", G_CALLBACK(on_install_plugin_clicked)));
     gtk_box_append(GTK_BOX(toolbar), button_new("重新整理", G_CALLBACK(on_reload_plugins_clicked)));
     gtk_box_append(GTK_BOX(toolbar), button_new(open_label, G_CALLBACK(on_open_plugins_clicked)));
     gtk_box_append(GTK_BOX(content), toolbar);
 
     state->plugins_list = section_new(content, NULL);
     populate_plugins(state);
-
-    GtkWidget *note =
-        dim_label("外掛資料包由 te.ime 離線讀取；獨立程式外掛由你自行執行，te.ime 本體不連網也不會自動啟動。");
-    gtk_widget_set_margin_top(note, 6);
-    gtk_box_append(GTK_BOX(content), note);
 }
 
 static GtkWidget *page_new(GtkWidget *stack, const TeRow *row) {
@@ -1266,8 +1227,7 @@ static void add_pages(State *state) {
         }
         if (content == NULL)
             continue;
-        if (section == NULL && row->kind != TE_ROW_HEADING && row->kind != TE_ROW_NOTE &&
-            row->kind != TE_ROW_PLUGINS)
+        if (section == NULL && row->kind != TE_ROW_HEADING && row->kind != TE_ROW_PLUGINS)
             section = section_new(content, NULL);
         switch (row->kind) {
         case TE_ROW_PAGE:
@@ -1275,13 +1235,6 @@ static void add_pages(State *state) {
         case TE_ROW_HEADING:
             section = section_new(content, row->label);
             break;
-        case TE_ROW_NOTE: {
-            GtkWidget *note = dim_label(row->label);
-            gtk_widget_set_margin_top(note, 6);
-            gtk_box_append(GTK_BOX(content), note);
-            section = NULL;
-            break;
-        }
         case TE_ROW_LIST:
         case TE_ROW_NUMBERS:
         case TE_ROW_SHORTCUT:
@@ -1295,7 +1248,7 @@ static void add_pages(State *state) {
             add_button(section, row->label, G_CALLBACK(on_open_keymaps_clicked));
             break;
         case TE_ROW_MARKS:
-            section_add(section, marks_new(state, row->label));
+            section_add(section, marks_new(state));
             break;
         case TE_ROW_SWITCH:
             section_add(section, row_new(row->label, NULL, switch_new(state, row)));
@@ -1353,12 +1306,8 @@ static GtkWidget *footer_new(void) {
     gtk_widget_set_margin_end(footer, 12);
     gtk_widget_set_margin_top(footer, 8);
     gtk_widget_set_margin_bottom(footer, 8);
-    GtkWidget *note = dim_label("改了之後，切換到其他視窗再切回來就會生效。");
-    gtk_widget_set_hexpand(note, TRUE);
-    gtk_widget_set_valign(note, GTK_ALIGN_CENTER);
-    gtk_box_append(GTK_BOX(footer), note);
-    gtk_box_append(GTK_BOX(footer),
-                   button_new("用文字編輯器打開設定檔", G_CALLBACK(on_open_file_clicked)));
+    gtk_widget_set_halign(footer, GTK_ALIGN_END);
+    gtk_box_append(GTK_BOX(footer), button_new("開啟設定檔", G_CALLBACK(on_open_file_clicked)));
     return footer;
 }
 

@@ -25,7 +25,7 @@ use crate::sha256::sha256_hex;
 
 const ENV_CATALOG_URL: &str = "TE_PLUGIN_CATALOG_URL";
 
-const USAGE: &str = "te-plugin：管理與安全安裝 te.ime 外掛的獨立命令列工具
+const USAGE: &str = "te-plugin：安裝與管理 te.ime 外掛
 
 用法：
   te-plugin catalog [--catalog <網址>] [--json]
@@ -58,7 +58,7 @@ fn main() -> ExitCode {
 fn default_ime_dir() -> Result<PathBuf, String> {
     settings::default_path()
         .and_then(|p| p.parent().map(Path::to_path_buf))
-        .ok_or_else(|| "找不到預設的 te.ime 設定資料夾".to_owned())
+        .ok_or_else(|| "找不到設定資料夾".to_owned())
 }
 
 /// `--catalog` picks another catalog; the environment override is for debug builds only.
@@ -186,7 +186,7 @@ fn run_with_policy(args: &[String], policy: &FetchPolicy, target: &str) -> Resul
                 Ok(format_install_json(&plugin, entry.trust.as_str()))
             } else {
                 Ok(format!(
-                    "已安裝外掛「{}」（{}，{}）",
+                    "已安裝「{}」（{}，{}）",
                     plugin.name, plugin.id, plugin.version
                 ))
             }
@@ -196,15 +196,15 @@ fn run_with_policy(args: &[String], policy: &FetchPolicy, target: &str) -> Resul
                 "請指定第三方來源（github:owner/repo 或 https://...zip）".to_owned()
             })?;
             let resolved = fetch::resolve_source(spec, target, opts.sha256.as_deref(), policy)?;
-            let expected_sha = resolved.sha256.clone().ok_or_else(|| {
-                "此來源沒有可核對的 SHA-256（SHA256SUMS／digest），請附上 --sha256 <hex> 後再試"
-                    .to_owned()
-            })?;
+            let expected_sha = resolved
+                .sha256
+                .clone()
+                .ok_or_else(|| "這個來源沒有 SHA-256，請提供（--sha256）".to_owned())?;
             let zip_bytes = fetch::download_bytes(&resolved.archive_url, None, policy)?;
             let actual_sha = sha256_hex(&zip_bytes);
             if actual_sha != expected_sha {
                 return Err(format!(
-                    "SHA-256 驗證失敗：預期 {expected_sha}，實際 {actual_sha}"
+                    "SHA-256 不符：預期 {expected_sha}，實際 {actual_sha}"
                 ));
             }
             let extracted = zip::extract_and_inspect(&zip_bytes)?;
@@ -224,7 +224,7 @@ fn run_with_policy(args: &[String], policy: &FetchPolicy, target: &str) -> Resul
                 ))
             } else {
                 Ok(format!(
-                    "來源檢視通過：{} ({}, {}, 授權 {}, SHA-256={actual_sha})",
+                    "檢查通過：{}（{}，{}，授權 {}，SHA-256：{actual_sha}）",
                     extracted.plugin.name,
                     extracted.plugin.id,
                     extracted.plugin.version,
@@ -241,26 +241,27 @@ fn run_with_policy(args: &[String], policy: &FetchPolicy, target: &str) -> Resul
                 None => default_ime_dir()?,
             };
             let resolved = fetch::resolve_source(spec, target, opts.sha256.as_deref(), policy)?;
-            let expected_sha = resolved.sha256.clone().ok_or_else(|| {
-                "安全規定要求必須有 SHA-256（請提供 SHA256SUMS 或指定 --sha256 <hex>）".to_owned()
-            })?;
+            let expected_sha = resolved
+                .sha256
+                .clone()
+                .ok_or_else(|| "沒有 SHA-256 不能安裝，請提供（--sha256）".to_owned())?;
             let zip_bytes = fetch::download_bytes(&resolved.archive_url, None, policy)?;
             let actual_sha = sha256_hex(&zip_bytes);
             if actual_sha != expected_sha {
                 return Err(format!(
-                    "SHA-256 驗證失敗：預期 {expected_sha}，實際 {actual_sha}"
+                    "SHA-256 不符：預期 {expected_sha}，實際 {actual_sha}"
                 ));
             }
             let extracted = zip::extract_and_inspect(&zip_bytes)?;
             let installed =
                 plugins::install_from_folder(&ime_dir, &extracted.plugin_dir, opts.overwrite)
-                    .map_err(|e| format!("安裝失敗：{e}"))?;
+                    .map_err(|e| format!("無法安裝外掛：{e}"))?;
             allow_app_containers(&ime_dir);
             if opts.json {
                 Ok(format_install_json(&installed, "third-party"))
             } else {
                 Ok(format!(
-                    "已安裝第三方外掛「{}」（{}，{}）",
+                    "已安裝「{}」（{}，{}）",
                     installed.name, installed.id, installed.version
                 ))
             }
@@ -274,7 +275,7 @@ fn run_with_policy(args: &[String], policy: &FetchPolicy, target: &str) -> Resul
             if opts.json {
                 Ok(format_list_json(&listed))
             } else if listed.is_empty() {
-                Ok("尚未安裝任何外掛。".to_owned())
+                Ok("還沒有外掛".to_owned())
             } else {
                 let mut out = String::new();
                 for item in listed {
@@ -316,7 +317,7 @@ fn fetch_catalog(url: &str, policy: &FetchPolicy) -> Result<Catalog, String> {
     let bytes = fetch::download_bytes(url, None, policy)
         .map_err(|err| describe_catalog_error(err, official))?;
     if bytes.len() > 512 * 1024 {
-        return Err("外掛目錄超過 512 KiB 上限".to_owned());
+        return Err("外掛目錄超過 512 KiB".to_owned());
     }
     let text = std::str::from_utf8(&bytes).map_err(|_| "外掛目錄不是有效的 UTF-8".to_owned())?;
     catalog::parse_catalog(text, official, policy.allow_loopback_http)
@@ -326,9 +327,7 @@ fn fetch_catalog(url: &str, policy: &FetchPolicy) -> Result<Catalog, String> {
 /// curl message does not tell the user.
 fn describe_catalog_error(err: String, official: bool) -> String {
     if official && err.contains("404") {
-        "官方外掛目錄目前取不到（HTTP 404）：官方目錄還沒發布或已經搬移。\
-         可以改用「從資料夾安裝外掛」，或在網址欄輸入其他外掛目錄。"
-            .to_owned()
+        "官方目錄還沒發布或已搬移（HTTP 404）".to_owned()
     } else {
         err
     }
@@ -343,14 +342,14 @@ fn install_from_catalog(
 ) -> Result<Plugin, String> {
     if !entry.compatible_with(env!("CARGO_PKG_VERSION")) {
         return Err(format!(
-            "外掛「{}」需要 te.ime {} 以上版本",
+            "「{}」需要 te.ime {} 以上",
             entry.name,
             entry.min_te_version.as_deref().unwrap_or("")
         ));
     }
     let asset = entry
         .asset_for(target)
-        .ok_or_else(|| format!("外掛「{}」未提供平台 `{target}` 的封裝檔", entry.name))?;
+        .ok_or_else(|| format!("「{}」不支援 {target}", entry.name))?;
     let zip_bytes = fetch::download_bytes(&asset.url, None, policy)?;
     if let Some(expected_len) = asset.size
         && zip_bytes.len() as u64 != expected_len
@@ -363,7 +362,7 @@ fn install_from_catalog(
     let actual_sha = sha256_hex(&zip_bytes);
     if actual_sha != asset.sha256 {
         return Err(format!(
-            "SHA-256 驗證失敗（檔案可能已遭竄改）：預期 {}，實際 {actual_sha}",
+            "SHA-256 不符，檔案可能遭竄改：預期 {}，實際 {actual_sha}",
             asset.sha256
         ));
     }
@@ -373,7 +372,7 @@ fn install_from_catalog(
         || extracted.plugin.version != entry.version
     {
         return Err(format!(
-            "外掛封裝內容與目錄宣告不符（期望 {} / {} / {}，實際 {} / {} / {}）",
+            "外掛內容與目錄不符（預期 {} / {} / {}，實際 {} / {} / {}）",
             entry.id,
             kind_str(entry.kind),
             entry.version,
@@ -427,7 +426,7 @@ fn format_catalog_text(
             Some(ver) if catalog::is_newer(&e.version, ver) => format!("可更新，已安裝 {ver}"),
             Some(ver) => format!("已安裝 {ver}"),
             None if supported => "可安裝".to_owned(),
-            None => "不支援此平台或版本".to_owned(),
+            None => "不支援".to_owned(),
         };
         let _ = writeln!(
             out,
@@ -894,10 +893,10 @@ mod tests {
 
     #[test]
     fn a_missing_official_catalog_is_explained() {
-        let curl = "下載失敗：curl: (22) The requested URL returned error: 404".to_owned();
+        let curl = "無法下載：curl: (22) The requested URL returned error: 404".to_owned();
         assert!(describe_catalog_error(curl.clone(), true).contains("還沒發布"));
         assert_eq!(describe_catalog_error(curl.clone(), false), curl);
-        let offline = "下載失敗：curl: (6) Could not resolve host".to_owned();
+        let offline = "無法下載：curl: (6) Could not resolve host".to_owned();
         assert_eq!(describe_catalog_error(offline.clone(), true), offline);
     }
 }

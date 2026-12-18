@@ -3,7 +3,7 @@
 //! (Tab, Alt+mnemonic, Enter for 確定, Esc for 取消, Ctrl+Tab for the next tab). The settings
 //! sit on five tabs (docs/adr/0036-settings-tabs-and-shortcut-recording.md), each a panel that
 //! scrolls when the window would be taller than the screen's work area. A bar above the tabs
-//! reports lines of the settings file that were not used; the footer buttons stay below.
+//! reports lines of the settings file that are invalid; the footer buttons stay below.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -274,11 +274,9 @@ enum Item {
         command: Command,
     },
     Marks {
-        note: HWND,
         /// Each mark's key and check box.
         marks: Vec<(char, HWND)>,
     },
-    Note(HWND),
     Plugins {
         empty_note: HWND,
         rows: Vec<PluginRow>,
@@ -633,7 +631,7 @@ impl App {
                 }
                 Item::Check { control, check } => set_check(*control, check.get(settings)),
                 Item::Marks { .. } | Item::Plugins { .. } => {}
-                Item::Heading(_) | Item::Button { .. } | Item::Note(_) | Item::Keys(_) => {}
+                Item::Heading(_) | Item::Button { .. } | Item::Keys(_) => {}
             }
         }
         self.show_keys();
@@ -652,7 +650,7 @@ impl App {
         let active_marks = map.marks();
         let mut rebuilt = false;
         for item in &mut self.pages[punct_index].items {
-            let Item::Marks { marks, .. } = item else {
+            let Item::Marks { marks } = item else {
                 continue;
             };
             for (_, control) in marks.drain(..) {
@@ -779,7 +777,7 @@ impl App {
                     }
                 }
                 Item::Check { control, check } => check.set(&mut settings, checked(*control)),
-                Item::Marks { marks, .. } => {
+                Item::Marks { marks } => {
                     for (key, control) in marks {
                         choices::set_mark_full_width(&mut settings, *key, checked(*control));
                     }
@@ -789,7 +787,7 @@ impl App {
                         row.check.set(&mut settings, checked(row.control));
                     }
                 }
-                Item::Heading(_) | Item::Button { .. } | Item::Note(_) | Item::Keys(_) => {}
+                Item::Heading(_) | Item::Button { .. } | Item::Keys(_) => {}
             }
         }
         settings.keys = self.keys.clone();
@@ -960,16 +958,7 @@ impl App {
                     );
                     y += px(ROW_HEIGHT);
                 }
-                Item::Note(control) => {
-                    y += px(NOTE_GAP);
-                    let height = text_height(*control, fonts.text, width);
-                    place(*control, left, y, width, height);
-                    y += height + px(NOTE_GAP);
-                }
-                Item::Marks { note, marks } => {
-                    let height = text_height(*note, fonts.text, width);
-                    place(*note, left, y, width, height);
-                    y += height + px(NOTE_GAP);
+                Item::Marks { marks } => {
                     let column_width = width / MARK_COLUMNS as i32;
                     for (i, (_, control)) in marks.iter().enumerate() {
                         let column = (i % MARK_COLUMNS) as i32;
@@ -1146,7 +1135,7 @@ impl App {
         // SAFETY: our own window. Without CS_VREDRAW a new height would leave the footer's old
         // background where the panel now ends, so the whole window is painted again. The window
         // does not clip its children, so its background covers the panels' controls too: those
-        // that did not move, such as the note below the plugin rows, must be painted again.
+        // that did not move, such as a plugin's note, must be painted again.
         unsafe {
             let _ = SetWindowPos(
                 self.window,
@@ -1189,9 +1178,9 @@ impl App {
                     set(*label, fonts.text);
                     set(*control, fonts.text);
                 }
-                Item::Check { control, .. }
-                | Item::Button { control, .. }
-                | Item::Note(control) => set(*control, fonts.text),
+                Item::Check { control, .. } | Item::Button { control, .. } => {
+                    set(*control, fonts.text);
+                }
                 Item::Plugins { empty_note, rows } => {
                     set(*empty_note, fonts.text);
                     for row in rows {
@@ -1204,8 +1193,7 @@ impl App {
                         }
                     }
                 }
-                Item::Marks { note, marks } => {
-                    set(*note, fonts.text);
+                Item::Marks { marks } => {
                     for (_, control) in marks {
                         set(*control, fonts.text);
                     }
@@ -1328,9 +1316,9 @@ impl App {
                             || row.configure == Some(control)
                             || row.remove == control
                     }),
-                    Item::Marks { marks, .. } => marks.iter().any(|(_, c)| *c == control),
+                    Item::Marks { marks } => marks.iter().any(|(_, c)| *c == control),
                     Item::Keys(row) => [row.record, row.more, row.restore].contains(&control),
-                    Item::Heading(_) | Item::Note(_) => false,
+                    Item::Heading(_) => false,
                 };
                 if hit {
                     found = Some((page, index));
@@ -1381,16 +1369,11 @@ impl App {
                     })
                 } else {
                     let remove_target = rows.iter().find_map(|row| {
-                        (row.remove == control).then(|| {
-                            (
-                                row.check.id.clone(),
-                                row.check.name.clone(),
-                                row.check.is_program,
-                            )
-                        })
+                        (row.remove == control)
+                            .then(|| (row.check.id.clone(), row.check.name.clone()))
                     });
-                    if let Some((id, name, is_program)) = remove_target {
-                        self.remove_plugin(&id, &name, is_program)
+                    if let Some((id, name)) = remove_target {
+                        self.remove_plugin(&id, &name)
                     } else {
                         self.set_dirty(true);
                         Ok(())
@@ -1637,7 +1620,7 @@ impl App {
     fn path(&self) -> Result<&Path, String> {
         self.file
             .path()
-            .ok_or_else(|| "找不到存放設定的資料夾（%APPDATA%）。".to_owned())
+            .ok_or_else(|| "找不到設定資料夾（%APPDATA%）".to_owned())
     }
 
     /// The te.ime folder, which holds the settings file.
@@ -1645,7 +1628,7 @@ impl App {
         self.path()?
             .parent()
             .map(Path::to_path_buf)
-            .ok_or_else(|| "找不到存放設定的資料夾（%APPDATA%）。".to_owned())
+            .ok_or_else(|| "找不到設定資料夾（%APPDATA%）".to_owned())
     }
 
     /// Shows what the file now holds: read again whatever its stamp, so what the window shows
@@ -1696,7 +1679,7 @@ impl App {
             .map_err(|error| format!("無法匯出設定：\n{}\n\n{error}", target.display()))?;
         message(
             self.window,
-            &format!("已匯出設定：\n{}", target.display()),
+            &format!("已匯出：\n{}", target.display()),
             MB_OK | MB_ICONINFORMATION,
         );
         Ok(())
@@ -1803,12 +1786,9 @@ impl App {
 
     /// Asks confirmation, removes `<dir>/plugins/<id>/`, and clears any stale `disabled_plugins`
     /// entry in the settings file without discarding unsaved edits on other pages.
-    fn remove_plugin(&mut self, id: &str, name: &str, is_program: bool) -> Result<(), String> {
+    fn remove_plugin(&mut self, id: &str, name: &str) -> Result<(), String> {
         let dir = self.dir()?;
-        if !ask(
-            self.window,
-            &choices::plugin_remove_question(id, name, is_program),
-        ) {
+        if !ask(self.window, &choices::plugin_remove_question(id, name)) {
             return Ok(());
         }
         let removed = plugins::remove(&dir, id)
@@ -1816,7 +1796,7 @@ impl App {
         if !removed {
             let settings = self.read();
             self.rebuild_plugins(&settings);
-            return Err(format!("找不到外掛資料夾「{id}」。"));
+            return Err(format!("找不到外掛「{id}」"));
         }
         let mut settings = self.read();
         settings.set_plugin_enabled(id, true);
@@ -1955,20 +1935,7 @@ fn create_row(panel: HWND, row: Row, ids: &mut Ids, items: &mut Vec<Item>) {
             control: button(text, BS_PUSHBUTTON, ids.next()),
             command,
         }),
-        Row::Marks(text) => {
-            let note = child(panel, w!("STATIC"), text, SS_NOPREFIX.0, ID_NOTE);
-            items.push(Item::Marks {
-                note,
-                marks: Vec::new(),
-            });
-        }
-        Row::Note(text) => items.push(Item::Note(child(
-            panel,
-            w!("STATIC"),
-            text,
-            SS_NOPREFIX.0,
-            ID_NOTE,
-        ))),
+        Row::Marks => items.push(Item::Marks { marks: Vec::new() }),
         Row::Plugins => {
             let empty_note = child(
                 panel,

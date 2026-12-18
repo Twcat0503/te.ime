@@ -1849,7 +1849,7 @@ pub unsafe extern "C" fn te_settings_editor_inspect_plugin_folder(
     let (Some(source_path), Some(info)) =
         (unsafe { c_text(source_path) }, unsafe { info.as_mut() })
     else {
-        editor.plugin_error = to_c_string("路徑無效");
+        editor.plugin_error = to_c_string("路徑不正確");
         return false;
     };
     match plugins::inspect_folder(Path::new(source_path)) {
@@ -1897,11 +1897,11 @@ pub unsafe extern "C" fn te_settings_editor_install_plugin_folder(
     };
     // SAFETY: guaranteed by the caller contract above.
     let Some(source_path) = (unsafe { c_text(source_path) }) else {
-        editor.plugin_error = to_c_string("路徑無效");
+        editor.plugin_error = to_c_string("路徑不正確");
         return TE_PLUGIN_INSTALL_ERROR;
     };
     let Some(ime_dir) = editor.path.as_deref().and_then(Path::parent) else {
-        editor.plugin_error = to_c_string("找不到存放設定的資料夾");
+        editor.plugin_error = to_c_string("找不到設定資料夾");
         return TE_PLUGIN_INSTALL_ERROR;
     };
     match plugins::install_from_folder(ime_dir, Path::new(source_path), overwrite) {
@@ -1943,11 +1943,11 @@ pub unsafe extern "C" fn te_settings_editor_remove_plugin(
     };
     // SAFETY: guaranteed by the caller contract above.
     let Some(id) = (unsafe { c_text(id) }) else {
-        editor.plugin_error = to_c_string("外掛 ID 不合法");
+        editor.plugin_error = to_c_string("外掛 ID 不正確");
         return false;
     };
     let Some(ime_dir) = editor.path.as_deref().and_then(Path::parent) else {
-        editor.plugin_error = to_c_string("找不到存放設定的資料夾");
+        editor.plugin_error = to_c_string("找不到設定資料夾");
         return false;
     };
     match plugins::remove(ime_dir, id) {
@@ -1961,7 +1961,7 @@ pub unsafe extern "C" fn te_settings_editor_remove_plugin(
             true
         }
         Ok(false) => {
-            editor.plugin_error = to_c_string("找不到這個外掛資料夾");
+            editor.plugin_error = to_c_string("找不到這個外掛");
             editor.plugins = plugins::list(ime_dir)
                 .iter()
                 .map(EditorPlugin::new)
@@ -2675,7 +2675,7 @@ pub unsafe extern "C" fn te_settings_editor_finding(
 
 /// `keys`, written as the settings file writes them ("ctrl+shift+period, f2"), as this
 /// platform's settings window shows them: "Ctrl＋Shift＋.、F2" on Windows, "⌃⇧.、F2" on
-/// macOS, "不使用" for no key. NULL for keys that cannot be read, text that is not UTF-8, or
+/// macOS, "無" for no key. NULL for keys that cannot be read, text that is not UTF-8, or
 /// NULL. Valid until the next call with this editor.
 ///
 /// # Safety
@@ -3703,7 +3703,7 @@ mod tests {
             let last = te_action_count() - 1;
             assert!(te_action(last, &mut action));
             assert_eq!(read(action.name).as_deref(), Some("key.cand.forget"));
-            assert_eq!(read(action.label).as_deref(), Some("忘掉高亮的學習詞"));
+            assert_eq!(read(action.label).as_deref(), Some("忘掉反白的詞"));
             assert_eq!(action.context, TE_CONTEXT_CANDIDATES);
             assert!(!te_action(last + 1, &mut action));
             assert!(!te_action(0, std::ptr::null_mut()));
@@ -3714,10 +3714,10 @@ mod tests {
             assert_eq!(te_preset_count(), 2);
             assert!(te_preset(0, &mut preset));
             assert_eq!(read(preset.name).as_deref(), Some("pc"));
-            assert_eq!(read(preset.label).as_deref(), Some("PC 鍵盤"));
+            assert_eq!(read(preset.label).as_deref(), Some("PC"));
             assert!(te_preset(1, &mut preset));
             assert_eq!(read(preset.name).as_deref(), Some("mac"));
-            assert_eq!(read(preset.label).as_deref(), Some("Mac 鍵盤"));
+            assert_eq!(read(preset.label).as_deref(), Some("Mac"));
             assert!(!te_preset(2, &mut preset));
         }
 
@@ -3756,7 +3756,7 @@ mod tests {
             assert_eq!(problem.kind, TE_PROBLEM_REQUIRED_KEYS);
             assert_eq!(
                 read(problem.description).as_deref(),
-                Some("這個動作至少要有一個能用的按鍵，改用預設的按鍵")
+                Some("至少要有一個按鍵，已用預設")
             );
             assert!(!te_settings_editor_problem(editor, 2, &mut problem));
 
@@ -3765,7 +3765,7 @@ mod tests {
                 label(c"ctrl+shift+period, f2").as_deref(),
                 Some("Ctrl＋Shift＋.、F2")
             );
-            assert_eq!(label(c"none").as_deref(), Some("不使用"));
+            assert_eq!(label(c"none").as_deref(), Some("無"));
             assert_eq!(label(c"ctrl+nope"), None);
 
             assert_eq!(te_settings_editor_check_all(editor), 1);

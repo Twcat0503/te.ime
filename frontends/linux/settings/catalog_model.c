@@ -312,10 +312,8 @@ static bool skip_json_value(const char **pp) {
 
 static bool extract_root_meta(const char *json, char *err, size_t err_cap) {
     const char *p = skip_ws(json);
-    if (p == NULL || *p != '{') {
-        copy_str(err, err_cap, "外掛工具回傳不是 JSON 物件");
+    if (p == NULL || *p != '{')
         return false;
-    }
     p = skip_ws(p + 1);
     bool has_ok = false;
     bool ok_val = false;
@@ -323,15 +321,11 @@ static bool extract_root_meta(const char *json, char *err, size_t err_cap) {
     if (*p != '}') {
         char key[64];
         for (;;) {
-            if (!parse_json_string(&p, key, sizeof(key))) {
-                copy_str(err, err_cap, "外掛工具回傳格式錯誤");
+            if (!parse_json_string(&p, key, sizeof(key)))
                 return false;
-            }
             p = skip_ws(p);
-            if (*p != ':') {
-                copy_str(err, err_cap, "外掛工具回傳格式錯誤");
+            if (*p != ':')
                 return false;
-            }
             p = skip_ws(p + 1);
             bool ok = true;
             if (strcmp(key, "ok") == 0) {
@@ -342,10 +336,8 @@ static bool extract_root_meta(const char *json, char *err, size_t err_cap) {
             } else {
                 ok = skip_json_value(&p);
             }
-            if (!ok) {
-                copy_str(err, err_cap, "外掛工具回傳格式錯誤");
+            if (!ok)
                 return false;
-            }
             p = skip_ws(p);
             if (*p == ',') {
                 p = skip_ws(p + 1);
@@ -355,16 +347,13 @@ static bool extract_root_meta(const char *json, char *err, size_t err_cap) {
                 p = skip_ws(p + 1);
                 break;
             }
-            copy_str(err, err_cap, "外掛工具回傳格式錯誤");
             return false;
         }
     }
-    if (*p != '\0') {
-        copy_str(err, err_cap, "外掛工具回傳尾端有多餘資料");
+    if (*p != '\0')
         return false;
-    }
     if (!has_ok || !ok_val) {
-        copy_str(err, err_cap, root_err[0] != '\0' ? root_err : "外掛工具執行失敗");
+        copy_str(err, err_cap, root_err[0] != '\0' ? root_err : "te-plugin 執行失敗");
         return false;
     }
     return true;
@@ -409,8 +398,6 @@ static bool parse_catalog_plugin_obj(const char **pp, TeCatalogPlugin *out) {
             ok = parse_json_opt_string(&p, out->homepage, sizeof(out->homepage));
         else if (strcmp(key, "description") == 0)
             ok = parse_json_opt_string(&p, out->description, sizeof(out->description));
-        else if (strcmp(key, "sha256") == 0)
-            ok = parse_json_string(&p, out->sha256, sizeof(out->sha256));
         else if (strcmp(key, "installed_version") == 0)
             ok = parse_json_opt_string(&p, out->installed_version, sizeof(out->installed_version));
         else if (strcmp(key, "supported") == 0)
@@ -446,8 +433,7 @@ static bool parse_catalog_plugin_obj(const char **pp, TeCatalogPlugin *out) {
     }
 }
 
-bool te_catalog_parse_response_json(const char *json, TeCatalogResponse *out, char *err,
-                                    size_t err_cap) {
+static bool parse_response(const char *json, TeCatalogResponse *out, char *err, size_t err_cap) {
     memset(out, 0, sizeof(*out));
     if (!extract_root_meta(json, err, err_cap))
         return false;
@@ -469,10 +455,6 @@ bool te_catalog_parse_response_json(const char *json, TeCatalogResponse *out, ch
             ok = parse_json_bool(&p, &out->official);
         else if (strcmp(key, "catalog_url") == 0)
             ok = parse_json_string(&p, out->catalog_url, sizeof(out->catalog_url));
-        else if (strcmp(key, "target") == 0)
-            ok = parse_json_string(&p, out->target, sizeof(out->target));
-        else if (strcmp(key, "updated") == 0)
-            ok = parse_json_opt_string(&p, out->updated, sizeof(out->updated));
         else if (strcmp(key, "plugins") == 0) {
             const char *arr = skip_ws(p);
             if (*arr != '[')
@@ -481,10 +463,8 @@ bool te_catalog_parse_response_json(const char *json, TeCatalogResponse *out, ch
             if (*p != ']') {
                 for (;;) {
                     TeCatalogPlugin item;
-                    if (!parse_catalog_plugin_obj(&p, &item)) {
-                        copy_str(err, err_cap, "目錄外掛項目格式錯誤");
+                    if (!parse_catalog_plugin_obj(&p, &item))
                         return false;
-                    }
                     if (out->count < TE_CATALOG_MAX_PLUGINS)
                         out->plugins[out->count++] = item;
                     p = skip_ws(p);
@@ -496,7 +476,6 @@ bool te_catalog_parse_response_json(const char *json, TeCatalogResponse *out, ch
                         p++;
                         break;
                     }
-                    copy_str(err, err_cap, "目錄外掛清單格式錯誤");
                     return false;
                 }
             } else {
@@ -505,10 +484,8 @@ bool te_catalog_parse_response_json(const char *json, TeCatalogResponse *out, ch
         } else {
             ok = skip_json_value(&p);
         }
-        if (!ok) {
-            copy_str(err, err_cap, "目錄回應格式錯誤");
+        if (!ok)
             return false;
-        }
         p = skip_ws(p);
         if (*p == ',') {
             p = skip_ws(p + 1);
@@ -521,8 +498,7 @@ bool te_catalog_parse_response_json(const char *json, TeCatalogResponse *out, ch
     return true;
 }
 
-bool te_catalog_parse_install_json(const char *json, TePluginInstallResult *out, char *err,
-                                   size_t err_cap) {
+static bool parse_install(const char *json, TePluginInstallResult *out, char *err, size_t err_cap) {
     memset(out, 0, sizeof(*out));
     if (!extract_root_meta(json, err, err_cap))
         return false;
@@ -539,24 +515,12 @@ bool te_catalog_parse_install_json(const char *json, TePluginInstallResult *out,
             return false;
         p = skip_ws(p + 1);
         bool ok = true;
-        if (strcmp(key, "id") == 0)
-            ok = parse_json_string(&p, out->id, sizeof(out->id));
-        else if (strcmp(key, "name") == 0)
+        if (strcmp(key, "name") == 0)
             ok = parse_json_string(&p, out->name, sizeof(out->name));
-        else if (strcmp(key, "version") == 0)
-            ok = parse_json_string(&p, out->version, sizeof(out->version));
-        else if (strcmp(key, "kind") == 0)
-            ok = parse_json_string(&p, out->kind, sizeof(out->kind));
-        else if (strcmp(key, "trust") == 0)
-            ok = parse_json_string(&p, out->trust, sizeof(out->trust));
-        else if (strcmp(key, "license") == 0)
-            ok = parse_json_string(&p, out->license, sizeof(out->license));
         else
             ok = skip_json_value(&p);
-        if (!ok) {
-            copy_str(err, err_cap, "安裝回應格式錯誤");
+        if (!ok)
             return false;
-        }
         p = skip_ws(p);
         if (*p == ',') {
             p = skip_ws(p + 1);
@@ -569,8 +533,7 @@ bool te_catalog_parse_install_json(const char *json, TePluginInstallResult *out,
     return true;
 }
 
-bool te_catalog_parse_inspect_json(const char *json, TePluginInspectResult *out, char *err,
-                                   size_t err_cap) {
+static bool parse_inspect(const char *json, TePluginInspectResult *out, char *err, size_t err_cap) {
     memset(out, 0, sizeof(*out));
     if (!extract_root_meta(json, err, err_cap))
         return false;
@@ -591,8 +554,6 @@ bool te_catalog_parse_inspect_json(const char *json, TePluginInspectResult *out,
             ok = parse_json_string(&p, out->id, sizeof(out->id));
         else if (strcmp(key, "name") == 0)
             ok = parse_json_string(&p, out->name, sizeof(out->name));
-        else if (strcmp(key, "version") == 0)
-            ok = parse_json_string(&p, out->version, sizeof(out->version));
         else if (strcmp(key, "kind") == 0)
             ok = parse_json_string(&p, out->kind, sizeof(out->kind));
         else if (strcmp(key, "license") == 0)
@@ -613,10 +574,8 @@ bool te_catalog_parse_inspect_json(const char *json, TePluginInspectResult *out,
             ok = parse_json_opt_string(&p, out->installed_version, sizeof(out->installed_version));
         else
             ok = skip_json_value(&p);
-        if (!ok) {
-            copy_str(err, err_cap, "來源檢視回應格式錯誤");
+        if (!ok)
             return false;
-        }
         p = skip_ws(p);
         if (*p == ',') {
             p = skip_ws(p + 1);
@@ -629,6 +588,37 @@ bool te_catalog_parse_inspect_json(const char *json, TePluginInspectResult *out,
     return true;
 }
 
+/* Every reply that cannot be read gets one message; only an `error` text that te-plugin itself
+ * sent is shown as it is. */
+static bool parsed(bool ok, char *err, size_t err_cap) {
+    if (!ok && err != NULL && err_cap > 0 && err[0] == '\0')
+        copy_str(err, err_cap, "te-plugin 的回應無法解析");
+    return ok;
+}
+
+static void clear_text(char *err, size_t err_cap) {
+    if (err != NULL && err_cap > 0)
+        err[0] = '\0';
+}
+
+bool te_catalog_parse_response_json(const char *json, TeCatalogResponse *out, char *err,
+                                    size_t err_cap) {
+    clear_text(err, err_cap);
+    return parsed(parse_response(json, out, err, err_cap), err, err_cap);
+}
+
+bool te_catalog_parse_install_json(const char *json, TePluginInstallResult *out, char *err,
+                                   size_t err_cap) {
+    clear_text(err, err_cap);
+    return parsed(parse_install(json, out, err, err_cap), err, err_cap);
+}
+
+bool te_catalog_parse_inspect_json(const char *json, TePluginInspectResult *out, char *err,
+                                   size_t err_cap) {
+    clear_text(err, err_cap);
+    return parsed(parse_inspect(json, out, err, err_cap), err, err_cap);
+}
+
 const char *te_catalog_trust_label(const char *trust) {
     if (trust != NULL && strcmp(trust, "official") == 0)
         return "官方";
@@ -639,49 +629,53 @@ const char *te_catalog_trust_label(const char *trust) {
 
 const char *te_catalog_kind_label(const char *kind) {
     if (kind != NULL && strcmp(kind, "program") == 0)
-        return "獨立程式";
-    return "詞庫資料包";
+        return "程式";
+    return "資料包";
 }
 
 const char *te_catalog_status_label(const TeCatalogPlugin *plugin) {
     if (!plugin->supported)
-        return "不支援此平台或版本";
+        return "不支援";
     if (plugin->update_available)
         return "可更新";
     if (plugin->installed)
         return "已安裝";
-    return "可安裝";
+    return NULL;
 }
 
 void te_catalog_format_row(const TeCatalogPlugin *plugin, char *out, size_t out_cap) {
-    snprintf(out, out_cap, "[%s] %s（%s・%s）— %s", te_catalog_trust_label(plugin->trust),
-             plugin->name, te_catalog_kind_label(plugin->kind), plugin->version,
-             te_catalog_status_label(plugin));
+    snprintf(out, out_cap, "%s　%s　[%s] [%s]", plugin->name, plugin->version,
+             te_catalog_trust_label(plugin->trust), te_catalog_kind_label(plugin->kind));
+    const char *status = te_catalog_status_label(plugin);
+    if (status != NULL) {
+        append_str(out, out_cap, "　");
+        append_str(out, out_cap, status);
+    }
 }
 
+/* One line each, only what the entry has: description, "license・author", homepage and the
+ * installed version. */
 void te_catalog_format_detail(const TeCatalogPlugin *plugin, char *out, size_t out_cap) {
     out[0] = '\0';
-    snprintf(out, out_cap, "名稱：%s（ID：%s）\n種類：%s　｜　版本：%s　｜　信任分級：%s\n授權：%s",
-             plugin->name, plugin->id, te_catalog_kind_label(plugin->kind), plugin->version,
-             te_catalog_trust_label(plugin->trust), plugin->license);
-    if (plugin->author[0] != '\0') {
-        append_str(out, out_cap, "\n作者：");
+    if (plugin->description[0] != '\0')
+        append_str(out, out_cap, plugin->description);
+    if (plugin->license[0] != '\0' || plugin->author[0] != '\0') {
+        if (out[0] != '\0')
+            append_str(out, out_cap, "\n");
+        append_str(out, out_cap, plugin->license);
+        if (plugin->license[0] != '\0' && plugin->author[0] != '\0')
+            append_str(out, out_cap, "・");
         append_str(out, out_cap, plugin->author);
     }
-    if (plugin->description[0] != '\0') {
-        append_str(out, out_cap, "\n說明：");
-        append_str(out, out_cap, plugin->description);
-    }
     if (plugin->homepage[0] != '\0') {
-        append_str(out, out_cap, "\n首頁：");
+        if (out[0] != '\0')
+            append_str(out, out_cap, "\n");
         append_str(out, out_cap, plugin->homepage);
     }
     if (plugin->installed_version[0] != '\0') {
-        append_str(out, out_cap, "\n本機已安裝版本：");
+        if (out[0] != '\0')
+            append_str(out, out_cap, "\n");
+        append_str(out, out_cap, "已安裝 ");
         append_str(out, out_cap, plugin->installed_version);
-    }
-    if (plugin->sha256[0] != '\0') {
-        append_str(out, out_cap, "\nSHA-256：");
-        append_str(out, out_cap, plugin->sha256);
     }
 }

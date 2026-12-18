@@ -3,6 +3,8 @@ import XCTest
 
 final class CatalogModelTests: XCTestCase {
     func testParsesCatalogInstallAndInspectJson() throws {
+        // te-plugin also reports the target platform, the date and the version it installed;
+        // the window shows none of them.
         let catalogJson = """
         {"ok":true,"official":true,"catalog_url":"https://example.test/catalog.ini",\
         "target":"macos-arm64","updated":"2026-12-17","plugins":[\
@@ -17,8 +19,6 @@ final class CatalogModelTests: XCTestCase {
 
         let catalog = try CatalogModel.parseCatalog(catalogJson)
         XCTAssertTrue(catalog.official)
-        XCTAssertEqual(catalog.target, "macos-arm64")
-        XCTAssertEqual(catalog.updated, "2026-12-17")
         XCTAssertEqual(catalog.plugins.count, 2)
         XCTAssertEqual(catalog.plugins[0].id, "te-sync")
         XCTAssertEqual(catalog.plugins[0].size, 2048)
@@ -31,6 +31,7 @@ final class CatalogModelTests: XCTestCase {
         """
         let install = try CatalogModel.parseInstall(installJson)
         XCTAssertEqual(install.id, "te-sync")
+        XCTAssertEqual(install.name, "Cross-Device Sync")
         XCTAssertEqual(install.trust, "official")
 
         let inspectJson = """
@@ -44,58 +45,116 @@ final class CatalogModelTests: XCTestCase {
         XCTAssertEqual(inspected.installedVersion, "0.1.0")
     }
 
-    func testThrowsServerErrorOnFailureEnvelope() {
-        let errorJson = #"{"ok":false,"error":"SHA-256 驗證失敗"}"#
+    func testShowsTheErrorOfTheHelperAsItIs() {
+        let errorJson = #"{"ok":false,"error":"SHA-256 不符：預期 a，實際 b"}"#
         XCTAssertThrowsError(try CatalogModel.parseCatalog(errorJson)) { error in
-            XCTAssertEqual(error.localizedDescription, "SHA-256 驗證失敗")
+            XCTAssertEqual(error.localizedDescription, "SHA-256 不符：預期 a，實際 b")
         }
     }
 
-    func testFormatsLabelsAndConfirmationMessages() {
+    func testNamesOneMessageForEveryOutputItCannotRead() {
+        func message(_ text: String) -> String? {
+            do {
+                _ = try CatalogModel.parseCatalog(text)
+                return nil
+            } catch {
+                return error.localizedDescription
+            }
+        }
+        XCTAssertEqual(message(#"{"ok":false}"#), "te-plugin 執行失敗")
+        XCTAssertEqual(message(#"{"ok":false,"error":""}"#), "te-plugin 執行失敗")
+        XCTAssertEqual(message("not json"), "te-plugin 的回應無法解析")
+        XCTAssertEqual(message(#"{"ok":true,"official":"yes"}"#), "te-plugin 的回應無法解析")
+        XCTAssertEqual(message(#"{"ok":true}"#), "te-plugin 的回應無法解析")
+    }
+
+    func testFormatsLabelsAndStatus() {
         XCTAssertEqual(CatalogModel.trustLabel("official"), "官方")
-        XCTAssertEqual(CatalogModel.trustLabel("verified"), "已驗證社群")
+        XCTAssertEqual(CatalogModel.trustLabel("verified"), "已驗證")
         XCTAssertEqual(CatalogModel.trustLabel("unknown"), "第三方")
-        XCTAssertEqual(CatalogModel.kindLabel("program"), "程式外掛")
+        XCTAssertEqual(CatalogModel.kindLabel("program"), "程式")
         XCTAssertEqual(CatalogModel.kindLabel("data"), "資料包")
         XCTAssertEqual(CatalogModel.formatBytes(512), "512 B")
         XCTAssertEqual(CatalogModel.formatBytes(2048), "2.0 KB")
         XCTAssertEqual(CatalogModel.formatBytes(2 * 1024 * 1024), "2.00 MB")
+        XCTAssertEqual(CatalogModel.formatBytes(nil), "")
 
-        let verifiedProgram = CatalogPlugin(
-            id: "community-tool",
-            name: "Community Tool",
-            version: "1.0.0",
-            kind: "program",
-            trust: "verified",
-            license: "MIT",
-            supported: true,
-            installed: false,
-            updateAvailable: false,
-            sha256: "aaaa"
-        )
-        let msg = CatalogModel.confirmCatalogInstallMessage(verifiedProgram, officialCatalog: true)
-        XCTAssertTrue(msg.contains("已驗證社群程式外掛"))
+        XCTAssertEqual(CatalogModel.statusLine(official: true, count: 3), "官方目錄・3 個外掛")
+        XCTAssertEqual(CatalogModel.statusLine(official: false, count: 3), "3 個外掛")
+    }
 
-        let nonOfficialMsg = CatalogModel.confirmCatalogInstallMessage(
-            verifiedProgram, officialCatalog: false)
-        XCTAssertTrue(nonOfficialMsg.contains("非官方目錄"))
+    func testRowMetaListsWhatIsPresent() {
+        func plugin(author: String?, size: UInt64?, installedVersion: String?) -> CatalogPlugin {
+            CatalogPlugin(
+                id: "p", name: "P", version: "1.0.0", kind: "data", trust: "official",
+                license: "MIT", author: author, supported: true, installed: installedVersion != nil,
+                updateAvailable: false, installedVersion: installedVersion, sha256: "aaaa", size: size)
+        }
+        XCTAssertEqual(
+            CatalogModel.rowMeta(plugin(author: "維護者", size: 2048, installedVersion: "0.9.0")),
+            "MIT・維護者・2.0 KB・已安裝 0.9.0")
+        XCTAssertEqual(
+            CatalogModel.rowMeta(plugin(author: nil, size: nil, installedVersion: nil)), "MIT")
+        XCTAssertEqual(
+            CatalogModel.rowMeta(plugin(author: "", size: 512, installedVersion: nil)), "MIT・512 B")
+    }
 
-        let thirdParty = InspectedSource(
-            id: "ext",
-            name: "Ext",
-            version: "1.0.0",
-            kind: "program",
-            trust: "third-party",
-            license: "MIT",
-            archiveUrl: "https://example.test/ext.zip",
-            sha256: "deadbeef",
-            installed: true,
-            installedVersion: "0.9.0"
-        )
-        let thirdPartyMsg = CatalogModel.confirmThirdPartyMessage(thirdParty)
-        XCTAssertTrue(thirdPartyMsg.contains("覆蓋安裝"))
-        XCTAssertTrue(thirdPartyMsg.contains("高風險提醒"))
-        XCTAssertTrue(thirdPartyMsg.contains("不代表發布者可信"))
-        XCTAssertFalse(thirdPartyMsg.contains("已驗證 SHA-256"))
+    func testNamesTheInstallActionByState() {
+        func plugin(installed: Bool, updateAvailable: Bool) -> CatalogPlugin {
+            CatalogPlugin(
+                id: "p", name: "P", version: "1.0.0", kind: "data", trust: "official",
+                license: "MIT", supported: true, installed: installed,
+                updateAvailable: updateAvailable, sha256: "aaaa")
+        }
+        XCTAssertEqual(CatalogModel.installAction(plugin(installed: false, updateAvailable: false)), "安裝")
+        XCTAssertEqual(CatalogModel.installAction(plugin(installed: true, updateAvailable: false)), "重新安裝")
+        XCTAssertEqual(CatalogModel.installAction(plugin(installed: true, updateAvailable: true)), "更新")
+
+        func source(installed: Bool) -> InspectedSource {
+            InspectedSource(
+                id: "p", name: "P", version: "1.0.0", kind: "data", trust: "third-party",
+                license: "MIT", archiveUrl: "https://example.test/p.zip", sha256: "aaaa",
+                installed: installed)
+        }
+        XCTAssertEqual(CatalogModel.sourceInstallAction(source(installed: false)), "安裝")
+        XCTAssertEqual(CatalogModel.sourceInstallAction(source(installed: true)), "覆蓋安裝")
+    }
+
+    func testCatalogConfirmationsKeepToTheSafetyLines() {
+        func plugin(kind: String, trust: String) -> CatalogPlugin {
+            CatalogPlugin(
+                id: "p", name: "P", version: "1.0.0", kind: kind, trust: trust,
+                license: "MIT", homepage: "https://example.test", description: "Sample",
+                supported: true, installed: false, updateAvailable: false, sha256: "aaaa")
+        }
+        XCTAssertEqual(
+            CatalogModel.confirmCatalogInstallMessage(plugin(kind: "data", trust: "official")),
+            "資料包・官方・MIT")
+        XCTAssertEqual(
+            CatalogModel.confirmCatalogInstallMessage(plugin(kind: "program", trust: "verified")),
+            "程式・已驗證・MIT\n這是程式外掛，會以你的權限執行。")
+        XCTAssertEqual(
+            CatalogModel.confirmCatalogInstallMessage(plugin(kind: "data", trust: "third-party")),
+            "資料包・第三方・MIT\n未經 te.ime 審核，請確認你信任發布者。")
+        XCTAssertEqual(
+            CatalogModel.confirmCatalogInstallMessage(plugin(kind: "program", trust: "third-party")),
+            "程式・第三方・MIT\n這是程式外掛，會以你的權限執行。\n未經 te.ime 審核，請確認你信任發布者。")
+    }
+
+    func testSourceConfirmationShowsTheAddressAndTheHashWithoutVouchingForThem() {
+        func source(kind: String) -> InspectedSource {
+            InspectedSource(
+                id: "ext", name: "Ext", version: "1.0.0", kind: kind, trust: "third-party",
+                license: "MIT", archiveUrl: "https://example.test/ext.zip", sha256: "deadbeef",
+                installed: true, installedVersion: "0.9.0")
+        }
+        XCTAssertEqual(
+            CatalogModel.confirmThirdPartyMessage(source(kind: "data")),
+            "資料包・MIT\nhttps://example.test/ext.zip\nSHA-256：deadbeef\n未經 te.ime 審核，請確認你信任發布者。")
+        let program = CatalogModel.confirmThirdPartyMessage(source(kind: "program"))
+        XCTAssertEqual(
+            program,
+            "程式・MIT\nhttps://example.test/ext.zip\nSHA-256：deadbeef\n這是程式外掛，會以你的權限執行。\n未經 te.ime 審核，請確認你信任發布者。")
+        XCTAssertFalse(program.contains("已驗證"))
     }
 }

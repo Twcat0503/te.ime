@@ -253,7 +253,7 @@ impl Client {
             if !finished.status.success() {
                 let reason = String::from_utf8_lossy(&finished.stderr);
                 let reason = reason.lines().next().unwrap_or_default().trim();
-                return Err(io::Error::other(format!("curl 失敗：{reason}")));
+                return Err(io::Error::other(format!("無法連線到 hub：{reason}")));
             }
             let status = String::from_utf8_lossy(&finished.stdout)
                 .trim()

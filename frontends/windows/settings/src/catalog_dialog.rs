@@ -31,7 +31,7 @@ use crate::catalog_client::{
 use crate::dialogs;
 
 const CLASS: PCWSTR = w!("te.ime.settings.catalog");
-const TITLE: &str = "瀏覽官方與已驗證外掛（te-plugin）";
+const TITLE: &str = "外掛目錄";
 const WM_CATALOG_RESULT: u32 = WM_APP + 2;
 const RETRY_TIMER: usize = 1;
 const RETRY_MS: u32 = 100;
@@ -82,7 +82,7 @@ enum JobOutput {
 }
 
 struct Controls {
-    banner: HWND,
+    status_line: HWND,
     url_edit: HWND,
     btn_reload: HWND,
     btn_reset_url: HWND,
@@ -102,6 +102,9 @@ struct DialogState {
     controls: Controls,
     plugins: Vec<CatalogPlugin>,
     official_catalog: bool,
+    /// Whether a catalog was read, so that an empty list can say it is empty rather than ask
+    /// for a choice.
+    loaded: bool,
     busy: bool,
     done: bool,
 }
@@ -235,9 +238,19 @@ fn refresh_selection(state: &DialogState) {
 
     if let Some(plugin) = selected_plugin(state) {
         set_text(c.detail, &catalog_client::format_plugin_detail(plugin));
+        set_text(c.btn_install, catalog_client::install_label(plugin));
         enable_ctrl(c.btn_install, !state.busy && plugin.supported);
     } else {
-        set_text(c.detail, "請從上方清單選擇要檢視或安裝的外掛。");
+        let empty = state.loaded && state.plugins.is_empty();
+        set_text(
+            c.detail,
+            if empty {
+                "沒有外掛"
+            } else {
+                "選擇外掛"
+            },
+        );
+        set_text(c.btn_install, "安裝");
         enable_ctrl(c.btn_install, false);
     }
 }
@@ -359,54 +372,36 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
     match output {
         JobOutput::Catalog(Ok(cat)) => {
             state.official_catalog = cat.official;
+            state.loaded = true;
             state.plugins = cat.plugins;
-            let source_kind = if cat.official {
-                "官方目錄"
+            let count = state.plugins.len();
+            let status = if cat.official {
+                format!("官方目錄・{count} 個外掛")
             } else {
-                "自訂目錄（第三方）"
+                format!("非官方目錄・{count} 個外掛，未經 te.ime 審核")
             };
-            let updated = cat.updated.as_deref().unwrap_or("—");
-            set_text(
-                state.controls.banner,
-                &format!(
-                    "來源：{source_kind}　｜　平台：{}　｜　更新：{updated}　｜　共 {} 個外掛",
-                    cat.target,
-                    state.plugins.len()
-                ),
-            );
+            set_text(state.controls.status_line, &status);
             populate_list(state);
-            set_text(state.controls.feedback, "目錄載入完成。");
+            set_text(state.controls.feedback, "");
         }
         JobOutput::Catalog(Err(err)) => {
-            set_text(state.controls.banner, "載入外掛目錄失敗");
+            set_text(state.controls.status_line, "無法載入目錄");
             set_text(state.controls.feedback, &err);
             refresh_selection(state);
-            show_box(
-                hwnd,
-                &format!("無法載入外掛目錄：\n\n{err}"),
-                MB_ICONERROR.0,
-            );
+            show_box(hwnd, &format!("無法載入目錄：\n\n{err}"), MB_ICONERROR.0);
         }
         JobOutput::Install(Ok(res)) => {
             refresh_selection(state);
-            let msg = format!(
-                "已安裝外掛「{}」（{}，{}）。\n切換輸入視窗或按外掛頁的「重新整理」後即可使用。",
-                res.name, res.id, res.version
-            );
+            let msg = format!("已安裝「{}」", res.name);
             set_text(state.controls.feedback, &msg);
             show_box(hwnd, &msg, MB_ICONINFORMATION.0);
             let catalog_url = effective_catalog_url(&state.controls);
-            spawn_job(
-                hwnd,
-                state,
-                JobKind::LoadCatalog { catalog_url },
-                "正在重新讀取目錄狀態…",
-            );
+            spawn_job(hwnd, state, JobKind::LoadCatalog { catalog_url }, "載入中…");
         }
         JobOutput::Install(Err(err)) => {
             refresh_selection(state);
             set_text(state.controls.feedback, &err);
-            show_box(hwnd, &format!("安裝外掛失敗：\n\n{err}"), MB_ICONERROR.0);
+            show_box(hwnd, &format!("無法安裝外掛：\n\n{err}"), MB_ICONERROR.0);
         }
         JobOutput::InspectSource {
             spec,
@@ -424,10 +419,10 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
                         sha256: sha,
                         overwrite,
                     },
-                    "正在驗證並安裝第三方外掛…",
+                    "安裝中…",
                 );
             } else {
-                set_text(state.controls.feedback, "已取消安裝第三方外掛。");
+                set_text(state.controls.feedback, "");
             }
         }
         JobOutput::InspectSource {
@@ -436,11 +431,7 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
         } => {
             refresh_selection(state);
             set_text(state.controls.feedback, &err);
-            show_box(
-                hwnd,
-                &format!("無法檢視第三方來源：\n\n{err}"),
-                MB_ICONERROR.0,
-            );
+            show_box(hwnd, &format!("無法檢查來源：\n\n{err}"), MB_ICONERROR.0);
         }
     }
 }
@@ -458,7 +449,7 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
             if !state.busy {
                 state.done = true;
             } else {
-                set_text(state.controls.feedback, "正在下載或驗證中，請稍候完成…");
+                set_text(state.controls.feedback, "下載中，請稍候…");
             }
         }
         return;
@@ -494,7 +485,7 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
                     catalog_url,
                     overwrite,
                 },
-                "正在下載並驗證 SHA-256…",
+                "安裝中…",
             );
         }
         return;
@@ -514,7 +505,7 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
                 hwnd,
                 &mut state,
                 JobKind::LoadCatalog { catalog_url: None },
-                "正在載入官方外掛目錄…",
+                "載入中…",
             );
         }
         ID_RELOAD => {
@@ -523,7 +514,7 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
                 hwnd,
                 &mut state,
                 JobKind::LoadCatalog { catalog_url },
-                "正在連線取得外掛目錄…",
+                "載入中…",
             );
         }
         ID_THIRD_PARTY => {
@@ -531,11 +522,7 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
             let sha_text = get_text(state.controls.sha_edit).trim().to_owned();
             if spec.is_empty() {
                 drop(state);
-                show_box(
-                    hwnd,
-                    "請輸入 github:<owner>/<repo>[@tag] 或 https://...zip 網址。",
-                    MB_ICONWARNING.0,
-                );
+                show_box(hwnd, "請輸入網址", MB_ICONWARNING.0);
                 return;
             }
             let sha = (!sha_text.is_empty()).then_some(sha_text);
@@ -543,7 +530,7 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
                 hwnd,
                 &mut state,
                 JobKind::InspectSource { spec, sha256: sha },
-                "正在下載並檢視第三方來源外掛…",
+                "檢查中…",
             );
         }
         _ => {}
@@ -606,7 +593,7 @@ unsafe extern "system" fn dialog_proc(
             if !state.busy {
                 state.done = true;
             } else {
-                set_text(state.controls.feedback, "正在下載或驗證中，請稍候完成…");
+                set_text(state.controls.feedback, "下載中，請稍候…");
             }
         }
         return LRESULT(0);
@@ -652,7 +639,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
     // SAFETY: `owner` is a live top-level window on this thread.
     let dpi = unsafe { GetDpiForWindow(owner) }.max(96);
     let width = scale(650, dpi);
-    let height = scale(610, dpi);
+    let height = scale(560, dpi);
     let (x, y) = dialogs::place_over(owner, width, height);
     let title = HSTRING::from(TITLE);
     // SAFETY: registered window class and valid owner HWND.
@@ -683,17 +670,17 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
     let m = 14;
     let cw = 606;
 
-    let banner = ui.add(
+    let status_line = ui.add(
         w!("STATIC"),
-        "準備連線載入官方外掛目錄…",
+        "載入中…",
         SS_NOPREFIX.0,
         2000,
-        [m, 14, cw, 22],
+        [m, 14, cw, 20],
     );
 
     ui.add(
         w!("STATIC"),
-        "目錄網址（預設官方目錄；改為其他 HTTPS 網址時會標為第三方並顯示警語）：",
+        "目錄網址",
         SS_NOPREFIX.0,
         2001,
         [m, 40, cw, 18],
@@ -703,21 +690,21 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
         OFFICIAL_CATALOG_URL,
         WS_TABSTOP.0 | WS_BORDER.0 | ES_AUTOHSCROLL as u32,
         2002,
-        [m, 60, 410, 24],
+        [m, 58, 410, 24],
     );
     let btn_reload = ui.add(
         w!("BUTTON"),
-        "載入目錄",
+        "載入",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_RELOAD,
-        [m + 418, 59, 90, 26],
+        [m + 418, 57, 90, 26],
     );
     let btn_reset_url = ui.add(
         w!("BUTTON"),
         "官方目錄",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_RESET_URL,
-        [m + 514, 59, 92, 26],
+        [m + 514, 57, 92, 26],
     );
 
     let list = ui.add(
@@ -725,70 +712,65 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
         "",
         WS_TABSTOP.0 | WS_VSCROLL.0 | WS_BORDER.0 | LBS_NOTIFY as u32,
         ID_LIST,
-        [m, 94, cw, 156],
+        [m, 92, cw, 150],
     );
     let detail = ui.add(
         w!("STATIC"),
-        "請從上方清單選擇要檢視或安裝的外掛。",
+        "選擇外掛",
         SS_NOPREFIX.0,
         2003,
-        [m, 258, cw, 112],
+        [m, 250, cw, 96],
     );
     let btn_install = ui.add(
         w!("BUTTON"),
-        "安裝／更新選取外掛",
+        "安裝",
         WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32,
         ID_INSTALL,
-        [m, 376, 168, 28],
+        [m, 352, 110, 28],
     );
 
     ui.add(
         w!("STATIC"),
-        "進階：從 GitHub 或自訂 HTTPS 網址安裝第三方外掛（支援 github:owner/repo[@tag]）：",
+        "從網址安裝",
         SS_NOPREFIX.0,
         2004,
-        [m, 414, cw, 18],
+        [m, 394, cw, 18],
     );
     let source_edit = ui.add(
         w!("EDIT"),
         "",
         WS_TABSTOP.0 | WS_BORDER.0 | ES_AUTOHSCROLL as u32,
         2005,
-        [m, 434, 344, 24],
+        [m, 412, cw, 24],
     );
+    dialogs::set_cue(source_edit, "github:owner/repo 或 https://…/plugin.zip");
     let sha_edit = ui.add(
         w!("EDIT"),
         "",
         WS_TABSTOP.0 | WS_BORDER.0 | ES_AUTOHSCROLL as u32,
         2006,
-        [m + 352, 434, 254, 24],
+        [m, 442, 478, 24],
     );
-    ui.add(
-        w!("STATIC"),
-        "右欄可填入 64 碼 SHA-256（若 GitHub Release 未附 SHA256SUMS／digest 時必填）",
-        SS_NOPREFIX.0,
-        2007,
-        [m, 462, cw, 18],
-    );
+    dialogs::set_cue(sha_edit, "SHA-256（.zip 網址必填）");
     let btn_third_party = ui.add(
         w!("BUTTON"),
-        "檢視並安裝第三方外掛…",
+        "檢查並安裝…",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_THIRD_PARTY,
-        [m, 484, 196, 26],
+        [m + 486, 441, 120, 26],
     );
 
-    let feedback = ui.add(w!("STATIC"), "", SS_NOPREFIX.0, 2008, [m, 518, 504, 34]);
+    let feedback = ui.add(w!("STATIC"), "", SS_NOPREFIX.0, 2008, [m, 478, 504, 34]);
     let btn_close = ui.add(
         w!("BUTTON"),
         "關閉",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         IDCANCEL.0,
-        [m + cw - 92, 522, 92, 28],
+        [m + cw - 92, 482, 92, 28],
     );
 
     let controls = Controls {
-        banner,
+        status_line,
         url_edit,
         btn_reload,
         btn_reset_url,
@@ -808,6 +790,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
         controls,
         plugins: Vec::new(),
         official_catalog: true,
+        loaded: false,
         busy: false,
         done: false,
     });
@@ -823,7 +806,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
             dialog,
             &mut state.borrow_mut(),
             JobKind::LoadCatalog { catalog_url: None },
-            "正在連線取得外掛目錄…",
+            "載入中…",
         );
         let mut msg = MSG::default();
         while !state.borrow().done && GetMessageW(&mut msg, None, 0, 0).0 > 0 {

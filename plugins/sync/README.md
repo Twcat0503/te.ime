@@ -1,13 +1,13 @@
 # te-sync：te.ime 的跨裝置同步外掛
 
-在你的多台裝置之間同步 te.ime 的設定（`settings.ini`）、自訂鍵位（`keymaps/*.ini`）、自訂詞（`user-phrases.txt`、`user-english.txt`）與記住的詞（中文與英文學習詞、就地遺忘墓碑，以及「清除記住的詞」）。設計見 [ADR-0028](../../docs/adr/0028-sync-plugin.md)。
+在你的多台裝置之間同步 te.ime 的設定（`settings.ini`）、自訂鍵位（`keymaps/*.ini`）、自訂詞（`user-phrases.txt`、`user-english.txt`）與記住的詞（中文與英文的詞、就地遺忘墓碑，以及「清除記住的詞」）。設計見 [ADR-0028](../../docs/adr/0028-sync-plugin.md)。
 
 - **端對端加密**：資料離開裝置前，以你設定的同步密碼（Argon2id 導出金鑰、XChaCha20-Poly1305）加密。雲端硬碟或 hub 只看得到密文與隨機的裝置 ID。
 - **OS 安全憑證庫保護**：導出的群組金鑰與 hub 密鑰優先存入作業系統憑證機制（Windows DPAPI、macOS Keychain、Linux Secret Service）；無桌面鑰匙圈的環境自動退回僅限本人可讀（`0600`）的 `sync.ini`，舊版明文 `sync.ini` 在下次同步或存檔時自動升級。
 - **不需要 te.ime 的伺服器或帳號**：經由你自己的雲端硬碟資料夾，或你自己架設的 hub。
-- **輸入法本身不連網**：te-sync 是另外執行的程式，只讀寫 te.ime 資料夾裡的檔案；Windows 寫入檔案後會補上 AppContainer 讀取權限，確保 Store App 也能讀取。
+- **輸入法本身不連網**：te-sync 是另外執行的程式，只讀寫 te.ime 資料夾裡的檔案；Windows 寫入檔案後會補上 AppContainer 讀取權限，確保 Store 應用程式也能讀取。
 - 每台裝置的 `disabled_plugins` 不會被同步（外掛是每台各自安裝的）。
-- 預設亦保留各自裝置的顯示與按鍵風格欄位（`font_scale`、`preset`、`punctuation_preset`），並可在設定介面或 `te-sync config set` 自由勾選／自訂同步項目與本機保留欄位。
+- 預設亦保留各自裝置的顯示與按鍵風格欄位（`font_scale`、`preset`、`punctuation_preset`），並可在設定視窗或 `te-sync config set` 選擇同步內容與不同步的設定欄位。
 
 > 狀態：命令列版已透過標準外掛 `.zip` 封裝腳本納入發佈流程（與主程式安裝檔分離，[ADR-0043](../../docs/adr/0043-plugin-distribution-and-management.md) Phase 1），並已在 Windows Win32、Linux GTK 4 與 macOS SwiftUI 設定視窗「外掛」分頁整合「設定同步…」對話框。已在 Windows／Linux 容器通過單元／整合測試與解壓 CLI 端對端驗證；macOS Keychain／SwiftUI 建置、Linux Secret Service、OS 登入排程實機運作、實際雲端硬碟同步、部署後的 Cloudflare Worker 與三平台桌面 GUI 實機操作仍待實機驗證。
 
@@ -15,7 +15,7 @@
 
 ### 方式一：從 Release 下載標準外掛 `.zip`（建議）
 
-從 GitHub Release 下載對應平台的 `te-plugin-sync-<版本>-<平台>.zip`（`windows-x64`、`linux-x64`、`macos-arm64`），解壓後在 te.ime 設定視窗的「外掛」分頁點擊「從資料夾安裝外掛…」，選擇解壓後的 `sync/` 資料夾即可完成安裝（Windows 封裝已預先寫入 `program = te-sync.exe`）。
+從 GitHub Release 下載對應平台的 `te-plugin-sync-<版本>-<平台>.zip`（`windows-x64`、`linux-x64`、`macos-arm64`），解壓後在 te.ime 設定視窗的「外掛」分頁點擊「從資料夾安裝…」，選擇解壓後的 `sync/` 資料夾即可完成安裝（Windows 封裝已預先寫入 `program = te-sync.exe`）。
 
 ### 方式二：從原始碼建置
 
@@ -31,18 +31,18 @@ cargo build --release -p te-sync
 uv run scripts/package-plugins.py sync --target windows-x64
 ```
 
-把 `target/release/te-sync`（Windows 是 `te-sync.exe`）放在任何地方都能用。想讓 te.ime 的設定視窗列出它、可以開關，就把這個資料夾的 `plugin.ini` 和執行檔一起放進 te.ime 資料夾的 `plugins/sync/`（Windows 版要把 `plugin.ini` 的 `program` 改成 `te-sync.exe`）。
+把 `target/release/te-sync`（Windows 是 `te-sync.exe`）放在任何地方都能用。想讓 te.ime 的設定視窗列出它、可以啟用或停用，就把這個資料夾的 `plugin.ini` 和執行檔一起放進 te.ime 資料夾的 `plugins/sync/`（Windows 版要把 `plugin.ini` 的 `program` 改成 `te-sync.exe`）。
 
 ### 在 te.ime 設定視窗管理（推薦）
 
-安裝 `sync` 外掛後，打開 te.ime 設定視窗切到「外掛」分頁，在「跨裝置同步」那一列按**「設定同步…」**即可使用圖形介面完成建立／加入群組、立即同步、設定同步項目開關、選擇只保留在本機的設定欄位與切換背景自動同步排程（Windows、macOS 與 Linux 皆由各自設定程式透過子行程呼叫 `te-sync --json` 與 `--stdin-secrets`，輸入法本體維持零連網）。
+安裝 `sync` 外掛後，開啟 te.ime 設定視窗切到「外掛」分頁，在「跨裝置同步」那一列按**「設定同步…」**即可使用圖形介面完成建立／加入群組、立即同步、選擇同步內容、選擇不同步的設定欄位與啟用自動同步（Windows、macOS 與 Linux 皆由各自的設定視窗透過子行程呼叫 `te-sync --json` 與 `--stdin-secrets`，輸入法本體維持零連網）。
 
 ### 選擇性同步與只保留本機的設定欄位
 
 透過 `te-sync config show` / `te-sync config set`（或設定視窗的核取方塊）可細部控制：
 
-- **四大同步項目開關**：`--settings`（`settings.ini`）、`--keymaps`（自訂鍵位）、`--custom-words`（自訂詞庫）、`--learned`（記住的詞與個人詞頻）。關閉某類別時會跳過拉取且不上傳，**不會刪除遠端他裝置已有的資料**。
-- **本機保留欄位（`--local-settings`）**：預設為 `font_scale,preset,punctuation_preset`（另外 `disabled_plugins` 永遠只保留在本機）。拉取遠端 `settings.ini` 時會保留這些欄位在本機的設定值，修改這些欄位也不會觸發版本遞增或上傳。可用逗號分隔鍵名設定或傳 `--local-settings none` 全數同步：
+- **四大同步項目開關**（設定視窗的「同步內容」）：`--settings`（`settings.ini`）、`--keymaps`（自訂鍵位）、`--custom-words`（自訂詞）、`--learned`（記住的詞）。關閉某類別時會跳過拉取且不上傳，**不會刪除遠端他裝置已有的資料**。
+- **本機保留欄位（`--local-settings`，設定視窗的「不同步」）**：預設為 `font_scale,preset,punctuation_preset`（另外 `disabled_plugins` 永遠只保留在本機）。拉取遠端 `settings.ini` 時會保留這些欄位在本機的設定值，修改這些欄位也不會觸發版本遞增或上傳。可用逗號分隔鍵名設定或傳 `--local-settings none` 全數同步：
 
 ```sh
 te-sync config show [--json]
@@ -103,9 +103,9 @@ te-sync setup hub http://192.168.1.10:7651
 
 ## 停止同步
 
-- 暫時停止：在 te.ime 的設定視窗取消勾選「跨裝置同步」，或在設定檔寫 `disabled_plugins = sync`。`now` 會拒絕執行，`watch` 會暫停。
+- 暫時停止：在 te.ime 設定視窗的「外掛」分頁停用「跨裝置同步」，或在設定檔寫 `disabled_plugins = sync`。`now` 會拒絕執行，`watch` 會暫停。
 - 停用背景排程：`te-sync autostart disable`。
-- 這台裝置退出：`te-sync forget` 刪除這台裝置的同步設定並清理作業系統憑證庫中的金鑰。te.ime 資料夾裡的資料不受影響。
+- 這台裝置退出：在設定視窗按「停止同步…」，或執行 `te-sync forget`，刪除這台裝置的同步設定並清理作業系統憑證庫中的金鑰。te.ime 資料夾裡的資料不受影響。
 - 忘了同步密碼：無法找回。在每台裝置執行 `te-sync forget`，刪除同步資料夾或 hub 上的資料，再重新 `setup`。
 
 ## 檔案

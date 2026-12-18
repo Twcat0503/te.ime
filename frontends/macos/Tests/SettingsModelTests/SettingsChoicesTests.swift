@@ -22,11 +22,29 @@ final class SettingsChoicesTests: XCTestCase {
         XCTAssertEqual(SettingsChoices.cursorsAfterChoose.first?.value, "stay")
     }
 
+    func testEntriesAreNamedAsOnTheOtherPlatforms() {
+        XCTAssertEqual(SettingsChoices.shiftToggles.map(\.label), ["左右皆可", "左 Shift", "右 Shift", "關閉"])
+        XCTAssertEqual(SettingsChoices.capsLock.map(\.label), ["打英文", "鎖定大寫"])
+        XCTAssertEqual(SettingsChoices.modeScopes.map(\.label), ["所有 App 共用", "每個 App 分開"])
+        XCTAssertEqual(SettingsChoices.modeSwitchCompositions.map(\.label), ["保留（預設）", "送出", "清除"])
+        XCTAssertEqual(SettingsChoices.candidateAnchors.map(\.label), ["自動（預設）", "游標之後", "游標之前"])
+        XCTAssertEqual(SettingsChoices.cursorsAfterChoose.map(\.label), ["不動（預設）", "移到詞後"])
+        XCTAssertEqual(SettingsChoices.codeModeEntries.map(\.label), ["智慧注音", "英文（離開後還原）"])
+        XCTAssertEqual(SettingsChoices.codeAppRuleActions.map(\.label), ["預設", "智慧注音", "英文", "排除"])
+        XCTAssertEqual(SettingsChoices.bareInitials.map(\.label), ["英文（預設）", "注音符號"])
+        XCTAssertEqual(SettingsChoices.englishMinChars.map(\.label), ["1", "2（預設）", "3", "4", "5"])
+        XCTAssertEqual(
+            SettingsChoices.englishCaseVariants.map(\.label), ["詞表寫法（預設）", "全部列出", "照輸入"])
+        XCTAssertEqual(
+            SettingsChoices.englishSelectAppendSpaces.map(\.label), ["不加（預設）", "接英文時才加", "一律加"])
+    }
+
     func testTimeoutsMarkTheDefaultAndPutNoLimitLast() {
         let choices = SettingsChoices.shiftTapTimeouts(current: "250")
         XCTAssertEqual(choices.map(\.value), ["150", "250", "400", "600", "0"])
+        XCTAssertEqual(choices[0].label, "150 毫秒")
         XCTAssertEqual(choices[1].label, "250 毫秒（預設）")
-        XCTAssertEqual(choices.last?.label, "不限時間")
+        XCTAssertEqual(choices.last?.label, "不限")
     }
 
     func testAValueTypedIntoTheFileIsListedInOrder() {
@@ -44,7 +62,7 @@ final class SettingsChoicesTests: XCTestCase {
         let label = { (keys: String) in "<\(keys)>" }
         let presets = SettingsChoices.punctuationToggleKeys(current: "", label: label)
         XCTAssertEqual(presets.map(\.value), ["", "ctrl+.", "ctrl+shift+.", "ctrl+shift+,", "alt+shift+h", "shift+space"])
-        XCTAssertEqual(presets.first?.label, "不使用（預設）")
+        XCTAssertEqual(presets.first?.label, "無（預設）")
         XCTAssertEqual(presets[2].label, "<ctrl+shift+.>")
         let typed = SettingsChoices.punctuationToggleKeys(current: "alt+super+p", label: label)
         XCTAssertEqual(typed.last, Choice("alt+super+p", "<alt+super+p>"))
@@ -108,44 +126,48 @@ final class SettingsChoicesTests: XCTestCase {
     func testPagesFollowTheSectionsOfAnExport() {
         XCTAssertEqual(
             SettingsPage.allCases.map(\.rawValue), ["general", "keys", "punctuation", "dictionary", "plugins"])
-        XCTAssertEqual(SettingsPage.keys.label, "按鍵與快捷鍵")
+        XCTAssertEqual(SettingsPage.keys.label, "按鍵")
+        XCTAssertEqual(SettingsPage.allCases.map(\.label), ["一般", "按鍵", "標點", "詞庫與英文", "外掛"])
     }
 
     func testFindingsNameTheirLevel() {
         XCTAssertEqual(
-            SettingsText.finding(level: 1, keyLabel: "↩", description: "也是「送出」的鍵"),
-            "衝突　↩：也是「送出」的鍵")
-        XCTAssertEqual(SettingsText.finding(level: 0, keyLabel: nil, description: "至少要有一個鍵"), "不能用　至少要有一個鍵")
+            SettingsText.finding(level: 1, keyLabel: "↩", description: "「送出」也用這個鍵"),
+            "衝突　↩：「送出」也用這個鍵")
+        XCTAssertEqual(
+            SettingsText.finding(level: 0, keyLabel: nil, description: "至少要有一個按鍵，已用預設"),
+            "不能用　至少要有一個按鍵，已用預設")
         XCTAssertEqual(SettingsText.finding(level: 9, keyLabel: nil, description: "x"), "注意　x")
     }
 
     func testProblemsAreListedByLine() {
-        XCTAssertEqual(SettingsText.problem(line: 2, key: "foo", description: "沒有這個設定"), "第 2 行 foo：沒有這個設定")
+        XCTAssertEqual(SettingsText.problem(line: 2, key: "foo", description: "不認得的設定"), "第 2 行 foo：不認得的設定")
         XCTAssertEqual(SettingsText.problem(line: 3, key: "", description: "沒有「=」"), "第 3 行：沒有「=」")
-        XCTAssertEqual(SettingsText.problem(line: 0, key: "", description: "讀不到"), "讀不到")
+        XCTAssertEqual(SettingsText.problem(line: 0, key: "", description: "讀不到設定檔，全部用預設值"), "讀不到設定檔，全部用預設值")
         let many = (1...17).map { "第 \($0) 行" }
         let detail = SettingsText.problemsDetail(many).split(separator: "\n")
         XCTAssertEqual(detail.count, 16)
-        XCTAssertEqual(detail.last, "另外還有 2 處。")
+        XCTAssertEqual(detail.last, "還有 2 處")
         XCTAssertEqual(SettingsText.problemsDetail(["a", "b"]), "a\nb")
-        XCTAssertEqual(SettingsText.problemsSummary(count: 2), "設定檔有 2 處沒有使用，那些設定照預設值。")
+        XCTAssertEqual(SettingsText.problemsSummary(count: 2), "設定檔有 2 處無效")
     }
 
     func testPluginMetadataAndConfirmations() {
         XCTAssertEqual(
             SettingsText.pluginMeta(license: "Apache-2.0", author: "維護者"),
-            "授權：Apache-2.0・作者：維護者")
+            "Apache-2.0・維護者")
+        XCTAssertEqual(SettingsText.pluginMeta(license: "CC0-1.0", author: nil), "CC0-1.0")
+        XCTAssertEqual(SettingsText.pluginMeta(license: "", author: "維護者"), "維護者")
+        XCTAssertEqual(SettingsText.pluginMeta(license: "", author: ""), "")
+        XCTAssertEqual(SettingsText.pluginKindLabel(isProgram: true), "程式")
+        XCTAssertEqual(SettingsText.pluginKindLabel(isProgram: false), "資料包")
+
         XCTAssertEqual(
-            SettingsText.pluginMeta(license: "CC0-1.0", author: nil),
-            "授權：CC0-1.0")
-        let prog = SettingsText.pluginInstallDetail(
-            id: "sync", name: "跨裝置同步", version: "0.1.0", isProgram: true,
-            license: "Apache-2.0", author: nil, description: "端對端加密同步",
-            alreadyInstalled: true)
-        XCTAssertTrue(prog.contains("授權：Apache-2.0"))
-        XCTAssertTrue(prog.contains("覆蓋現有版本"))
-        XCTAssertTrue(prog.contains("可執行檔案"))
-        XCTAssertTrue(SettingsText.pluginRemoveDetail(id: "sync", isProgram: true).contains("獨立設定"))
-        XCTAssertTrue(SettingsText.pluginRemoveDetail(id: "pack", isProgram: false).contains("自訂詞"))
+            SettingsText.pluginInstallDetail(isProgram: true, license: "Apache-2.0"),
+            "程式・Apache-2.0\n這是程式外掛，會以你的權限執行。")
+        XCTAssertEqual(
+            SettingsText.pluginInstallDetail(isProgram: false, license: "CC0-1.0"),
+            "資料包・CC0-1.0")
+        XCTAssertEqual(SettingsText.pluginRemoveDetail, "會刪除外掛檔案。")
     }
 }

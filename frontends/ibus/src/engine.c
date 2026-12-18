@@ -254,7 +254,7 @@ static void te_ibus_engine_sync(TeIbusEngine *self) {
 
 static void te_ibus_engine_set_mode_texts(TeIbusEngine *self, uint32_t mode) {
     gboolean english = mode == TE_MODE_ENGLISH;
-    const char *label = english ? "英文模式" : "智慧模式";
+    const char *label = english ? "英文" : "智慧注音";
     const char *symbol = english ? "英" : "中";
     ibus_property_set_label(self->mode_property, ibus_text_new_from_static_string(label));
     ibus_property_set_symbol(self->mode_property, ibus_text_new_from_static_string(symbol));
@@ -329,13 +329,13 @@ static gboolean te_ibus_engine_pin_info(TeIbusEngine *self, char *label, size_t 
         return FALSE;
     uint32_t rule = te_engine_code_app_rule(self->core);
     if (rule == TE_CODE_APP_RULE_INCLUDED) {
-        g_snprintf(label, len, "取消「%s」的 Code 模式規則", app);
+        g_snprintf(label, len, "清除「%s」的 Code 模式規則", app);
         *action = TE_CODE_APP_PIN_CLEAR;
     } else if (rule == TE_CODE_APP_RULE_BUILTIN) {
-        g_snprintf(label, len, "不要在「%s」自動開啟 Code 模式", app);
+        g_snprintf(label, len, "在「%s」不開啟 Code 模式", app);
         *action = TE_CODE_APP_PIN_EXCLUDE;
     } else {
-        g_snprintf(label, len, "一律在「%s」開啟 Code 模式", app);
+        g_snprintf(label, len, "在「%s」一律開啟 Code 模式", app);
         *action = TE_CODE_APP_PIN_INCLUDE;
     }
     return TRUE;
@@ -533,37 +533,34 @@ static void te_ibus_engine_init(TeIbusEngine *self) {
     te_ibus_engine_apply_settings(self);
     self->mode_property = ibus_property_new(
         TE_IBUS_MODE_PROPERTY, PROP_TYPE_NORMAL, ibus_text_new_from_static_string(""), "",
-        ibus_text_new_from_static_string("切換智慧模式／英文模式"), TRUE, TRUE,
-        PROP_STATE_UNCHECKED, NULL);
+        ibus_text_new_from_static_string("切換中英"), TRUE, TRUE, PROP_STATE_UNCHECKED, NULL);
     g_object_ref_sink(self->mode_property);
     te_ibus_engine_set_mode_texts(self, te_engine_mode(self->core));
     self->properties = ibus_prop_list_new();
     g_object_ref_sink(self->properties);
     ibus_prop_list_append(self->properties, self->mode_property);
-    self->punctuation_property = ibus_property_new(
-        TE_IBUS_PUNCTUATION_PROPERTY, PROP_TYPE_TOGGLE, ibus_text_new_from_static_string("全形標點"),
-        "", ibus_text_new_from_static_string("智慧模式打全形標點；關掉時打半形"), TRUE, TRUE,
-        PROP_STATE_CHECKED, NULL);
+    self->punctuation_property = ibus_property_new(TE_IBUS_PUNCTUATION_PROPERTY, PROP_TYPE_TOGGLE,
+                                                   ibus_text_new_from_static_string("全形標點"), "",
+                                                   ibus_text_new_from_static_string("全形標點"),
+                                                   TRUE, TRUE, PROP_STATE_CHECKED, NULL);
     g_object_ref_sink(self->punctuation_property);
     te_ibus_engine_set_punctuation_state(self, te_engine_punctuation(self->core));
     ibus_prop_list_append(self->properties, self->punctuation_property);
     self->code_mode_property = ibus_property_new(
         TE_IBUS_CODE_MODE_PROPERTY, PROP_TYPE_TOGGLE, ibus_text_new_from_static_string("Code 模式"),
-        "", ibus_text_new_from_static_string("開發者 Code 模式（半形標點、識別字保護與 Vim Esc）"),
-        TRUE, TRUE, PROP_STATE_UNCHECKED, NULL);
+        "", ibus_text_new_from_static_string("Code 模式"), TRUE, TRUE, PROP_STATE_UNCHECKED, NULL);
     g_object_ref_sink(self->code_mode_property);
     te_ibus_engine_set_code_mode_state(self, te_engine_code_mode(self->core));
     ibus_prop_list_append(self->properties, self->code_mode_property);
-    self->code_app_pin_property = ibus_property_new(
-        TE_IBUS_CODE_APP_PIN_PROPERTY, PROP_TYPE_NORMAL,
-        ibus_text_new_from_static_string("一律在此程式開啟 Code 模式"), "", NULL, TRUE, FALSE,
-        PROP_STATE_UNCHECKED, NULL);
+    self->code_app_pin_property =
+        ibus_property_new(TE_IBUS_CODE_APP_PIN_PROPERTY, PROP_TYPE_NORMAL,
+                          ibus_text_new_from_static_string("在這個應用程式一律開啟 Code 模式"), "",
+                          NULL, TRUE, FALSE, PROP_STATE_UNCHECKED, NULL);
     g_object_ref_sink(self->code_app_pin_property);
     ibus_prop_list_append(self->properties, self->code_app_pin_property);
     self->setup_property = ibus_property_new(
-        TE_IBUS_SETUP_PROPERTY, PROP_TYPE_NORMAL, ibus_text_new_from_static_string("te.ime 設定…"),
-        "", ibus_text_new_from_static_string("打開 te.ime 的設定視窗"), TRUE, TRUE,
-        PROP_STATE_UNCHECKED, NULL);
+        TE_IBUS_SETUP_PROPERTY, PROP_TYPE_NORMAL, ibus_text_new_from_static_string("設定…"), "",
+        ibus_text_new_from_static_string("設定…"), TRUE, TRUE, PROP_STATE_UNCHECKED, NULL);
     g_object_ref_sink(self->setup_property);
     ibus_prop_list_append(self->properties, self->setup_property);
     self->preedit_shown = FALSE;

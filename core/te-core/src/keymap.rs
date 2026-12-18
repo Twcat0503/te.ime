@@ -498,33 +498,33 @@ struct Entry {
 /// (docs/adr/0039-keymap-default-preset-and-shift.md decision 3).
 #[rustfmt::skip]
 const ACTIONS: [Entry; ACTION_COUNT] = [
-    Entry { action: Action::ToggleMode, name: "key.global.toggle_mode", context: Context::Global, keys: &[], label: "切換智慧注音／英文" },
-    Entry { action: Action::TogglePunctuation, name: "key.global.toggle_punctuation", context: Context::Global, keys: &[], label: "切換全形／半形標點（智慧模式）" },
+    Entry { action: Action::ToggleMode, name: "key.global.toggle_mode", context: Context::Global, keys: &[], label: "切換中英" },
+    Entry { action: Action::TogglePunctuation, name: "key.global.toggle_punctuation", context: Context::Global, keys: &[], label: "切換全形／半形" },
     Entry { action: Action::ToggleCodeMode, name: "key.global.toggle_code_mode", context: Context::Global, keys: &[], label: "切換 Code 模式" },
     // Before Commit: while a phrase is marked, the same Enter adds it.
-    Entry { action: Action::AddPhrase, name: "key.comp.add_phrase", context: Context::Composing, keys: &["enter"], label: "把標記的片段加入自訂詞" },
-    Entry { action: Action::Commit, name: "key.comp.commit", context: Context::Composing, keys: &["enter"], label: "送出組字" },
-    Entry { action: Action::CommitRaw, name: "key.comp.commit_raw", context: Context::Composing, keys: &["ctrl+shift+enter"], label: "以原始按鍵送出組字（反悔轉英）" },
-    Entry { action: Action::Cancel, name: "key.comp.cancel", context: Context::Composing, keys: &["escape"], label: "清除標記，沒有標記時清除組字" },
-    Entry { action: Action::Backspace, name: "key.comp.backspace", context: Context::Composing, keys: &["backspace"], label: "刪除游標前的字" },
-    Entry { action: Action::Delete, name: "key.comp.delete", context: Context::Composing, keys: &["delete"], label: "刪除游標後的字" },
-    Entry { action: Action::Home, name: "key.comp.home", context: Context::Composing, keys: &["home"], label: "游標移到組字開頭" },
-    Entry { action: Action::End, name: "key.comp.end", context: Context::Composing, keys: &["end"], label: "游標移到組字結尾" },
+    Entry { action: Action::AddPhrase, name: "key.comp.add_phrase", context: Context::Composing, keys: &["enter"], label: "加入自訂詞" },
+    Entry { action: Action::Commit, name: "key.comp.commit", context: Context::Composing, keys: &["enter"], label: "送出" },
+    Entry { action: Action::CommitRaw, name: "key.comp.commit_raw", context: Context::Composing, keys: &["ctrl+shift+enter"], label: "送出原始按鍵" },
+    Entry { action: Action::Cancel, name: "key.comp.cancel", context: Context::Composing, keys: &["escape"], label: "清除標記或組字" },
+    Entry { action: Action::Backspace, name: "key.comp.backspace", context: Context::Composing, keys: &["backspace"], label: "刪除前一個字" },
+    Entry { action: Action::Delete, name: "key.comp.delete", context: Context::Composing, keys: &["delete"], label: "刪除後一個字" },
+    Entry { action: Action::Home, name: "key.comp.home", context: Context::Composing, keys: &["home"], label: "游標到開頭" },
+    Entry { action: Action::End, name: "key.comp.end", context: Context::Composing, keys: &["end"], label: "游標到結尾" },
     Entry { action: Action::Left, name: "key.comp.left", context: Context::Composing, keys: &["left"], label: "游標左移" },
     Entry { action: Action::Right, name: "key.comp.right", context: Context::Composing, keys: &["right"], label: "游標右移" },
-    Entry { action: Action::MarkLeft, name: "key.comp.mark_left", context: Context::Composing, keys: &["shift+left"], label: "往左標記片段" },
-    Entry { action: Action::MarkRight, name: "key.comp.mark_right", context: Context::Composing, keys: &["shift+right"], label: "往右標記片段" },
-    Entry { action: Action::OpenCandidates, name: "key.comp.open_candidates", context: Context::Composing, keys: &["down"], label: "開候選窗" },
-    Entry { action: Action::AcceptCompletion, name: "key.comp.accept_completion", context: Context::Composing, keys: &["tab"], label: "接受英文補全" },
+    Entry { action: Action::MarkLeft, name: "key.comp.mark_left", context: Context::Composing, keys: &["shift+left"], label: "往左標記" },
+    Entry { action: Action::MarkRight, name: "key.comp.mark_right", context: Context::Composing, keys: &["shift+right"], label: "往右標記" },
+    Entry { action: Action::OpenCandidates, name: "key.comp.open_candidates", context: Context::Composing, keys: &["down"], label: "開啟候選窗" },
+    Entry { action: Action::AcceptCompletion, name: "key.comp.accept_completion", context: Context::Composing, keys: &["tab"], label: "接受補全" },
     Entry { action: Action::CandidateNext, name: "key.cand.next", context: Context::Candidates, keys: &["down", "right"], label: "下一個候選" },
     Entry { action: Action::CandidatePrevious, name: "key.cand.prev", context: Context::Candidates, keys: &["up", "left"], label: "上一個候選" },
     Entry { action: Action::CandidateFirst, name: "key.cand.first", context: Context::Candidates, keys: &["home"], label: "第一個候選" },
     Entry { action: Action::CandidateLast, name: "key.cand.last", context: Context::Candidates, keys: &["end"], label: "最後一個候選" },
-    Entry { action: Action::CandidatePageNext, name: "key.cand.page_next", context: Context::Candidates, keys: &["space", "pagedown"], label: "候選窗下一頁" },
-    Entry { action: Action::CandidatePagePrevious, name: "key.cand.page_prev", context: Context::Candidates, keys: &["shift+space", "pageup"], label: "候選窗上一頁" },
-    Entry { action: Action::CandidateChoose, name: "key.cand.commit", context: Context::Candidates, keys: &["enter"], label: "選擇高亮的候選" },
+    Entry { action: Action::CandidatePageNext, name: "key.cand.page_next", context: Context::Candidates, keys: &["space", "pagedown"], label: "下一頁" },
+    Entry { action: Action::CandidatePagePrevious, name: "key.cand.page_prev", context: Context::Candidates, keys: &["shift+space", "pageup"], label: "上一頁" },
+    Entry { action: Action::CandidateChoose, name: "key.cand.commit", context: Context::Candidates, keys: &["enter"], label: "選擇反白的候選" },
     Entry { action: Action::CandidateClose, name: "key.cand.cancel", context: Context::Candidates, keys: &["escape", "backspace", "delete"], label: "關閉候選窗" },
-    Entry { action: Action::CandidateForget, name: "key.cand.forget", context: Context::Candidates, keys: &["shift+delete"], label: "忘掉高亮的學習詞" },
+    Entry { action: Action::CandidateForget, name: "key.cand.forget", context: Context::Candidates, keys: &["shift+delete"], label: "忘掉反白的詞" },
 ];
 
 impl Action {
@@ -636,8 +636,8 @@ impl Preset {
     /// What settings windows call it.
     pub fn label(self) -> &'static str {
         match self {
-            Preset::Pc => "PC 鍵盤",
-            Preset::Mac => "Mac 鍵盤",
+            Preset::Pc => "PC",
+            Preset::Mac => "Mac",
         }
     }
 
@@ -832,10 +832,10 @@ impl SelectKeys {
     }
 }
 
-/// `keys` as settings windows show them, joined by `、`; `不使用` for no key.
+/// `keys` as settings windows show them, joined by `、`; `無` for no key.
 pub fn list_label(keys: &[KeyTrigger], platform: Platform) -> String {
     if keys.is_empty() {
-        return "不使用".to_owned();
+        return "無".to_owned();
     }
     keys.iter()
         .map(|key| key.label(platform))
@@ -1136,7 +1136,7 @@ mod tests {
         assert_eq!(Preset::default(), Preset::Pc);
         assert_eq!(
             Preset::ALL.map(|preset| (preset.name(), preset.label())),
-            [("pc", "PC 鍵盤"), ("mac", "Mac 鍵盤")]
+            [("pc", "PC"), ("mac", "Mac")]
         );
         assert_eq!(Preset::named("PC"), Some(Preset::Pc));
         assert_eq!(Preset::named(" mac "), Some(Preset::Mac));
@@ -1431,7 +1431,7 @@ mod tests {
             list_label(&parse_list("space, pagedown").unwrap(), Platform::Windows),
             "Space、PageDown"
         );
-        assert_eq!(list_label(&[], Platform::Windows), "不使用");
+        assert_eq!(list_label(&[], Platform::Windows), "無");
     }
 
     fn record(events: &[KeyEvent]) -> Vec<Recorded> {

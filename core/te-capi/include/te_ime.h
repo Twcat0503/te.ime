@@ -983,7 +983,7 @@ bool te_settings_editor_finding(const struct TeSettingsEditor *editor,
 
 // `keys`, written as the settings file writes them ("ctrl+shift+period, f2"), as this
 // platform's settings window shows them: "Ctrl＋Shift＋.、F2" on Windows, "⌃⇧.、F2" on
-// macOS, "不使用" for no key. NULL for keys that cannot be read, text that is not UTF-8, or
+// macOS, "無" for no key. NULL for keys that cannot be read, text that is not UTF-8, or
 // NULL. Valid until the next call with this editor.
 //
 // # Safety

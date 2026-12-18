@@ -44,6 +44,22 @@ pub fn mechanism() -> &'static str {
     }
 }
 
+/// The interval in the words the messages use: whole minutes when it divides evenly.
+#[cfg(any(windows, unix, test))]
+fn every_text(every: u64) -> String {
+    if every >= 60 && every.is_multiple_of(60) {
+        format!("每 {} 分鐘", every / 60)
+    } else {
+        format!("每 {every} 秒")
+    }
+}
+
+/// The message of a schedule that is running, the same on every system.
+#[cfg(any(windows, unix, test))]
+fn enabled_message(every: u64) -> String {
+    format!("已啟用自動同步（{}）", every_text(every))
+}
+
 pub fn enable(
     exe: &Path,
     every: u64,
@@ -66,7 +82,7 @@ pub fn enable(
     #[cfg(not(any(windows, unix)))]
     {
         let _ = (exe, every, overrides);
-        Err("這個作業系統不支援自動排程".to_owned())
+        Err("這個系統不支援自動同步".to_owned())
     }
 }
 
@@ -85,7 +101,7 @@ pub fn disable() -> Result<String, String> {
     }
     #[cfg(not(any(windows, unix)))]
     {
-        Err("這個作業系統不支援自動排程".to_owned())
+        Err("這個系統不支援自動同步".to_owned())
     }
 }
 
@@ -410,9 +426,7 @@ fn windows_enable(
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("無法建立工作排程：{}", stderr.trim()));
     }
-    Ok(format!(
-        "已建立 Windows 工作排程「{WINDOWS_TASK_NAME}」（登入後每 {every} 秒同步一次）"
-    ))
+    Ok(enabled_message(every))
 }
 
 /// The SID of the account this process runs as. Unlike the account name, it needs no domain
@@ -470,10 +484,10 @@ fn windows_disable() -> Result<String, String> {
         .output()
         .map_err(|e| format!("無法執行 schtasks：{e}"))?;
     if output.status.success() {
-        return Ok(format!("已移除 Windows 工作排程「{WINDOWS_TASK_NAME}」"));
+        return Ok("已停用自動同步".to_owned());
     }
     if !windows_status().enabled {
-        return Ok("尚未啟用自動同步排程。".to_owned());
+        return Ok("自動同步沒有啟用".to_owned());
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     Err(format!("無法移除工作排程：{}", stderr.trim()))
@@ -561,16 +575,10 @@ fn macos_enable(exe: &Path, every: u64, overrides: &Overrides<'_>) -> Result<Str
             .arg(&path)
             .output();
         if boot.is_ok_and(|o| o.status.success()) {
-            return Ok(format!(
-                "已啟用 macOS LaunchAgent（每 {every} 秒同步一次）：{}",
-                path.display()
-            ));
+            return Ok(enabled_message(every));
         }
     }
-    Ok(format!(
-        "已寫入 macOS LaunchAgent（每 {every} 秒同步一次，重新登入後生效）：{}",
-        path.display()
-    ))
+    Ok(format!("{}，重新登入後生效", enabled_message(every)))
 }
 
 #[cfg(target_os = "macos")]
@@ -586,9 +594,9 @@ fn macos_disable() -> Result<String, String> {
             .output();
     }
     match std::fs::remove_file(&path) {
-        Ok(()) => Ok(format!("已移除 macOS LaunchAgent：{}", path.display())),
+        Ok(()) => Ok("已停用自動同步".to_owned()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            Ok("尚未啟用自動同步排程。".to_owned())
+            Ok("自動同步沒有啟用".to_owned())
         }
         Err(error) => Err(format!("無法移除 LaunchAgent：{error}")),
     }
@@ -653,13 +661,10 @@ fn linux_enable(exe: &Path, every: u64, overrides: &Overrides<'_>) -> Result<Str
         .args(["--user", "enable", "--now", SYSTEMD_TIMER])
         .output();
     if enabled.is_ok_and(|o| o.status.success()) {
-        return Ok(format!(
-            "已啟用 systemd 使用者計時器 {SYSTEMD_TIMER}（每 {every} 秒同步一次）"
-        ));
+        return Ok(enabled_message(every));
     }
     Ok(format!(
-        "已寫入 systemd 單元檔（每 {every} 秒同步一次），請在桌面工作階段執行 systemctl --user enable --now {SYSTEMD_TIMER}：{}",
-        dir.display()
+        "已寫入自動同步的設定，請在桌面工作階段執行 systemctl --user enable --now {SYSTEMD_TIMER}"
     ))
 }
 
@@ -683,9 +688,9 @@ fn linux_disable() -> Result<String, String> {
         .args(["--user", "daemon-reload"])
         .output();
     if removed {
-        Ok(format!("已移除 systemd 使用者計時器 {SYSTEMD_TIMER}"))
+        Ok("已停用自動同步".to_owned())
     } else {
-        Ok("尚未啟用自動同步排程。".to_owned())
+        Ok("自動同步沒有啟用".to_owned())
     }
 }
 
@@ -801,5 +806,13 @@ mod tests {
         assert!(service.contains("100%% safe"));
         assert!(service.contains("\"now\""));
         assert_eq!(parse_systemd_interval(&timer), Some(90));
+    }
+
+    #[test]
+    fn the_interval_is_said_in_minutes_when_it_divides_evenly() {
+        assert_eq!(enabled_message(300), "已啟用自動同步（每 5 分鐘）");
+        assert_eq!(enabled_message(60), "已啟用自動同步（每 1 分鐘）");
+        assert_eq!(enabled_message(90), "已啟用自動同步（每 90 秒）");
+        assert_eq!(enabled_message(30), "已啟用自動同步（每 30 秒）");
     }
 }

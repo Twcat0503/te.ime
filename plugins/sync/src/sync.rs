@@ -105,7 +105,7 @@ pub fn setup(
             let group = Group::parse(&bytes).ok_or("同步群組檔格式不正確")?;
             let key = derive(password, group.salt, group.kdf)?;
             if key.open(&group.check).as_deref() != Ok(CHECK) {
-                return Err("密碼和這個同步群組的不同".to_owned());
+                return Err("同步密碼不正確".to_owned());
             }
             (key, false)
         }
@@ -176,7 +176,7 @@ pub fn sync_once(paths: &Paths, state: &mut State) -> Result<Report, String> {
         .map_err(|e| fail("無法讀取同步群組", e))?
         .and_then(|bytes| Group::parse(&bytes));
     if !group.is_some_and(|g| g.salt == state.key.salt && g.kdf == state.key.kdf) {
-        return Err("同步群組不見了或已重新建立：請重新執行 te-sync setup".to_owned());
+        return Err("同步群組不見了或已重新建立：請重新設定同步".to_owned());
     }
     note_tracked_local_changes(&paths.ime, state);
 
@@ -612,7 +612,7 @@ mod tests {
         let b = Device::new(&root, "b");
         assert_eq!(
             setup(&b.paths, backend.clone(), "another password", TEST_KDF).map(|_| ()),
-            Err("密碼和這個同步群組的不同".to_owned())
+            Err("同步密碼不正確".to_owned())
         );
         assert_eq!(b.setup(&backend), Ok(false));
         let state = State::load(&b.paths.state).unwrap().unwrap();

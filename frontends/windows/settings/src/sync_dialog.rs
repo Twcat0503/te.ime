@@ -3,11 +3,12 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Once;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, GetSysColorBrush, HBRUSH, HFONT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::SystemServices::SS_NOPREFIX;
+use windows::Win32::System::SystemServices::{SS_LEFTNOWORDWRAP, SS_NOPREFIX, SS_PATHELLIPSIS};
 use windows::Win32::UI::Controls::{BST_CHECKED, BST_UNCHECKED};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetActiveWindow};
@@ -29,7 +30,7 @@ use crate::dialogs;
 use crate::sync_client::{self, INTERVAL_CHOICES, QUICK_LOCAL_KEYS, SyncOptions, SyncStatus};
 
 const CLASS: PCWSTR = w!("te.ime.settings.sync");
-const TITLE: &str = "跨裝置同步設定（te-sync）";
+const TITLE: &str = "跨裝置同步";
 const WM_SYNC_RESULT: u32 = WM_APP + 1;
 
 static REGISTER: Once = Once::new();
@@ -47,15 +48,20 @@ const ID_FORGET: i32 = 212;
 const ID_APPLY_CONFIG: i32 = 213;
 const ID_APPLY_AUTOSTART: i32 = 214;
 
+/// What the setup view collected. The group check hands it back whole, so the setup that
+/// follows needs nothing from the controls again.
+struct SetupRequest {
+    is_hub: bool,
+    target: String,
+    secret: String,
+    passphrase: String,
+    confirm_passphrase: String,
+}
+
 enum JobKind {
     LoadStatus,
-    Setup {
-        is_hub: bool,
-        target: String,
-        secret: String,
-        passphrase: String,
-        confirm_passphrase: String,
-    },
+    CheckGroup(SetupRequest),
+    Setup(SetupRequest),
     SyncNow,
     SaveConfig {
         settings: bool,
@@ -73,6 +79,10 @@ enum JobKind {
 
 enum JobOutput {
     Status(Result<SyncStatus, String>),
+    GroupChecked {
+        request: SetupRequest,
+        exists: Result<bool, String>,
+    },
     Setup {
         result: Result<sync_client::SetupResult, String>,
         status: Option<SyncStatus>,
@@ -90,7 +100,7 @@ enum JobOutput {
 }
 
 struct Controls {
-    banner: HWND,
+    status_line: HWND,
     disabled_controls: Vec<HWND>,
     setup_controls: Vec<HWND>,
     hub_only_controls: Vec<HWND>,
@@ -98,6 +108,7 @@ struct Controls {
     dash_controls: Vec<HWND>,
 
     radio_hub: HWND,
+    target_label: HWND,
     target_edit: HWND,
     secret_edit: HWND,
     pw_edit: HWND,
@@ -105,7 +116,7 @@ struct Controls {
     setup_btn: HWND,
     disabled_reload_btn: HWND,
 
-    summary_label: HWND,
+    last_sync_label: HWND,
     btn_sync_now: HWND,
     btn_refresh: HWND,
     btn_forget: HWND,
@@ -119,7 +130,6 @@ struct Controls {
     chk_autostart: HWND,
     combo_interval: HWND,
     btn_apply_autostart: HWND,
-    autostart_detail: HWND,
     feedback_label: HWND,
     btn_close: HWND,
 }
@@ -201,9 +211,7 @@ fn show_box(owner: HWND, text: &str, icon: u32) {
 }
 
 fn ask_forget(owner: HWND) -> bool {
-    let text = HSTRING::from(
-        "確定要清除本機同步設定並移除本機同步金鑰嗎？\n\n共用資料夾或 hub 上的同步資料與您本機的輸入法詞庫不會被刪除，之後可再次加入。",
-    );
+    let text = HSTRING::from("停止同步這台裝置？\n\n已同步的資料與本機的詞都會保留。");
     let title = HSTRING::from(TITLE);
     // SAFETY: `owner` is a live modal window and both strings outlive the call.
     let answer = unsafe {
@@ -258,30 +266,17 @@ impl UiBuilder {
     }
 }
 
-fn format_last_sync(ts: u64) -> String {
-    if ts == 0 {
-        return "尚未同步".to_owned();
-    }
-    let st = std::time::UNIX_EPOCH + std::time::Duration::from_secs(ts);
-    let now = std::time::SystemTime::now();
-    if let Ok(elapsed) = now.duration_since(st) {
-        let secs = elapsed.as_secs();
-        if secs < 60 {
-            return format!("{secs} 秒前（epoch {ts}）");
-        }
-        if secs < 3600 {
-            return format!("{} 分鐘前（epoch {ts}）", secs / 60);
-        }
-        if secs < 86_400 {
-            return format!("{} 小時前（epoch {ts}）", secs / 3600);
-        }
-        return format!("{} 天前（epoch {ts}）", secs / 86_400);
-    }
-    format!("Unix {ts}")
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
 }
 
+/// The way to sync decides what the target field is called and which fields are usable; the
+/// fields stay where they are, so the dialog does not jump when the way changes.
 fn update_backend_fields(c: &Controls) {
     let is_hub = get_check(c.radio_hub);
+    set_text(c.target_label, if is_hub { "hub 網址" } else { "資料夾" });
     for &ctrl in &c.folder_only_controls {
         enable_ctrl(ctrl, !is_hub);
     }
@@ -304,6 +299,14 @@ fn apply_view_state(state: &DialogState) {
     enable_ctrl(c.btn_close, !busy);
 
     let Some(status) = &state.status else {
+        set_text(
+            c.status_line,
+            if busy {
+                "讀取中…"
+            } else {
+                "無法讀取同步狀態"
+            },
+        );
         for &h in &c.disabled_controls {
             show_ctrl(h, false);
         }
@@ -318,7 +321,7 @@ fn apply_view_state(state: &DialogState) {
     };
 
     if status.disabled {
-        set_text(c.banner, "「跨裝置同步」外掛目前在設定檔中已停用。");
+        set_text(c.status_line, "已停用");
         for &h in &c.disabled_controls {
             show_ctrl(h, true);
         }
@@ -337,10 +340,7 @@ fn apply_view_state(state: &DialogState) {
     }
 
     if !status.configured {
-        set_text(
-            c.banner,
-            "尚未設定跨裝置同步。請選擇「共用資料夾」或「自架 hub」，輸入目標位置與密碼建立或加入同步群組。",
-        );
+        set_text(c.status_line, "尚未設定");
         for &h in &c.setup_controls {
             show_ctrl(h, true);
         }
@@ -365,19 +365,16 @@ fn apply_view_state(state: &DialogState) {
         "共用資料夾"
     };
     set_text(
-        c.banner,
-        &format!("跨裝置同步已設定（{}：{}）", backend_label, status.target),
+        c.status_line,
+        &format!("{backend_label}：{}", status.target),
     );
-    let summary = format!(
-        "裝置名稱：{}\n目標位置：[{}] {}\n上次同步：{}　｜　金鑰保存：{}\n同步設定目錄：{}",
-        status.device,
-        backend_label,
-        status.target,
-        format_last_sync(status.last_sync),
-        sync_client::secret_storage_label(&status.secret_storage),
-        status.ime_dir,
+    set_text(
+        c.last_sync_label,
+        &format!(
+            "上次同步：{}",
+            sync_client::last_sync_text(status.last_sync, now_secs())
+        ),
     );
-    set_text(c.summary_label, &summary);
 
     set_check(c.chk_settings, status.options.settings);
     set_check(c.chk_keymaps, status.options.keymaps);
@@ -397,15 +394,6 @@ fn apply_view_state(state: &DialogState) {
         .position(|(secs, _)| *secs == target_every)
         .unwrap_or(1);
     send(c.combo_interval, CB_SETCURSEL, idx, 0);
-    let autostart_text = if status.autostart.enabled {
-        format!(
-            "目前排程：已啟用（{}）— {}",
-            status.autostart.mechanism, status.autostart.detail
-        )
-    } else {
-        format!("目前排程：未啟用（{}）", status.autostart.detail)
-    };
-    set_text(c.autostart_detail, &autostart_text);
 }
 
 fn spawn_job(hwnd: HWND, state: &mut DialogState, kind: JobKind, busy_msg: &str) {
@@ -413,8 +401,11 @@ fn spawn_job(hwnd: HWND, state: &mut DialogState, kind: JobKind, busy_msg: &str)
         return;
     }
     state.busy = true;
-    set_text(state.controls.feedback_label, busy_msg);
-    set_text(state.controls.banner, busy_msg);
+    // Until a status is loaded the status line says that it is loading.
+    set_text(
+        state.controls.feedback_label,
+        if state.status.is_some() { busy_msg } else { "" },
+    );
     apply_view_state(state);
 
     let hwnd_raw = hwnd.0 as usize;
@@ -451,78 +442,53 @@ fn fetch_status(exe: &Path, ime_dir: &Path) -> Result<SyncStatus, String> {
 fn execute_job(exe: &Path, ime_dir: &Path, kind: JobKind) -> JobOutput {
     match kind {
         JobKind::LoadStatus => JobOutput::Status(fetch_status(exe, ime_dir)),
-        JobKind::Setup {
-            is_hub,
-            target,
-            secret,
-            passphrase,
-            confirm_passphrase,
-        } => {
-            let exists_res = if is_hub {
-                let stdin = format!("{secret}\n");
+        JobKind::CheckGroup(request) => {
+            let exists = if request.is_hub {
+                let stdin = format!("{}\n", request.secret);
                 sync_client::run_te_sync(
                     exe,
                     ime_dir,
-                    &["group-exists", "hub", &target, "--stdin-secrets", "--json"],
+                    &[
+                        "group-exists",
+                        "hub",
+                        &request.target,
+                        "--stdin-secrets",
+                        "--json",
+                    ],
                     Some(&stdin),
                 )
             } else {
                 sync_client::run_te_sync(
                     exe,
                     ime_dir,
-                    &["group-exists", "folder", &target, "--json"],
+                    &["group-exists", "folder", &request.target, "--json"],
                     None,
                 )
             }
             .and_then(|raw| sync_client::parse_group_exists_json(&raw));
-
-            let exists = match exists_res {
-                Ok(v) => v,
-                Err(err) => {
-                    return JobOutput::Setup {
-                        result: Err(err),
-                        status: None,
-                    };
-                }
-            };
-
-            if !exists {
-                if confirm_passphrase.is_empty() {
-                    return JobOutput::Setup {
-                        result: Err(
-                            "目標位置尚無同步群組。首次建立新群組時，請在「確認密碼」再次輸入相同的端對端加密密碼。"
-                                .to_owned(),
-                        ),
-                        status: None,
-                    };
-                }
-                if passphrase != confirm_passphrase {
-                    return JobOutput::Setup {
-                        result: Err("兩次輸入的端對端加密密碼不一致。".to_owned()),
-                        status: None,
-                    };
-                }
-            } else if !confirm_passphrase.is_empty() && passphrase != confirm_passphrase {
-                return JobOutput::Setup {
-                    result: Err("兩次輸入的端對端加密密碼不一致。".to_owned()),
-                    status: None,
-                };
-            }
-
-            let setup_res = if is_hub {
-                let stdin = format!("{secret}\n{passphrase}\n");
+            JobOutput::GroupChecked { request, exists }
+        }
+        JobKind::Setup(request) => {
+            let setup_res = if request.is_hub {
+                let stdin = format!("{}\n{}\n", request.secret, request.passphrase);
                 sync_client::run_te_sync(
                     exe,
                     ime_dir,
-                    &["setup", "hub", &target, "--stdin-secrets", "--json"],
+                    &["setup", "hub", &request.target, "--stdin-secrets", "--json"],
                     Some(&stdin),
                 )
             } else {
-                let stdin = format!("{passphrase}\n");
+                let stdin = format!("{}\n", request.passphrase);
                 sync_client::run_te_sync(
                     exe,
                     ime_dir,
-                    &["setup", "folder", &target, "--stdin-secrets", "--json"],
+                    &[
+                        "setup",
+                        "folder",
+                        &request.target,
+                        "--stdin-secrets",
+                        "--json",
+                    ],
                     Some(&stdin),
                 )
             }
@@ -609,17 +575,44 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
         JobOutput::Status(Ok(status)) => {
             state.status = Some(status);
             apply_view_state(state);
-            set_text(state.controls.feedback_label, "已更新同步狀態。");
+            set_text(state.controls.feedback_label, "");
         }
         JobOutput::Status(Err(err)) => {
             apply_view_state(state);
-            set_text(state.controls.banner, "讀取同步狀態失敗");
+            set_text(state.controls.status_line, "無法讀取同步狀態");
             set_text(state.controls.feedback_label, &err);
             show_box(
                 hwnd,
                 &format!("無法讀取同步狀態：\n\n{err}"),
                 MB_ICONERROR.0,
             );
+        }
+        JobOutput::GroupChecked {
+            exists: Err(err), ..
+        } => {
+            apply_view_state(state);
+            set_text(state.controls.feedback_label, &err);
+            show_box(
+                hwnd,
+                &format!("無法檢查同步群組：\n\n{err}"),
+                MB_ICONERROR.0,
+            );
+        }
+        JobOutput::GroupChecked {
+            request,
+            exists: Ok(exists),
+        } => {
+            if let Some(problem) = sync_client::confirm_problem(
+                &request.passphrase,
+                &request.confirm_passphrase,
+                exists,
+            ) {
+                apply_view_state(state);
+                set_text(state.controls.feedback_label, problem);
+                show_box(hwnd, problem, MB_ICONWARNING.0);
+            } else {
+                spawn_job(hwnd, state, JobKind::Setup(request), "設定中…");
+            }
         }
         JobOutput::Setup {
             result: Ok(res),
@@ -633,15 +626,11 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
             }
             apply_view_state(state);
             let group_msg = if res.made {
-                "已建立新的同步群組。"
+                "已建立同步群組"
             } else {
-                "已加入現有同步群組。"
+                "已加入同步群組"
             };
-            let msg = format!(
-                "{group_msg}\n金鑰保存：{}\n{}",
-                sync_client::secret_storage_label(&res.secret_storage),
-                sync_client::describe_report(&res.report)
-            );
+            let msg = format!("{group_msg}\n{}", sync_client::describe_report(&res.report));
             set_text(state.controls.feedback_label, &msg);
             show_box(hwnd, &msg, MB_ICONINFORMATION.0);
         }
@@ -651,7 +640,7 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
         } => {
             apply_view_state(state);
             set_text(state.controls.feedback_label, &err);
-            show_box(hwnd, &format!("同步設定失敗：\n\n{err}"), MB_ICONERROR.0);
+            show_box(hwnd, &format!("無法設定同步：\n\n{err}"), MB_ICONERROR.0);
         }
         JobOutput::SyncNow {
             result: Ok(report),
@@ -670,22 +659,19 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
         } => {
             apply_view_state(state);
             set_text(state.controls.feedback_label, &err);
-            show_box(hwnd, &format!("立即同步失敗：\n\n{err}"), MB_ICONERROR.0);
+            show_box(hwnd, &format!("無法同步：\n\n{err}"), MB_ICONERROR.0);
         }
         JobOutput::SaveConfig(Ok(options)) => {
             if let Some(st) = &mut state.status {
                 st.options = options;
             }
             apply_view_state(state);
-            set_text(
-                state.controls.feedback_label,
-                "已儲存同步項目與本機專屬欄位設定。",
-            );
+            set_text(state.controls.feedback_label, "已儲存");
         }
         JobOutput::SaveConfig(Err(err)) => {
             apply_view_state(state);
             set_text(state.controls.feedback_label, &err);
-            show_box(hwnd, &format!("儲存設定失敗：\n\n{err}"), MB_ICONERROR.0);
+            show_box(hwnd, &format!("無法儲存：\n\n{err}"), MB_ICONERROR.0);
         }
         JobOutput::ApplyAutostart(Ok((message, autostart))) => {
             if let Some(st) = &mut state.status
@@ -701,7 +687,7 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
             set_text(state.controls.feedback_label, &err);
             show_box(
                 hwnd,
-                &format!("設定背景排程失敗：\n\n{err}"),
+                &format!("無法設定自動同步：\n\n{err}"),
                 MB_ICONERROR.0,
             );
         }
@@ -724,11 +710,7 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
         } => {
             apply_view_state(state);
             set_text(state.controls.feedback_label, &err);
-            show_box(
-                hwnd,
-                &format!("清除同步設定失敗：\n\n{err}"),
-                MB_ICONERROR.0,
-            );
+            show_box(hwnd, &format!("無法停止同步：\n\n{err}"), MB_ICONERROR.0);
         }
     }
 }
@@ -739,10 +721,7 @@ fn handle_command(hwnd: HWND, id: i32, _notify: u16, cell: &RefCell<DialogState>
             if !state.busy {
                 state.done = true;
             } else {
-                set_text(
-                    state.controls.feedback_label,
-                    "同步命令仍在執行中，請稍候完成…",
-                );
+                set_text(state.controls.feedback_label, "同步中，請稍候…");
             }
         }
         return;
@@ -754,7 +733,7 @@ fn handle_command(hwnd: HWND, id: i32, _notify: u16, cell: &RefCell<DialogState>
         {
             return;
         }
-        if let Some(folder) = dialogs::open_folder(hwnd, "選擇跨裝置同步共用資料夾")
+        if let Some(folder) = dialogs::open_folder(hwnd, "選擇資料夾")
             && let Ok(state) = cell.try_borrow()
         {
             set_text(state.controls.target_edit, &folder.to_string_lossy());
@@ -779,7 +758,7 @@ fn handle_command(hwnd: HWND, id: i32, _notify: u16, cell: &RefCell<DialogState>
             return;
         }
         if let Ok(mut state) = cell.try_borrow_mut() {
-            spawn_job(hwnd, &mut state, JobKind::Forget, "正在清除本機同步設定…");
+            spawn_job(hwnd, &mut state, JobKind::Forget, "停止中…");
         }
         return;
     }
@@ -793,7 +772,7 @@ fn handle_command(hwnd: HWND, id: i32, _notify: u16, cell: &RefCell<DialogState>
 
     match id {
         ID_DISABLED_RELOAD | ID_REFRESH => {
-            spawn_job(hwnd, &mut state, JobKind::LoadStatus, "正在讀取同步狀態…");
+            spawn_job(hwnd, &mut state, JobKind::LoadStatus, "讀取中…");
         }
         ID_SETUP_SUBMIT => {
             let is_hub = get_check(state.controls.radio_hub);
@@ -802,44 +781,39 @@ fn handle_command(hwnd: HWND, id: i32, _notify: u16, cell: &RefCell<DialogState>
             let passphrase = get_text(state.controls.pw_edit);
             let confirm_passphrase = get_text(state.controls.pw_confirm_edit);
 
-            if target.is_empty() {
+            let missing = if target.is_empty() {
+                Some(if is_hub {
+                    "請輸入 hub 網址"
+                } else {
+                    "請選擇資料夾"
+                })
+            } else if is_hub && secret.is_empty() {
+                Some("請輸入 hub 密鑰")
+            } else if passphrase.is_empty() {
+                Some("請輸入同步密碼")
+            } else {
+                None
+            };
+            if let Some(text) = missing {
                 drop(state);
-                show_box(
-                    hwnd,
-                    if is_hub {
-                        "請輸入 hub 網址。"
-                    } else {
-                        "請選擇或輸入共用資料夾路徑。"
-                    },
-                    MB_ICONWARNING.0,
-                );
-                return;
-            }
-            if is_hub && secret.is_empty() {
-                drop(state);
-                show_box(hwnd, "請輸入 hub 密鑰。", MB_ICONWARNING.0);
-                return;
-            }
-            if passphrase.is_empty() {
-                drop(state);
-                show_box(hwnd, "請輸入端對端加密密碼。", MB_ICONWARNING.0);
+                show_box(hwnd, text, MB_ICONWARNING.0);
                 return;
             }
             spawn_job(
                 hwnd,
                 &mut state,
-                JobKind::Setup {
+                JobKind::CheckGroup(SetupRequest {
                     is_hub,
                     target,
                     secret,
                     passphrase,
                     confirm_passphrase,
-                },
-                "正在檢查同步群組並初始化設定…",
+                }),
+                "檢查中…",
             );
         }
         ID_SYNC_NOW => {
-            spawn_job(hwnd, &mut state, JobKind::SyncNow, "正在與遠端同步中…");
+            spawn_job(hwnd, &mut state, JobKind::SyncNow, "同步中…");
         }
         ID_APPLY_CONFIG => {
             let c = &state.controls;
@@ -870,7 +844,7 @@ fn handle_command(hwnd: HWND, id: i32, _notify: u16, cell: &RefCell<DialogState>
                     learned,
                     local_spec,
                 },
-                "正在儲存同步設定…",
+                "儲存中…",
             );
         }
         ID_APPLY_AUTOSTART => {
@@ -884,7 +858,7 @@ fn handle_command(hwnd: HWND, id: i32, _notify: u16, cell: &RefCell<DialogState>
                 hwnd,
                 &mut state,
                 JobKind::ApplyAutostart { enable, every },
-                "正在更新背景自動同步排程…",
+                "套用中…",
             );
         }
         _ => {}
@@ -931,10 +905,7 @@ unsafe extern "system" fn dialog_proc(
             if !st.busy {
                 st.done = true;
             } else {
-                set_text(
-                    st.controls.feedback_label,
-                    "同步命令仍在執行中，請稍候完成…",
-                );
+                set_text(st.controls.feedback_label, "同步中，請稍候…");
             }
         }
         return LRESULT(0);
@@ -980,7 +951,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
     // SAFETY: `owner` is a live top-level window on this thread.
     let dpi = unsafe { GetDpiForWindow(owner) }.max(96);
     let width = scale(590, dpi);
-    let height = scale(570, dpi);
+    let height = scale(460, dpi);
     let (x, y) = dialogs::place_over(owner, width, height);
     let title = HSTRING::from(TITLE);
     // SAFETY: registered window class and valid owner HWND.
@@ -1011,251 +982,232 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
     let m = 14;
     let cw = 548;
 
-    let banner = ui.add(
+    let status_line = ui.add(
         w!("STATIC"),
-        "讀取同步狀態中…",
-        SS_NOPREFIX.0,
+        "讀取中…",
+        SS_NOPREFIX.0 | SS_LEFTNOWORDWRAP.0 | SS_PATHELLIPSIS.0,
         1000,
-        [m, 14, cw, 38],
+        [m, 14, cw, 20],
     );
 
-    // --- View 1: Disabled ---
+    // --- View 1: the plugin is off ---
     let disabled_note = ui.add(
         w!("STATIC"),
-        "請回到「外掛」分頁勾選啟用「跨裝置同步 (sync)」並儲存設定，再重新整理。",
+        "請先在「外掛」啟用",
         SS_NOPREFIX.0,
         1001,
-        [m, 64, cw, 44],
+        [m, 44, cw, 20],
     );
     let disabled_reload_btn = ui.add(
         w!("BUTTON"),
-        "重新檢查",
+        "重新整理",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_DISABLED_RELOAD,
-        [m, 118, 120, 26],
+        [m, 72, 96, 26],
     );
 
-    // --- View 2: Setup Wizard ---
+    // --- View 2: not set up yet ---
     let setup_mode_lbl = ui.add(
         w!("STATIC"),
-        "同步方式：",
+        "同步方式",
         SS_NOPREFIX.0,
         1010,
-        [m, 62, cw, 18],
+        [m, 44, cw, 18],
     );
     let radio_folder = ui.add(
         w!("BUTTON"),
-        "共用資料夾（OneDrive / iCloud / Dropbox / SMB）",
+        "共用資料夾",
         WS_TABSTOP.0 | WS_GROUP.0 | BS_AUTORADIOBUTTON as u32,
         ID_RADIO_FOLDER,
-        [m, 84, cw, 22],
+        [m, 64, 150, 22],
     );
     set_check(radio_folder, true);
     let radio_hub = ui.add(
         w!("BUTTON"),
-        "自架 hub（HTTP / HTTPS）",
+        "自架 hub",
         WS_TABSTOP.0 | BS_AUTORADIOBUTTON as u32,
         ID_RADIO_HUB,
-        [m, 108, cw, 22],
+        [m + 160, 64, 150, 22],
     );
-    let target_lbl = ui.add(
-        w!("STATIC"),
-        "目標位置（共用資料夾路徑或 hub 網址）：",
-        SS_NOPREFIX.0,
-        1011,
-        [m, 138, cw, 18],
-    );
+    let target_lbl = ui.add(w!("STATIC"), "資料夾", SS_NOPREFIX.0, 1011, [m, 94, cw, 18]);
     let target_edit = ui.add(
         w!("EDIT"),
         "",
         WS_TABSTOP.0 | WS_BORDER.0 | ES_AUTOHSCROLL as u32,
         1012,
-        [m, 158, 418, 24],
+        [m, 112, 448, 24],
     );
     let browse_btn = ui.add(
         w!("BUTTON"),
-        "瀏覽資料夾…",
+        "瀏覽…",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_BROWSE_FOLDER,
-        [m + 426, 157, 122, 26],
+        [m + 456, 111, 92, 26],
     );
     let secret_lbl = ui.add(
         w!("STATIC"),
-        "hub 密鑰（只有自架 hub 需要）：",
+        "hub 密鑰",
         SS_NOPREFIX.0,
         1013,
-        [m, 192, cw, 18],
+        [m, 144, cw, 18],
     );
     let secret_edit = ui.add(
         w!("EDIT"),
         "",
         WS_TABSTOP.0 | WS_BORDER.0 | ES_AUTOHSCROLL as u32 | ES_PASSWORD as u32,
         ID_SECRET_EDIT,
-        [m, 212, cw, 24],
+        [m, 162, 448, 24],
     );
     let pw_lbl = ui.add(
         w!("STATIC"),
-        "端對端加密密碼：",
+        "同步密碼",
         SS_NOPREFIX.0,
         1015,
-        [m, 246, cw, 18],
+        [m, 194, cw, 18],
     );
     let pw_edit = ui.add(
         w!("EDIT"),
         "",
         WS_TABSTOP.0 | WS_BORDER.0 | ES_AUTOHSCROLL as u32 | ES_PASSWORD as u32,
         1016,
-        [m, 266, cw, 24],
+        [m, 212, 448, 24],
     );
     let pw_confirm_lbl = ui.add(
         w!("STATIC"),
-        "確認密碼（首次建立新群組時必填；加入現有群組可留空或再輸入一次）：",
+        "確認密碼（第一台裝置才要填）",
         SS_NOPREFIX.0,
         1017,
-        [m, 300, cw, 18],
+        [m, 244, cw, 18],
     );
     let pw_confirm_edit = ui.add(
         w!("EDIT"),
         "",
         WS_TABSTOP.0 | WS_BORDER.0 | ES_AUTOHSCROLL as u32 | ES_PASSWORD as u32,
         1018,
-        [m, 320, cw, 24],
-    );
-    let setup_note = ui.add(
-        w!("STATIC"),
-        "金鑰會以 Windows DPAPI（綁定本機使用者加密保護）保存；密碼透過標準輸入傳給 te-sync，不會出現在處理程序命令列。",
-        SS_NOPREFIX.0,
-        1019,
-        [m, 354, cw, 34],
+        [m, 262, 448, 24],
     );
     let setup_btn = ui.add(
         w!("BUTTON"),
-        "連線並設定同步",
+        "開始同步",
         WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32,
         ID_SETUP_SUBMIT,
-        [m, 396, 156, 28],
+        [m, 298, 110, 28],
     );
 
-    // --- View 3: Configured Dashboard ---
-    let summary_label = ui.add(w!("STATIC"), "", SS_NOPREFIX.0, 1020, [m, 58, cw, 68]);
+    // --- View 3: set up ---
+    let last_sync_label = ui.add(w!("STATIC"), "", SS_NOPREFIX.0, 1020, [m, 38, cw, 18]);
     let btn_sync_now = ui.add(
         w!("BUTTON"),
         "立即同步",
         WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32,
         ID_SYNC_NOW,
-        [m, 130, 108, 26],
+        [m, 64, 96, 26],
     );
     let btn_refresh = ui.add(
         w!("BUTTON"),
         "重新整理",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_REFRESH,
-        [m + 116, 130, 96, 26],
+        [m + 104, 64, 96, 26],
     );
     let btn_forget = ui.add(
         w!("BUTTON"),
-        "清除設定並忘記金鑰…",
+        "停止同步…",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_FORGET,
-        [m + 220, 130, 180, 26],
+        [m + 208, 64, 110, 26],
     );
 
     let sync_items_lbl = ui.add(
         w!("STATIC"),
-        "同步內容開關：",
+        "同步內容",
         SS_NOPREFIX.0,
         1021,
-        [m, 166, cw, 18],
+        [m, 104, cw, 18],
     );
     let chk_settings = ui.add(
         w!("BUTTON"),
-        "使用者設定 (settings.ini)",
+        "設定",
         WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32,
         1022,
-        [m, 188, 268, 22],
+        [m, 124, 130, 22],
     );
     let chk_keymaps = ui.add(
         w!("BUTTON"),
-        "自訂鍵位 (keymaps)",
+        "自訂鍵位",
         WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32,
         1023,
-        [m + 276, 188, 268, 22],
+        [m + 136, 124, 130, 22],
     );
     let chk_custom_words = ui.add(
         w!("BUTTON"),
-        "自訂詞庫 (custom_words)",
+        "自訂詞",
         WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32,
         1024,
-        [m, 212, 268, 22],
+        [m + 272, 124, 130, 22],
     );
     let chk_learned = ui.add(
         w!("BUTTON"),
-        "記住的詞與個人詞頻 (learned)",
+        "記住的詞",
         WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32,
         1025,
-        [m + 276, 212, 268, 22],
+        [m + 408, 124, 130, 22],
     );
 
     let local_lbl = ui.add(
         w!("STATIC"),
-        "保留本機、不同步的設定欄位（修改這些欄位不會觸發上傳）：",
+        "不同步",
         SS_NOPREFIX.0,
         1026,
-        [m, 242, cw, 18],
+        [m, 156, cw, 18],
     );
     let chk_local: [HWND; 6] = std::array::from_fn(|i| {
-        let col = (i % 2) as i32;
-        let row = (i / 2) as i32;
+        let col = (i % 3) as i32;
+        let row = (i / 3) as i32;
         ui.add(
             w!("BUTTON"),
             QUICK_LOCAL_KEYS[i].1,
             WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32,
             1030 + i as i32,
-            [m + col * 276, 264 + row * 22, 268, 22],
+            [m + col * 182, 176 + row * 24, 176, 22],
         )
     });
-    let extra_lbl = ui.add(
-        w!("STATIC"),
-        "其他本機欄位（逗號分隔；disabled_plugins 永遠只保留本機）：",
-        SS_NOPREFIX.0,
-        1040,
-        [m, 336, cw, 18],
-    );
+    let extra_lbl = ui.add(w!("STATIC"), "其他", SS_NOPREFIX.0, 1040, [m, 232, 40, 18]);
     let local_extra_edit = ui.add(
         w!("EDIT"),
         "",
         WS_TABSTOP.0 | WS_BORDER.0 | ES_AUTOHSCROLL as u32,
         1041,
-        [m, 356, 376, 24],
+        [m + 44, 229, 404, 24],
     );
     let btn_apply_config = ui.add(
         w!("BUTTON"),
-        "套用同步與本機設定",
+        "套用",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_APPLY_CONFIG,
-        [m + 384, 355, 164, 26],
+        [m + 456, 228, 92, 26],
     );
 
     let autostart_lbl = ui.add(
         w!("STATIC"),
-        "背景自動同步排程：",
+        "自動同步",
         SS_NOPREFIX.0,
         1042,
-        [m, 392, cw, 18],
+        [m, 268, cw, 18],
     );
     let chk_autostart = ui.add(
         w!("BUTTON"),
-        "啟用背景自動同步",
+        "啟用",
         WS_TABSTOP.0 | BS_AUTOCHECKBOX as u32,
         1043,
-        [m, 414, 174, 24],
+        [m, 290, 70, 24],
     );
     let combo_interval = ui.add(
         w!("COMBOBOX"),
         "",
         WS_TABSTOP.0 | CBS_DROPDOWNLIST as u32,
         1044,
-        [m + 182, 414, 180, 140],
+        [m + 78, 290, 150, 140],
     );
     for (_, label) in INTERVAL_CHOICES {
         let text = HSTRING::from(label);
@@ -1264,24 +1216,23 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
     send(combo_interval, CB_SETCURSEL, 1, 0);
     let btn_apply_autostart = ui.add(
         w!("BUTTON"),
-        "套用排程",
+        "套用",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_APPLY_AUTOSTART,
-        [m + 370, 413, 112, 26],
+        [m + 236, 289, 92, 26],
     );
-    let autostart_detail = ui.add(w!("STATIC"), "", SS_NOPREFIX.0, 1045, [m, 444, cw, 20]);
-    let feedback_label = ui.add(w!("STATIC"), "", SS_NOPREFIX.0, 1046, [m, 468, cw, 34]);
+    let feedback_label = ui.add(w!("STATIC"), "", SS_NOPREFIX.0, 1046, [m, 334, cw, 34]);
 
     let btn_close = ui.add(
         w!("BUTTON"),
         "關閉",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         IDCANCEL.0,
-        [m + cw - 92, 502, 92, 28],
+        [m + cw - 92, 374, 92, 28],
     );
 
     let controls = Controls {
-        banner,
+        status_line,
         disabled_controls: vec![disabled_note, disabled_reload_btn],
         setup_controls: vec![
             setup_mode_lbl,
@@ -1296,13 +1247,12 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
             pw_edit,
             pw_confirm_lbl,
             pw_confirm_edit,
-            setup_note,
             setup_btn,
         ],
         hub_only_controls: vec![secret_lbl, secret_edit],
         folder_only_controls: vec![browse_btn],
         dash_controls: vec![
-            summary_label,
+            last_sync_label,
             btn_sync_now,
             btn_refresh,
             btn_forget,
@@ -1325,16 +1275,16 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
             chk_autostart,
             combo_interval,
             btn_apply_autostart,
-            autostart_detail,
         ],
         radio_hub,
+        target_label: target_lbl,
         target_edit,
         secret_edit,
         pw_edit,
         pw_confirm_edit,
         setup_btn,
         disabled_reload_btn,
-        summary_label,
+        last_sync_label,
         btn_sync_now,
         btn_refresh,
         btn_forget,
@@ -1348,7 +1298,6 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
         chk_autostart,
         combo_interval,
         btn_apply_autostart,
-        autostart_detail,
         feedback_label,
         btn_close,
     };
@@ -1373,7 +1322,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
             dialog,
             &mut state.borrow_mut(),
             JobKind::LoadStatus,
-            "正在讀取同步狀態…",
+            "讀取中…",
         );
         let mut msg = MSG::default();
         while !state.borrow().done && GetMessageW(&mut msg, None, 0, 0).0 > 0 {

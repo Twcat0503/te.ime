@@ -69,15 +69,15 @@ impl Indicator {
         match self {
             Self::Smart => "智慧注音",
             Self::English => "英文",
-            Self::Closed => "英文（已關閉）",
+            Self::Closed => "已關閉",
         }
     }
 
     fn tooltip(self) -> &'static str {
         match self {
-            Self::Smart => "te.ime：智慧注音（按一下或單按 Shift 切換為英文）",
-            Self::English => "te.ime：英文（按一下或單按 Shift 切換為智慧注音）",
-            Self::Closed => "te.ime：英文（輸入法已關閉；按一下或單按 Shift 開啟智慧注音）",
+            Self::Smart => "te.ime：智慧注音（按一下切換）",
+            Self::English => "te.ime：英文（按一下切換）",
+            Self::Closed => "te.ime：已關閉（按一下開啟）",
         }
     }
 }
@@ -753,7 +753,7 @@ mod tests {
             let button = button(indicator);
             button.set_full_width_punctuation(full_width);
             button.set_code_mode(code_mode);
-            button.set_code_app_pin(Some(("一律在「code.exe」開啟 Code 模式".to_owned(), true)));
+            button.set_code_app_pin(Some(("在「code.exe」一律開啟 Code 模式".to_owned(), true)));
             let item: ITfLangBarItemButton = button.to_interface();
             let menu = ComObject::new(RecordingMenu(Mutex::default()));
             let interface: ITfMenu = menu.to_interface();
@@ -785,7 +785,7 @@ mod tests {
                     (
                         ID_CODE_APP_PIN,
                         0,
-                        "一律在「code.exe」開啟 Code 模式".to_string()
+                        "在「code.exe」一律開啟 Code 模式".to_string()
                     ),
                     (0, TF_LBMENUF_SEPARATOR, String::new()),
                     (ID_SETTINGS, settings, "設定…".to_string()),
@@ -840,6 +840,6 @@ mod tests {
     #[test]
     fn closed_reads_as_english() {
         assert_eq!(Indicator::Closed.glyph(), '英');
-        assert_eq!(Indicator::Closed.text(), "英文（已關閉）");
+        assert_eq!(Indicator::Closed.text(), "已關閉");
     }
 }

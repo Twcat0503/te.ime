@@ -124,15 +124,15 @@ const APP_SHORTCUT_LETTERS: &str = "acfnopstvwxz";
 impl Reserver {
     pub fn describe(self) -> &'static str {
         match self {
-            Reserver::WindowsInputSwitch => "Windows 用來切換輸入法與鍵盤配置",
-            Reserver::WindowsChineseIme => "Windows 用來開關中文輸入法",
-            Reserver::WindowsEmoji => "Windows 用來開表情符號面板",
+            Reserver::WindowsInputSwitch => "Windows 用來切換輸入法",
+            Reserver::WindowsChineseIme => "Windows 用來開關輸入法",
+            Reserver::WindowsEmoji => "Windows 的表情符號面板",
             Reserver::MacInputSource => "macOS 用來切換輸入來源",
-            Reserver::MacSpotlight => "macOS 用來開 Spotlight",
-            Reserver::MacCharacterViewer => "macOS 用來開表情與符號",
-            Reserver::LinuxInputSwitch => "GNOME 與 IBus 用來切換輸入法，Fcitx5 用來切換輸入法群組",
+            Reserver::MacSpotlight => "macOS 的 Spotlight",
+            Reserver::MacCharacterViewer => "macOS 的表情與符號",
+            Reserver::LinuxInputSwitch => "GNOME、IBus、Fcitx5 用來切換輸入法",
             Reserver::Fcitx5Toggle => "Fcitx5 用來開關輸入法",
-            Reserver::Fcitx5ShiftLeft => "Fcitx5 有兩個以上的輸入法時用來暫時切換輸入法",
+            Reserver::Fcitx5ShiftLeft => "Fcitx5 用來暫時切換輸入法",
         }
     }
 }
@@ -170,23 +170,23 @@ impl Finding {
     pub fn describe(&self) -> String {
         match self.issue {
             Issue::NotAllowed => match (self.key, self.action.context()) {
-                (Some(KeyTrigger::Tap(_)), _) => "單按修飾鍵只能用在全域的動作".to_owned(),
-                (_, Context::Global) => "全域的動作要用 Ctrl、Alt 或 Super 的組合鍵、Shift 加具名鍵、F 鍵或單按修飾鍵：其他鍵 app 要用".to_owned(),
-                _ => "組字時這個鍵要用來打字".to_owned(),
+                (Some(KeyTrigger::Tap(_)), _) => "單按修飾鍵只能用在全域動作".to_owned(),
+                (_, Context::Global) => "全域動作要用組合鍵、F 鍵或單按修飾鍵".to_owned(),
+                _ => "組字時要用這個鍵打字".to_owned(),
             },
-            Issue::NoKey => "這個動作至少要有一個按鍵，沒有時用預設的按鍵".to_owned(),
+            Issue::NoKey => "至少要有一個按鍵，已用預設".to_owned(),
             Issue::SameKey(other) => format!("「{}」也用這個鍵", other.label()),
-            Issue::SelectKey => "和選字鍵重複，這個鍵不再選字".to_owned(),
-            Issue::Reserved(by) => format!("{}，te.ime 通常收不到", by.describe()),
+            Issue::SelectKey => "和選字鍵重複，不再用來選字".to_owned(),
+            Issue::Reserved(by) => format!("{}，可能收不到", by.describe()),
             Issue::Hides(other) => {
-                format!("「{}」也用這個鍵，按下時做這個動作", other.label())
+                format!("「{}」也用這個鍵，會先做這個動作", other.label())
             }
             Issue::HiddenBy(global) => {
-                format!("全域的「{}」也用這個鍵，按下時做那個動作", global.label())
+                format!("全域的「{}」也用這個鍵，會先做那個動作", global.label())
             }
-            Issue::StopsTyping => "候選窗開著時這個鍵不再打字".to_owned(),
-            Issue::AppShortcut => "常見的 app 快捷鍵，這個動作能用時 app 收不到".to_owned(),
-            Issue::HidesModPunct => "和修飾鍵標點重複，按下時做這個動作".to_owned(),
+            Issue::StopsTyping => "選字時不再用來打字".to_owned(),
+            Issue::AppShortcut => "和常見快捷鍵相同".to_owned(),
+            Issue::HidesModPunct => "和修飾鍵標點重複，會先做這個動作".to_owned(),
         }
     }
 }
@@ -558,7 +558,7 @@ mod tests {
         );
         assert_eq!(
             reserved(Platform::Windows, "ctrl+space")[0].1.describe(),
-            "Windows 用來開關中文輸入法"
+            "Windows 用來開關輸入法"
         );
     }
 
@@ -611,7 +611,7 @@ mod tests {
         );
         assert_eq!(
             recorded[0].describe(),
-            "全域的「切換智慧注音／英文」也用這個鍵，按下時做那個動作"
+            "全域的「切換中英」也用這個鍵，會先做那個動作"
         );
     }
 
@@ -672,10 +672,7 @@ mod tests {
         assert_eq!(on_linux[0], fcitx5);
         assert_eq!(on_linux[1..], expected);
         // The same findings say why in words the settings windows show
-        assert_eq!(
-            on_windows[0].describe(),
-            "常見的 app 快捷鍵，這個動作能用時 app 收不到"
-        );
+        assert_eq!(on_windows[0].describe(), "和常見快捷鍵相同");
     }
 
     #[test]

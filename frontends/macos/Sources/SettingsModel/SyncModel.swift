@@ -60,41 +60,34 @@ public struct SyncOptions: Codable, Equatable, Sendable {
     }
 }
 
+/// te-sync also reports how the schedule is made; the window does not show it.
 public struct AutostartStatus: Codable, Equatable, Sendable {
     public var enabled: Bool
     public var every: UInt64?
-    public var mechanism: String
-    public var detail: String
 
-    public init(enabled: Bool, every: UInt64?, mechanism: String, detail: String) {
+    public init(enabled: Bool, every: UInt64?) {
         self.enabled = enabled
         self.every = every
-        self.mechanism = mechanism
-        self.detail = detail
     }
 }
 
+/// te-sync also reports the device name, the te.ime folder and where the key is kept; the
+/// window does not show them, and decoding leaves them out.
 public struct SyncStatus: Decodable, Equatable, Sendable {
     public var configured: Bool
     public var disabled: Bool
-    public var device: String
     public var backend: String
     public var target: String
-    public var imeDir: String
     public var lastSync: UInt64
-    public var secretStorage: String
     public var options: SyncOptions
     public var autostart: AutostartStatus
 
     private enum CodingKeys: String, CodingKey {
         case configured
         case disabled
-        case device
         case backend
         case target
-        case imeDir = "ime_dir"
         case lastSync = "last_sync"
-        case secretStorage = "secret_storage"
         case options
         case autostart
     }
@@ -103,23 +96,18 @@ public struct SyncStatus: Decodable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         configured = try c.decodeIfPresent(Bool.self, forKey: .configured) ?? false
         disabled = try c.decodeIfPresent(Bool.self, forKey: .disabled) ?? false
-        imeDir = try c.decodeIfPresent(String.self, forKey: .imeDir) ?? ""
         autostart =
             try c.decodeIfPresent(AutostartStatus.self, forKey: .autostart)
-            ?? AutostartStatus(enabled: false, every: nil, mechanism: "", detail: "")
+            ?? AutostartStatus(enabled: false, every: nil)
         if configured {
-            device = try c.decodeIfPresent(String.self, forKey: .device) ?? ""
             backend = try c.decodeIfPresent(String.self, forKey: .backend) ?? ""
             target = try c.decodeIfPresent(String.self, forKey: .target) ?? ""
             lastSync = try c.decodeIfPresent(UInt64.self, forKey: .lastSync) ?? 0
-            secretStorage = try c.decodeIfPresent(String.self, forKey: .secretStorage) ?? ""
             options = try c.decodeIfPresent(SyncOptions.self, forKey: .options) ?? .default
         } else {
-            device = ""
             backend = ""
             target = ""
             lastSync = 0
-            secretStorage = ""
             options = .default
         }
     }
@@ -152,14 +140,7 @@ public struct SyncReport: Codable, Equatable, Sendable {
 
 public struct SyncSetupResult: Decodable, Equatable, Sendable {
     public var made: Bool
-    public var secretStorage: String
     public var report: SyncReport
-
-    private enum CodingKeys: String, CodingKey {
-        case made
-        case secretStorage = "secret_storage"
-        case report
-    }
 }
 
 public struct SyncMessageResult: Decodable, Equatable, Sendable {
@@ -192,12 +173,12 @@ private struct OptionsEnvelope: Decodable {
 
 public enum SyncModel {
     public static let quickLocalKeys: [SyncQuickLocalKey] = [
-        SyncQuickLocalKey(key: "font_scale", label: "提示框與候選窗字級 (font_scale)"),
-        SyncQuickLocalKey(key: "preset", label: "按鍵風格 PC／Mac (preset)"),
-        SyncQuickLocalKey(key: "punctuation_preset", label: "標點風格 標準／Mac (punctuation_preset)"),
-        SyncQuickLocalKey(key: "caps_lock", label: "Caps Lock 行為 (caps_lock)"),
-        SyncQuickLocalKey(key: "mode_scope", label: "中英模式範圍 (mode_scope)"),
-        SyncQuickLocalKey(key: "code_mode_apps", label: "Code 模式 App 清單 (code_mode_*apps)"),
+        SyncQuickLocalKey(key: "font_scale", label: "字級"),
+        SyncQuickLocalKey(key: "preset", label: "按鍵風格"),
+        SyncQuickLocalKey(key: "punctuation_preset", label: "標點風格"),
+        SyncQuickLocalKey(key: "caps_lock", label: "Caps Lock"),
+        SyncQuickLocalKey(key: "mode_scope", label: "模式範圍"),
+        SyncQuickLocalKey(key: "code_mode_apps", label: "Code 模式 App"),
     ]
 
     public static let intervalChoices: [SyncIntervalChoice] = [
@@ -208,27 +189,30 @@ public enum SyncModel {
         SyncIntervalChoice(seconds: 3600, label: "每 60 分鐘"),
     ]
 
+    /// Whatever is wrong with the output, the user can do nothing about the details.
+    private static let unreadable = "te-sync 的回應無法解析"
+
     private static func verifyEnvelope(_ data: Data) throws {
         let env: ResponseEnvelope
         do {
             env = try JSONDecoder().decode(ResponseEnvelope.self, from: data)
         } catch {
-            throw SyncModelError("無法解析同步工具輸出：\(error.localizedDescription)")
+            throw SyncModelError(unreadable)
         }
         guard env.ok else {
-            throw SyncModelError(env.error?.isEmpty == false ? env.error! : "同步工具執行失敗")
+            throw SyncModelError(env.error?.isEmpty == false ? env.error! : "te-sync 執行失敗")
         }
     }
 
     private static func decodeChecked<T: Decodable>(_ type: T.Type, from text: String) throws -> T {
         guard let data = text.data(using: .utf8) else {
-            throw SyncModelError("同步工具輸出不是有效的 UTF-8")
+            throw SyncModelError(unreadable)
         }
         try verifyEnvelope(data)
         do {
             return try JSONDecoder().decode(type, from: data)
         } catch {
-            throw SyncModelError("同步回應格式不符：\(error.localizedDescription)")
+            throw SyncModelError(unreadable)
         }
     }
 
@@ -312,40 +296,42 @@ public enum SyncModel {
                 continue
             }
             guard isValidSettingKey(key) else {
-                throw SyncModelError("不認得的設定欄位名稱：\(trimmed)")
+                throw SyncModelError("不認得的設定：\(trimmed)")
             }
             appendUnique(key)
         }
         return out.isEmpty ? "none" : out.joined(separator: ",")
     }
 
+    /// The one format of every window and of te-sync itself.
     public static func describeReport(_ report: SyncReport) -> String {
-        var parts = ["已同步：讀到 \(report.devices) 台其他裝置"]
+        var parts = [report.devices == 0 ? "已同步" : "已同步（其他 \(report.devices) 台裝置）"]
         if report.words > 0 {
-            parts.append("加入 \(report.words) 個記住的詞")
+            parts.append("新增 \(report.words) 個詞")
         }
         if !report.files.isEmpty {
             parts.append("更新 \(report.files.joined(separator: "、"))")
         }
         if report.forgot {
-            parts.append("已清除他裝置忘記的詞")
+            parts.append("已清除記住的詞")
         }
         if report.uploaded {
-            parts.append("已上傳本機資料")
+            parts.append("已上傳")
         }
         if report.skipped > 0 {
-            parts.append("\(report.skipped) 份資料無法解開")
+            parts.append("\(report.skipped) 份無法讀取")
         }
         return parts.joined(separator: "・")
     }
 
-    public static func secretStorageLabel(_ id: String) -> String {
-        switch id {
-        case "windows-dpapi": return "Windows DPAPI"
-        case "macos-keychain": return "macOS Keychain"
-        case "linux-secret-service": return "系統祕密服務（Secret Service / Keyring）"
-        case "file": return "本機設定檔（僅限本人讀取）"
-        default: return id
-        }
+    /// How long ago, in the largest whole unit from a minute up. A time after `now` (the clocks
+    /// of two devices differ) reads as just now.
+    public static func describeLastSync(_ timestamp: UInt64, now: UInt64) -> String {
+        guard timestamp > 0 else { return "尚未同步" }
+        let elapsed = now > timestamp ? now - timestamp : 0
+        if elapsed < 60 { return "剛剛" }
+        if elapsed < 3600 { return "\(elapsed / 60) 分鐘前" }
+        if elapsed < 86_400 { return "\(elapsed / 3600) 小時前" }
+        return "\(elapsed / 86_400) 天前"
     }
 }

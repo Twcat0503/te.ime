@@ -185,7 +185,7 @@ fn load_dpapi(purpose: Purpose, blob_hex: &str) -> io::Result<String> {
     let bytes = dpapi_unprotect(purpose.entropy(), &blob).map_err(|_| {
         io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "無法解密本機保存的同步金鑰（可能換了使用者或裝置）：請重新執行 te-sync setup",
+            "無法解密本機保存的同步金鑰（可能換了使用者或裝置）：請重新設定同步",
         )
     })?;
     String::from_utf8(bytes)
@@ -196,7 +196,7 @@ fn load_dpapi(purpose: Purpose, blob_hex: &str) -> io::Result<String> {
 fn load_dpapi(_purpose: Purpose, _blob_hex: &str) -> io::Result<String> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
-        "此設定檔的金鑰由 Windows DPAPI 保護，無法在此系統讀取：請重新執行 te-sync setup",
+        "此設定檔的金鑰由 Windows DPAPI 保護，無法在此系統讀取：請重新設定同步",
     ))
 }
 
@@ -211,7 +211,7 @@ fn load_keychain(account: &str) -> io::Result<String> {
     let encoded = keychain_load(account).map_err(|_| {
         io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "無法從 macOS Keychain 讀取同步金鑰：請確認鑰匙圈已解鎖，或重新執行 te-sync setup",
+            "無法從 macOS Keychain 讀取同步金鑰：請確認鑰匙圈已解鎖，或重新設定同步",
         )
     })?;
     decode_hex_secret(&encoded)
@@ -221,7 +221,7 @@ fn load_keychain(account: &str) -> io::Result<String> {
 fn load_keychain(_account: &str) -> io::Result<String> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
-        "此設定檔的金鑰由 macOS Keychain 保護，無法在此系統讀取：請重新執行 te-sync setup",
+        "此設定檔的金鑰由 macOS Keychain 保護，無法在此系統讀取：請重新設定同步",
     ))
 }
 
@@ -236,7 +236,7 @@ fn load_secret_service(account: &str) -> io::Result<String> {
     let encoded = secret_service_load(account).map_err(|_| {
         io::Error::new(
             io::ErrorKind::PermissionDenied,
-            "無法從 Linux Secret Service 讀取同步金鑰：請確認鑰匙圈已解鎖，或重新執行 te-sync setup",
+            "無法從 Linux Secret Service 讀取同步金鑰：請確認鑰匙圈已解鎖，或重新設定同步",
         )
     })?;
     decode_hex_secret(&encoded)
@@ -246,7 +246,7 @@ fn load_secret_service(account: &str) -> io::Result<String> {
 fn load_secret_service(_account: &str) -> io::Result<String> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
-        "此設定檔的金鑰由 Linux Secret Service 保護，無法在此系統讀取：請重新執行 te-sync setup",
+        "此設定檔的金鑰由 Linux Secret Service 保護，無法在此系統讀取：請重新設定同步",
     ))
 }
 

@@ -137,8 +137,8 @@ impl PunctuationPreset {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Standard => "標準（小麥／新酷音）",
-            Self::Mac => "Mac 鍵盤（Apple 內建）",
+            Self::Standard => "標準",
+            Self::Mac => "Mac",
         }
     }
 

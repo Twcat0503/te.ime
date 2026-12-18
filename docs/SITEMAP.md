@@ -39,18 +39,18 @@
 | --- | --- |
 | `core/te-core/Cargo.toml` | 核心 crate 設定 |
 | `core/te-core/src/lib.rs` | 模組宣告與公開型別 |
-| `core/te-core/src/key.rs` | 平台中立按鍵：`Key`（含 `Delete`、`Home`、`End`、`PageUp`、`PageDown`（ADR-0032）、`Insert`、`Function`、左右 `Shift`／`Control`／`Alt`／`Super`、`CapsLock`、`Modifier`（ADR-0035））、`Modifiers`、`KeyEvent`；使用者設定的快捷鍵 `Hotkey`（解析、寫回、不分平台回報字元的比對；ADR-0034） |
+| `core/te-core/src/key.rs` | 平台中立按鍵：`Key`（含 `Delete`、`Home`、`End`、`PageUp`、`PageDown`（ADR-0032）、`Insert`、`Function`、左右 `Shift`／`Control`／`Alt`／`Super`、`CapsLock`、`Modifier`（ADR-0035））、`Modifiers`、`KeyEvent`；使用者設定的按鍵 `Hotkey`（解析、寫回、不分平台回報字元的比對；ADR-0034） |
 | `core/te-core/src/keymap.rs` | 按鍵動作對照（ADR-0035、ADR-0039、ADR-0040）：`KeyTrigger`（按鍵寫法的解析、寫回與比對，含 F 鍵、具名鍵與 `tap:`）、各情境能用的鍵、`Action` 的表格與預設按鍵、`Keymap`（內建風格 `Preset::Pc`、`Preset::Mac` 加上設定的按鍵；`mac` 另加的 Control 鍵與 ⇧⌫）、`find`（具名鍵加 Shift 的退回與動作的順序）與 `find_tap`、設定檔一行按鍵的讀寫（`parse_list`、`list_to_text`）、設定視窗顯示的標籤（`KeyTrigger::label`、`list_label`，Windows「Ctrl＋Shift＋.」、macOS「⌃⇧.」；`Preset::label`）、候選窗的選字鍵 `SelectKeys`（ADR-0035 決策 9）、設定視窗錄製按鍵的 `Recorder`（第一個組合鍵，或單獨按下放開的修飾鍵；ADR-0036 決策 3） |
-| `core/te-core/src/keycheck.rs` | 按鍵設定的檢查（ADR-0035 決策 6、ADR-0041），給設定視窗與錄製用、不阻擋設定檔：四個等級（禁止、衝突、系統保留、遮蔽，含全域動作遮蔽 `mod_punct` 的提示）、各平台的系統保留鍵清單與來源、常見的 app 快捷鍵、`Settings::key_findings`（全部動作）與 `check_keys`（換掉一個動作的按鍵後的結果）、說明文字 |
-| `core/te-core/src/punctuation.rs` | 智慧模式的標點表與覆蓋（ADR-0034、ADR-0037、ADR-0041）：`PunctuationPreset`（`standard`、`mac`）、`PunctOverride`／`ModPunctOverride`、`PunctuationMap`（依 `ZhuyinLayout` 保護注音鍵與解析自訂標點）、設定檔用的符號集合 `MarkSet`（含擴充至 32 個 ASCII 標點按鍵位元） |
-| `core/te-core/src/engine.rs` | 輸入狀態機：模式、Code 模式疊加層與識別字／Vim `Esc`／`CommitRaw` 規則（ADR-0042）、單按 Shift 與 Ctrl 判斷、依 `Keymap` 分派按鍵（全域、候選窗、組字；ADR-0035）、CapsLock、組字單位與游標／編輯（ADR-0014、ADR-0032）、固定選字與就地加刪詞（`selection`、`Shift+←/→+Enter`、`Shift+Delete`；ADR-0033）、左文脈候選重排、掛上詞庫時的轉換顯示、`preedit_with_cursor`（ISSUE-0018）、智慧模式的注音／英文判斷與切分（ADR-0017、ADR-0019、ADR-0021；IBM 等字母聲調鍵的前瞻暫存保護，ADR-0041）、中文標點與動態標點表（ADR-0020、ADR-0023、ADR-0037、ADR-0041）、掛上使用者詞庫的轉換與學習（ADR-0025、ADR-0026、ADR-0027、ADR-0033） |
+| `core/te-core/src/keycheck.rs` | 按鍵設定的檢查（ADR-0035 決策 6、ADR-0041），給設定視窗與錄製用、不阻擋設定檔：四個等級（禁止、衝突、系統保留、遮蔽，含全域動作遮蔽 `mod_punct` 的提示）、各平台的系統保留鍵清單與來源、常見的應用程式快捷鍵、`Settings::key_findings`（全部動作）與 `check_keys`（換掉一個動作的按鍵後的結果）、說明文字 |
+| `core/te-core/src/punctuation.rs` | 智慧注音的標點表與覆蓋（ADR-0034、ADR-0037、ADR-0041）：`PunctuationPreset`（`standard`、`mac`）、`PunctOverride`／`ModPunctOverride`、`PunctuationMap`（依 `ZhuyinLayout` 保護注音鍵與解析自訂標點）、設定檔用的符號集合 `MarkSet`（含擴充至 32 個 ASCII 標點按鍵位元） |
+| `core/te-core/src/engine.rs` | 輸入狀態機：模式、Code 模式疊加層與識別字／Vim `Esc`／`CommitRaw` 規則（ADR-0042）、單按 Shift 與 Ctrl 判斷、依 `Keymap` 分派按鍵（全域、候選窗、組字；ADR-0035）、CapsLock、組字單位與游標／編輯（ADR-0014、ADR-0032）、固定選字與就地加刪詞（`selection`、`Shift+←/→+Enter`、`Shift+Delete`；ADR-0033）、左文脈候選重排、掛上詞庫時的轉換顯示、`preedit_with_cursor`（ISSUE-0018）、智慧注音的注音／英文判斷與切分（ADR-0017、ADR-0019、ADR-0021；IBM 等字母聲調鍵的前瞻暫存保護，ADR-0041）、中文標點與動態標點表（ADR-0020、ADR-0023、ADR-0037、ADR-0041）、掛上使用者詞庫的轉換與學習（ADR-0025、ADR-0026、ADR-0027、ADR-0033） |
 | `core/te-core/src/code_mode.rs` | 開發者 Code 模式（ADR-0042）：內建常見 IDE／編輯器／終端機清單 `BUILTIN_IDE_APPS`、`CodeModeEntry`、ID 正規化與字尾 `*` 比對、`CodeModeTracker`（工作階段手動覆寫、`code_mode_entry = english` 離場還原，以及純記憶體最多 10 筆最近使用過的 App） |
-| `core/te-core/src/zhuyin.rs` | 注音符號、聲調、三套內建 41 鍵注音配置（`standard`、`eten41`、`ibm`）與 `keymaps/<名稱>.ini` 自訂鍵位檔解析／驗證／列舉（ADR-0037）、標準中文標點對照（ADR-0020）與半形對照（ADR-0034）、Ctrl＋符號的全形標點（ADR-0023）、音節組字、音節編碼（`u16`）與字串解析 |
+| `core/te-core/src/zhuyin.rs` | 注音符號、聲調、三套內建 41 鍵注音鍵盤（`standard`、`eten41`、`ibm`）與 `keymaps/<名稱>.ini` 自訂鍵位檔解析／驗證／列舉（ADR-0037）、標準中文標點對照（ADR-0020）與半形對照（ADR-0034）、Ctrl＋符號的全形標點（ADR-0023）、音節組字、音節編碼（`u16`）與字串解析 |
 | `core/te-core/src/dict.rs` | 唯讀二進位詞庫：載入時驗證、依讀音查詞、分數；`Builder` 把來源文字與詞對建成詞庫（ADR-0011）。格式第 2 版（相同文字共用詞編號、詞對區段、代名詞併計；格式說明在檔頭）與詞對分數，第 1 版的檔案當成沒有詞對（ADR-0031） |
 | `core/te-core/src/english.rs` | 英文候選的詞表 `EnglishWords`（ADR-0038）：一行一個「層級數字＋詞」，依比對鍵（小寫、去掉撇號）、層級、詞排序，原地二分搜尋前綴範圍；`from_tiers` 從常用到少用的詞表建立，`from_stored` 驗證建置時產生的詞表；`candidates` 依決策 2 合併同一個字的寫法、比較長的字與大小寫變化（`CaseVariants`），最多 `MAX_ENGLISH_CANDIDATES` 個；`first` 只找第一個候選，給英文補全用 |
 | `core/te-core/src/wordlist.rs` | 英文詞表 `WordList`：小寫、排序、每行一字的文字，原地二分搜尋、查詢不分大小寫；`from_text` 整理任意文字，`from_static` 驗證建置時產生的詞表（ADR-0019） |
 | `core/te-core/src/convert.rs` | 音節 → 詞的最佳切分（unigram 動態規劃，查不到的音節保留注音；`convert_with` 保留使用者選定的詞；`convert_with_user` 結合使用者詞庫衰減權重與上下文覆寫，ADR-0025、ADR-0033；多音節使用者詞／資料包片語以左文脈詞對路徑比較，資料包只補內建詞庫沒有的讀音，ADR-0027）；詞庫有詞對或使用者有上下文覆寫時走每段前 16 個詞的詞圖（ADR-0031） |
-| `core/te-core/src/user_dict.rs` | 使用者詞庫 `UserDictionary`（ADR-0025）：一般學習詞與上下文覆寫 `(prev, reading)`（合計上限 10,000 筆）、二次邏輯時鐘衰減權重、`add_custom`（就地加自訂詞）與 `forget_word`（`count = 0` 墓碑；ADR-0033）、兩階段無關順序合併、自訂詞檔與學習詞檔格式（向下相容 `# te.ime user dictionary 1`）、`open`／`refresh`／`compact`；資料包載入與開關（ADR-0027）；給設定程式與同步外掛的 `forget_learned`、`read_learned_state`、`import_learned`（ADR-0026、ADR-0028） |
+| `core/te-core/src/user_dict.rs` | 使用者詞庫 `UserDictionary`（ADR-0025）：一般記住的詞與上下文覆寫 `(prev, reading)`（合計上限 10,000 筆）、二次邏輯時鐘衰減權重、`add_custom`（就地加自訂詞）與 `forget_word`（`count = 0` 墓碑；ADR-0033）、兩階段無關順序合併、自訂詞檔與記住的詞檔格式（向下相容 `# te.ime user dictionary 1`）、`open`／`refresh`／`compact`；資料包載入與開關（ADR-0027）；給設定程式與同步外掛的 `forget_learned`、`read_learned_state`、`import_learned`（ADR-0026、ADR-0028） |
 | `core/te-core/src/user_files.rs` | 使用者詞庫在 te.ime 資料夾裡的檔案（ADR-0025 決策 8）：各行程紀錄 `learned/journal-<行程 ID>.txt` 的附加、`append_custom` 附加 `user-phrases.txt`（ADR-0033）、`learned/lock` 檔案鎖（`hold` 也給設定檔的鎖用）、變更偵測、`words.txt` 取代與 `learned/reset` 讀寫（ADR-0026） |
 | `core/te-core/src/settings.rs` | 使用者設定（ADR-0023）：`Settings`（含 `disabled_plugins`、`half_width_punctuation`、`punctuation_toggle_key`、`preset`、`key.*`、候選窗與切換選項、`zhuyin_layout`／`punctuation_preset`／`punct.*`／`mod_punct.*`（ADR-0037、ADR-0041）與開發者 Code 模式的五個 `code_*` 設定（ADR-0042）；各平台預設值）、`settings.ini` 的解析與保留註解的寫回、`SettingsFile`、`reset_*`、`Section`、`Engine::apply_settings`、供 `te-sync` 使用的本機欄位驗證／保留合併／正規化雜湊輔助函式（`is_valid_key`、`merge_local_keys`、`normalize_for_sync_hash`） |
 | `core/te-core/src/settings/transfer.rs` | 設定的匯出與匯入（ADR-0036 決策 7）：`Settings::export`（`# te.ime settings 1`、平台與部分的註解行，所選部分的每一個設定）、`preview_import`（會改變的設定、略過的行、新出現的按鍵問題、其他平台的 `super`、較新的格式）、在鎖內備份後只寫入有變設定的 `import` |
@@ -69,17 +69,17 @@
 | `core/te-dict/src/eval.rs` | 轉換評測：解析評測集、檢查讀音是否列在詞庫、以大千鍵位逐鍵輸入 `Engine`、整句與字錯誤率、每鍵延遲的百分位數（ADR-0015；可掛使用者詞庫，ADR-0026）；中英混打評測集的解析（全形標點反查按鍵）與分類計分，可掛英文詞表（ADR-0017、ADR-0019、ADR-0020）；英文段按 ↓ 的延遲、打英文連同補全與 Tab 的延遲（ADR-0038） |
 | `core/te-data/Cargo.toml` | 內建詞庫 crate（建置依賴 `te-dict`、`te-core`；開發依賴 `te-dict`；`typing` bench；ADR-0013） |
 | `core/te-data/build.rs` | 建置時把 `data/mcbopomofo/` 與 `data/bigram/pairs.txt` 匯入並建成內建詞庫第 2 版（寫到 `OUT_DIR` 前先載入驗證）；把 `data/scowl/en_US-50.txt` 轉成小寫、排序的英文詞表；把 size 35／50／60 合成保留大小寫與撇號、以 size 當層級的英文候選詞表 `english.txt`（ADR-0013、ADR-0019、ADR-0031、ADR-0038） |
-| `core/te-data/src/lib.rs` | 嵌入詞庫、英文詞表與英文候選詞表；`dictionary()`、`word_list()`、`english_words()` 第一次呼叫時驗證，同一行程共用；以真實資料抽查轉換、同音字選字、智慧模式判斷與切分、中文標點、英文候選的測試 |
+| `core/te-data/src/lib.rs` | 嵌入詞庫、英文詞表與英文候選詞表；`dictionary()`、`word_list()`、`english_words()` 第一次呼叫時驗證，同一行程共用；以真實資料抽查轉換、同音字選字、智慧注音判斷與切分、中文標點、英文候選的測試 |
 | `core/te-data/eval/sentences.tsv` | 轉換評測集：專案自寫的 140 行常用句與詞（`文字<TAB>讀音`，本調、一字一音節；ADR-0015） |
 | `core/te-data/eval/mixed.tsv` | 中英混打評測集：專案自寫的英文、中英夾雜、數字、標點共 92 行（`類別<TAB>輸入`，中文寫成 `{文字\|讀音}`，標點以按鍵輸入；ADR-0017、ADR-0020） |
 | `core/te-data/tests/eval.rs` | 兩個評測集對內建詞庫：讀音都列在詞庫裡、準確度不低於記錄的數字（中英混打依類別） |
-| `core/te-data/benches/typing.rs` | `cargo bench -p te-data`：release 建置的準確度、轉錯的句子、中英混打各類別的結果、每鍵延遲（一般句子、100 音節長組字、掛 10,000 個學習詞與 10,000 個資料包詞的長組字、所有 1～2 個字母的英文段按 ↓，以及逐鍵打這些英文連同補全再按 Tab），P99 超過 5 ms 就失敗 |
+| `core/te-data/benches/typing.rs` | `cargo bench -p te-data`：release 建置的準確度、轉錯的句子、中英混打各類別的結果、每鍵延遲（一般句子、100 音節長組字、掛 10,000 個記住的詞與 10,000 個資料包詞的長組字、所有 1～2 個字母的英文段按 ↓，以及逐鍵打這些英文連同補全再按 Tab），P99 超過 5 ms 就失敗 |
 | `core/te-capi/Cargo.toml` | C ABI crate（staticlib `te_ime`） |
 | `core/te-capi/cbindgen.toml` | header 產生設定 |
-| `core/te-capi/src/lib.rs` | C ABI 實作：常數（含 `TE_KEY_DELETE`～`TE_KEY_PAGE_DOWN`、ADR-0035 的 `TE_KEY_INSERT`～`TE_KEY_CAPS_LOCK`）、`TeKeyEvent`、`TeEngine`（掛上內建詞庫、英文詞表與共用使用者詞庫，ADR-0025；組字區、讀音、英文補全、送出文字、候選與選字鍵標籤、切換通知的開關）、使用者設定（重讀並套用 `disabled_plugins`、套用到引擎、app 身分與模式範圍、前端處理的值；ADR-0023、ADR-0027）、設定視窗用的設定編輯器 `TeSettingsEditor` 與外掛清單 `TePluginInfo`（含 `te_settings_editor_plugin_program_path`）、設定編輯器的按鍵（ADR-0035 決策 6、8、10：動作與風格清單 `te_action`、`te_preset`，按鍵檢查 `te_settings_editor_check_all`／`check_keys`／`finding`，顯示標籤 `te_settings_editor_key_label`，設定問題 `te_settings_editor_problem`，重設 `te_settings_editor_reset`／`reset_keys`／`reset_all`）、清除記住的詞（ADR-0029）、log callback |
+| `core/te-capi/src/lib.rs` | C ABI 實作：常數（含 `TE_KEY_DELETE`～`TE_KEY_PAGE_DOWN`、ADR-0035 的 `TE_KEY_INSERT`～`TE_KEY_CAPS_LOCK`）、`TeKeyEvent`、`TeEngine`（掛上內建詞庫、英文詞表與共用使用者詞庫，ADR-0025；組字區、讀音、英文補全、送出文字、候選與選字鍵標籤、切換通知的開關）、使用者設定（重讀並套用 `disabled_plugins`、套用到引擎、應用程式身分與模式範圍、前端處理的值；ADR-0023、ADR-0027）、設定視窗用的設定編輯器 `TeSettingsEditor` 與外掛清單 `TePluginInfo`（含 `te_settings_editor_plugin_program_path`）、設定編輯器的按鍵（ADR-0035 決策 6、8、10：動作與風格清單 `te_action`、`te_preset`，按鍵檢查 `te_settings_editor_check_all`／`check_keys`／`finding`，顯示標籤 `te_settings_editor_key_label`，設定問題 `te_settings_editor_problem`，重設 `te_settings_editor_reset`／`reset_keys`／`reset_all`）、清除記住的詞（ADR-0029）、log callback |
 | `core/te-capi/include/te_ime.h` | cbindgen 產生的 header（不可手改） |
 | `core/te-plugin/Cargo.toml` | 外掛管理指令 crate `te-plugin`（bin；依賴 `te-core`、解 deflate 的 `miniz_oxide`，Windows 上 windows-rs；ADR-0043 Phase 2–3） |
-| `core/te-plugin/src/main.rs` | `te-plugin` 指令：`catalog`、`install`、`inspect-source`、`install-source`、`list`、`validate-catalog`、`--version`，旗標 `--ime-dir`／`--catalog`／`--overwrite`／`--sha256`／`--json`；安裝前比對目錄宣告的 id、種類與版本，裝完替 te.ime 資料夾加上 app container 讀取權限（Windows 以 `#[path]` 共用 `frontends/windows/src/acl.rs`）；官方目錄 404 的說明；含本機 HTTP 的端對端測試 |
+| `core/te-plugin/src/main.rs` | `te-plugin` 指令：`catalog`、`install`、`inspect-source`、`install-source`、`list`、`validate-catalog`、`--version`，旗標 `--ime-dir`／`--catalog`／`--overwrite`／`--sha256`／`--json`；安裝前比對目錄宣告的 id、種類與版本，裝完替 te.ime 資料夾加上 AppContainer 讀取權限（Windows 以 `#[path]` 共用 `frontends/windows/src/acl.rs`）；官方目錄 404 的說明；含本機 HTTP 的端對端測試 |
 | `core/te-plugin/src/catalog.rs` | `catalog.ini` 的解析（`format = 1`、`[plugin.<id>]`、各平台的 `url.*`／`sha256.*`／`size.*`，程式外掛不可用 `url.any`）、非官方目錄的信任降級、目前平台、`min_te_version` 與 SemVer 順序的版本比較（`is_newer`） |
 | `core/te-plugin/src/fetch.rs` | 以系統 `curl`（`--config -`、`--proto =https`、大小上限）下載到私有暫存資料夾並驗證 SHA-256；`github:owner/repo[@tag]` 與 `https://...zip` 來源的解析（release asset 的 `digest` 或同一個 release 的 `SHA256SUMS`）；測試用的環境變數只在 debug 建置讀取 |
 | `core/te-plugin/src/zip.rs` | 不信任內容的 zip 解壓：路徑檢查（Zip Slip、絕對路徑、反斜線、層數）、CRC32、項目數、單檔與總大小、壓縮比上限，解到私有暫存資料夾後檢查描述檔 |
@@ -94,41 +94,41 @@
 | `frontends/ibus/data/teime.xml.in` | IBus component 描述（安裝到 `share/ibus/component`；含圖示與設定程式 `<setup>` 的路徑） |
 | `frontends/ibus/src/main.c` | 程式進入點：`--ibus`、`--version`、註冊 factory |
 | `frontends/ibus/src/engine.h` | `TeIbusEngine` GObject 宣告 |
-| `frontends/ibus/src/engine.c` | IBus 按鍵轉換、組字顯示、讀音提示與英文補全（auxiliary text）、送出、取得焦點時讀設定、屬性選單（中英模式、「te.ime 設定…」啟動設定程式）、log 轉接 |
+| `frontends/ibus/src/engine.c` | IBus 按鍵轉換、組字顯示、讀音提示與英文補全（auxiliary text）、送出、取得焦點時讀設定、屬性選單（中英模式、「設定…」啟動設定程式）、log 轉接 |
 | `frontends/fcitx5/CMakeLists.txt` | Fcitx5 addon 建置與安裝（隱藏核心符號；含圖示 `fcitx-teime.svg`）、設定描述的測試（`add_test`） |
 | `frontends/fcitx5/teime-addon.conf.in` | addon 設定範本（`Configurable=True`） |
 | `frontends/fcitx5/teime.conf` | 輸入法項目設定（`Configurable=True`） |
 | `frontends/fcitx5/src/teime.h` | addon 類別宣告；`getConfig` 回傳 `config.h` 的設定 |
 | `frontends/fcitx5/src/config.h` | 給 Fcitx5 設定工具的設定：只有一個 `ExternalOption`，按「設定」執行 te.ime 的設定程式（ADR-0030 決策 4） |
 | `frontends/fcitx5/src/config_test.cpp` | 檢查設定工具經 D-Bus 讀到的描述：只有一個 External 選項、指向設定程式 |
-| `frontends/fcitx5/src/teime.cpp` | Fcitx5 按鍵轉換、每個輸入情境的引擎、組字顯示、讀音提示與英文補全（`setAuxUp`）、啟用時讀設定（以程式名稱當 app 身分）、狀態區的中英模式與「te.ime 設定…」（`fcitx::startProcess` 啟動設定程式）、log 轉接 |
+| `frontends/fcitx5/src/teime.cpp` | Fcitx5 按鍵轉換、每個輸入情境的引擎、組字顯示、讀音提示與英文補全（`setAuxUp`）、啟用時讀設定（以應用程式名稱辨識應用程式）、狀態區的中英模式與「te.ime 設定…」（`fcitx::startProcess` 啟動設定程式）、log 轉接 |
 | `frontends/linux/te-ime.svg` | IBus 與 Fcitx5 的輸入法圖示（深色圓角方塊上的白色「te」，幾何同 Windows 的 `build/icon.rs`）；兩個套件各以不同檔名安裝到 `share/icons/hicolor/scalable/apps` |
 | `frontends/linux/settings/CMakeLists.txt` | Linux 設定程式（GTK ≥ 4.10）、選項、同步與外掛目錄模型的靜態函式庫（含 `sync_model.c`、`catalog_model.c`）與測試（`add_test`）；IBus 套件裝成 `libexec/ibus-setup-teime` 加上 `ibus-setup-teime.desktop` 與 `libexec/ibus-teime-plugin`，Fcitx5 套件裝成 `libexec/te-ime-fcitx5-settings` 與 `libexec/te-ime-fcitx5-plugin`（`te-plugin` 改名；ADR-0030、ADR-0043） |
 | `frontends/linux/settings/choices.h` | 選項表的介面：列的種類（分頁、標題、清單、按鍵列、重設等）、選項、`te_settings_rows`、`te_row_entries`、`te_finding_text`、`te_problem_line`、`te_plugin_title` |
-| `frontends/linux/settings/choices.c` | 五個分頁的選項表（同 Windows、macOS，沒有字級；IBus 的「每個輸入框各自記住」）、自訂的毫秒數插在正確位置、核心產生的快捷鍵名稱、按鍵的風格與選字鍵、檢查結果與設定問題的文字、外掛標題；不依賴 GTK 與 GLib（ADR-0036） |
-| `frontends/linux/settings/choices_test.c` | 選項表、`sync_model` 與 `catalog_model` 的測試：每個值核心都接受、核心列出的按鍵風格（`pc`、`mac`）、自訂數字與選字鍵的位置、快捷鍵名稱、分頁對應核心的部分、IBus 的說法、檢查結果與設定問題的文字、外掛標題、`te_sync_parse_*_json` 與 `local_settings` 拆分／合併檢查、`te_catalog_parse_*_json` 與過長文字在字元邊界截斷（暫存的 `XDG_CONFIG_HOME`） |
+| `frontends/linux/settings/choices.c` | 五個分頁的選項表（同 Windows、macOS，沒有字級；IBus 的「每個輸入框分開」）、自訂的毫秒數插在正確位置、核心產生的按鍵名稱、按鍵風格與選字鍵、檢查結果與設定問題的文字、外掛標題；不依賴 GTK 與 GLib（ADR-0036） |
+| `frontends/linux/settings/choices_test.c` | 選項表、`sync_model` 與 `catalog_model` 的測試：每個值核心都接受、核心列出的按鍵風格（`pc`、`mac`）、自訂數字與選字鍵的位置、按鍵名稱、分頁對應核心的部分、IBus 的說法、檢查結果與設定問題的文字、外掛標題、`te_sync_parse_*_json` 與 `local_settings` 拆分／合併檢查、`te_catalog_parse_*_json` 與過長文字在字元邊界截斷（暫存的 `XDG_CONFIG_HOME`） |
 | `frontends/linux/settings/sync_model.h` | Linux 設定程式的 `te-sync` JSON 資料結構、本機欄位快速清單／排程選項與純 C 解析介面（不依賴 GTK／GLib） |
 | `frontends/linux/settings/sync_model.c` | `te-sync --json` 各回應的純 C JSON 解析、`local_settings` 拆分／驗證合併與摘要文字格式化（零第三方依賴） |
 | `frontends/linux/settings/sync_dialog.h` | Linux 設定視窗「設定同步…」Modal 對話框進入點（`te_sync_dialog_show`） |
-| `frontends/linux/settings/sync_dialog.c` | GTK 4「設定同步…」Modal 對話框：非同步 `GSubprocess`＋`GCancellable`、停用提示、共用資料夾／自架 hub 設定精靈、同步開關、6 項快速與進階 `local_settings` 勾選及開關、`autostart` 排程與忘記設定確認 |
+| `frontends/linux/settings/sync_dialog.c` | GTK 4「設定同步…」Modal 對話框：非同步 `GSubprocess`＋`GCancellable`、停用提示、共用資料夾／自架 hub 設定精靈、同步開關、6 項快速與進階 `local_settings` 勾選及開關、`autostart` 排程與停止同步的確認 |
 | `frontends/linux/settings/catalog_model.h` | Linux 設定程式的 `te-plugin --json` 資料結構（目錄、安裝結果、第三方來源的檢視）、官方目錄網址與純 C 解析介面（不依賴 GTK／GLib） |
 | `frontends/linux/settings/catalog_model.c` | `te-plugin --json` 回應的純 C JSON 解析（固定長度欄位只在字元邊界截斷）、來源／種類／狀態標籤、目錄列與詳細資料的文字 |
-| `frontends/linux/settings/catalog_dialog.h` | Linux 設定視窗「瀏覽官方與已驗證外掛…」Modal 對話框進入點（`te_catalog_dialog_show`） |
+| `frontends/linux/settings/catalog_dialog.h` | Linux 設定視窗「外掛目錄…」Modal 對話框進入點（`te_catalog_dialog_show`） |
 | `frontends/linux/settings/catalog_dialog.c` | GTK 4 外掛目錄對話框：非同步 `GSubprocess`＋`GCancellable` 呼叫 `te-plugin`、官方與自訂目錄、安裝與更新前的確認、第三方來源先檢視再以同一個 SHA-256 安裝；release 建置只執行和設定程式裝在一起的 `te-plugin`（ADR-0043） |
 | `frontends/linux/settings/window.h` | 設定視窗的介面：`te_settings_window_present` |
-| `frontends/linux/settings/window.c` | GTK 4 設定視窗：`GtkStack` 與側欄的五個分頁、分組的列、下拉選單與開關（改了就經 `te_settings_editor_*` 存檔）、按鍵列的核心標籤與檢查結果、設定問題的提示列、只重設按鍵與全部重設的確認、清除記住的詞的確認、外掛開關與 `sync` 外掛「設定同步…」按鈕、「瀏覽官方與已驗證外掛…」按鈕（兩者關閉後都重讀設定檔）、以預設程式打開設定檔與外掛資料夾；視窗變成作用中時重讀設定檔、就地更新控制項（ADR-0034、ADR-0036、ADR-0043） |
+| `frontends/linux/settings/window.c` | GTK 4 設定視窗：`GtkStack` 與側欄的五個分頁、分組的列、下拉選單與開關（改了就經 `te_settings_editor_*` 存檔）、按鍵列的核心標籤與檢查結果、設定問題的提示列、重設按鍵與全部重設的確認、清除記住的詞的確認、外掛開關與 `sync` 外掛「設定同步…」按鈕、「外掛目錄…」按鈕（兩者關閉後都重讀設定檔）、以預設的應用程式開啟設定檔與外掛資料夾；視窗變成作用中時重讀設定檔、就地更新控制項（ADR-0034、ADR-0036、ADR-0043） |
 | `frontends/linux/settings/main.c` | 進入點：`--version`（不需要畫面）、核心 log 轉到 GLib、單一執行個體的 `GtkApplication`、依程式名稱分辨 IBus 或 Fcitx5 |
-| `frontends/linux/settings/ibus-setup-teime.desktop.in` | GNOME 設定打開 IBus 輸入來源設定時找的 desktop 檔（`NoDisplay`） |
+| `frontends/linux/settings/ibus-setup-teime.desktop.in` | GNOME 設定開啟 IBus 輸入來源設定時找的 desktop 檔（`NoDisplay`） |
 | `frontends/macos/Package.swift` | SwiftPM 設定（不使用 `.xcodeproj`）：`CTeIME`、`HintLayout`、`KeyMapping`、`SettingsModel`、`TeIME`、`HintLayoutTests`、`KeyMappingTests`、`SettingsModelTests` |
 | `frontends/macos/build.sh` | 建置 Rust 核心、`te-plugin` 與 Swift，組成 `.app`（含授權檔、在地化名稱、建置時畫的圖示，`te-plugin` 放在 `Contents/Helpers/`）、ad-hoc 簽章（helper 先簽、再以 `--deep` 檢查）、選用安裝 |
-| `frontends/macos/make-icon.swift` | 建置時畫輸入方式的 template 圖示 `MenuIcon.pdf`（22×16 pt，和系統的輸入方式徽章同大小）與 app bundle 圖示 `AppIcon.icns`（10 種尺寸，配 `CFBundleIconFile`） |
+| `frontends/macos/make-icon.swift` | 建置時畫輸入方式的 template 圖示 `MenuIcon.pdf`（22×16 pt，和系統的輸入方式徽章同大小）與 `.app` 的圖示 `AppIcon.icns`（10 種尺寸，配 `CFBundleIconFile`） |
 | `frontends/macos/package.sh` | 把 `TeIME.app` 包成安裝到 `/Library/Input Methods` 的 `.pkg`（不可搬移、未簽章；檢查 `Info.plist` 版本與 `Cargo.toml` 一致；ADR-0016） |
 | `frontends/macos/Resources/Info.plist` | IMK 輸入法 bundle 設定（含圖示標籤「te」與圖示檔名；`LSUIElement`，才能顯示設定視窗，ADR-0029） |
 | `frontends/macos/Resources/en.lproj/InfoPlist.strings`、`frontends/macos/Resources/zh-Hant.lproj/InfoPlist.strings` | 輸入方式的顯示名稱「te.ime 注音」（沒有時系統設定與選單列顯示 input mode ID） |
 | `frontends/macos/Sources/CTeIME/module.modulemap` | 把 `te_ime.h` 匯入 Swift |
 | `frontends/macos/Sources/TeIME/main.swift` | 啟動 `IMKServer` |
 | `frontends/macos/Sources/HintLayout/HintLayout.swift` | 不依賴 AppKit 的彈出視窗幾何：候選頁的列標（核心給的選字鍵）、UTF-8 游標換成 UTF-16、靠近文字的位置與螢幕夾限、候選清單的版面（列、強調色膠囊、分隔線、捲動指示）與點選列 |
-| `frontends/macos/Sources/TeIME/InputController.swift` | IMK 控制器：按鍵處理、組字與游標、讀音提示框（沒有讀音時顯示英文補全）、候選窗與滑鼠點選、模式切換通知、送出、啟用時讀設定（以 bundle ID 當 app 身分，字級乘上 `font_scale`）、輸入法選單的「te.ime 設定…」 |
+| `frontends/macos/Sources/TeIME/InputController.swift` | IMK 控制器：按鍵處理、組字與游標、讀音提示框（沒有讀音時顯示英文補全）、候選窗與滑鼠點選、模式切換通知、送出、啟用時讀設定（以 bundle ID 當 App 身分，字級乘上 `font_scale`）、輸入法選單的「設定…」 |
 | `frontends/macos/Sources/TeIME/HintPanel.swift` | 讀音提示框、候選窗、模式切換徽章的浮動面板，樣式照 macOS 的注音輸入法（系統毛玻璃材質、淡入淡出；不搶焦點、系統動態色、限制在螢幕可見範圍） |
 | `frontends/macos/Sources/KeyMapping/AnsiKeyMap.swift` | 47 個 `kVK_ANSI_*` 實體鍵碼對 US ANSI 字元的直接對照，修正非 ANSI（如 JIS）Mac 鍵盤上的符號錯位（ADR-0041） |
 | `frontends/macos/Tests/KeyMappingTests/AnsiKeyMapTests.swift` | `AnsiKeyMap` 與 `Carbon.HIToolbox` 常數的 XCTest（`swift test`） |
@@ -139,14 +139,14 @@
 | `frontends/macos/Sources/SettingsModel/SettingsChoices.swift` | 不依賴 AppKit 的設定視窗選項：設定檔的名稱、五個分頁、每個清單的文字與值、設定檔寫了不在清單裡的數字或選字鍵時插入清單、檢查結果與設定問題的文字（ADR-0029、ADR-0036） |
 | `frontends/macos/Sources/SettingsModel/SyncModel.swift` | 不依賴 AppKit 的 `te-sync --json` `Codable` 模型、快速本機欄位／排程選項清單與 `local_settings` 拆分／驗證合併及摘要文字 |
 | `frontends/macos/Sources/SettingsModel/CatalogModel.swift` | 不依賴 AppKit 的 `te-plugin --json` `Codable` 模型、來源／種類／狀態標籤、大小文字與安裝確認文字 |
-| `frontends/macos/Sources/TeIME/SettingsStore.swift` | 設定視窗的資料：經 C ABI 的 `te_settings_editor_*` 讀寫設定（改了就存）、各動作的鍵（核心的標籤）與檢查結果、設定問題、只重設按鍵與全部重設、外掛清單／執行檔路徑與開關、清除記住的詞、用「文字編輯」開設定檔、打開外掛資料夾 |
+| `frontends/macos/Sources/TeIME/SettingsStore.swift` | 設定視窗的資料：經 C ABI 的 `te_settings_editor_*` 讀寫設定（改了就存）、各動作的鍵（核心的標籤）與檢查結果、設定問題、重設按鍵與全部重設、外掛清單／執行檔路徑與開關、清除記住的詞、用「文字編輯」開啟設定檔、開啟外掛資料夾 |
 | `frontends/macos/Sources/TeIME/SyncClient.swift` | 以背景 `Task.detached` 與 `Process` 非同步呼叫 `te-sync`（經 stdin 傳遞秘密、同時抽空 stdout/stderr 避免 deadlock） |
-| `frontends/macos/Sources/TeIME/SyncSettingsView.swift` | SwiftUI「設定同步…」Modal sheet：停用提示、共用資料夾（`NSOpenPanel`）／自架 hub 設定精靈、同步開關、6 項快速與進階 `local_settings` 開關、`autostart` 排程與忘記設定確認 |
+| `frontends/macos/Sources/TeIME/SyncSettingsView.swift` | SwiftUI「設定同步…」Modal sheet：停用提示、共用資料夾（`NSOpenPanel`）／自架 hub 設定精靈、同步開關、6 項快速與進階 `local_settings` 開關、`autostart` 排程與停止同步的確認 |
 | `frontends/macos/Sources/TeIME/PluginCatalogClient.swift` | 在背景以 `Process` 呼叫 `.app` 內的 `Contents/Helpers/te-plugin`（同時抽空 stdout／stderr；release 建置不讀 `TE_PLUGIN_BIN`） |
-| `frontends/macos/Sources/TeIME/PluginCatalogView.swift` | SwiftUI「瀏覽官方與已驗證外掛…」sheet：官方與自訂目錄、外掛清單與詳細資料、安裝與更新前的確認、第三方來源先檢視再以同一個 SHA-256 安裝（ADR-0043） |
+| `frontends/macos/Sources/TeIME/PluginCatalogView.swift` | SwiftUI「外掛目錄…」sheet：官方與自訂目錄、外掛清單與詳細資料、安裝與更新前的確認、第三方來源先檢視再以同一個 SHA-256 安裝（ADR-0043） |
 | `frontends/macos/Sources/TeIME/AppPickerSupport.swift` | macOS Code 模式 `.app` 選擇器與執行中 App 讀取工具（ADR-0042） |
-| `frontends/macos/Sources/TeIME/SettingsView.swift` | SwiftUI 的設定畫面：`TabView` 的分頁，每頁是分組表單（項目同 Windows 設定程式）、按鍵列、設定問題的提示列、清除記住的詞與兩種重設的確認、錯誤訊息、`sync` 外掛「設定同步…」與「瀏覽官方與已驗證外掛…」按鈕和 `.sheet` 重載（ADR-0036、ADR-0043） |
-| `frontends/macos/Sources/TeIME/SettingsWindowController.swift` | 輸入法行程裡唯一的設定視窗：每次打開、取得焦點時，以及快捷鍵或選單切換全形／半形時重讀設定檔，移到最前面 |
+| `frontends/macos/Sources/TeIME/SettingsView.swift` | SwiftUI 的設定畫面：`TabView` 的分頁，每頁是分組表單（項目同 Windows 設定程式）、按鍵列、設定問題的提示列、清除記住的詞與兩種重設的確認、錯誤訊息、`sync` 外掛「設定同步…」與「外掛目錄…」按鈕和 `.sheet` 重載（ADR-0036、ADR-0043） |
+| `frontends/macos/Sources/TeIME/SettingsWindowController.swift` | 輸入法行程裡唯一的設定視窗：每次開啟、取得焦點時，以及按鍵或選單切換全形／半形時重讀設定檔，移到最前面 |
 | `frontends/macos/Tests/SettingsModelTests/SettingsChoicesTests.swift` | `SettingsModel` 的 XCTest（`swift test`） |
 | `frontends/macos/Tests/SettingsModelTests/SyncModelTests.swift` | `SyncModel` 的 JSON 解析與 `local_settings` helpers XCTest（`swift test`） |
 | `frontends/macos/Tests/SettingsModelTests/CatalogModelTests.swift` | `CatalogModel` 的 JSON 解析、標籤與確認文字 XCTest（`swift test`） |
@@ -155,7 +155,7 @@
 | `frontends/windows/build/icon.rs` | 建置時以程式畫出 profile 圖示（不用字型的「te」、深色圓角方塊，9 個尺寸），產生 `.res`（內嵌）與 `.ico`（預覽）；只供 `build.rs` 使用，不進 DLL |
 | `frontends/windows/teime.def` | DLL 匯出表（COM 進入點標為 PRIVATE） |
 | `frontends/windows/build.ps1` | 建置 x64 與 x86 的 `teime.dll` 到 `dist/windows/<arch>/`、x64 的設定程式 `te-settings.exe` 與外掛管理指令 `te-plugin.exe` 到 `dist/windows/`，授權檔放進 `dist/windows/` |
-| `frontends/windows/install.ps1` | 安裝到 Program Files（含授權檔，從 repo 的 `dist/windows/` 或發佈 zip 的同一個資料夾取檔）、安裝設定程式、`te-plugin.exe` 與開始功能表的「te.ime 設定」捷徑、以 regsvr32 註冊並加入使用者的鍵盤清單，結束時列出仍載入舊 DLL 的 app；或 `-Uninstall` 移除 |
+| `frontends/windows/install.ps1` | 安裝到 Program Files（含授權檔，從 repo 的 `dist/windows/` 或發佈 zip 的同一個資料夾取檔）、安裝設定程式、`te-plugin.exe` 與開始功能表的「te.ime 設定」捷徑、以 regsvr32 註冊並加入使用者的鍵盤清單，結束時列出仍載入舊 DLL 的應用程式；或 `-Uninstall` 移除 |
 | `frontends/windows/package.ps1` | 把 `build.ps1` 的產出（含 `te-plugin.exe`）、授權檔、`install.ps1` 與 `package/` 的檔案包成 `dist/te.ime-<版本>-windows.zip`（ADR-0016） |
 | `frontends/windows/package/` | 發佈 zip 裡給使用者的檔案：`install.cmd`、`uninstall.cmd`（要求系統管理員權限後執行 `install.ps1`）、`README.txt`（安裝說明，打包時填入版本） |
 | `frontends/windows/src/lib.rs` | 模組宣告；鍵位對應以外的模組只在 Windows 編譯 |
@@ -172,23 +172,23 @@
 | `frontends/windows/src/langbar.rs` | 工作列輸入指示器的中／英按鈕（`GUID_LBI_INPUTMODE`）：左鍵切換、右鍵選單（含開啟設定程式）、輸入法關閉時的顯示、焦點變動時重新同步 |
 | `frontends/windows/src/icon.rs` | 執行時繪製的中／英圖示（依工作列深淺色與 DPI）、讀取主題設定與登錄值 |
 | `frontends/windows/src/logger.rs` | runtime log：寫到 `OutputDebugString`，等級來自目前使用者登錄值 `LogLevel`，DLL 不寫檔 |
-| `frontends/windows/src/settings.rs` | 行程共用的 `SettingsFile` 與使用者詞庫：以 `KF_FLAG_NO_PACKAGE_REDIRECTION` 找 `%APPDATA%\te.ime\settings.ini`（app container 裡也是使用者的資料夾）；使用者詞庫從同一個資料夾開啟（app container 裡不存檔、套用 `disabled_plugins`），第一次建立 `learned` 資料夾時替整個 te.ime 資料夾加上可繼承的 app container 讀取權限（ADR-0026），取得焦點時一併重讀（ADR-0025）；快捷鍵與選單切換全形／半形時寫入 `chinese_punctuation`（app container 裡不寫，ADR-0034） |
+| `frontends/windows/src/settings.rs` | 行程共用的 `SettingsFile` 與使用者詞庫：以 `KF_FLAG_NO_PACKAGE_REDIRECTION` 找 `%APPDATA%\te.ime\settings.ini`（AppContainer 裡也是使用者的資料夾）；使用者詞庫從同一個資料夾開啟（AppContainer 裡不存檔、套用 `disabled_plugins`），第一次建立 `learned` 資料夾時替整個 te.ime 資料夾加上可繼承的 AppContainer 讀取權限（ADR-0026），取得焦點時一併重讀（ADR-0025）；按鍵與選單切換全形／半形時寫入 `chinese_punctuation`（AppContainer 裡不寫，ADR-0034） |
 | `frontends/windows/src/acl.rs` | 替檔案或資料夾加上 ALL APPLICATION PACKAGES／ALL RESTRICTED APPLICATION PACKAGES 的讀取權限（資料夾可設為繼承）；DLL、設定程式與 `te-plugin` 共用（後兩者以 `#[path]` 引用） |
-| `frontends/windows/src/launch.rs` | 開啟設定程式：DLL 上一層資料夾有 `te-settings.exe`、不在 app container 裡才可用；交給 `explorer.exe` 啟動，不繼承所在 app 的 MSIX 封裝與權限；`ITfFnConfigure` 的實作與 class factory 用的小物件 `Configure`（ADR-0023） |
+| `frontends/windows/src/launch.rs` | 開啟設定程式：DLL 上一層資料夾有 `te-settings.exe`、不在 AppContainer 裡才可用；交給 `explorer.exe` 啟動，不繼承所在應用程式的 MSIX 封裝與權限；`ITfFnConfigure` 的實作與 class factory 用的小物件 `Configure`（ADR-0023） |
 | `frontends/windows/settings/Cargo.toml` | 設定程式 crate `te-windows-settings`（bin `te-settings`；只用 windows-rs，ADR-0023） |
 | `frontends/windows/settings/build.rs` | MSVC 連結時嵌入 manifest，並共用 `../build/icon.rs` 畫出的圖示資源 |
 | `frontends/windows/settings/te-settings.manifest` | common controls 6、Windows 10 相容性、per-monitor DPI v2 |
 | `frontends/windows/settings/src/main.rs` | 程式進入點（不開主控台視窗）；以 `#[path]` 共用 DLL 的 `src/keymap.rs`（錄製按鍵和打字時的轉換相同） |
 | `frontends/windows/settings/src/choices.rs` | 設定視窗的文字、五個分頁與每一列（ADR-0036 決策 1）、選項和 `Settings` 的對應、按鍵列的標籤與檢查結果的文字、加入與移除按鍵的判斷（拒絕、詢問、確認）、設定問題與匯入摘要的文字、按鈕的命令、外掛勾選框／執行檔驗證與 `disabled_plugins` 的對應與測試（不依賴 Win32） |
 | `frontends/windows/settings/src/dialogs.rs` | 自製對話框的位置（疊在設定視窗中央、不超出工作區）；系統對話框：選擇匯出內容的 task dialog、`IFileSaveDialog`／`IFileOpenDialog`（設定檔、外掛／同步資料夾與 `.exe`/`.lnk` 選擇）、按鍵列「其他…」的選單（ADR-0036 決策 3、7） |
-| `frontends/windows/settings/src/code_apps.rs` | Windows 設定程式「管理 App 清單…」Modal 對話框：結構化規則清單、執行中視窗清單、`.exe`/`.lnk` 選擇與內建 IDE 清單檢視（ADR-0042） |
+| `frontends/windows/settings/src/code_apps.rs` | Windows 設定程式「應用程式清單…」Modal 對話框：結構化規則清單、執行中視窗清單、`.exe`/`.lnk` 選擇與內建 IDE 清單檢視（ADR-0042） |
 | `frontends/windows/settings/src/sync_client.rs` | `te-sync --json` 平台中立 JSON 解析、快速／進階 `local_settings` 拆分與驗證合併、單元測試及 Windows `CREATE_NO_WINDOW` 子行程呼叫器 |
-| `frontends/windows/settings/src/sync_dialog.rs` | Windows 設定程式「設定同步…」Modal 對話框：背景執行緒＋`WM_APP + 1`、遮罩密碼輸入、資料夾／自架 hub 精靈、4 項同步開關、6 項快速與進階 `local_settings`、排程設定與忘記金鑰確認 |
+| `frontends/windows/settings/src/sync_dialog.rs` | Windows 設定程式「設定同步…」Modal 對話框：背景執行緒＋`WM_APP + 1`、遮罩密碼輸入、資料夾／自架 hub 精靈、4 項同步開關、6 項快速與進階 `local_settings`、排程設定與停止同步的確認 |
 | `frontends/windows/settings/src/catalog_client.rs` | `te-plugin --json` 的平台中立 JSON 解析、目錄列與安裝確認文字、單元測試，以及 Windows 上以 `CREATE_NO_WINDOW` 呼叫和設定程式放在一起的 `te-plugin.exe`（release 建置不讀 `TE_PLUGIN_BIN`） |
-| `frontends/windows/settings/src/catalog_dialog.rs` | Windows 設定程式「瀏覽官方與已驗證外掛…」Modal 對話框：背景執行緒＋`WM_APP` 訊息（訊息框開著時收到的結果改由計時器稍後處理，不丟掉）、官方與自訂目錄、安裝與更新前的確認、第三方來源先檢視再以同一個 SHA-256 安裝（ADR-0043） |
+| `frontends/windows/settings/src/catalog_dialog.rs` | Windows 設定程式「外掛目錄…」Modal 對話框：背景執行緒＋`WM_APP` 訊息（訊息框開著時收到的結果改由計時器稍後處理，不丟掉）、官方與自訂目錄、安裝與更新前的確認、第三方來源先檢視再以同一個 SHA-256 安裝（ADR-0043） |
 | `frontends/windows/settings/src/record.rs` | 錄製按鍵的子視窗（ADR-0036 決策 4）：自己的視窗類別、`WM_GETDLGCODE` 要所有按鍵、沒有輸入內容（te.ime 不組字）、把按鍵交給核心的 `Recorder` |
-| `frontends/windows/settings/src/file.rs` | 存檔：用核心的 `settings::save` 與只寫改過設定的 `settings::save_changes`（保留註解、先寫暫存檔再取代），全部重設與匯入，取代前替設定檔加上 app container 的讀取權限（`src/acl.rs`） |
-| `frontends/windows/settings/src/window.rs` | Win32 設定視窗：標準控制項、系統訊息字型與 DPI、單一執行個體、套用／確定／取消、開啟設定檔、切回視窗時重新載入；tab control 的五個分頁（Ctrl＋Tab 換頁），每頁放在可捲動的子視窗，按鍵列的錄製、「其他…」與還原，設定問題的提示列，全部重設、匯出與匯入，視窗最高到螢幕的工作區，底部按鈕固定、Tab 到的控制項自動捲進畫面；清除記住的詞（先確認）、外掛清單／`sync`「設定同步…」與「瀏覽官方與已驗證外掛…」Modal 入口／開啟外掛資料夾、開啟與存檔時替 te.ime 資料夾加上 app container 的讀取權限（ADR-0026、ADR-0027） |
+| `frontends/windows/settings/src/file.rs` | 存檔：用核心的 `settings::save` 與只寫改過設定的 `settings::save_changes`（保留註解、先寫暫存檔再取代），全部重設與匯入，取代前替設定檔加上 AppContainer 的讀取權限（`src/acl.rs`） |
+| `frontends/windows/settings/src/window.rs` | Win32 設定視窗：標準控制項、系統訊息字型與 DPI、單一執行個體、套用／確定／取消、開啟設定檔、切回視窗時重新載入；tab control 的五個分頁（Ctrl＋Tab 換頁），每頁放在可捲動的子視窗，按鍵列的錄製、「其他…」與還原，設定問題的提示列，全部重設、匯出與匯入，視窗最高到螢幕的工作區，底部按鈕固定、Tab 到的控制項自動捲進畫面；清除記住的詞（先確認）、外掛清單／`sync`「設定同步…」與「外掛目錄…」Modal 入口／開啟外掛資料夾、開啟與存檔時替 te.ime 資料夾加上 AppContainer 的讀取權限（ADR-0026、ADR-0027） |
 
 ## 外掛
 
@@ -196,16 +196,16 @@
 | --- | --- |
 | `plugins/example-pack/plugin.ini` | 資料包範例的描述檔（含 `author`、`homepage`；ADR-0027、ADR-0043） |
 | `plugins/example-pack/phrases.txt` | 資料包範例的詞：專案自寫的幾個 te.ime 用語（Apache-2.0，不取自任何詞典） |
-| `plugins/sync/plugin.ini` | 同步外掛的描述檔（獨立程式，id `sync`，含 `author`、`homepage`） |
+| `plugins/sync/plugin.ini` | 同步外掛的描述檔（種類為程式，id `sync`，含 `author`、`homepage`） |
 | `plugins/sync/README.md` | 同步外掛給使用者的說明：安裝、標準 `.zip` 發佈、雲端硬碟資料夾與自建 hub 設定、OS 憑證庫、登入自動排程、停止同步、檔案位置 |
 | `plugins/sync/Cargo.toml` | 同步外掛 crate `te-sync`（bin；`argon2`、`chacha20poly1305`，Windows 上 windows-rs；ADR-0028） |
 | `plugins/sync/src/main.rs` | `te-sync` 指令：`setup`、`now`、`watch`、`status`、`config`（`show`／`set`）、`group-exists`、`autostart`、`forget`、`hub serve`／`hub secret`、`--stdin-secrets`、`--json`、`--version`，`disabled_plugins` 有 `sync` 時停止 |
-| `plugins/sync/src/sync.rs` | 加入或建立同步群組（`group.txt`、檢查密碼）與一輪同步：兩階段偵測本機修改（`note_tracked_local_changes`／`note_untracked_local_files`，含 `keymaps/*.ini`）、依 `SyncOptions` 選擇性同步與不刪除遠端停用類別、讀其他裝置快照、清除、匯入中英文學習詞、檔案合併（永遠保留本機 `disabled_plugins` 與 `local_settings`；取代 `settings.ini` 時拿 `settings.lock`；Windows 上更新後補上 AppContainer 讀取權限）、以正規化雜湊決定是否上傳 |
+| `plugins/sync/src/sync.rs` | 加入或建立同步群組（`group.txt`、檢查密碼）與一輪同步：兩階段偵測本機修改（`note_tracked_local_changes`／`note_untracked_local_files`，含 `keymaps/*.ini`）、依 `SyncOptions` 選擇性同步與不刪除遠端停用類別、讀其他裝置快照、清除、匯入記住的中英文詞、檔案合併（永遠保留本機 `disabled_plugins` 與 `local_settings`；取代 `settings.ini` 時拿 `settings.lock`；Windows 上更新後補上 AppContainer 讀取權限）、以正規化雜湊決定是否上傳 |
 | `plugins/sync/src/acl.rs` | Windows 上為 `%APPDATA%\te.ime` 補上 AppContainer 讀取權限，讓新裝置同步後 Store App 可讀取設定與詞庫（非 Windows 為 no-op） |
 | `plugins/sync/src/autostart.rs` | 跨平台登入定期同步排程：`enable`、`disable`、`status`（Windows 工作排程 `conhost --headless`，登入觸發指定目前使用者的 SID；macOS LaunchAgent、Linux systemd user timer） |
 | `plugins/sync/src/secret.rs` | 作業系統安全憑證庫（Windows DPAPI、macOS Keychain、Linux Secret Service）與無桌面環境的 `0600` 檔案退回保護 |
 | `plugins/sync/src/crypto.rs` | Argon2id 導出群組金鑰、XChaCha20-Poly1305 加解密與容器格式、作業系統的隨機數、十六進位 |
-| `plugins/sync/src/snapshot.rs` | 快照的文字格式（裝置、時間、清除紀錄、同步檔案與版本（含 `keymaps/*.ini`）、中英文學習詞）與大小上限、最後寫入者勝出的比較 |
+| `plugins/sync/src/snapshot.rs` | 快照的文字格式（裝置、時間、清除紀錄、同步檔案與版本（含 `keymaps/*.ini`）、記住的中英文詞）與大小上限、最後寫入者勝出的比較 |
 | `plugins/sync/src/state.rs` | 這台裝置的同步設定 `sync.ini`（裝置 ID、後端、OS 憑證庫或相容舊版金鑰欄位、`SyncOptions` 同步項目開關與預設 `local_settings` 清單、檔案版本、上次上傳的雜湊）、只有使用者能讀的寫入、各平台的預設資料夾 |
 | `plugins/sync/src/store.rs` | 存放快照的兩種後端：資料夾（先寫暫存檔再改名、略過不認得的檔案）與 hub，項目名稱的檢查 |
 | `plugins/sync/src/http.rs` | hub 的用戶端：網址解析、私有位址的判斷、`https://` 交給系統 curl（設定從 stdin 傳入）、`http://` 以標準函式庫連線、回應解析 |
@@ -268,7 +268,8 @@
 | `docs/architecture/overview.md` | 架構、資料流、C ABI 規則、建置與測試 |
 | `docs/architecture/logging.md` | runtime log 規格與各平台查看方式 |
 | `docs/data-sources.md` | 詞庫資料來源登記表 |
-| `docs/settings.md` | 給使用者的設定說明：開啟方式、設定檔位置、格式、每個選項的值與預設（設定檔開頭連到這裡）、按鍵的 `key.*` 寫法與規則、記住選過的詞與自訂詞的檔案、清除、外掛、跨裝置同步 |
+| `docs/settings.md` | 給使用者的設定說明：開啟方式、設定檔位置、格式、每個選項的值與預設（設定檔開頭連到這裡）、設定視窗每個標籤對應的設定、按鍵的 `key.*` 寫法與規則、記住選過的詞與自訂詞的檔案、清除、外掛、跨裝置同步、重設與匯出匯入 |
+| `docs/ui-terms.md` | 介面用語：視窗只放標籤的原則、用與不用的詞、標點與各平台的寫法；視窗的說明寫在 `docs/settings.md` |
 | `docs/adr/` | 架構決策紀錄（索引在 `docs/adr/README.md`） |
 | `docs/adr/0010-m2-dictionary-sources.md` | ADR-0010：M2 詞庫來源，採小麥注音三個資料檔（MIT）與 CNS11643 屬性資料（OGDL），不採用的來源與殘留風險 |
 | `docs/adr/0011-dictionary-format-and-conversion.md` | ADR-0011（已接受）：音節編碼、來源格式、唯讀二進位詞庫、unigram 最佳路徑、引擎整合、`te-dict` |

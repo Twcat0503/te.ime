@@ -3,9 +3,9 @@
 [![CI](https://github.com/Twcat0503/te.ime/actions/workflows/ci.yml/badge.svg)](https://github.com/Twcat0503/te.ime/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-*Chinese/English smart input method (Zhuyin + English) for Windows, macOS and Linux: Smart mode types mixed Chinese and English without switching, with developer Code mode for IDEs and terminals, customizable key bindings, 41-key Zhuyin layouts, punctuation presets, and English word candidates/completion. Plugins (data packs and the cross-device sync plugin `te-sync`) are installed separately from the settings window; each release attaches their `.zip` files. In beta and not ready for daily use; documentation is in Traditional Chinese.*
+*Chinese/English smart input method (Zhuyin + English) for Windows, macOS and Linux: Smart Zhuyin types mixed Chinese and English without switching, with developer Code mode for IDEs and terminals, customizable key bindings, 41-key Zhuyin layouts, punctuation presets, and English word candidates/completion. Plugins (data packs and the cross-device sync plugin `te-sync`) are installed separately from the settings window; each release attaches their `.zip` files. In beta and not ready for daily use; documentation is in Traditional Chinese.*
 
-在 Windows、macOS 與 Linux 上行為一致的中英智慧輸入法：預設的智慧模式不用切換就能中英混打，單按 Shift 切換純英文；內建開發者 Code 模式（依前景 IDE／終端機與自訂清單自動切換），並可自訂按鍵、41 鍵注音配置、標點風格與英文單字選詞。外掛（資料包、跨裝置同步 `te-sync`）不放進安裝檔，在設定視窗另外安裝，每個版本另附外掛的 `.zip`。
+在 Windows、macOS 與 Linux 上行為一致的中英智慧輸入法：預設的智慧注音不用切換就能中英混打，單按 Shift 切換英文；內建開發者 Code 模式（依前景 IDE／終端機與自訂清單自動切換），並可自訂按鍵、41 鍵注音鍵盤、標點風格與英文單字選詞。外掛（資料包、跨裝置同步 `te-sync`）不放進安裝檔，在設定視窗另外安裝，每個版本另附外掛的 `.zip`。
 
 > **狀態：第七個測試版 [v0.1.0-beta.7](https://github.com/Twcat0503/te.ime/releases)，還不建議日常使用。** 內建小麥注音詞庫與詞對前後文轉換、英文詞表（候選、補全與記住選過的字）、開發者 Code 模式、五分頁設定介面、就地加刪詞，以及在設定視窗安裝外掛與設定同步。Windows 已在記事本實測基礎中文、全半形標點與部分功能，自 beta.5 後的新功能尚待實機驗證；macOS 開發版已實測基礎功能、全半形標點、自訂按鍵與英文候選，英文補全、41 鍵／Mac 標點、Code 模式與外掛介面尚待實機確認（`.pkg` 僅在 CI 測過）；Linux 的 IBus 與 Fcitx5 還沒在桌面上實機打過字。所有設定項目見[設定說明](docs/settings.md)。
 
@@ -22,13 +22,13 @@
 
 ## 設計
 
-- **不用切換的中英混打**：智慧模式自己判斷注音或英文（含單一裸聲母加 Space 自動當英文），支援英文段按 `↓` 選英文單字與 `Tab`/`→` 自動補全；未完成的讀音先顯示原始按鍵（`5k`），旁邊提示讀音（ㄓㄜ），加上聲調才轉成中文。Windows、Linux 預設 CapsLock 只讓英文變大寫、注音照樣可打，macOS 預設依 Mac 慣例一律打英文（`caps_lock` 可改）。
-- **開發者 Code 模式**：獨立於智慧／英文雙態切換的疊加層，切入內建 IDE／終端機或自訂 App（支援 `*` 萬用字元與單一 App `:smart`/`:english`）自動開啟，停用自動成對括號攔截、保護識別字 token（`user_id`、`std::`、`a->`）、支援無組字時按 `Esc` 退回英文，並可於選單就地釘選或透過三平台原生 App 選擇器管理清單。
+- **不用切換的中英混打**：智慧注音自己判斷注音或英文（含單一裸聲母加 Space 自動當英文），支援英文段按 `↓` 選英文單字與 `Tab`/`→` 自動補全；未完成的讀音先顯示原始按鍵（`5k`），旁邊提示讀音（ㄓㄜ），加上聲調才轉成中文。Windows、Linux 預設 CapsLock 只讓英文變大寫、注音照樣可打，macOS 預設依 Mac 慣例一律打英文（`caps_lock` 可改）。
+- **開發者 Code 模式**：獨立於智慧注音／英文雙態切換的疊加層，切入內建 IDE／終端機或自訂應用程式（支援 `*` 萬用字元與單一應用程式的 `:smart`/`:english`）自動開啟，停用自動成對括號攔截、保護識別字 token（`user_id`、`std::`、`a->`）、支援無組字時按 `Esc` 退回英文，並可於選單就地釘選或透過三個平台原生的應用程式選擇器管理清單。
 - **跨裝置同步**：同步外掛 `te-sync` 在多台裝置之間同步設定、自訂詞與記住的詞（包括清除），經由你自己的雲端硬碟資料夾或自架 hub（支援 Cloudflare Worker），上傳前加密，不需要帳號（[ADR-0028](docs/adr/0028-sync-plugin.md)；選用外掛，不放進安裝檔，裝好後在設定視窗設定）。
-- **完整客製化**：三個平台皆有五分頁設定介面，可自訂動作按鍵（Windows 支援錄製與設定匯出／匯入）、選字鍵與候選窗行為、41 鍵注音配置（大千、倚天 41、IBM 與自訂鍵位）與標點風格（含 macOS 預設 `mac` 風格與單鍵覆寫），同時保留原本的預設行為。
+- **完整客製化**：三個平台皆有五分頁設定介面，可自訂動作按鍵（Windows 支援錄製與設定匯出／匯入）、選字鍵與候選窗行為、41 鍵注音鍵盤（大千、倚天 41、IBM 與自訂鍵位）與標點風格（含 macOS 預設 `mac` 風格與單鍵覆寫），同時保留原本的預設行為。
 - **共用核心與原生薄殼**：所有輸入行為寫在 Rust（`core/`）並跑同一套 golden 測試；各平台只用官方輸入法框架，不常駐額外 daemon。
 - **隱私與乾淨資料**：輸入法本體不連網、log 不記錄輸入內容；詞庫只用授權清楚的資料。
-- **本體維持基礎**：額外的詞與功能做成使用者自己選擇安裝的外掛（資料包、獨立程式）。
+- **本體維持基礎**：額外的詞與功能做成使用者自己選擇安裝的外掛（資料包、程式）。
 
 細節見 [架構總覽](docs/architecture/overview.md)、[需求規格](docs/planning/requirements.md)、[里程碑](docs/planning/roadmap.md)。
 

@@ -28,8 +28,7 @@ typedef enum {
     TE_ROW_FORGET,
     /* A list of keys that also shows a key typed into the file. */
     TE_ROW_SHORTCUT,
-    /* A note, then a check box per punctuation mark (te_punctuation_mark): checked is
-     * full-width. */
+    /* A check box per punctuation mark (te_punctuation_mark): checked is full-width. */
     TE_ROW_MARKS,
     /* The built-in sets of keys (te_preset). */
     TE_ROW_PRESET,
@@ -41,8 +40,6 @@ typedef enum {
     TE_ROW_PUNCTUATION_PRESET,
     /* The candidate window's select keys, spaced out; keys typed into the file are listed too. */
     TE_ROW_SELECT_KEYS,
-    /* Secondary text. */
-    TE_ROW_NOTE,
     /* A row per action of `context` (a TE_CONTEXT_* value): its keys and what the checks find. */
     TE_ROW_KEYS,
     /* Every action's keys and the select keys back to the preset's, after asking. */
@@ -93,15 +90,15 @@ const TeRow *te_settings_rows(TeFramework framework, size_t *count);
 void te_row_entries(TeSettingsEditor *editor, const TeRow *row, const char *current,
                     TeEntries *out);
 
-/* "衝突　Enter：「送出組字」也用這個鍵", as the Windows window shows a finding. */
+/* "衝突　Enter：「送出」也用這個鍵", as the Windows window shows a finding. */
 void te_finding_text(const TeKeyFinding *finding, char *out, size_t size);
 
 /* "第 3 行 font_scale：…", as the Windows window lists a line the settings file did not use. */
 void te_problem_line(const TeSettingsProblem *problem, char *out, size_t size);
 
-/* "名稱（詞庫，1.0）", or the ID when the plugin cannot be used and has no name. */
+/* "名稱（資料包，1.0）", or the ID when the plugin cannot be used and has no name. */
 void te_plugin_title(const char *id, const char *name, const char *version, bool program,
                      char *out, size_t size);
 
-/* License, author, description and homepage (or the problem text) under a plugin row. */
+/* "license・author", description and homepage (or the problem text) under a plugin row. */
 void te_plugin_subtitle(const TePluginInfo *info, char *out, size_t size);

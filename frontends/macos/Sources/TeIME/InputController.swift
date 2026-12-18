@@ -66,7 +66,7 @@ final class InputController: IMKInputController {
             menu.addItem(makeCodeAppPinMenuItem(appId: appId))
         }
         menu.addItem(.separator())
-        menu.addItem(withTitle: "te.ime 設定…", action: #selector(showSettings(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "設定…", action: #selector(showSettings(_:)), keyEquivalent: "")
         return menu
     }
 
@@ -83,36 +83,33 @@ final class InputController: IMKInputController {
         let name = friendlyAppName(for: appId)
         let rule = engine.codeAppRule
         let entry = engine.codeAppEntry
-        let title =
-            rule == UInt32(TE_CODE_APP_RULE_BUILTIN)
-            ? "針對「\(name)」的 Code 模式（內建自動）"
-            : "針對「\(name)」的 Code 模式"
+        let title = "「\(name)」的 Code 模式"
         let root = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         let submenu = NSMenu(title: title)
         submenu.autoenablesItems = false
 
         let follow = submenu.addItem(
-            withTitle: "一律開啟（跟隨預設進場模式）",
+            withTitle: "一律開啟",
             action: #selector(pinCodeAppInclude(_:)),
             keyEquivalent: "")
         follow.state = (rule == UInt32(TE_CODE_APP_RULE_INCLUDED) && entry.isEmpty) ? .on : .off
 
         let smart = submenu.addItem(
-            withTitle: "一律開啟（Code 智慧模式）",
+            withTitle: "一律開啟：智慧注音",
             action: #selector(pinCodeAppSmart(_:)),
             keyEquivalent: "")
         smart.state =
             (rule == UInt32(TE_CODE_APP_RULE_INCLUDED) && entry == "smart") ? .on : .off
 
         let english = submenu.addItem(
-            withTitle: "一律開啟（進場自動切純英文）",
+            withTitle: "一律開啟：英文",
             action: #selector(pinCodeAppEnglish(_:)),
             keyEquivalent: "")
         english.state =
             (rule == UInt32(TE_CODE_APP_RULE_INCLUDED) && entry == "english") ? .on : .off
 
         let exclude = submenu.addItem(
-            withTitle: "一律排除（不自動開啟）",
+            withTitle: "不開啟",
             action: #selector(pinCodeAppExclude(_:)),
             keyEquivalent: "")
         exclude.state = rule == UInt32(TE_CODE_APP_RULE_EXCLUDED) ? .on : .off
@@ -121,7 +118,7 @@ final class InputController: IMKInputController {
         let hasCustomRule =
             rule == UInt32(TE_CODE_APP_RULE_INCLUDED) || rule == UInt32(TE_CODE_APP_RULE_EXCLUDED)
         let clear = submenu.addItem(
-            withTitle: "取消自訂規則（還原預設）",
+            withTitle: "清除規則",
             action: hasCustomRule ? #selector(pinCodeAppClear(_:)) : nil,
             keyEquivalent: "")
         clear.isEnabled = hasCustomRule

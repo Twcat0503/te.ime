@@ -113,6 +113,21 @@ static GtkWidget *dim_wrap_label(const char *text) {
     return lbl;
 }
 
+/* Appends one more part to a line of parts joined with "・"; an empty part is left out. */
+static void append_part(GString *line, const char *part) {
+    if (part == NULL || *part == '\0')
+        return;
+    if (line->len > 0)
+        g_string_append(line, "・");
+    g_string_append(line, part);
+}
+
+static const char *install_verb(const TeCatalogPlugin *p) {
+    if (p->update_available)
+        return "更新";
+    return p->installed ? "重新安裝" : "安裝";
+}
+
 static const char *effective_catalog_url(CatalogDialog *dlg) {
     const char *raw = gtk_editable_get_text(GTK_EDITABLE(dlg->url_entry));
     if (raw == NULL)
@@ -138,9 +153,12 @@ static void update_selection_ui(CatalogDialog *dlg) {
         char detail[2048];
         te_catalog_format_detail(p, detail, sizeof(detail));
         gtk_label_set_text(GTK_LABEL(dlg->detail_label), detail);
+        gtk_button_set_label(GTK_BUTTON(dlg->btn_install), install_verb(p));
         gtk_widget_set_sensitive(dlg->btn_install, idle && p->supported);
     } else {
-        gtk_label_set_text(GTK_LABEL(dlg->detail_label), "請從上方清單選擇要檢視或安裝的外掛。");
+        gtk_label_set_text(GTK_LABEL(dlg->detail_label),
+                           dlg->has_catalog && dlg->catalog.count == 0 ? "沒有外掛" : "選擇外掛");
+        gtk_button_set_label(GTK_BUTTON(dlg->btn_install), "安裝");
         gtk_widget_set_sensitive(dlg->btn_install, FALSE);
     }
 }
@@ -184,6 +202,15 @@ typedef struct {
     PluginCmdCallback cb;
 } CmdCall;
 
+/* The code a shell would report: the exit code, or 128 plus the signal that ended the process. */
+static int exit_code(GSubprocess *proc) {
+    if (g_subprocess_get_if_exited(proc))
+        return g_subprocess_get_exit_status(proc);
+    if (g_subprocess_get_if_signaled(proc))
+        return 128 + g_subprocess_get_term_sig(proc);
+    return -1;
+}
+
 static void on_subprocess_done(GObject *source, GAsyncResult *res, gpointer user_data) {
     CmdCall *call = user_data;
     CatalogDialog *dlg = call->dlg;
@@ -208,8 +235,8 @@ static void on_subprocess_done(GObject *source, GAsyncResult *res, gpointer user
     update_selection_ui(dlg);
 
     if (!finished) {
-        char *msg = g_strdup_printf("執行 te-plugin 失敗：%s",
-                                    gerr != NULL ? gerr->message : "未知錯誤");
+        char *msg =
+            g_strdup_printf("無法執行 te-plugin：%s", gerr != NULL ? gerr->message : "未知錯誤");
         g_clear_error(&gerr);
         cb(dlg, NULL, msg);
         g_free(msg);
@@ -218,7 +245,10 @@ static void on_subprocess_done(GObject *source, GAsyncResult *res, gpointer user
     } else if (stderr_buf != NULL && *stderr_buf != '\0') {
         cb(dlg, NULL, stderr_buf);
     } else {
-        cb(dlg, NULL, "te-plugin 沒有回傳資料");
+        char *msg =
+            g_strdup_printf("te-plugin 沒有回應（結束碼 %d）", exit_code(G_SUBPROCESS(source)));
+        cb(dlg, NULL, msg);
+        g_free(msg);
     }
 
     g_free(stdout_buf);
@@ -231,7 +261,7 @@ static void run_plugin_cmd(CatalogDialog *dlg, const char *const *sub_args, cons
     if (dlg->destroyed || dlg->busy)
         return;
     if (dlg->program_path == NULL) {
-        show_alert(dlg, "找不到外掛下載工具", "請確認安裝是否包含 ibus-teime-plugin／te-ime-fcitx5-plugin。");
+        show_alert(dlg, "找不到 te-plugin", NULL);
         return;
     }
 
@@ -251,8 +281,8 @@ static void run_plugin_cmd(CatalogDialog *dlg, const char *const *sub_args, cons
     g_object_unref(launcher);
 
     if (proc == NULL) {
-        char *msg = g_strdup_printf("無法啟動外掛工具：%s",
-                                    gerr != NULL ? gerr->message : "未知錯誤");
+        char *msg =
+            g_strdup_printf("無法執行 te-plugin：%s", gerr != NULL ? gerr->message : "未知錯誤");
         g_clear_error(&gerr);
         cb(dlg, NULL, msg);
         g_free(msg);
@@ -274,58 +304,57 @@ static void load_catalog(CatalogDialog *dlg);
 
 static void on_catalog_loaded(CatalogDialog *dlg, const char *stdout_str, const char *err_str) {
     if (err_str != NULL) {
-        gtk_label_set_text(GTK_LABEL(dlg->banner_label), "載入外掛目錄失敗");
+        gtk_label_set_text(GTK_LABEL(dlg->banner_label), "無法載入目錄");
         gtk_label_set_text(GTK_LABEL(dlg->feedback_label), err_str);
-        show_alert(dlg, "無法載入外掛目錄", err_str);
+        show_alert(dlg, "無法載入目錄", err_str);
         return;
     }
     char err[512] = "";
     TeCatalogResponse resp;
     if (!te_catalog_parse_response_json(stdout_str, &resp, err, sizeof(err))) {
-        gtk_label_set_text(GTK_LABEL(dlg->banner_label), "載入外掛目錄失敗");
+        gtk_label_set_text(GTK_LABEL(dlg->banner_label), "無法載入目錄");
         gtk_label_set_text(GTK_LABEL(dlg->feedback_label), err);
-        show_alert(dlg, "無法解析外掛目錄", err);
+        show_alert(dlg, "無法載入目錄", err);
         return;
     }
     dlg->catalog = resp;
     dlg->has_catalog = true;
-    const char *kind = resp.official ? "官方目錄" : "自訂目錄（第三方）";
-    const char *updated = resp.updated[0] != '\0' ? resp.updated : "—";
-    char *banner = g_strdup_printf("來源：%s　｜　平台：%s　｜　更新：%s　｜　共 %zu 個外掛",
-                                   kind, resp.target, updated, resp.count);
+    char *banner = g_strdup_printf(resp.official ? "官方目錄・%zu 個外掛"
+                                                 : "非官方目錄・%zu 個外掛，未經 te.ime 審核",
+                                   resp.count);
     gtk_label_set_text(GTK_LABEL(dlg->banner_label), banner);
     g_free(banner);
     rebuild_list(dlg);
-    gtk_label_set_text(GTK_LABEL(dlg->feedback_label), "目錄載入完成。");
+    gtk_label_set_text(GTK_LABEL(dlg->feedback_label), "");
 }
 
 static void load_catalog(CatalogDialog *dlg) {
     const char *custom = effective_catalog_url(dlg);
     if (custom != NULL) {
         const char *args[] = {"catalog", "--catalog", custom, "--json", NULL};
-        run_plugin_cmd(dlg, args, "正在連線取得外掛目錄…", on_catalog_loaded);
+        run_plugin_cmd(dlg, args, "載入中…", on_catalog_loaded);
     } else {
         const char *args[] = {"catalog", "--json", NULL};
-        run_plugin_cmd(dlg, args, "正在連線取得官方外掛目錄…", on_catalog_loaded);
+        run_plugin_cmd(dlg, args, "載入中…", on_catalog_loaded);
     }
 }
 
 static void on_install_done(CatalogDialog *dlg, const char *stdout_str, const char *err_str) {
     if (err_str != NULL) {
         gtk_label_set_text(GTK_LABEL(dlg->feedback_label), err_str);
-        show_alert(dlg, "安裝外掛失敗", err_str);
+        show_alert(dlg, "無法安裝外掛", err_str);
         return;
     }
     char err[512] = "";
     TePluginInstallResult res;
     if (!te_catalog_parse_install_json(stdout_str, &res, err, sizeof(err))) {
         gtk_label_set_text(GTK_LABEL(dlg->feedback_label), err);
-        show_alert(dlg, "安裝外掛失敗", err);
+        show_alert(dlg, "無法安裝外掛", err);
         return;
     }
-    char *msg = g_strdup_printf("已安裝外掛「%s」（%s，%s）。", res.name, res.id, res.version);
+    char *msg = g_strdup_printf("已安裝「%s」", res.name);
     gtk_label_set_text(GTK_LABEL(dlg->feedback_label), msg);
-    show_alert(dlg, "安裝完成", msg);
+    show_alert(dlg, msg, NULL);
     g_free(msg);
     load_catalog(dlg);
 }
@@ -349,7 +378,7 @@ static void on_install_confirmed(GObject *source, GAsyncResult *res, gpointer us
             args[argc++] = "--overwrite";
         args[argc++] = "--json";
         args[argc] = NULL;
-        run_plugin_cmd(dlg, args, "正在下載並驗證 SHA-256…", on_install_done);
+        run_plugin_cmd(dlg, args, "安裝中…", on_install_done);
     }
     dlg_unref(dlg);
 }
@@ -362,22 +391,20 @@ static void on_install_clicked(GtkButton *btn, gpointer user_data) {
         return;
 
     const TeCatalogPlugin *p = &dlg->catalog.plugins[dlg->selected_index];
-    const char *act = p->installed ? "更新／覆蓋安裝" : "安裝";
-    char *q = g_strdup_printf("確定要%s「%s」（%s）嗎？", act, p->name, p->version);
+    const char *verb = install_verb(p);
+    char *q = g_strdup_printf("%s「%s」？", verb, p->name);
     GString *detail = g_string_new(NULL);
-    g_string_append_printf(detail, "信任等級：%s　｜　授權：%s　｜　種類：%s",
-                           te_catalog_trust_label(p->trust), p->license,
-                           te_catalog_kind_label(p->kind));
-    if (strcmp(p->trust, "third-party") == 0)
-        g_string_append(detail, "\n\n注意：此項目來自自訂或第三方目錄，請確認您信任此來源。");
+    append_part(detail, te_catalog_kind_label(p->kind));
+    append_part(detail, te_catalog_trust_label(p->trust));
+    append_part(detail, p->license);
     if (strcmp(p->kind, "program") == 0)
-        g_string_append(
-            detail,
-            "\n\n安全提醒：這是獨立程式外掛，安裝後執行時將以您的使用者權限運作，te.ime 本體不會自動啟動它。");
+        g_string_append(detail, "\n這是程式外掛，會以你的權限執行。");
+    if (strcmp(p->trust, "third-party") == 0)
+        g_string_append(detail, "\n未經 te.ime 審核，請確認你信任發布者。");
 
     GtkAlertDialog *alert = gtk_alert_dialog_new("%s", q);
     gtk_alert_dialog_set_detail(alert, detail->str);
-    const char *buttons[] = {"取消", "確認安裝", NULL};
+    const char *buttons[] = {"取消", verb, NULL};
     gtk_alert_dialog_set_buttons(alert, buttons);
     gtk_alert_dialog_set_cancel_button(alert, 0);
     gtk_alert_dialog_set_default_button(alert, 0);
@@ -402,7 +429,7 @@ static void on_third_party_confirmed(GObject *source, GAsyncResult *res, gpointe
             args[argc++] = "--overwrite";
         args[argc++] = "--json";
         args[argc] = NULL;
-        run_plugin_cmd(dlg, args, "正在驗證並安裝第三方外掛…", on_install_done);
+        run_plugin_cmd(dlg, args, "安裝中…", on_install_done);
     }
     dlg_unref(dlg);
 }
@@ -410,14 +437,14 @@ static void on_third_party_confirmed(GObject *source, GAsyncResult *res, gpointe
 static void on_source_inspected(CatalogDialog *dlg, const char *stdout_str, const char *err_str) {
     if (err_str != NULL) {
         gtk_label_set_text(GTK_LABEL(dlg->feedback_label), err_str);
-        show_alert(dlg, "無法檢視第三方來源", err_str);
+        show_alert(dlg, "無法檢查來源", err_str);
         return;
     }
     char err[512] = "";
     TePluginInspectResult info;
     if (!te_catalog_parse_inspect_json(stdout_str, &info, err, sizeof(err))) {
         gtk_label_set_text(GTK_LABEL(dlg->feedback_label), err);
-        show_alert(dlg, "無法解析第三方來源", err);
+        show_alert(dlg, "無法檢查來源", err);
         return;
     }
 
@@ -425,22 +452,28 @@ static void on_source_inspected(CatalogDialog *dlg, const char *stdout_str, cons
     dlg->pending_source_sha = g_strdup(info.sha256);
     dlg->pending_source_overwrite = info.installed;
 
-    const char *act = info.installed ? "覆蓋安裝" : "安裝";
-    char *q = g_strdup_printf("確定要從第三方來源%s「%s」（%s）嗎？", act, info.name, info.version);
-    char *detail = g_strdup_printf(
-        "種類：%s　｜　授權：%s\n下載網址：%s\n下載內容符合 SHA-256：%s\n（雜湊和檔案來自同一個來源時，只能確認下載完整，不代表發布者可信）\n\n高風險提醒：第三方來源未經 te.ime 官方目錄審核；若為獨立程式外掛，請先確認發布者可信。",
-        te_catalog_kind_label(info.kind), info.license, info.archive_url, info.sha256);
+    const char *verb = info.installed ? "覆蓋安裝" : "安裝";
+    char *q = g_strdup_printf("%s第三方外掛「%s」？", verb, info.name);
+    /* The hash comes from the same source as the archive, so it only shows the download is
+     * whole; the text must not call it verified or the publisher trustworthy. */
+    GString *detail = g_string_new(NULL);
+    append_part(detail, te_catalog_kind_label(info.kind));
+    append_part(detail, info.license);
+    g_string_append_printf(detail, "\n%s\nSHA-256：%s", info.archive_url, info.sha256);
+    if (strcmp(info.kind, "program") == 0)
+        g_string_append(detail, "\n這是程式外掛，會以你的權限執行。");
+    g_string_append(detail, "\n未經 te.ime 審核，請確認你信任發布者。");
 
     GtkAlertDialog *alert = gtk_alert_dialog_new("%s", q);
-    gtk_alert_dialog_set_detail(alert, detail);
-    const char *buttons[] = {"取消", "確認安裝", NULL};
+    gtk_alert_dialog_set_detail(alert, detail->str);
+    const char *buttons[] = {"取消", verb, NULL};
     gtk_alert_dialog_set_buttons(alert, buttons);
     gtk_alert_dialog_set_cancel_button(alert, 0);
     gtk_alert_dialog_set_default_button(alert, 0);
     gtk_alert_dialog_choose(alert, dlg->window, NULL, on_third_party_confirmed, dlg_ref(dlg));
     g_object_unref(alert);
     g_free(q);
-    g_free(detail);
+    g_string_free(detail, TRUE);
 }
 
 static void on_third_party_clicked(GtkButton *btn, gpointer user_data) {
@@ -450,7 +483,7 @@ static void on_third_party_clicked(GtkButton *btn, gpointer user_data) {
     char *spec = g_strstrip(g_strdup(raw_spec != NULL ? raw_spec : ""));
     if (*spec == '\0') {
         g_free(spec);
-        show_alert(dlg, "請輸入來源位址", "支援 github:<owner>/<repo>[@tag] 或 https://...zip。");
+        show_alert(dlg, "請輸入網址", NULL);
         return;
     }
     const char *raw_sha = gtk_editable_get_text(GTK_EDITABLE(dlg->sha_entry));
@@ -461,10 +494,10 @@ static void on_third_party_clicked(GtkButton *btn, gpointer user_data) {
 
     if (*sha != '\0') {
         const char *args[] = {"inspect-source", spec, "--sha256", sha, "--json", NULL};
-        run_plugin_cmd(dlg, args, "正在下載並檢視第三方來源…", on_source_inspected);
+        run_plugin_cmd(dlg, args, "檢查中…", on_source_inspected);
     } else {
         const char *args[] = {"inspect-source", spec, "--json", NULL};
-        run_plugin_cmd(dlg, args, "正在下載並檢視第三方來源…", on_source_inspected);
+        run_plugin_cmd(dlg, args, "檢查中…", on_source_inspected);
     }
     g_free(sha);
 }
@@ -521,12 +554,12 @@ void te_catalog_dialog_show(GtkWindow *parent, const char *ime_dir,
 
     GtkWidget *win = gtk_window_new();
     dlg->window = GTK_WINDOW(win);
-    gtk_window_set_title(dlg->window, "瀏覽官方與已驗證外掛（te-plugin）");
+    gtk_window_set_title(dlg->window, "外掛目錄");
     if (parent != NULL)
         gtk_window_set_transient_for(dlg->window, parent);
     gtk_window_set_modal(dlg->window, TRUE);
     gtk_window_set_destroy_with_parent(dlg->window, TRUE);
-    gtk_window_set_default_size(dlg->window, 680, 640);
+    gtk_window_set_default_size(dlg->window, 640, 560);
 
     GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_widget_set_margin_start(outer, 16);
@@ -534,17 +567,20 @@ void te_catalog_dialog_show(GtkWindow *parent, const char *ime_dir,
     gtk_widget_set_margin_top(outer, 16);
     gtk_widget_set_margin_bottom(outer, 16);
 
-    dlg->banner_label = gtk_label_new("準備連線載入官方外掛目錄…");
+    dlg->banner_label = gtk_label_new(dlg->program_path != NULL ? "載入中…" : "無法載入目錄");
     gtk_label_set_xalign(GTK_LABEL(dlg->banner_label), 0.0f);
     gtk_label_set_wrap(GTK_LABEL(dlg->banner_label), TRUE);
     gtk_widget_add_css_class(dlg->banner_label, "heading");
     gtk_box_append(GTK_BOX(outer), dlg->banner_label);
 
+    GtkWidget *url_label = gtk_label_new("目錄網址");
+    gtk_label_set_xalign(GTK_LABEL(url_label), 0.0f);
+    gtk_box_append(GTK_BOX(outer), url_label);
     GtkWidget *url_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     dlg->url_entry = gtk_entry_new();
     gtk_widget_set_hexpand(dlg->url_entry, TRUE);
     gtk_editable_set_text(GTK_EDITABLE(dlg->url_entry), TE_OFFICIAL_CATALOG_URL);
-    dlg->btn_reload = gtk_button_new_with_label("載入目錄");
+    dlg->btn_reload = gtk_button_new_with_label("載入");
     g_signal_connect(dlg->btn_reload, "clicked", G_CALLBACK(on_reload_clicked), dlg);
     dlg->btn_reset_url = gtk_button_new_with_label("官方目錄");
     g_signal_connect(dlg->btn_reset_url, "clicked", G_CALLBACK(on_reset_url_clicked), dlg);
@@ -563,28 +599,26 @@ void te_catalog_dialog_show(GtkWindow *parent, const char *ime_dir,
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(list_scroll), dlg->list_box);
     gtk_box_append(GTK_BOX(outer), list_scroll);
 
-    dlg->detail_label = gtk_label_new("請從上方清單選擇要檢視或安裝的外掛。");
+    dlg->detail_label = gtk_label_new("選擇外掛");
     gtk_label_set_xalign(GTK_LABEL(dlg->detail_label), 0.0f);
     gtk_label_set_wrap(GTK_LABEL(dlg->detail_label), TRUE);
     gtk_label_set_selectable(GTK_LABEL(dlg->detail_label), TRUE);
     gtk_box_append(GTK_BOX(outer), dlg->detail_label);
 
-    dlg->btn_install = gtk_button_new_with_label("安裝／更新選取外掛");
+    dlg->btn_install = gtk_button_new_with_label("安裝");
     gtk_widget_add_css_class(dlg->btn_install, "suggested-action");
     gtk_widget_set_halign(dlg->btn_install, GTK_ALIGN_START);
     g_signal_connect(dlg->btn_install, "clicked", G_CALLBACK(on_install_clicked), dlg);
     gtk_box_append(GTK_BOX(outer), dlg->btn_install);
 
-    GtkWidget *expander = gtk_expander_new("進階：從 GitHub 或自訂 HTTPS 網址安裝第三方外掛");
+    GtkWidget *expander = gtk_expander_new("從網址安裝");
     GtkWidget *exp_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_box_append(
-        GTK_BOX(exp_box),
-        dim_wrap_label("支援 github:<owner>/<repo>[@tag] 或 https://...zip；若 GitHub Release 未附 SHA256SUMS，請於下欄填入 SHA-256。"));
     dlg->source_entry = gtk_entry_new();
-    gtk_entry_set_placeholder_text(GTK_ENTRY(dlg->source_entry), "github:owner/repo 或 https://...zip");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(dlg->source_entry),
+                                   "github:owner/repo 或 https://…/plugin.zip");
     dlg->sha_entry = gtk_entry_new();
-    gtk_entry_set_placeholder_text(GTK_ENTRY(dlg->sha_entry), "選填：64 碼 SHA-256 雜湊");
-    dlg->btn_third_party = gtk_button_new_with_label("檢視並安裝第三方外掛…");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(dlg->sha_entry), "SHA-256（.zip 網址必填）");
+    dlg->btn_third_party = gtk_button_new_with_label("檢查並安裝…");
     gtk_widget_set_halign(dlg->btn_third_party, GTK_ALIGN_START);
     g_signal_connect(dlg->btn_third_party, "clicked", G_CALLBACK(on_third_party_clicked), dlg);
     gtk_box_append(GTK_BOX(exp_box), dlg->source_entry);

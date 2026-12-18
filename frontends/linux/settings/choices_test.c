@@ -85,7 +85,7 @@ static void typed_numbers_are_kept_in_order(void) {
     CHECK(entries.selected == 1, "250 selected %zu", entries.selected);
     CHECK(strcmp(entries.entries[1].label, "250 毫秒（預設）") == 0, "label %s",
           entries.entries[1].label);
-    CHECK(strcmp(entries.entries[4].label, "不限時間") == 0, "label %s", entries.entries[4].label);
+    CHECK(strcmp(entries.entries[4].label, "不限") == 0, "label %s", entries.entries[4].label);
 
     te_row_entries(NULL, row, "333", &entries);
     CHECK(strcmp(joined(&entries), "150,250,333,400,600,0") == 0, "333: %s", joined(&entries));
@@ -114,7 +114,7 @@ static void typed_shortcuts_are_kept(void) {
     te_row_entries(editor, row, "", &entries);
     CHECK(entries.count == 6 && entries.selected == 0, "none: %s, selected %zu", joined(&entries),
           entries.selected);
-    CHECK(strcmp(entries.entries[0].label, "不使用（預設）") == 0, "label %s",
+    CHECK(strcmp(entries.entries[0].label, "無（預設）") == 0, "label %s",
           entries.entries[0].label);
     te_row_entries(editor, row, "ctrl+shift+.", &entries);
     CHECK(entries.count == 6 && entries.selected == 2, "preset: %s, selected %zu",
@@ -174,8 +174,8 @@ static void presets_are_listed_by_the_core(void) {
     te_row_entries(NULL, row, "pc", &entries);
     CHECK(strcmp(joined(&entries), "pc,mac") == 0 && entries.selected == 0,
           "presets: %s, selected %zu", joined(&entries), entries.selected);
-    CHECK(strcmp(entries.entries[0].label, "PC 鍵盤") == 0, "label %s", entries.entries[0].label);
-    CHECK(strcmp(entries.entries[1].label, "Mac 鍵盤") == 0, "label %s", entries.entries[1].label);
+    CHECK(strcmp(entries.entries[0].label, "PC") == 0, "label %s", entries.entries[0].label);
+    CHECK(strcmp(entries.entries[1].label, "Mac") == 0, "label %s", entries.entries[1].label);
     te_row_entries(NULL, row, "mac", &entries);
     CHECK(entries.count == 2 && entries.selected == 1, "mac: %s, selected %zu", joined(&entries),
           entries.selected);
@@ -204,7 +204,7 @@ static void typed_select_keys_are_kept(void) {
  * decision 1, each context's keys on the keys page. */
 static void pages_follow_the_sections(TeFramework framework) {
     static const char *const PAGES[][2] = {
-        {"general", "一般"},          {"keys", "按鍵與快捷鍵"}, {"punctuation", "標點"},
+        {"general", "一般"},          {"keys", "按鍵"},    {"punctuation", "標點"},
         {"dictionary", "詞庫與英文"}, {"plugins", "外掛"},
     };
     size_t count = 0;
@@ -254,15 +254,15 @@ static void findings_are_shown_with_their_level(void) {
 
 static void problems_are_listed_by_line(void) {
     char text[128];
-    TeSettingsProblem problem = {3, "font_scale", TE_PROBLEM_INVALID_VALUE, "值不合法"};
+    TeSettingsProblem problem = {3, "font_scale", TE_PROBLEM_INVALID_VALUE, "值不正確"};
     te_problem_line(&problem, text, sizeof(text));
-    CHECK(strcmp(text, "第 3 行 font_scale：值不合法") == 0, "%s", text);
+    CHECK(strcmp(text, "第 3 行 font_scale：值不正確") == 0, "%s", text);
     problem.key = "";
     te_problem_line(&problem, text, sizeof(text));
-    CHECK(strcmp(text, "第 3 行：值不合法") == 0, "%s", text);
+    CHECK(strcmp(text, "第 3 行：值不正確") == 0, "%s", text);
     problem.line = 0;
     te_problem_line(&problem, text, sizeof(text));
-    CHECK(strcmp(text, "值不合法") == 0, "%s", text);
+    CHECK(strcmp(text, "值不正確") == 0, "%s", text);
 }
 
 static void marks_are_kept_half_width(void) {
@@ -291,7 +291,7 @@ static void ibus_names_the_input_field(void) {
             continue;
         TeEntries entries;
         te_row_entries(NULL, &rows[r], "app", &entries);
-        CHECK(entries.selected == 1 && strcmp(entries.entries[1].label, "每個輸入框各自記住") == 0,
+        CHECK(entries.selected == 1 && strcmp(entries.entries[1].label, "每個輸入框分開") == 0,
               "IBus mode_scope app: %s", entries.entries[1].label);
         return;
     }
@@ -301,7 +301,7 @@ static void ibus_names_the_input_field(void) {
 static void plugin_titles(void) {
     char title[128];
     te_plugin_title("places", "地名", "1.0", false, title, sizeof(title));
-    CHECK(strcmp(title, "地名（詞庫，1.0）") == 0, "%s", title);
+    CHECK(strcmp(title, "地名（資料包，1.0）") == 0, "%s", title);
     te_plugin_title("sync", "跨裝置同步", "0.1.0", true, title, sizeof(title));
     CHECK(strcmp(title, "跨裝置同步（程式，0.1.0）") == 0, "%s", title);
     te_plugin_title("broken", "", "", false, title, sizeof(title));
@@ -313,8 +313,7 @@ static void plugin_titles(void) {
         TE_PLUGIN_DATA, true,
     };
     te_plugin_subtitle(&ok, sub, sizeof(sub));
-    CHECK(strcmp(sub, "授權：CC0-1.0・作者：維護者\n常用地名\nhttps://example.com") == 0, "%s",
-          sub);
+    CHECK(strcmp(sub, "CC0-1.0・維護者\n常用地名\nhttps://example.com") == 0, "%s", sub);
 
     TePluginInfo bad = {
         "broken", "", "", "", NULL, NULL, NULL, "沒有 plugin.ini", TE_PLUGIN_DATA, false,
@@ -324,6 +323,8 @@ static void plugin_titles(void) {
 }
 
 static void sync_model_parses_json_and_local_settings(void) {
+    /* te-sync still sends the device, the te.ime folder, the key storage and the autostart
+     * mechanism; the window shows none of them, so the parser has to skip them. */
     const char *status_json =
         "{\"ok\":true,\"configured\":true,\"disabled\":false,\"device\":\"a1b2\","
         "\"backend\":\"folder\",\"target\":\"/home/user/Syncthing\\n\\\"te\\\"\","
@@ -337,7 +338,6 @@ static void sync_model_parses_json_and_local_settings(void) {
     char err[256] = "";
     CHECK(te_sync_parse_status_json(status_json, &st, err, sizeof(err)), "status: %s", err);
     CHECK(st.configured && !st.disabled, "status flags");
-    CHECK(strcmp(st.device, "a1b2") == 0, "device");
     CHECK(strcmp(st.backend, "folder") == 0, "backend");
     CHECK(strcmp(st.target, "/home/user/Syncthing\n\"te\"") == 0, "escaped target: %s", st.target);
     CHECK(st.last_sync == 1700000000u, "last_sync");
@@ -370,6 +370,7 @@ static void sync_model_parses_json_and_local_settings(void) {
     CHECK(strcmp(spec, "none") == 0, "none spec");
     CHECK(!te_sync_merge_local_settings(none_quick, "bad key", spec, sizeof(spec), err, sizeof(err)),
           "reject invalid key");
+    CHECK(strcmp(err, "不認得的設定：bad key") == 0, "invalid key message: %s", err);
 
     const char *setup_json =
         "{\"ok\":true,\"made\":true,\"secret_storage\":\"linux-secret-service\","
@@ -382,10 +383,26 @@ static void sync_model_parses_json_and_local_settings(void) {
           "setup values");
     char desc[256];
     te_sync_describe_report(&setup.report, desc, sizeof(desc));
-    CHECK(strstr(desc, "settings.ini") != NULL, "desc: %s", desc);
-    CHECK(strcmp(te_sync_secret_storage_label("linux-secret-service"),
-                 "系統祕密服務（Secret Service / Keyring）") == 0,
-          "label");
+    CHECK(strcmp(desc, "已同步（其他 2 台裝置）・新增 5 個詞・更新 settings.ini・已上傳") == 0,
+          "desc: %s", desc);
+
+    TeSyncReport report;
+    CHECK(te_sync_parse_report_json("{\"ok\":true,\"devices\":0,\"skipped\":0,\"words\":0,"
+                                    "\"files\":[],\"forgot\":false,\"uploaded\":false}",
+                                    &report, err, sizeof(err)),
+          "report: %s", err);
+    te_sync_describe_report(&report, desc, sizeof(desc));
+    CHECK(strcmp(desc, "已同步") == 0, "alone: %s", desc);
+    CHECK(te_sync_parse_report_json(
+              "{\"ok\":true,\"devices\":1,\"skipped\":2,\"words\":0,"
+              "\"files\":[\"settings.ini\",\"keymaps/my.ini\"],\"forgot\":true,\"uploaded\":false}",
+              &report, err, sizeof(err)),
+          "report: %s", err);
+    te_sync_describe_report(&report, desc, sizeof(desc));
+    CHECK(strcmp(desc,
+                 "已同步（其他 1 台裝置）・更新 settings.ini、keymaps/my.ini・已清除記住的詞・"
+                 "2 份無法讀取") == 0,
+          "files: %s", desc);
 
     bool exists = false;
     CHECK(te_sync_parse_group_exists_json("{\"ok\":true,\"exists\":true}", &exists, err,
@@ -409,13 +426,27 @@ static void sync_model_parses_json_and_local_settings(void) {
     CHECK(strcmp(msg.message, "已設定 同步") == 0 && msg.has_autostart && !msg.autostart.enabled &&
               !msg.autostart.has_every,
           "msg utf8 escape: %s", msg.message);
-    CHECK(!te_sync_parse_status_json("{\"ok\":false,\"error\":\"尚未設定同步\"}", &st, err,
+    CHECK(!te_sync_parse_status_json("{\"ok\":false,\"error\":\"這台裝置還沒設定同步\"}", &st, err,
                                      sizeof(err)),
           "error envelope");
-    CHECK(strcmp(err, "尚未設定同步") == 0, "error message: %s", err);
+    CHECK(strcmp(err, "這台裝置還沒設定同步") == 0, "error message: %s", err);
+
+    /* Whatever else goes wrong with a reply gets the one message; only te-sync's own error
+     * text is shown as it is. */
+    CHECK(!te_sync_parse_status_json("{\"ok\":false}", &st, err, sizeof(err)), "no error text");
+    CHECK(strcmp(err, "te-sync 執行失敗") == 0, "no error text message: %s", err);
+    CHECK(!te_sync_parse_status_json("not json", &st, err, sizeof(err)), "not json");
+    CHECK(strcmp(err, "te-sync 的回應無法解析") == 0, "not json message: %s", err);
+    CHECK(!te_sync_parse_setup_json("{\"ok\":true,\"made\":true}", &setup, err, sizeof(err)),
+          "setup without a report");
+    CHECK(strcmp(err, "te-sync 的回應無法解析") == 0, "setup message: %s", err);
+    CHECK(!te_sync_parse_group_exists_json("{\"ok\":true}", &exists, err, sizeof(err)),
+          "group-exists without a value");
+    CHECK(strcmp(err, "te-sync 的回應無法解析") == 0, "group-exists message: %s", err);
 }
 
 static void catalog_model_parses_json_and_formats_labels(void) {
+    /* te-plugin still sends the platform, the date and the hash; the window shows none of them. */
     const char *cat_json =
         "{\"ok\":true,\"official\":true,\"catalog_url\":\"https://example.com/catalog.ini\","
         "\"target\":\"linux-x64\",\"updated\":\"2026-12-17\","
@@ -427,14 +458,39 @@ static void catalog_model_parses_json_and_formats_labels(void) {
     TeCatalogResponse resp;
     char err[256] = "";
     CHECK(te_catalog_parse_response_json(cat_json, &resp, err, sizeof(err)), "catalog: %s", err);
-    CHECK(resp.official && resp.count == 1 && strcmp(resp.target, "linux-x64") == 0,
-          "catalog header");
+    CHECK(resp.official && resp.count == 1, "catalog header");
     CHECK(strcmp(resp.plugins[0].id, "sync") == 0 && resp.plugins[0].has_size &&
               resp.plugins[0].size == 2048u,
           "catalog entry");
     char row[256];
     te_catalog_format_row(&resp.plugins[0], row, sizeof(row));
-    CHECK(strstr(row, "[官方]") != NULL && strstr(row, "可安裝") != NULL, "row: %s", row);
+    CHECK(strcmp(row, "跨裝置同步　0.1.0-beta.6　[官方] [程式]") == 0, "row: %s", row);
+
+    TeCatalogPlugin entry = resp.plugins[0];
+    entry.installed = true;
+    te_catalog_format_row(&entry, row, sizeof(row));
+    CHECK(strcmp(row, "跨裝置同步　0.1.0-beta.6　[官方] [程式]　已安裝") == 0, "installed: %s",
+          row);
+    entry.update_available = true;
+    te_catalog_format_row(&entry, row, sizeof(row));
+    CHECK(strcmp(row, "跨裝置同步　0.1.0-beta.6　[官方] [程式]　可更新") == 0, "update: %s", row);
+    entry.supported = false;
+    te_catalog_format_row(&entry, row, sizeof(row));
+    CHECK(strcmp(row, "跨裝置同步　0.1.0-beta.6　[官方] [程式]　不支援") == 0, "unsupported: %s",
+          row);
+    CHECK(strcmp(te_catalog_trust_label("verified"), "已驗證") == 0, "verified label");
+    CHECK(strcmp(te_catalog_trust_label("third-party"), "第三方") == 0, "third-party label");
+    CHECK(strcmp(te_catalog_kind_label("data"), "資料包") == 0, "data label");
+
+    char detail[512];
+    te_catalog_format_detail(&resp.plugins[0], detail, sizeof(detail));
+    CHECK(strcmp(detail, "Sync desc\nApache-2.0・Authors\nhttps://example.com") == 0, "detail: %s",
+          detail);
+    snprintf(entry.installed_version, sizeof(entry.installed_version), "0.1.0-beta.5");
+    te_catalog_format_detail(&entry, detail, sizeof(detail));
+    CHECK(strcmp(detail,
+                 "Sync desc\nApache-2.0・Authors\nhttps://example.com\n已安裝 0.1.0-beta.5") == 0,
+          "installed detail: %s", detail);
 
     TePluginInstallResult inst;
     CHECK(te_catalog_parse_install_json(
@@ -442,7 +498,7 @@ static void catalog_model_parses_json_and_formats_labels(void) {
               "\"kind\":\"program\",\"trust\":\"official\",\"license\":\"Apache-2.0\"}",
               &inst, err, sizeof(err)),
           "install: %s", err);
-    CHECK(strcmp(inst.id, "sync") == 0, "install id");
+    CHECK(strcmp(inst.name, "跨裝置同步") == 0, "install name");
 
     TePluginInspectResult insp;
     CHECK(te_catalog_parse_inspect_json(
@@ -454,10 +510,18 @@ static void catalog_model_parses_json_and_formats_labels(void) {
           "inspect: %s", err);
     CHECK(insp.installed && strcmp(insp.installed_version, "0.9") == 0, "inspect values");
 
-    CHECK(!te_catalog_parse_response_json("{\"ok\":false,\"error\":\"下載失敗\"}", &resp, err,
+    CHECK(!te_catalog_parse_response_json("{\"ok\":false,\"error\":\"無法下載\"}", &resp, err,
                                           sizeof(err)),
           "catalog error");
-    CHECK(strcmp(err, "下載失敗") == 0, "catalog error msg: %s", err);
+    CHECK(strcmp(err, "無法下載") == 0, "catalog error msg: %s", err);
+
+    /* Whatever else goes wrong with a reply gets the one message; only te-plugin's own error
+     * text is shown as it is. */
+    CHECK(!te_catalog_parse_response_json("{\"ok\":false}", &resp, err, sizeof(err)),
+          "no error text");
+    CHECK(strcmp(err, "te-plugin 執行失敗") == 0, "no error text message: %s", err);
+    CHECK(!te_catalog_parse_response_json("not json", &resp, err, sizeof(err)), "not json");
+    CHECK(strcmp(err, "te-plugin 的回應無法解析") == 0, "not json message: %s", err);
 }
 
 /* A name longer than its field ends on a character boundary, with nothing after the cut. */

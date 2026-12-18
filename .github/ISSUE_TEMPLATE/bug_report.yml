@@ -43,7 +43,7 @@ body:
     id: steps
     attributes:
       label: 重現步驟
-      description: 用合成的按鍵描述，例如「智慧模式下按 `su3`，再單按左 Shift」
+      description: 用合成的按鍵描述，例如「智慧注音下按 `su3`，再單按左 Shift」
       placeholder: |
         1.
         2.
@@ -66,7 +66,7 @@ body:
     id: logs
     attributes:
       label: Log（選填）
-      description: 查看方式見 docs/architecture/logging.md。te.ime 的 log 不含輸入內容；其他程式的 log 若含有，請先刪掉。
+      description: 查看方式見 docs/architecture/logging.md。te.ime 的 log 不含輸入內容；其他應用程式的 log 若含有，請先刪掉。
       render: text
   - type: checkboxes
     id: privacy

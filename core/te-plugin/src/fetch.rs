@@ -48,7 +48,7 @@ impl FetchPolicy {
                 .bytes()
                 .any(|b| b.is_ascii_control() || b.is_ascii_whitespace() || b == b'"' || b == b'\\')
         {
-            return Err(format!("網址格式無效或不安全：{url}"));
+            return Err(format!("網址不正確：{url}"));
         }
         if url.starts_with("https://") {
             return Ok(false);
@@ -56,7 +56,7 @@ impl FetchPolicy {
         if self.allow_loopback_http && is_loopback_http_url(url) {
             return Ok(true);
         }
-        Err(format!("基於安全性，只允許下載 https:// 網址：{url}"))
+        Err(format!("只能下載 https:// 網址：{url}"))
     }
 }
 
@@ -131,34 +131,34 @@ pub fn download_bytes(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|err| match err.kind() {
-            std::io::ErrorKind::NotFound => "找不到系統 curl，無法下載遠端資源".to_owned(),
-            _ => format!("無法啟動 curl：{err}"),
+            std::io::ErrorKind::NotFound => "找不到 curl，無法下載".to_owned(),
+            _ => format!("無法執行 curl：{err}"),
         })?;
 
     if let Some(mut stdin) = child.stdin.take() {
         let script = format!("{}\n", cfg.join("\n"));
         stdin
             .write_all(script.as_bytes())
-            .map_err(|e| format!("寫入 curl 設定失敗：{e}"))?;
+            .map_err(|e| format!("無法寫入 curl 設定：{e}"))?;
     }
 
     let output = child
         .wait_with_output()
-        .map_err(|e| format!("等待 curl 結束失敗：{e}"))?;
+        .map_err(|e| format!("無法等待 curl 結束：{e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         return Err(if stderr.is_empty() {
-            format!("下載失敗（curl 結束碼 {:?}）", output.status.code())
+            format!("無法下載（curl 結束碼 {:?}）", output.status.code())
         } else {
-            format!("下載失敗：{stderr}")
+            format!("無法下載：{stderr}")
         });
     }
 
-    let meta = fs::symlink_metadata(&tmp).map_err(|e| format!("讀取暫存下載檔失敗：{e}"))?;
+    let meta = fs::symlink_metadata(&tmp).map_err(|e| format!("無法讀取暫存下載檔：{e}"))?;
     if meta.len() > MAX_DOWNLOAD_BYTES {
-        return Err("下載檔案超過 68 MiB 安全上限".to_owned());
+        return Err("檔案超過 68 MiB".to_owned());
     }
-    fs::read(&tmp).map_err(|e| format!("讀取下載內容失敗：{e}"))
+    fs::read(&tmp).map_err(|e| format!("無法讀取下載內容：{e}"))
 }
 
 fn quote_cfg(value: &str) -> String {
@@ -201,7 +201,7 @@ pub fn resolve_source(
     if let Some(hex) = explicit_sha256
         && !is_valid_sha256_hex(hex)
     {
-        return Err("--sha256 必須是 64 個十六進位字元".to_owned());
+        return Err("SHA-256 必須是 64 個十六進位字元".to_owned());
     }
     let normalized_explicit = explicit_sha256.map(str::to_ascii_lowercase);
 
@@ -250,9 +250,7 @@ fn resolve_github(
         None => (gh_spec, None),
     };
     let Some((owner, repo)) = repo_part.split_once('/') else {
-        return Err(
-            "GitHub 來源格式須為 github:<owner>/<repo> 或 github:<owner>/<repo>@<tag>".to_owned(),
-        );
+        return Err("GitHub 來源要寫成 github:owner/repo 或 github:owner/repo@tag".to_owned());
     };
     if !valid_github_ident(owner) || !valid_github_ident(repo) {
         return Err(format!("GitHub owner/repo 名稱無效：{repo_part}"));
@@ -273,11 +271,12 @@ fn resolve_github(
     };
 
     let bytes = download_bytes(&api_url, Some("application/vnd.github+json"), policy)?;
-    let text =
-        std::str::from_utf8(&bytes).map_err(|_| "GitHub API 回應不是有效的 UTF-8".to_owned())?;
-    let assets = parse_github_release_assets(text)?;
+    // The parser's own messages describe JSON, which nobody installing a plugin can act on.
+    let unreadable = || "GitHub 的回應無法解析".to_owned();
+    let text = std::str::from_utf8(&bytes).map_err(|_| unreadable())?;
+    let assets = parse_github_release_assets(text).map_err(|_| unreadable())?;
     let chosen = pick_release_asset(&assets, target)
-        .ok_or_else(|| format!("在此 GitHub Release 找不到適用於平台 `{target}` 的 .zip 資產"))?;
+        .ok_or_else(|| format!("這個 GitHub Release 沒有 {target} 的 .zip"))?;
 
     policy.allow_url(&chosen.url)?;
 

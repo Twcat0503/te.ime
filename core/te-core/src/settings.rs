@@ -146,7 +146,7 @@ impl Section {
     pub fn label(self) -> &'static str {
         match self {
             Section::General => "一般",
-            Section::Keys => "按鍵與快捷鍵",
+            Section::Keys => "按鍵",
             Section::Punctuation => "標點",
             Section::Dictionary => "詞庫與英文",
             Section::Plugins => "外掛",
@@ -975,16 +975,14 @@ impl ProblemKind {
     /// (docs/architecture/logging.md).
     pub fn describe(self) -> &'static str {
         match self {
-            ProblemKind::Malformed => "這一行沒有「=」，沒有使用",
-            ProblemKind::UnknownKey => "不認得的設定名稱，沒有使用",
-            ProblemKind::InvalidValue => "這個設定不接受這個值，沒有使用",
-            ProblemKind::RequiredKeys => "這個動作至少要有一個能用的按鍵，改用預設的按鍵",
-            ProblemKind::TooLarge => "設定檔超過 64 KiB，整份沒有讀，全部用預設值",
+            ProblemKind::Malformed => "沒有「=」",
+            ProblemKind::UnknownKey => "不認得的設定",
+            ProblemKind::InvalidValue => "值不正確",
+            ProblemKind::RequiredKeys => "至少要有一個按鍵，已用預設",
+            ProblemKind::TooLarge => "檔案超過 64 KiB，全部用預設值",
             ProblemKind::Unreadable => "讀不到設定檔，全部用預設值",
-            ProblemKind::InvalidKeymap => "自訂注音鍵位檔有誤或讀不到，暫時改用標準（大千）",
-            ProblemKind::PunctuationOnZhuyinKey => {
-                "這個按鍵是目前注音配置的注音鍵，自訂標點沒有使用"
-            }
+            ProblemKind::InvalidKeymap => "自訂注音鍵位有誤，改用大千",
+            ProblemKind::PunctuationOnZhuyinKey => "這個鍵是注音鍵，自訂標點無效",
         }
     }
 }
@@ -1426,101 +1424,95 @@ impl Field {
     fn comment(self) -> Cow<'static, str> {
         Cow::Borrowed(match self {
             Field::ShiftToggle => {
-                "# 單按哪一個 Shift 切換中英：both（兩側）、left、right、off（不切換）"
+                "# 單按哪一個 Shift 切換中英：both（左右皆可）、left、right、off（不切換）"
             }
             Field::ShiftTapTimeout => "# Shift 按住多久（毫秒）以內放開才算單按，0–5000；0 是不限",
             Field::CapsLock => {
                 "# Caps Lock：upper（只鎖定大寫，照樣打注音）、lower（一律打英文小寫）"
             }
-            Field::ModeScope => "# 中英模式：global（所有 app 共用）、app（每個 app 各自）",
-            Field::DefaultMode => "# 開始時的模式：smart（智慧注音）、english（英文）",
+            Field::ModeScope => "# 模式範圍：global（所有應用程式共用）、app（每個應用程式分開）",
+            Field::DefaultMode => "# 預設模式：smart（智慧注音）、english（英文）",
             Field::PunctuationPreset => {
-                "# 標點按鍵的內建風格：standard（小麥／新酷音）、mac（Mac 鍵盤，macOS 的預設）"
+                "# 標點風格：standard（小麥／新酷音）、mac（Apple 內建注音，macOS 的預設）"
             }
             Field::ChinesePunctuation => {
-                "# 智慧模式用符號鍵打全形標點（，。「」）：on、off（半形 , . [ ]）"
+                "# 智慧注音用符號鍵打全形標點（，。「」）：on、off（半形 , . [ ]）"
             }
             Field::HalfWidthPunctuation => {
                 "# 全形標點時仍打半形的符號，例如 （ ） ～；寫全形、半形或按鍵的字元都可以，空白是全部全形"
             }
             Field::PunctuationToggleKey => {
-                "# 智慧模式切換全形／半形標點的快捷鍵，例如 ctrl+.、ctrl+shift+.、alt+shift+h；空白是不使用"
+                "# 全形／半形標點的切換鍵，例如 ctrl+.、ctrl+shift+.、alt+shift+h；空白是不使用"
             }
             Field::CtrlPunctuation => {
-                "# Ctrl＋, . ' ; / 與 Ctrl＋Shift＋1 打「，。、；？！」：on、off（交給 app 當快捷鍵）"
+                "# Ctrl＋, . ' ; / 與 Ctrl＋Shift＋1 打「，。、；？！」：on、off（交給應用程式當快捷鍵）"
             }
             Field::FontScale => {
-                "# 提示框、候選窗與切換通知的字級（百分比，50–300；Windows 與 macOS）"
+                "# 提示框、候選窗與切換提示的字級（百分比，50–300；Windows 與 macOS）"
             }
             Field::Learning => {
-                "# 記住在候選窗選過的詞，下次優先使用：on、off（不再記新的詞，已記住的照樣使用）"
+                "# 記住選過的詞，下次優先使用：on、off（不再記新的詞，已記住的照樣使用）"
             }
             Field::DisabledPlugins => {
-                "# 關閉的外掛：plugins 資料夾裡的資料夾名稱，以逗號分隔；空白是全部使用"
+                "# 停用的外掛：plugins 資料夾裡的資料夾名稱，以逗號分隔；空白是全部啟用"
             }
-            Field::Preset => {
-                "# 按鍵的內建風格：pc（PC 鍵盤）或 mac（Mac 鍵盤，macOS 的預設）；key. 開頭的設定改掉其中的按鍵"
-            }
+            Field::Preset => "# 按鍵風格：pc、mac（macOS 的預設）；key. 開頭的設定改掉其中的按鍵",
             Field::ZhuyinLayout => {
-                "# 注音鍵盤配置：standard（大千）、eten41（倚天 41 鍵）、ibm（IBM）或 custom:<檔名>（keymaps/<檔名>.ini）"
+                "# 注音鍵盤：standard（大千）、eten41（倚天 41 鍵）、ibm（IBM）或 custom:<檔名>（keymaps/<檔名>.ini）"
             }
             Field::CandidateSelectKeys => {
-                "# 候選窗的選字鍵：1–9 個不重複的字母或數字連著寫，例如 asdfghjkl；個數就是每頁的候選數"
+                "# 選字鍵：1–9 個不重複的字母或數字連著寫，例如 asdfghjkl；個數就是每頁的候選數"
             }
             Field::CandidateAnchor => {
-                "# ↓ 列出的詞：auto（游標後是注音就從游標往後，否則到游標為止）、after（從游標往後）、before（到游標為止）"
+                "# 按 ↓ 列出：auto（游標後是注音就列游標之後，否則列游標之前）、after（游標之後）、before（游標之前）"
             }
-            Field::CursorAfterChoose => {
-                "# 選字後的游標：stay（留在原處）、after_word（移到選中的詞後面）"
-            }
+            Field::CursorAfterChoose => "# 選字後的游標：stay（不動）、after_word（移到詞後）",
             Field::ModeSwitchComposition => {
-                "# 用按鍵切換中英時的組字：keep（保留）、commit（先送出）、clear（清除）"
+                "# 切換時的組字：keep（保留）、commit（送出）、clear（清除）"
             }
             Field::SwitchNotice => {
-                "# 切換中英、全形／半形時游標旁的「中」「英」「全」「半」：on、off"
+                "# 切換提示：切換中英、全形／半形或 Code 模式時，在游標旁顯示「中」「英」「全」「半」「碼」「常」：on、off"
             }
             Field::EnglishCandidates => {
-                "# 在組字中的英文按 ↓ 列出英文單字：on、off（不列出，英文照樣保留）"
+                "# 在組字中的英文按 ↓ 列出英文候選：on、off（不列出，英文照樣保留）"
             }
             Field::EnglishAutocomplete => {
-                "# 打英文時在讀音提示框顯示一個補全，按 Tab 或在組字結尾按 → 接受：on、off"
+                "# 打英文時顯示補全，按 Tab 或在組字結尾按 → 接受：on、off"
             }
             Field::EnglishPopupAuto => {
-                "# 打英文達到 english_min_chars 時自動跳出英文候選窗（Space 不翻頁，按 ↓ 後選字鍵與 Enter 才選字）：on、off"
+                "# 英文打到 english_min_chars 個字母時自動跳出候選（Space 不翻頁，按 ↓ 後選字鍵與 Enter 才選字）：on、off"
             }
             Field::EnglishMinChars => "# 英文打到幾個字母才顯示補全或自動跳出候選，1–5",
             Field::EnglishCaseVariants => {
-                "# 英文候選的大小寫：canonical（詞表的寫法，如 iPhone）、all（再加開頭大寫與全大寫）、off（照打的大小寫）"
+                "# 英文候選的大小寫：canonical（詞表寫法，如 iPhone）、all（再加開頭大寫與全大寫）、off（照輸入）"
             }
             Field::EnglishSelectAppendSpace => {
-                "# 選完英文候選或接受補全後是否加空白：off（不加）、smart（接著打英文時自動補）、on（一律加）"
+                "# 選英文候選或接受補全後加空白：off（不加）、smart（接英文時才加）、on（一律加）"
             }
             Field::EnglishLearning => {
                 "# 記住選過與補全的英文詞（learning = off 時也不記）：on、off"
             }
             Field::EnglishInEnglishMode => {
-                "# 英文模式也組字並提供英文候選與補全（終端機、密碼欄行為會改變）：on、off"
+                "# 英文模式也組字，提供英文候選與補全（終端機、密碼欄的行為會改變）：on、off"
             }
             Field::SmartEnglish => {
-                "# 智慧模式自動將不成讀音的按鍵判斷成英文並做英文後接注音切分：on、off（關閉後同格取代注音）"
+                "# 智慧注音自動把不成讀音的按鍵判斷成英文，英文後可以直接接注音：on、off（關閉後同格取代注音）"
             }
-            Field::BareInitial => {
-                "# 只有單一裸聲母就按 Space 時：english（當成英文，預設）、zhuyin（打出注音符號）"
-            }
+            Field::BareInitial => "# 單一聲母加 Space：english（英文，預設）、zhuyin（注音符號）",
             Field::CodeModeAutoIde => {
-                "# 切換到常見的 IDE、程式編輯器或終端機時自動開啟 Code 模式：on、off"
+                "# 切換到常見的程式編輯器或終端機時自動開啟 Code 模式：on、off"
             }
             Field::CodeModeEntry => {
-                "# 自動進入 Code 模式時的起始模式：smart（Code 智慧模式）、english（先切純英文，離開後還原）"
+                "# 自動開啟 Code 模式時的起始模式：smart（智慧注音）、english（英文，離開後還原）"
             }
-            Field::CodeVimMode => "# Code 智慧模式無組字時按 Esc（或 Ctrl+[）切回純英文：on、off",
+            Field::CodeVimMode => "# Code 模式沒有組字時按 Esc（或 Ctrl+[）切回英文：on、off",
             Field::CodeModeApps => {
-                "# 額外自動開啟 Code 模式的 app（以逗號分隔，支援 * 萬用字元與 :smart／:english，如 com.example.Editor:english、foo*）"
+                "# 額外自動開啟 Code 模式的應用程式（以逗號分隔，支援 * 萬用字元與 :smart／:english，如 com.example.Editor:english、foo*）"
             }
-            Field::CodeModeExcludeApps => "# 不要自動開啟 Code 模式的 app 例外清單（以逗號分隔）",
+            Field::CodeModeExcludeApps => "# 不自動開啟 Code 模式的應用程式（以逗號分隔）",
             Field::Key(action) => {
                 return Cow::Owned(format!(
-                    "# {}的按鍵，以逗號分隔，例如 ctrl+m, f2；none 是不用按鍵",
+                    "# 「{}」的按鍵，以逗號分隔，例如 ctrl+m, f2；none 是不用按鍵",
                     action.label()
                 ));
             }
@@ -2522,7 +2514,7 @@ mod tests {
 
     #[test]
     fn the_preset_is_written_as_a_line_only_where_it_is_not_the_platforms() {
-        let comment = "# 按鍵的內建風格：pc（PC 鍵盤）或 mac（Mac 鍵盤，macOS 的預設）；key. 開頭的設定改掉其中的按鍵";
+        let comment = "# 按鍵風格：pc、mac（macOS 的預設）；key. 開頭的設定改掉其中的按鍵";
         for (platform, own, other) in [
             (Platform::Windows, Preset::Pc, Preset::Mac),
             (Platform::Linux, Preset::Pc, Preset::Mac),
@@ -2591,7 +2583,7 @@ mod tests {
         let text = settings.write_into("", Platform::Windows);
         assert!(text.contains("\nkey.cand.page_next = minus, pagedown\n"));
         assert!(text.contains("\n# key.comp.commit = enter\n"));
-        assert!(text.contains("\n# 送出組字的按鍵，以逗號分隔"));
+        assert!(text.contains("\n# 「送出」的按鍵，以逗號分隔"));
         assert_eq!(parse(&text).problems, []);
         assert_eq!(parse(&text).settings.keymap(), settings.keymap());
     }
@@ -2761,7 +2753,7 @@ mod tests {
         );
         assert_eq!(
             file.problems()[1].kind.describe(),
-            "這個動作至少要有一個能用的按鍵，改用預設的按鍵"
+            "至少要有一個按鍵，已用預設"
         );
         fs::write(&path, vec![b'#'; MAX_FILE_BYTES as usize + 1]).unwrap();
         file.refresh();

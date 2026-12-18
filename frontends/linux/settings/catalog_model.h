@@ -19,7 +19,6 @@ typedef struct {
     char author[128];
     char homepage[512];
     char description[512];
-    char sha256[65];
     char installed_version[64];
     uint64_t size;
     bool has_size;
@@ -31,25 +30,17 @@ typedef struct {
 typedef struct {
     bool official;
     char catalog_url[1024];
-    char target[32];
-    char updated[64];
     TeCatalogPlugin plugins[TE_CATALOG_MAX_PLUGINS];
     size_t count;
 } TeCatalogResponse;
 
 typedef struct {
-    char id[65];
     char name[128];
-    char version[64];
-    char kind[16];
-    char trust[16];
-    char license[64];
 } TePluginInstallResult;
 
 typedef struct {
     char id[65];
     char name[128];
-    char version[64];
     char kind[16];
     char license[64];
     char author[128];
@@ -70,6 +61,7 @@ bool te_catalog_parse_inspect_json(const char *json, TePluginInspectResult *out,
 
 const char *te_catalog_trust_label(const char *trust);
 const char *te_catalog_kind_label(const char *kind);
+/* NULL when the plugin can simply be installed. */
 const char *te_catalog_status_label(const TeCatalogPlugin *plugin);
 void te_catalog_format_row(const TeCatalogPlugin *plugin, char *out, size_t out_cap);
 void te_catalog_format_detail(const TeCatalogPlugin *plugin, char *out, size_t out_cap);

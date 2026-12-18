@@ -158,7 +158,7 @@ TeKeyEvent toTeKey(const fcitx::KeyEvent &event) {
 // The tray and panels show the label; the name appears with the input method's name.
 const char *modeLabel(uint32_t mode) { return mode == TE_MODE_ENGLISH ? "英" : "中"; }
 const char *modeName(uint32_t mode) {
-    return mode == TE_MODE_ENGLISH ? "英文模式" : "智慧模式";
+    return mode == TE_MODE_ENGLISH ? "英文" : "智慧注音";
 }
 std::string subModeText(uint32_t mode, bool codeMode) {
     std::string name = modeName(mode);
@@ -177,11 +177,11 @@ CodeAppPinInfo codeAppPinInfo(const char *app, uint32_t rule) {
         return {"", TE_CODE_APP_PIN_INCLUDE};
     switch (rule) {
     case TE_CODE_APP_RULE_INCLUDED:
-        return {std::string("取消「") + app + "」的 Code 模式規則", TE_CODE_APP_PIN_CLEAR};
+        return {std::string("清除「") + app + "」的 Code 模式規則", TE_CODE_APP_PIN_CLEAR};
     case TE_CODE_APP_RULE_BUILTIN:
-        return {std::string("不要在「") + app + "」自動開啟 Code 模式", TE_CODE_APP_PIN_EXCLUDE};
+        return {std::string("在「") + app + "」不開啟 Code 模式", TE_CODE_APP_PIN_EXCLUDE};
     default:
-        return {std::string("一律在「") + app + "」開啟 Code 模式", TE_CODE_APP_PIN_INCLUDE};
+        return {std::string("在「") + app + "」一律開啟 Code 模式", TE_CODE_APP_PIN_INCLUDE};
     }
 }
 
@@ -341,18 +341,18 @@ Engine::Engine(fcitx::Instance *instance)
     : instance_(instance),
       factory_([this](fcitx::InputContext &ic) { return new State(&ic, this); }) {
     instance_->inputContextManager().registerProperty("teimeState", &factory_);
-    modeAction_.setLongText("切換智慧模式／英文模式");
+    modeAction_.setLongText("切換中英");
     modeAction_.connect<fcitx::SimpleAction::Activated>(
         [this](fcitx::InputContext *ic) { toggleMode(ic); });
     instance_->userInterfaceManager().registerAction("teime-mode", &modeAction_);
     punctuationAction_.setShortText("全形標點");
-    punctuationAction_.setLongText("智慧模式打全形標點；關掉時打半形");
+    punctuationAction_.setLongText("全形標點");
     punctuationAction_.setCheckable(true);
     punctuationAction_.connect<fcitx::SimpleAction::Activated>(
         [this](fcitx::InputContext *ic) { togglePunctuation(ic); });
     instance_->userInterfaceManager().registerAction("teime-punctuation", &punctuationAction_);
     codeModeAction_.setShortText("Code 模式");
-    codeModeAction_.setLongText("開發者 Code 模式（半形標點、識別字保護與 Vim Esc）");
+    codeModeAction_.setLongText("Code 模式");
     codeModeAction_.setCheckable(true);
     codeModeAction_.connect<fcitx::SimpleAction::Activated>(
         [this](fcitx::InputContext *ic) { toggleCodeMode(ic); });

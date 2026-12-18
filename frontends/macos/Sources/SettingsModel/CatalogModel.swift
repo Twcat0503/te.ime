@@ -73,29 +73,21 @@ public struct CatalogPlugin: Identifiable, Codable, Equatable, Sendable {
 public struct CatalogResponse: Codable, Equatable, Sendable {
     public let official: Bool
     public let catalogUrl: String
-    public let target: String
-    public let updated: String?
     public let plugins: [CatalogPlugin]
 
     enum CodingKeys: String, CodingKey {
         case official
         case catalogUrl = "catalog_url"
-        case target
-        case updated
         case plugins
     }
 
     public init(
         official: Bool,
         catalogUrl: String,
-        target: String,
-        updated: String?,
         plugins: [CatalogPlugin]
     ) {
         self.official = official
         self.catalogUrl = catalogUrl
-        self.target = target
-        self.updated = updated
         self.plugins = plugins
     }
 }
@@ -103,7 +95,6 @@ public struct CatalogResponse: Codable, Equatable, Sendable {
 public struct CatalogInstallResult: Codable, Equatable, Sendable {
     public let id: String
     public let name: String
-    public let version: String
     public let kind: String
     public let trust: String
     public let license: String
@@ -111,14 +102,12 @@ public struct CatalogInstallResult: Codable, Equatable, Sendable {
     public init(
         id: String,
         name: String,
-        version: String,
         kind: String,
         trust: String,
         license: String
     ) {
         self.id = id
         self.name = name
-        self.version = version
         self.kind = kind
         self.trust = trust
         self.license = license
@@ -206,23 +195,26 @@ public enum CatalogModel {
         let error: String?
     }
 
+    /// Whatever is wrong with the output, the user can do nothing about the details.
+    private static let unreadable = "te-plugin 的回應無法解析"
+
     private static func decodeChecked<T: Decodable>(_ type: T.Type, from text: String) throws -> T {
         guard let data = text.data(using: .utf8) else {
-            throw CatalogModelError("外掛工具輸出不是有效的 UTF-8")
+            throw CatalogModelError(unreadable)
         }
         let env: ResponseEnvelope
         do {
             env = try JSONDecoder().decode(ResponseEnvelope.self, from: data)
         } catch {
-            throw CatalogModelError("無法解析外掛工具輸出：\(error.localizedDescription)")
+            throw CatalogModelError(unreadable)
         }
         guard env.ok else {
-            throw CatalogModelError(env.error?.isEmpty == false ? env.error! : "外掛工具執行失敗")
+            throw CatalogModelError(env.error?.isEmpty == false ? env.error! : "te-plugin 執行失敗")
         }
         do {
             return try JSONDecoder().decode(type, from: data)
         } catch {
-            throw CatalogModelError("外掛目錄回應格式不符：\(error.localizedDescription)")
+            throw CatalogModelError(unreadable)
         }
     }
 
@@ -241,13 +233,29 @@ public enum CatalogModel {
     public static func trustLabel(_ trust: String) -> String {
         switch trust {
         case "official": return "官方"
-        case "verified": return "已驗證社群"
+        case "verified": return "已驗證"
         default: return "第三方"
         }
     }
 
     public static func kindLabel(_ kind: String) -> String {
-        kind == "program" ? "程式外掛" : "資料包"
+        SettingsText.pluginKindLabel(isProgram: kind == "program")
+    }
+
+    /// The status line under the URL once the catalog is loaded; an unofficial catalog is
+    /// marked by its own box, so the line only counts.
+    public static func statusLine(official: Bool, count: Int) -> String {
+        let plugins = "\(count) 個外掛"
+        return official ? "官方目錄・\(plugins)" : plugins
+    }
+
+    /// The second line of a row: `{license}・{author}・{size}・已安裝 {version}`, whichever is present.
+    public static func rowMeta(_ plugin: CatalogPlugin) -> String {
+        SettingsText.joined([
+            SettingsText.pluginMeta(license: plugin.license, author: plugin.author),
+            formatBytes(plugin.size),
+            plugin.installedVersion.map { "已安裝 \($0)" } ?? "",
+        ])
     }
 
     public static func formatBytes(_ size: UInt64?) -> String {
@@ -263,42 +271,44 @@ public enum CatalogModel {
         return String(format: "%.2f MB", Double(bytes) / (1024.0 * 1024.0))
     }
 
-    public static func confirmCatalogInstallMessage(
-        _ plugin: CatalogPlugin,
-        officialCatalog: Bool
-    ) -> String {
-        let action: String
+    /// The button of a row and of its confirmation, and the verb of the confirmation's title.
+    public static func installAction(_ plugin: CatalogPlugin) -> String {
         if plugin.updateAvailable {
-            action = "更新"
-        } else if plugin.installed {
-            action = "重新安裝"
-        } else {
-            action = "安裝"
+            return "更新"
         }
-        var lines = [
-            "確定要\(action)「\(plugin.name)」（\(plugin.id)，\(plugin.version)）嗎？",
-            "來源：\(trustLabel(plugin.trust))　｜　種類：\(kindLabel(plugin.kind))　｜　授權：\(plugin.license)",
-        ]
-        if let desc = plugin.description, !desc.isEmpty {
-            lines.append(desc)
-        }
-        if let homepage = plugin.homepage, !homepage.isEmpty {
-            lines.append("首頁：\(homepage)")
-        }
-        if !officialCatalog {
-            lines.append("注意：目前使用非官方目錄，所有項目皆視為第三方來源，請自行確認安全性。")
-        } else if plugin.trust == "verified" && plugin.kind == "program" {
-            lines.append("提醒：已驗證社群程式外掛會在本機執行獨立程式；若不確定用途請先檢視首頁。")
-        }
-        return lines.joined(separator: "\n\n")
+        return plugin.installed ? "重新安裝" : "安裝"
     }
 
+    public static func sourceInstallAction(_ info: InspectedSource) -> String {
+        info.installed ? "覆蓋安裝" : "安裝"
+    }
+
+    /// What it is, then the safety lines. The catalog marks everything of an unofficial catalog
+    /// as third-party, so its trust alone decides whether te.ime has reviewed the plugin.
+    public static func confirmCatalogInstallMessage(_ plugin: CatalogPlugin) -> String {
+        var lines = [
+            SettingsText.joined([kindLabel(plugin.kind), trustLabel(plugin.trust), plugin.license])
+        ]
+        if plugin.kind == "program" {
+            lines.append(SettingsText.programPluginNotice)
+        }
+        if plugin.trust == "third-party" {
+            lines.append(SettingsText.unreviewedPluginNotice)
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// The address and the hash are what the user is about to trust, so they are shown whole.
     public static func confirmThirdPartyMessage(_ info: InspectedSource) -> String {
-        let action = info.installed ? "覆蓋安裝" : "安裝"
-        return [
-            "確定要從第三方來源\(action)「\(info.name)」（\(info.id)，\(info.version)）嗎？",
-            "種類：\(kindLabel(info.kind))　｜　授權：\(info.license)\n下載網址：\(info.archiveUrl)\n下載內容符合 SHA-256：\(info.sha256)\n（雜湊和檔案來自同一個來源時，只能確認下載完整，不代表發布者可信）",
-            "高風險提醒：第三方來源未經 te.ime 官方目錄審核；若為獨立程式外掛，請先確認程式碼與發布者可信。",
-        ].joined(separator: "\n\n")
+        var lines = [
+            SettingsText.joined([kindLabel(info.kind), info.license]),
+            info.archiveUrl,
+            "SHA-256：\(info.sha256)",
+        ]
+        if info.kind == "program" {
+            lines.append(SettingsText.programPluginNotice)
+        }
+        lines.append(SettingsText.unreviewedPluginNotice)
+        return lines.joined(separator: "\n")
     }
 }

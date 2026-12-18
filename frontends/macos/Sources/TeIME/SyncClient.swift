@@ -120,7 +120,11 @@ final class SyncClient: @unchecked Sendable {
             process.standardInput = FileHandle.nullDevice
         }
 
-        try process.run()
+        do {
+            try process.run()
+        } catch {
+            throw SyncModelError("無法執行 te-sync：\(error.localizedDescription)")
+        }
 
         final class DataBox: @unchecked Sendable {
             var data = Data()
@@ -161,6 +165,6 @@ final class SyncClient: @unchecked Sendable {
             in: .whitespacesAndNewlines)
         throw SyncModelError(
             stderrStr?.isEmpty == false
-                ? stderrStr! : "te-sync 未回傳資料（exit \(process.terminationStatus)）")
+                ? stderrStr! : "te-sync 沒有回應（結束碼 \(process.terminationStatus)）")
     }
 }

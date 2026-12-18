@@ -4,11 +4,11 @@
 use std::path::PathBuf;
 
 use te_core::settings::{EXPORT_SECTIONS, Section};
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::UI::Controls::{
-    TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TDCBF_CANCEL_BUTTON, TDCBF_OK_BUTTON,
+    EM_SETCUEBANNER, TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TDCBF_CANCEL_BUTTON, TDCBF_OK_BUTTON,
     TDF_ALLOW_DIALOG_CANCELLATION, TDF_POSITION_RELATIVE_TO_WINDOW, TaskDialogIndirect,
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
@@ -18,7 +18,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, GetWindowRect, MF_GRAYED, MF_SEPARATOR, MF_STRING,
-    TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenu,
+    SendMessageW, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenu,
 };
 use windows::core::{BOOL, HSTRING, Interface, PCWSTR, w};
 
@@ -58,7 +58,6 @@ fn centered_on(owner: RECT, area: Option<RECT>, width: i32, height: i32) -> (i32
 pub fn ask_export(owner: HWND) -> Option<Vec<Section>> {
     let title = HSTRING::from(choices::TITLE);
     let instruction = HSTRING::from(choices::EXPORT_TITLE);
-    let content = HSTRING::from(choices::EXPORT_CONTENT);
     let all = HSTRING::from(choices::EXPORT_ALL);
     let keys = HSTRING::from(choices::EXPORT_KEYS);
     let plugins = HSTRING::from(choices::EXPORT_PLUGINS);
@@ -79,7 +78,6 @@ pub fn ask_export(owner: HWND) -> Option<Vec<Section>> {
         dwCommonButtons: TDCBF_OK_BUTTON | TDCBF_CANCEL_BUTTON,
         pszWindowTitle: PCWSTR(title.as_ptr()),
         pszMainInstruction: PCWSTR(instruction.as_ptr()),
-        pszContent: PCWSTR(content.as_ptr()),
         cRadioButtons: radios.len() as u32,
         pRadioButtons: radios.as_ptr(),
         nDefaultRadioButton: RADIO_ALL,
@@ -229,6 +227,22 @@ fn show_file_dialog(
         let text = path.to_string();
         CoTaskMemFree(Some(path.0.cast()));
         text.ok().map(PathBuf::from)
+    }
+}
+
+/// Grey text inside an empty edit box that says what to type; the common controls version 6
+/// the manifest asks for draws it.
+pub fn set_cue(edit: HWND, text: &str) {
+    let text = HSTRING::from(text);
+    // SAFETY: `edit` is one of our own edit controls and `text` outlives the call, which
+    // copies the string.
+    unsafe {
+        SendMessageW(
+            edit,
+            EM_SETCUEBANNER,
+            Some(WPARAM(1)),
+            Some(LPARAM(text.as_ptr() as isize)),
+        );
     }
 }
 

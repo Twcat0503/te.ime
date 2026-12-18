@@ -116,7 +116,7 @@ impl BuiltInLayout {
 
     pub const fn label(self) -> &'static str {
         match self {
-            BuiltInLayout::Standard => "大千（標準）",
+            BuiltInLayout::Standard => "大千（預設）",
             BuiltInLayout::Eten41 => "倚天 41 鍵",
             BuiltInLayout::Ibm => "IBM",
         }

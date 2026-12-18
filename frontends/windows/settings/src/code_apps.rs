@@ -270,7 +270,7 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
             };
             let windows = visible_window_exes();
             if windows.is_empty() {
-                let text = HSTRING::from("找不到其他開啟中的視窗。");
+                let text = HSTRING::from("沒有其他開啟的視窗");
                 let title = HSTRING::from(choices::CODE_APPS_TITLE);
                 // SAFETY: live modal dialog owner.
                 unsafe {
@@ -303,7 +303,7 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
         }
         ID_VIEW_BUILTIN => {
             let list = choices::windows_builtin_ide_apps().join(", ");
-            let text = HSTRING::from(format!("下列程式已內建自動開啟 Code 模式：\n\n{list}"));
+            let text = HSTRING::from(format!("自動開啟 Code 模式：\n\n{list}"));
             let title = HSTRING::from(choices::CODE_APPS_TITLE);
             // SAFETY: live modal dialog owner.
             unsafe {
@@ -390,7 +390,7 @@ unsafe extern "system" fn dialog_proc(
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-/// Shows a modal dialog to manage Code mode App rules (`code_mode_apps` /
+/// Shows a modal dialog to manage Code mode application rules (`code_mode_apps` /
 /// `code_mode_exclude_apps`). Returns `true` when the user accepts changes.
 pub fn show(owner: HWND, font: Option<HFONT>, settings: &mut Settings) -> bool {
     REGISTER.call_once(|| {
@@ -460,35 +460,35 @@ pub fn show(owner: HWND, font: Option<HFONT>, settings: &mut Settings) -> bool {
     let rh = s(26);
     let btn_follow = ui.add(
         w!("BUTTON"),
-        "跟隨預設",
+        "預設",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_FOLLOW,
         [rx, m, rw, rh],
     );
     let btn_smart = ui.add(
         w!("BUTTON"),
-        "Code 智慧",
+        "智慧注音",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_SMART,
         [rx, m + s(32), rw, rh],
     );
     let btn_english = ui.add(
         w!("BUTTON"),
-        "進場純英文",
+        "英文",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_ENGLISH,
         [rx, m + s(64), rw, rh],
     );
     let btn_exclude = ui.add(
         w!("BUTTON"),
-        "設為排除",
+        "排除",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_EXCLUDE,
         [rx, m + s(96), rw, rh],
     );
     let btn_remove = ui.add(
         w!("BUTTON"),
-        "移除規則",
+        "移除",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_REMOVE,
         [rx, m + s(134), rw, rh],
@@ -503,6 +503,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, settings: &mut Settings) -> bool {
         ID_EDIT,
         [m, y_edit, edit_w, s(24)],
     );
+    dialogs::set_cue(edit, "執行檔名稱，可用 *");
     ui.add(
         w!("BUTTON"),
         "加入",
@@ -521,21 +522,21 @@ pub fn show(owner: HWND, font: Option<HFONT>, settings: &mut Settings) -> bool {
     let y_tools = y_edit + s(34);
     ui.add(
         w!("BUTTON"),
-        "瀏覽程式…",
+        "瀏覽…",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_BROWSE,
         [m, y_tools, s(110), rh],
     );
     let btn_pick = ui.add(
         w!("BUTTON"),
-        "從開啟的視窗挑選…",
+        "從視窗選擇…",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_PICK_WINDOW,
         [m + s(118), y_tools, s(155), rh],
     );
     ui.add(
         w!("BUTTON"),
-        "查看內建清單…",
+        "內建清單…",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_VIEW_BUILTIN,
         [m + s(281), y_tools, s(130), rh],
