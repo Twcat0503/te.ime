@@ -1,6 +1,7 @@
 //! OS-native periodic background sync management for `te-sync` without adding crates:
 //! - Windows: Task Scheduler (`schtasks`) running `conhost.exe --headless te-sync.exe now`
-//!   so no console window flashes and no administrator privilege is required.
+//!   so no console window flashes. The logon trigger names the current user: one for any user
+//!   needs administrator privilege.
 //! - macOS: LaunchAgent plist (`~/Library/LaunchAgents/io.github.twcat0503.te-ime.sync.plist`).
 //! - Linux: systemd user service + timer (`~/.config/systemd/user/te-ime-sync.{service,timer}`).
 
@@ -174,7 +175,12 @@ fn quote_windows_arg(arg: &str) -> String {
 }
 
 #[cfg(any(windows, test))]
-fn render_windows_task_xml(exe: &Path, every: u64, overrides: &Overrides<'_>) -> String {
+fn render_windows_task_xml(
+    exe: &Path,
+    every: u64,
+    overrides: &Overrides<'_>,
+    user_sid: &str,
+) -> String {
     let mut args = vec![
         "--headless".to_owned(),
         quote_windows_arg(&exe.to_string_lossy()),
@@ -183,6 +189,7 @@ fn render_windows_task_xml(exe: &Path, every: u64, overrides: &Overrides<'_>) ->
         args.push(quote_windows_arg(&arg));
     }
     let joined = xml_escape(&args.join(" "));
+    let user = xml_escape(user_sid);
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n\
 <Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n\
@@ -196,6 +203,7 @@ fn render_windows_task_xml(exe: &Path, every: u64, overrides: &Overrides<'_>) ->
         <StopAtDurationEnd>false</StopAtDurationEnd>\r\n\
       </Repetition>\r\n\
       <Enabled>true</Enabled>\r\n\
+      <UserId>{user}</UserId>\r\n\
     </LogonTrigger>\r\n\
   </Triggers>\r\n\
   <Principals>\r\n\
@@ -382,7 +390,8 @@ fn windows_enable(
     use std::process::Command;
 
     std::fs::create_dir_all(state_dir).map_err(|e| format!("無法建立同步設定資料夾：{e}"))?;
-    let xml = render_windows_task_xml(exe, every, overrides);
+    let user = current_user_sid().map_err(|e| format!("無法取得目前的使用者：{e}"))?;
+    let xml = render_windows_task_xml(exe, every, overrides, &user);
     let mut utf16 = Vec::with_capacity((xml.len() + 1) * 2);
     utf16.extend_from_slice(&[0xFF, 0xFE]);
     for unit in xml.encode_utf16() {
@@ -404,6 +413,52 @@ fn windows_enable(
     Ok(format!(
         "已建立 Windows 工作排程「{WINDOWS_TASK_NAME}」（登入後每 {every} 秒同步一次）"
     ))
+}
+
+/// The SID of the account this process runs as. Unlike the account name, it needs no domain
+/// and does not change when the account is renamed.
+#[cfg(windows)]
+fn current_user_sid() -> windows::core::Result<String> {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree};
+    use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows::core::{Error, PWSTR};
+
+    let mut token = HANDLE::default();
+    // SAFETY: the pseudo handle of this process; the token is closed below.
+    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }?;
+    let mut size = 0u32;
+    // SAFETY: no buffer, so the call only reports the size it needs.
+    let _ = unsafe { GetTokenInformation(token, TokenUser, None, 0, &mut size) };
+    // TOKEN_USER holds a pointer, so the buffer needs the alignment of one.
+    let mut buffer = vec![0usize; (size as usize).div_ceil(size_of::<usize>())];
+    // SAFETY: the buffer is writable for at least `size` bytes.
+    let queried = unsafe {
+        GetTokenInformation(
+            token,
+            TokenUser,
+            Some(buffer.as_mut_ptr().cast()),
+            size,
+            &mut size,
+        )
+    };
+    // SAFETY: opened above and not used after this.
+    let _ = unsafe { CloseHandle(token) };
+    queried?;
+    if (size as usize) < size_of::<TOKEN_USER>() {
+        return Err(Error::empty());
+    }
+    // SAFETY: the query filled an aligned TOKEN_USER, whose SID points into `buffer`.
+    let sid = unsafe { (*buffer.as_ptr().cast::<TOKEN_USER>()).User.Sid };
+    let mut text = PWSTR::null();
+    // SAFETY: `sid` is valid while `buffer` lives; `text` is freed below.
+    unsafe { ConvertSidToStringSidW(sid, &mut text) }?;
+    // SAFETY: a null-terminated string from the call above.
+    let result = unsafe { text.to_string() }.map_err(|_| Error::empty());
+    // SAFETY: allocated by ConvertSidToStringSidW; freed once.
+    unsafe { LocalFree(Some(HLOCAL(text.0.cast()))) };
+    result
 }
 
 #[cfg(windows)]
@@ -677,6 +732,7 @@ mod tests {
                 ime_dir: Some(&ime),
                 state_dir: None,
             },
+            "S-1-5-21-1-2-3-1001",
         );
         assert!(xml.contains("<Command>C:\\Windows\\System32\\conhost.exe</Command>"));
         assert!(xml.contains("--headless"));
@@ -685,6 +741,38 @@ mod tests {
         assert_eq!(parse_iso_duration("PT5M"), Some(300));
         assert_eq!(parse_iso_duration("PT1H30S"), Some(3630));
         assert_eq!(parse_iso_duration("P1D"), None);
+    }
+
+    /// Without a user the logon trigger means any user's logon, which only an administrator
+    /// may register (docs/issues/0019-windows-background-sync-schedule-denied.md).
+    #[test]
+    fn windows_task_logon_trigger_names_the_user() {
+        let sid = "S-1-5-21-1-2-3-1001";
+        let xml = render_windows_task_xml(
+            Path::new(r"C:\te-sync.exe"),
+            300,
+            &Overrides::default(),
+            sid,
+        );
+        let start = xml.find("<LogonTrigger>").unwrap();
+        let end = xml.find("</LogonTrigger>").unwrap();
+        let trigger = &xml[start..end];
+        let user = trigger.find(&format!("<UserId>{sid}</UserId>")).unwrap();
+        // The task schema fixes the order: the base trigger's elements come first.
+        assert!(trigger.find("</Repetition>").unwrap() < user);
+        assert!(trigger.find("<Enabled>").unwrap() < user);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn current_user_sid_is_a_user_account() {
+        let sid = current_user_sid().unwrap();
+        assert!(sid.starts_with("S-1-"));
+        assert!(
+            sid.split('-')
+                .skip(1)
+                .all(|part| part.parse::<u64>().is_ok())
+        );
     }
 
     #[test]
