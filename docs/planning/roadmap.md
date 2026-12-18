@@ -21,7 +21,7 @@
 - 模式指示：每個前端都能看到目前模式
 - 讀音提示框：Windows 與 macOS 自繪浮動視窗
 - 確認失焦／切換輸入法時不遺失、不重複（[ISSUE-0005](../issues/0005-focus-out-commit-policy.md)）
-- 清償 beta.1–beta.7 實機下載安裝檢查，並將主流應用程式（Electron／VS Code、Chrome／Edge、Office、終端機）的基礎組字與送出相容性驗證前移至 M1 收斂
+- 清償各測試版的實機下載安裝檢查（到 beta.7 為止，Ubuntu 的 `.deb` 與 macOS 的 `.pkg` 都還沒實際下載安裝過），並將主流應用程式（Electron／VS Code、Chrome／Edge、Office、終端機）的基礎組字與送出相容性驗證前移至 M1 收斂
 
 完成條件：四個前端（Windows、IBus、Fcitx5、macOS）各有一份完整實機驗證紀錄（devlog），golden 測試對應的行為在實機上一致。
 
@@ -71,7 +71,7 @@
 
 1. 使用者詞庫能存檔（M4，ADR-0025）：同步與編輯器都要先有固定的檔案格式。2026-12-11 完成（測試涵蓋）
 2. 資料包的描述檔、資料夾與載入：原本等第一個需要資料包的功能（M4），維護者 2026-12-11 要求實作 ADR-0024 時一起做（[ADR-0027](../adr/0027-plugin-descriptor-and-data-packs.md)，測試涵蓋、macOS 設定開關已確認）；2026-12-17 資料包也能加英文詞（`english_phrases`，[ADR-0043](../adr/0043-plugin-distribution-and-management.md)，測試涵蓋、實機打字未驗證）
-3. 跨裝置同步外掛：同步設定與使用者詞庫；後端是使用者自建的 hub（在一台常開的電腦上代管、獨立執行、或部署到使用者自己的 Cloudflare Worker，參考 Token Monitor）與使用者自己的雲端資料夾（OneDrive、iCloud Drive、Dropbox、Google Drive、Syncthing）；使用者詞庫上傳前在裝置上加密。2026-12-11 做了命令列的 `te-sync`（[ADR-0028](../adr/0028-sync-plugin.md) 已接受，測試涵蓋、Windows 上手動跑過資料夾與 hub）。2026-12-17 加上：作業系統憑證庫（Windows DPAPI／macOS Keychain／Linux Secret Service）保存金鑰、選擇性同步與只留在本機的設定（`local_settings`）、登入後背景同步（`autostart`）、三平台設定視窗「外掛」分頁的「設定同步…」對話框，以及隨 release 發佈的外掛 `.zip`（不放進本體安裝檔）。已驗證：單元測試、Windows DPAPI、三平台建置；未驗證：macOS Keychain、Linux Secret Service、實際的背景排程、雲端硬碟、部署後的 Worker 與三平台的對話框操作
+3. 跨裝置同步外掛：同步設定與使用者詞庫；後端是使用者自建的 hub（在一台常開的電腦上代管、獨立執行、或部署到使用者自己的 Cloudflare Worker，參考 Token Monitor）與使用者自己的雲端資料夾（OneDrive、iCloud Drive、Dropbox、Google Drive、Syncthing）；使用者詞庫上傳前在裝置上加密。2026-12-11 做了命令列的 `te-sync`（[ADR-0028](../adr/0028-sync-plugin.md) 已接受，測試涵蓋、Windows 上手動跑過資料夾與 hub）。2026-12-17 加上：作業系統憑證庫（Windows DPAPI／macOS Keychain／Linux Secret Service）保存金鑰、選擇性同步與只留在本機的設定（`local_settings`）、登入後背景同步（`autostart`）、三平台設定視窗「外掛」分頁的「設定同步…」對話框，以及隨 release 發佈的外掛 `.zip`（不放進本體安裝檔）。已驗證：單元測試、Windows DPAPI、三平台建置；2026-12-18 在 Windows 安裝版以兩組暫存資料夾模擬兩台裝置，跑過資料夾與自架 hub 的同步與設定視窗的同步流程，並修正一般使用者無法建立背景排程的問題（[ISSUE-0019](../issues/0019-windows-background-sync-schedule-denied.md)）；未驗證：macOS Keychain、Linux Secret Service、重新登入後的背景同步、兩台實際裝置之間、雲端硬碟、部署後的 Worker，以及 macOS 與 Linux 的對話框操作
 4. 獨立程式外掛與官方資料包：詞庫編輯器、匯入微軟注音／小麥注音／新酷音使用者片語、更新提醒（研究 12）；官方科技開發者詞表資料包、簡繁對照資料包、評估破音字注音變體（IVS）資料包
 5. 設定程式裡的外掛管理（列出、啟用、移除，顯示授權；[ADR-0043](../adr/0043-plugin-distribution-and-management.md)）：三平台已有清單、開關、開啟外掛資料夾、顯示授權與說明、從資料夾安裝與移除（Phase 0，macOS 實機確認）；外掛的標準 `.zip` 隨 release 發佈（Phase 1，v0.1.0-beta.7 第一次隨 release 發佈）；`te-plugin` 指令與設定視窗的「瀏覽官方與已驗證外掛…」（Phase 2–3，三平台建置與測試通過，桌面操作未驗證）。官方目錄 repo `Twcat0503/te.ime-plugins` 2026-12-17 已建立（目錄與 CI 驗證通過），v0.1.0-beta.7 發佈後已登錄 `te-sync`（三平台）與範例資料包
 
@@ -87,6 +87,7 @@
 4. 英文單字選詞、自動完成、英文學習詞、關閉智慧轉英（ADR-0038）。
 
 完成條件：預設設定下所有 golden 測試與評測結果不變；每一期的設定能在設定視窗與設定檔改，改了之後在 Windows 實機打字確認；macOS、Linux 的錄製與按鍵在實機確認，做不到的標「未驗證」。
+
 ## M6 打磨
 
 - 自動刪除贅字、修正替換選單

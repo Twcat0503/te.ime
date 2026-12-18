@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.1.0-beta.8] - 2026-12-18
+
+第八個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.8.md)）。
+
 ### Fixed
 
 - Windows 設定視窗的「外掛」分頁：「設定同步…」按了沒反應、字型和其他按鈕不同，按「重新整理」後下方的說明文字消失。
@@ -28,6 +32,7 @@
 第七個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.7.md)）。
 
 ### Added
+
 - Online plugin catalog and installer (ADR-0043 Phase 2–3):
   - Add the `te-plugin` command (`catalog`, `install`, `inspect-source`, `install-source`, `list`, `validate-catalog`, `--json`). It downloads with the system `curl` over HTTPS only, checks SHA-256 before extracting, extracts `.zip` packages with path, CRC32, size and expansion-ratio limits into a fresh private temporary folder, and refuses a package whose `id`, `kind` or `version` differs from the catalog. It ships next to the settings program on every platform (`te-plugin.exe`, `TeIME.app/Contents/Helpers/te-plugin`, `libexec/ibus-teime-plugin`, `libexec/te-ime-fcitx5-plugin`). New dependency: `miniz_oxide` (with `adler2`), used only by `te-plugin`.
   - Add `scripts/build-catalog.py` to build and validate `catalog.ini`, with a `self-test` in CI.
@@ -56,6 +61,7 @@
   - Add all 10 English & Smart-mode controls to the "詞庫與英文" tab across macOS SwiftUI, Linux GTK 4, and Windows Win32 settings windows. Four-platform hands-on typing/GUI and Windows MSVC build of the updated settings window not yet verified on target hardware.
 
 ### Fixed
+
 - macOS: add `CFBundleIconFile` (`AppIcon`) to `Info.plist` and generate a full 10-size `AppIcon.icns` during `frontends/macos/build.sh` so `TeIME.app` displays the dark rounded "te" icon in Finder, Launchpad, and System Settings instead of the generic placeholder grid icon (installed bundle & `NSWorkspace` resolution verified; Finder/System Settings visual confirmation pending).
 
 ## [0.1.0-beta.6] - 2026-12-17
@@ -63,6 +69,7 @@
 第六個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.6.md)）。
 
 ### Added
+
 - Support developer **Code mode** as an overlay above Smart/English modes with automatic switching on built-in IDEs/editors/terminals (`code_mode_auto_ide`), entry mode choice (`code_mode_entry = smart | english` with per-app `:smart`/`:english` suffixes and leave-restore), Vim-friendly `Esc` / `Ctrl+[` switch to English (`code_vim_mode`), and custom include/exclude wildcard app lists (`code_mode_apps`, `code_mode_exclude_apps` supporting general `*` wildcards) (ADR-0042).
 - Add `key.global.toggle_code_mode` (default unbound) and `key.comp.commit_raw` (default `ctrl+shift+enter`) to commit the exact typed keys of a composition without learning (ADR-0042).
 - Export Code mode, app pinning, and built-in IDE list APIs in the C ABI (`te_engine_code_mode`, `te_engine_set_code_mode`, `te_engine_set_terminal`, `te_engine_app_id`, `te_engine_code_app_rule`, `te_engine_code_app_entry`, `te_engine_pin_code_app`, `te_builtin_ide_app*`, `te_code_app_is_builtin`, `te_settings_editor_recent_app*`, `te_settings_editor_code_app*`), plus in-menu per-app pin/exclude actions and native app pickers across macOS (`.app` picker, drag-and-drop, running/recent apps), IBus (`has-focus-id` + `IBUS_INPUT_PURPOSE_TERMINAL`), Fcitx5, Linux GTK 4 settings (`GAppInfo` & file picker), and Windows TSF/settings (modal manager with running windows & `.exe`/`.lnk` picker). Windows MSVC build (`#[cfg(windows)]`) and 4-platform hands-on typing not yet verified on target hardware.
@@ -103,6 +110,7 @@
 - `te-core` 的 `ShiftSide` 改名 `Side`（左右 Ctrl、Alt、Super 共用）；`Engine::set_shift_toggle`、`Engine::set_punctuation_toggle_key` 改成設定 `key.global.toggle_mode`、`key.global.toggle_punctuation` 這兩個動作的按鍵。
 
 ### Fixed
+
 - Map all 47 physical `kVK_ANSI_*` virtual key codes directly in the macOS frontend so non-ANSI (e.g. JIS) keyboards do not misplace symbol keys under `overrideKeyboard` (ADR-0041).
 - 智慧模式正在打的英文按 ↓ 時，畫面沒有變化，英文卻被切斷：後面接著打的字母變成新的一段，注音也會分開判斷。現在 ↓ 列出英文候選；沒有候選時不做事，英文保持原樣（ADR-0038 決策 1）。
 - `te-sync` 把其他裝置的設定整份取代 `settings.ini` 時沒有拿 `settings.lock`，可能和同時存檔的設定視窗或快捷鍵互相蓋掉。現在在鎖內讀本機的外掛開關、寫入並改名；te.ime 正在存檔時這一輪同步回報錯誤，下一輪再同步設定檔。`te-core` 新增 `settings::hold_lock`。
@@ -268,7 +276,8 @@
 - 專案授權：Apache-2.0（`LICENSE`、`NOTICE`）。
 - 社群文件：行為準則（Contributor Covenant 2.1 正體中文版）、安全政策（GitHub 私下回報）、issue 表單與 PR 範本；README 加上 CI 與授權徽章、英文簡介，以及與華碩無關的聲明。
 
-[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.7...HEAD
+[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.8...HEAD
+[0.1.0-beta.8]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.8
 [0.1.0-beta.7]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.7
 [0.1.0-beta.6]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.6
 [0.1.0-beta.5]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.5

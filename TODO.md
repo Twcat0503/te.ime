@@ -45,7 +45,7 @@
 - [ ] 失焦、切換輸入法時的送出規則實機確認（[ISSUE-0005](docs/issues/0005-focus-out-commit-policy.md)；核心與 Linux 前端已在容器驗證）
 - [x] 加入 cargo-deny（依賴授權）與 REUSE（逐檔 SPDX）檢查（[ADR-0022](docs/adr/0022-license-compliance-checks.md) 已接受；2026-12-10 加上 `REUSE.toml`、`LICENSES/`、`deny.toml` 與 CI 的兩個 job，本機 `reuse lint` 與 `cargo deny check` 通過；CI 的兩個 job 從 2026-12-11 起都通過）
 - [ ] 單按 Shift 門檻與 Mac CapsLock 實機確認（[ISSUE-0009](docs/issues/0009-lone-shift-hold-threshold.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)）
-- [ ] Fcitx5 預設 Shift 熱鍵衝突（[ISSUE-0004](docs/issues/0004-fcitx5-shift-trigger-conflict.md)）
+- [ ] Fcitx5 預設左 Shift 衝突處理定案並實機驗證（[ISSUE-0004](docs/issues/0004-fcitx5-shift-trigger-conflict.md)；研究 08 已從原始碼確認群組有兩個以上輸入法時左 Shift 會被框架攔走，處理方式待維護者決定）
 - [ ] 模式指示：macOS 選單列或游標旁提示、IBus 屬性、Fcitx5 subMode（IBus `InputMode` 屬性、Fcitx5 subMode 與狀態區按鈕已寫，容器建置通過，實機未驗證；macOS 2026-12-10 寫了切換時的「中／英」徽章（游標下方，照系統的輸入來源指示器），實機未驗證，選單列圖示未做）
 - [ ] Ubuntu GNOME Wayland + IBus 實機打字（檢查清單：[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)）
 - [ ] IBus、Fcitx5 的輸入法圖示（2026-12-12：`frontends/linux/te-ime.svg`，容器的安裝與描述檔檢查通過；桌面上的顯示未確認）
@@ -53,7 +53,6 @@
 - [ ] macOS 實機打字
 - [ ] 各平台的實機檢查清單（devlog 紀錄）
 - [ ] 主流應用程式實機相容性前移檢查（Electron／VS Code、Chrome／Edge、Office、Windows Terminal／Linux 終端機）
-- [ ] Fcitx5 預設左 Shift 衝突處理定案並實機驗證（[ISSUE-0004](docs/issues/0004-fcitx5-shift-trigger-conflict.md)）
 
 ## M2 詞庫與轉換引擎
 
@@ -95,7 +94,6 @@
   - [x] 評測門檻：維護者 2026-12-13 接受 127／140（只用 `sentence-collector.txt`；加回捐贈的 4 個檔是 129）
   - [ ] 資料進 repo 後：`te-data` 建置時嵌入詞對（已於 2026-12-13 完成：`cargo test -p te-data` 門檻 127／140、`cargo bench -p te-data` 100 音節 P99 688.4 µs／含 10k 學習詞＋10k 資料包 1.49 ms 記在 ADR-0015）；剩 Windows 實機打字
   - [x] 資料進 repo 與打包授權標示（2026-12-13）：`data/bigram/`（`pairs.txt`、`LICENSE.txt`、`README.md`）、`LICENSES/CC-BY-4.0.txt`、`REUSE.toml`、`NOTICE` 與安裝打包授權複製（`CMakeLists.txt`、`scripts/linux-check.sh`、`frontends/macos/build.sh`、`frontends/windows/build.ps1`、`install.ps1`、`package.ps1`、`package/README.txt`、CI／release workflows；`reuse lint` 與 Windows／Linux 打包檢查通過）
-  - [ ] 記住使用者在前後文裡的改選（2026-12-13，[ADR-0033](docs/adr/0033-context-override-and-decay-learning.md) 已接受；核心、golden、單元測試與 `te-sync` 同步測試通過，四平台實機未驗證）
 - [ ] 基礎編輯鍵（`Delete`／`Home`／`End`／`PageUp`／`PageDown`）、候選雙向翻頁（`Shift+Space`）與左文脈候選排序（2026-12-13，[ADR-0032](docs/adr/0032-editing-keys-and-candidate-navigation.md) 已接受、[ISSUE-0016](docs/issues/0016-editing-keys-and-candidate-paging.md) 已解決；核心、C ABI、`te_ime.h`、四個前端按鍵對應與測試通過，Windows／Linux 建置驗證通過；2026-12-14 macOS 在 Mac 上編譯通過，在「文字編輯」實際按過組字中的 Home／End／Delete 與候選窗的 PageDown、Shift＋Space；PageUp、候選窗的 Home／End／Delete、Mac 筆電的 Fn＋↑↓，以及 Windows、IBus、Fcitx5 的實機按鍵未驗證）
 - [ ] 每鍵效能優化（`Engine::preedit_with_cursor` 已實作並降低長組字延遲；內部渲染快取與 `wants_key` 免深拷貝待辦，[ISSUE-0018](docs/issues/0018-per-key-double-render-and-wants-key-clone.md)）
 - [ ] 擴充轉換與混打評測集至 500+ 句，加入 `proptest` 不變式測試與 `cargo-fuzz`（[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
@@ -141,14 +139,16 @@
   - [x] 描述檔 `plugin.ini`、`disabled_plugins`、資料包的載入與優先順序、範例資料包（[ADR-0027](docs/adr/0027-plugin-descriptor-and-data-packs.md) 2026-12-12 已接受；2026-12-11 單元、golden、C ABI 測試；實機未驗證）
   - [x] 跨裝置同步外掛的 ADR 與命令列 `te-sync`：雲端資料夾、自建 hub（`te-sync hub serve`）、Cloudflare Worker，Argon2id＋XChaCha20-Poly1305，`https://` 經系統 curl（[ADR-0028](docs/adr/0028-sync-plugin.md) 2026-12-15 已接受；2026-12-11 單元測試 26 個、Worker 測試 3 個，Windows 上以執行檔手動跑過資料夾與 hub；2026-12-17 補上 `user-english.txt` 與英文學習詞同步，單元測試 29 個、Worker 測試 3 個，macOS 以 release 執行檔跑完資料夾／自建 hub／系統 `curl` 路徑與英文學習詞／墓碑／清除端對端測試）
   - [ ] te-sync 在實際的雲端資料夾（OneDrive、iCloud Drive、Google Drive 等）、部署後的 Cloudflare Worker、Linux 命令列上執行，以及同步來的詞在執行中的 te.ime 生效（macOS 本機資料夾與自建 hub 命令列 2026-12-17 已驗證；`keymaps/*.ini` 自訂鍵位同步與 Windows AppContainer ACL 2026-12-17 已實作並通過單元測試，四平台實機同步與 Store app 實測未驗證）
-  - [x] te-sync 標準外掛 `.zip` 打包納入 `release.yml`（維持本體安裝檔不強制綁定與不增 `.deb` 的 `curl` 依賴）：`scripts/package-plugins.py`（自動將 Windows 封裝 `plugin.ini` 的 `program` 改為 `te-sync.exe`、設定 Unix `0755`、通過 Zip Slip／權限自測與三平台 unpacked 結構驗證）並整合進 `release.yml` 與 `ci.yml`（2026-12-17；實際 tag release workflow 執行待下次發佈驗證）
+  - [x] te-sync 標準外掛 `.zip` 打包納入 `release.yml`（維持本體安裝檔不強制綁定與不增 `.deb` 的 `curl` 依賴）：`scripts/package-plugins.py`（自動將 Windows 封裝 `plugin.ini` 的 `program` 改為 `te-sync.exe`、設定 Unix `0755`、通過 Zip Slip／權限自測與三平台 unpacked 結構驗證）並整合進 `release.yml` 與 `ci.yml`（2026-12-17；v0.1.0-beta.7 的 tag release `50083650592` 第一次實際執行，產出 4 個外掛 `.zip`，`SHA256SUMS` 與 asset digest 一致）
+  - [ ] Windows 背景同步排程（[ISSUE-0019](docs/issues/0019-windows-background-sync-schedule-denied.md)）：2026-12-18 登入觸發改成只針對目前使用者，沒有提權時建立、執行、移除已驗證；重新登入後自動執行未驗證；啟用時是否立即同步一次待維護者決定
+  - [ ] 同步視窗讀不到狀態時只顯示「無法讀取同步狀態」，沒有重試按鈕，要關掉視窗再開（三個平台都一樣，2026-12-18 發現）
   - [ ] te-sync 選擇性同步開關、本機欄位保留（`local_settings` 預設 `font_scale,preset,punctuation_preset`）、作業系統安全憑證庫（Windows DPAPI／macOS Keychain／Linux Secret Service）、登入排程與三平台「外掛 → 設定同步…」圖形介面：`te-core::settings` 本機欄位合併／正規化雜湊、`te-sync` 四大同步開關／`config show|set`／`group-exists`／`--stdin-secrets`／全指令 `--json`／兩階段追蹤、C ABI `te_settings_editor_plugin_program_path`，以及 Windows Win32、Linux GTK 4、macOS SwiftUI Modal 同步介面（2026-12-17 已實作；Windows 建置與單元測試、解壓 `te-sync.exe` E2E、Linux 容器 GTK 4 零警告建置與 `ctest` 通過，macOS 的建置與 `swift test` 在 CI 通過（`SyncClient.swift` 的 Swift 6 警告已在 `e2e8721` 修正）；macOS Keychain、Linux Secret Service、真實背景排程與三平台桌面 GUI 實機操作未驗證：ISSUE-0002／0010／0015）
   - [ ] 詞庫編輯器、匯入微軟注音／小麥注音／新酷音使用者片語（獨立程式外掛）
   - [ ] 官方科技開發者詞表資料包；評估破音字注音變體（IVS）資料包（[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
   - [ ] 設定程式的外掛管理（[ADR-0043](docs/adr/0043-plugin-distribution-and-management.md) 已接受）
     - [ ] Phase 0（離線管理與資料包擴充）：`plugin.ini` 擴充 `author`、`homepage`、`english_phrases`（支援英文詞表資料包與候選／補全整合）、`te-core` 離線資料夾檢視／白名單原子安裝／安全移除、C ABI 擴充與 `te_ime.h` 重生、三平台設定視窗顯示授權／作者／說明／首頁並支援從資料夾安裝、重新整理與移除、Windows 解除 12 個顯示上限（2026-12-17 已實作：`te-core`／`te-capi`／`te-windows-settings` 單元與 golden 測試、macOS 建置安裝與 `swift test`、維護者 macOS 實機確認設定視窗可用、Linux 容器完整驗證與 `te-data` 效能評測通過；Windows MSVC 建置與重新安裝 2026-12-17 已通過，Windows／Linux 桌面 GUI 與英文資料包實機打字未驗證：ISSUE-0002／0010／0015）
-    - [x] Phase 1（標準封裝）：`scripts/package-plugins.py`、`plugins/*/plugin.ini` 補齊 `author`/`homepage`，並由 `release.yml` 產出標準外掛 `.zip`（含三平台 `te-sync` 與 `example-pack`，納入 `SHA256SUMS`，Windows 自動寫 `program = te-sync.exe`）且於 `ci.yml` 執行 `self-test`（2026-12-17；實際 release workflow 執行待下次發佈驗證）
-    - [ ] Phase 2（官方外掛目錄 Repo 與獨立下載工具）：建立獨立公開 Git repo（`Twcat0503/te.ime-plugins`）存放官方資料包與外掛目錄索引（含自動驗證 CI），並實作獨立 CLI `te-plugin`（系統 `curl`、SHA-256、Zip Slip／Zip Bomb 防護，支援官方目錄、第三方目錄與 `github:<owner>/<repo>`）（2026-12-17：主 repo 的 `te-plugin` 與 `scripts/build-catalog.py` 已實作，Windows 建置與測試、Linux 容器驗證通過；目錄 repo [`Twcat0503/te.ime-plugins`](https://github.com/Twcat0503/te.ime-plugins) 2026-12-17 依維護者決定建立（公開，`scripts/catalog.py` 與 CI 檢查描述檔、目錄與每個 `.zip`，CI 通過），2026-12-17 登錄 v0.1.0-beta.7 的 `te-sync`（三平台）與範例資料包）
+    - [x] Phase 1（標準封裝）：`scripts/package-plugins.py`、`plugins/*/plugin.ini` 補齊 `author`/`homepage`，並由 `release.yml` 產出標準外掛 `.zip`（含三平台 `te-sync` 與 `example-pack`，納入 `SHA256SUMS`，Windows 自動寫 `program = te-sync.exe`）且於 `ci.yml` 執行 `self-test`（2026-12-17；v0.1.0-beta.7 的 tag release `50083650592` 實際執行通過）
+    - [x] Phase 2（官方外掛目錄 Repo 與獨立下載工具）：建立獨立公開 Git repo（`Twcat0503/te.ime-plugins`）存放官方資料包與外掛目錄索引（含自動驗證 CI），並實作獨立 CLI `te-plugin`（系統 `curl`、SHA-256、Zip Slip／Zip Bomb 防護，支援官方目錄、第三方目錄與 `github:<owner>/<repo>`）（2026-12-17：主 repo 的 `te-plugin` 與 `scripts/build-catalog.py` 已實作，Windows 建置與測試、Linux 容器驗證通過；目錄 repo [`Twcat0503/te.ime-plugins`](https://github.com/Twcat0503/te.ime-plugins) 2026-12-17 依維護者決定建立（公開，`scripts/catalog.py` 與 CI 檢查描述檔、目錄與每個 `.zip`，CI 通過），2026-12-17 登錄 v0.1.0-beta.7 的 `te-sync`（三平台）與範例資料包）
       - [x] 下一版 release 之後登錄 `te-sync`（三平台）與範例資料包：網址與 SHA-256 取自 release 的 `SHA256SUMS`，`scripts/catalog.py check` 通過後 push（2026-12-17，v0.1.0-beta.7，目錄 repo `8802207`）
     - [ ] Phase 3（設定視窗線上外掛瀏覽）：三平台設定視窗透過呼叫子行程 `te-plugin` 提供瀏覽目錄、一鍵安裝／檢查更新與第三方來源安全確認（輸入法本體維持零連網）（2026-12-17 已實作三平台「瀏覽官方與已驗證外掛…」對話框；Windows 建置與單元測試、Linux 容器驗證、macOS 的 CI 建置與 `swift test` 通過，三平台桌面操作未驗證：ISSUE-0002／0010／0015）
   - [x] 維護者接受 ADR-0026、ADR-0027、ADR-0029（2026-12-12；三份都已實作，macOS 實機確認了清除、外掛開關與設定視窗）
@@ -172,7 +172,8 @@
     - [ ] 英文段按 ↓ 的英文候選（決策 1、2、5，決策 7 的選詞後定案，`english_candidates`、`english_case_variants`）：`english.rs`、`te-data` 的候選詞表（size 35／50／60，約 1.09 MiB）、C ABI 與 Windows 前端掛上（2026-12-15 已實作；單元、golden、`te-data` 測試、clippy、`build.ps1` 與 `cargo bench -p te-data`（↓ 的 P99 1.39 ms）與容器驗證通過；Mac 的建置、`swift test` 與 ISSUE-0002 的實機步驟 1–9 已驗證（2026-12-15）；Windows、Linux 實機未驗證：ISSUE-0010／0015 的「英文候選」；三個設定視窗 2026-12-17 已加入選項）
     - [ ] 補全（決策 3，`te_engine_completion`、Tab 與組字結尾的 → 接受、四個前端的提示框顯示，`english_autocomplete`、`english_min_chars`）（2026-12-15 已實作：golden、`te-data` 與 C ABI 測試、clippy、`build.ps1`、`cargo bench -p te-data`（打英文連同補全每鍵 p99 22.1 µs）通過；`te_ime.h` 以 cbindgen 0.29.4 重新產生；容器驗證、IBus／Fcitx5 與 macOS 的編譯 2026-12-17 已驗證；四平台實機未驗證：ISSUE-0002／0010／0015 的「英文補全」；三個設定視窗 2026-12-17 已加入選項）
     - [ ] 英文學習詞與 `user-english.txt`（決策 6，候選第 1 層、`Shift+Delete` 忘詞、清除記住的詞、`te-sync` 同步清單）（2026-12-17 已實作：`te-core`、`te-sync` 單元與 golden 測試、容器驗證與 macOS `te-sync` 端對端測試通過；四平台實機打字未驗證：ISSUE-0002／0010／0015）
-    - [ ] 自動跳出候選（決策 4）、`english_select_append_space` 與 `english_in_english_mode`（決策 7）、`smart_english`（決策 8，已查證小麥注音與新酷音原始碼）、`bare_initial` 與三個設定視窗的「詞庫與英文」10 項選項（決策 9）（2026-12-17 已實作：核心 golden 與單元測試、`te-windows-settings` 單元測試、macOS 建置與 `swift test`、Linux 容器完整驗證含 GTK `settings-choices` 測試、`cargo bench -p te-data`（127/140、p99 1.21 ms）全通過；Windows MSVC 建置與四平台實機打字／設定視窗操作未驗證：ISSUE-0002／0010／0015）
+    - [ ] 自動跳出候選（決策 4）、`english_select_append_space` 與 `english_in_english_mode`（決策 7）、`smart_english`（決策 8，已查證小麥注音與新酷音原始碼）、`bare_initial` 與三個設定視窗的「詞庫與英文」10 項選項（決策 9）（2026-12-17 已實作：核心 golden 與單元測試、`te-windows-settings` 單元測試、macOS 建置與 `swift test`、Linux 容器完整驗證含 GTK `settings-choices` 測試、`cargo bench -p te-data`（127/140、p99 1.21 ms）全通過；Windows MSVC 建置 2026-12-17 起的 `build.ps1` 已通過；四平台實機打字／設定視窗操作未驗證：ISSUE-0002／0010／0015）
+    - [ ] 自動跳出英文候選時，Backspace、數字鍵與 Enter 被候選窗接走（[ISSUE-0020](docs/issues/0020-english-popup-auto-backspace-and-digits.md)）：2026-12-18 依維護者決定修正（Backspace 按一次刪一個字母；進入候選窗前數字鍵照常打注音、Enter 送出打的字，不顯示編號與反白），核心、C ABI、四個前端的建置與測試、Windows 記事本實機已驗證；macOS、Linux 實機未驗證
   - [ ] 現有問題：正在打的英文段按 ↓ 會被切斷且不開候選（ADR-0038 決策 1 修正；2026-12-15 核心已修正、golden 測試通過，macOS 實機已驗證，Windows、Linux 實機未驗證）
 - [ ] 智慧模式標點的全形／半形、個別符號與切換快捷鍵（預設沒有）：核心、C ABI、四個前端與三個設定視窗已實作，Rust 測試、Windows 建置與容器驗證通過；macOS 已在 Mac 建置並實測大部分步驟。快捷鍵與選單寫入設定檔、設定視窗只存改過的設定：Rust 測試與 Windows 建置通過，Swift、GTK 的編譯已在 Mac 與容器確認，Windows 實機（記事本、Microsoft Store）與 macOS 的 7 個步驟已確認，Ubuntu 實機未驗證；Windows 設定視窗在矮螢幕被工作列蓋住按鈕，已改成可捲動（畫面在 200% 縮放確認；2026-12-14 以 beta.5 的 zip 安裝，裝上後還沒看過）（2026-12-14，[ADR-0034](docs/adr/0034-punctuation-width.md) 2026-12-15 已接受）
   - [ ] 存檔只改有變的設定行、`settings.lock` 讓同時存檔的程式輪流寫入、Windows 設定視窗的點擊／滾輪／換 DPI 螢幕／套用後重讀、GTK 下拉選單不重建（2026-12-14，agy 評估後修正；Rust 測試、Windows 建置通過，各平台實機未驗證）
@@ -188,23 +189,12 @@
 - [ ] 使用者詞庫的編輯與匯出：純文字格式、以編輯器開啟並自動重新載入、匯出同一格式（格式與 Windows 多行程寫入見 ADR-0025；圖形編輯器做成獨立程式外掛，ADR-0024）（M4；研究 12）
 - [x] 候選窗字型大小設定（`font_scale`，Windows 與 macOS；2026-12-10，ADR-0023）
 - [ ] 高 DPI 與混合 DPI 多螢幕隨各前端的候選窗一起做（研究 12）
-- [x] 測試版 v0.1.0-beta.1：Windows zip（一鍵安裝）、兩個 `.deb`、macOS `.pkg`，由 release workflow 在 CI 建置並公開為 pre-release（2026-12-08，[ADR-0016](docs/adr/0016-beta-release-packaging.md) 已接受）
-  - [ ] 維護者實際下載安裝：Windows `install.cmd`（UAC、SmartScreen）、Ubuntu 兩個 `.deb`、Mac `.pkg`，並在實機打字
-- [x] 測試版 v0.1.0-beta.2：智慧模式的中英判斷與切分、中文標點、macOS 的提示框與候選窗、名稱與圖示等，由 release workflow 在 CI 建置、安裝測試後公開為 pre-release（2026-12-10，[發佈說明](docs/releases/v0.1.0-beta.2.md)）
-  - [ ] 維護者實際下載安裝 beta.2 的安裝檔，並在實機打字（macOS 目前只用開發版打過字）
-- [x] 測試版 v0.1.0-beta.3：記住選過的詞、自訂詞、資料包外掛、設定檔與 Windows 設定程式、macOS 設定視窗、清除記住的詞、Ctrl＋符號全形標點，由 release workflow 在 CI 建置、安裝測試後公開為 pre-release（2026-12-12，[發佈說明](docs/releases/v0.1.0-beta.3.md)；發佈前先以 `workflow_dispatch` 試跑）
-  - [ ] 維護者實際下載安裝 beta.3 的安裝檔，並在實機打字（Windows 與 macOS 目前只用開發版打過字）
-- [x] 測試版 v0.1.0-beta.4：Linux 的設定視窗（ADR-0030）與 IBus、Fcitx5 的輸入法圖示；Windows、macOS 的內容和 beta.3 相同。由 release workflow 在 CI 建置、安裝測試後公開為 pre-release（2026-12-12，[發佈說明](docs/releases/v0.1.0-beta.4.md)；發佈前先以 `workflow_dispatch` 試跑）
-  - [ ] 在 Ubuntu 上安裝 beta.4 的兩個 `.deb`：設定視窗從 GNOME 頂列選單、GNOME 設定、Fcitx5 選單打開，輸入法圖示，實機打字
-- [x] 測試版 v0.1.0-beta.5：全形／半形標點與切換快捷鍵（ADR-0034，提議中）、詞對轉換（ADR-0031）、編輯鍵與候選窗翻頁（ADR-0032）、上下文記憶與就地加刪詞、標記片段的顯示（ADR-0033）、Fcitx5 設定工具的「設定」、Windows 設定視窗的捲動。由 release workflow 在 CI 建置、安裝測試後公開為 pre-release（2026-12-14，[發佈說明](docs/releases/v0.1.0-beta.5.md)；發佈前先以 `workflow_dispatch` 試跑並檢查安裝檔內容）
-  - [ ] 實際下載安裝 beta.5 的安裝檔（Windows zip 已安裝 2026-12-14；Ubuntu 兩個 `.deb`、macOS `.pkg`），在實機打字；Ubuntu 一併確認全形／半形標點與標記片段
-- [x] 測試版 v0.1.0-beta.6：納入開發者 Code 模式（ADR-0042，含選單就地釘選與三平台 App 選擇器）、自訂按鍵與 Mac 鍵盤風格（ADR-0035／0039／0040）、五分頁設定視窗與 Windows 按鍵錄製／匯出匯入（ADR-0036）、41 鍵注音配置與 Mac 標點風格（ADR-0037／0041）、英文候選與自動補全（ADR-0038 第一、二期），以及單一裸聲母加 Space 打英文（ADR-0019 決策 8）。由 release workflow 在 CI 建置、安裝測試後公開為 pre-release（2026-12-17，[發佈說明](docs/releases/v0.1.0-beta.6.md)；先經 CI `49990939782` 與 `workflow_dispatch` 試跑 `49991326193` 驗證，再以 tag release `49991743962` 發佈）
-  - [ ] 實際下載安裝 beta.6 的安裝檔（Windows zip、Ubuntu 兩個 `.deb`、macOS `.pkg`），在實機打字與測試設定介面／Code 模式（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)）
-- [x] 測試版 v0.1.0-beta.7：設定視窗的外掛管理（從資料夾安裝、移除、瀏覽官方與已驗證外掛，ADR-0043 Phase 0–3）、同步外掛的「設定同步…」與作業系統憑證庫（ADR-0028）、外掛標準 `.zip`（Phase 1）、記住英文字與英文進階選項（ADR-0038 第四期）、macOS 程式圖示。由 release workflow 在 CI 建置、安裝測試後公開為 pre-release（2026-12-17，[發佈說明](docs/releases/v0.1.0-beta.7.md)；先以 `workflow_dispatch` 試跑 `50081437681`，再以 tag release `50083650592` 發佈）
-  - [ ] 實際下載安裝 beta.7 的安裝檔與同步外掛 `.zip`，在實機打字並操作外掛分頁、外掛目錄與「設定同步…」（Windows zip 已安裝 2026-12-17；Ubuntu 兩個 `.deb`、macOS `.pkg` 未安裝；[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)）
-- [ ] 發佈：AUR、Windows 安裝程式（出現在「應用程式」清單）、Windows on Arm（ARM64）、macOS Universal Binary、Developer ID 簽章與公證、Windows 程式碼簽章（評估 SignPath.io 等開源方案）、WebAssembly 線上試打 Demo（M5）
+- [x] 測試版 v0.1.0-beta.1～beta.7（2026-12-08～12-17）：由 release workflow 在 CI 建置、安裝測試後公開為 pre-release（[ADR-0016](docs/adr/0016-beta-release-packaging.md)）；各版內容見 [docs/releases/](docs/releases/) 與 CHANGELOG，CI 與 release 的 run 編號記在當天的 devlog
+- [ ] 測試版 v0.1.0-beta.8：Windows 設定視窗「外掛」分頁與同步對話框的修正、背景同步排程（ISSUE-0019）、自動跳出英文候選的按鍵（ISSUE-0020）、介面文字精簡與用語統一（[ui-terms](docs/ui-terms.md)）
+- [ ] 實際下載安裝最新測試版的安裝檔與同步外掛 `.zip`，在實機打字並跑 [ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md) 的清單（到 beta.7 為止：Windows zip 安裝過 beta.5 與 beta.7；Ubuntu 的兩個 `.deb` 與 macOS 的 `.pkg` 都還沒實際下載安裝過；Ubuntu 一併確認設定視窗從 GNOME 頂列選單、GNOME 設定、Fcitx5 選單開啟，以及輸入法圖示）
+- [ ] 發佈：AUR、Windows 安裝程式（出現在「應用程式」清單）、Windows on Arm（ARM64）、macOS Universal Binary、Developer ID 簽章與公證、Windows 程式碼簽章（評估 SignPath.io 等開源方案）、WebAssembly 線上試打 Demo（M5；Windows 安裝程式與簽章的 `.app` 出現時，確認一樣附上 `LICENSE`、`NOTICE` 與資料的授權檔）
 - [ ] 無障礙與 Windows 相容補強：自繪候選窗支援 UIA／VoiceOver 螢幕報讀、Windows `ITfTextLayoutSink`、`VK_PACKET` 與 UI-less 遊戲模式（M6）
 - [ ] 可選外掛進階 N-gram 語法資料包與選配本機輕量 AI（SLM／ONNX）獨立校對行程探索（M6；[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
 - [ ] 自動更新政策 ADR：初版不連網，更新交給 winget／Homebrew／發行版套件；之後的更新提醒只能預設關閉、在獨立行程（M5；研究 12）
 - [ ] 當機處理政策 ADR：panic 不穿過 COM 與 C ABI 邊界、崩潰資訊只留本機、使用者資料原子寫入與 `.bak`、連續失敗時的安全模式（M5；研究 12）
-- [ ] 安裝與發佈時附上 `LICENSE`、`NOTICE`、`data/mcbopomofo/LICENSE.txt`：二進位內嵌小麥注音衍生的詞庫（MIT 標示義務，ADR-0013）；`install.ps1`、CMake install、`build.sh` 已附上（CMake install 容器驗證通過、`build.ps1` 放進 `dist/windows/` 已驗證；`install.ps1` 2026-12-07 本機安裝與 CI 都已驗證；`build.sh` 在 CI 建置通過）；v0.1.0-beta.1 的 Windows zip、兩個 `.deb`（`/usr/share/doc/<套件>/`）、macOS `.pkg` 都附上，release workflow 安裝後檢查通過（Windows 與 `.deb` 檢查三個檔，macOS 只檢查 `data/mcbopomofo/LICENSE.txt`；2026-12-08）；Windows 安裝程式、簽章的 `.app` 出現時再確認
+- [x] 安裝與發佈時附上 `LICENSE`、`NOTICE` 與資料的授權檔（`data/mcbopomofo/LICENSE.txt`、`data/scowl/Copyright`、`data/bigram/LICENSE.txt`；ADR-0013 的 MIT 標示義務）：`install.ps1`、CMake install、`build.sh` 都附上，release workflow 安裝 Windows zip、兩個 `.deb` 與 macOS `.pkg` 後逐一檢查這五個檔（beta.1 起）
