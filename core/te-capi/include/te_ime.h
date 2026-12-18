@@ -627,15 +627,19 @@ size_t te_engine_candidate_count(const struct TeEngine *engine);
 const char *te_engine_candidate(const struct TeEngine *engine, size_t index);
 
 // The key that chooses candidate `index` on the open page, as a Unicode code point (an ASCII
-// digit or lowercase letter, `1`–`9` by default), to show before the candidate. 0 when no list
-// is open, `index` is not below `te_engine_candidate_count`, or for NULL.
+// digit or lowercase letter, `1`–`9` by default), to show before the candidate. 0 when the
+// select keys still type, in an English list that opened by itself (`english_popup_auto`): show
+// the candidate without a key. Also 0 when no list is open, `index` is not below
+// `te_engine_candidate_count`, or for NULL.
 //
 // # Safety
 // `engine` must be NULL or a live pointer from `te_engine_new`.
 uint32_t te_engine_candidate_label(const struct TeEngine *engine, size_t index);
 
 // Index on the open page of the highlighted candidate, which Enter chooses; ↑↓←→ move it
-// across pages. 0 when no list is open or for NULL.
+// across pages. `te_engine_candidate_count` when none is highlighted, in an English list that
+// opened by itself (`english_popup_auto`), where Enter still sends what was typed. 0 when no
+// list is open or for NULL.
 //
 // # Safety
 // `engine` must be NULL or a live pointer from `te_engine_new`.

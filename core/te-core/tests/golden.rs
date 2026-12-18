@@ -1634,7 +1634,7 @@ fn shown_candidates(engine: &Engine) -> String {
         .iter()
         .enumerate()
         .map(|(i, text)| {
-            if i == page.highlighted {
+            if page.highlighted == Some(i) {
                 format!("[{text}]")
             } else {
                 (*text).to_owned()
@@ -1832,7 +1832,7 @@ fn labeled_candidates(engine: &Engine) -> String {
         .zip(&page.labels)
         .enumerate()
         .map(|(i, (text, label))| {
-            if i == page.highlighted {
+            if page.highlighted == Some(i) {
                 format!("{label}.[{text}]")
             } else {
                 format!("{label}.{text}")
@@ -2815,7 +2815,7 @@ fn golden_english_learning_and_custom_words() {
 }
 
 /// ADR-0038 decision 4: `english_popup_auto = on` opens English candidates automatically,
-/// Space commits/inserts space instead of paging, and letter select keys fall back to digits.
+/// Space commits/inserts space instead of paging, and the select keys type until ↓ enters it.
 #[test]
 fn golden_english_popup_auto() {
     let make = |settings: &str| with_settings(english_engine(), settings);
@@ -2834,16 +2834,46 @@ fn golden_english_popup_auto() {
     assert_eq!(engine.preedit(), "");
     assert!(engine.candidates().is_none());
 
-    // With letter select keys, auto popup uses digits 1-9 so letters keep typing.
+    // The select keys keep typing, so Zhuyin on the number row follows English and numbers
+    // follow letters; the rows show no select key and no highlight meanwhile.
+    let auto = "english_popup_auto = on";
+    let (_, engine) = run_on(make(auto), "app");
+    let page = engine.candidates().expect("auto popup open");
+    assert_eq!((page.labels.as_slice(), page.highlighted), (&[][..], None));
+    assert_eq!(state_after(make(auto), "iphone5l4").0, "iphone照");
+    let (doc, _) = run_on(make(auto), "win10 ");
+    assert_eq!(doc, "win10 ");
+    // ↓ enters the list at its first row: the select keys show and choose.
+    let (_, engine) = run_on(make(auto), "app{down}");
+    let page = engine.candidates().expect("auto popup open");
+    assert_eq!(
+        (page.labels.first().copied(), page.highlighted),
+        (Some('1'), Some(0))
+    );
+    let (doc, _) = run_on(make(auto), "app{down}3{enter}");
+    assert_eq!(doc, "apply");
+    // So does Enter: until then it sends what was typed, not the first candidate.
+    let (doc, engine) = run_on(make(auto), "hel{enter}");
+    assert_eq!((doc.as_str(), engine.preedit().as_str()), ("hel", ""));
+    let (doc, _) = run_on(make(auto), "hel{down}{enter}{enter}");
+    assert_eq!(doc, "hello");
+    let (doc, _) = run_on(make(auto), "hel{down}{down}{enter}{enter}");
+    assert_eq!(doc, "hellos");
+    // Space still does not page, and more typing leaves the list again.
+    let (doc, _) = run_on(make(auto), "app{down} ");
+    assert_eq!(doc, "app ");
+    let (_, engine) = run_on(make(auto), "app{down}l");
+    assert_eq!(engine.preedit(), "appl");
+    assert_eq!(engine.candidates().expect("auto popup open").labels, []);
+
+    // Letter select keys too type first and choose after ↓.
     let settings = "english_popup_auto = on\ncandidate_select_keys = asdfghjkl";
     let (_, engine) = run_on(make(settings), "appl");
     assert_eq!(engine.preedit(), "appl");
-    let page = engine.candidates().expect("auto popup open");
-    assert_eq!(page.labels.first().copied(), Some('1'));
-    // Choosing with digit `1` works in auto popup.
-    let (doc, _) = run_on(make(settings), "appl1{enter}");
+    assert_eq!(engine.candidates().expect("auto popup open").labels, []);
+    let (doc, _) = run_on(make(settings), "app{down}s{enter}");
     assert_eq!(doc, "apple");
-    // Explicit ↓ still uses the configured letter select keys.
+    // A list opened with ↓ shows and takes them at once.
     let (_, engine) = run_on(make(settings), "app{esc}{down}");
     let page = engine.candidates().expect("manual popup open");
     assert_eq!(page.labels.first().copied(), Some('a'));
@@ -2852,6 +2882,21 @@ fn golden_english_popup_auto() {
     let (_, engine) = run_on(make("english_popup_auto = on"), "app{esc}");
     assert!(engine.candidates().is_none());
     assert_eq!(engine.preedit(), "app");
+
+    // Backspace deletes a letter at every press, and the popup follows what is left.
+    let on = || make("english_popup_auto = on");
+    let (text, shown) = state_after(on(), "hello{bs}");
+    assert_eq!(text, "hell");
+    assert!(
+        shown.contains("hello"),
+        "popup should follow, got {shown:?}"
+    );
+    assert_eq!(state_after(on(), "hello{bs}{bs}").0, "hel");
+    let (text, shown) = state_after(on(), "he{bs}");
+    assert_eq!((text.as_str(), shown.as_str()), ("h", ""));
+    // A list opened with ↓ still only closes.
+    let (text, shown) = state_after(on(), "app{esc}{down}{bs}");
+    assert_eq!((text.as_str(), shown.as_str()), ("app", ""));
 
     // Suppressed in Code mode.
     let mut code = make("english_popup_auto = on");

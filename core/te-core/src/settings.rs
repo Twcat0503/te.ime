@@ -1486,7 +1486,7 @@ impl Field {
                 "# 打英文時在讀音提示框顯示一個補全，按 Tab 或在組字結尾按 → 接受：on、off"
             }
             Field::EnglishPopupAuto => {
-                "# 打英文達到 english_min_chars 時自動跳出英文候選窗（此時 Space 不翻頁）：on、off"
+                "# 打英文達到 english_min_chars 時自動跳出英文候選窗（Space 不翻頁，按 ↓ 後選字鍵與 Enter 才選字）：on、off"
             }
             Field::EnglishMinChars => "# 英文打到幾個字母才顯示補全或自動跳出候選，1–5",
             Field::EnglishCaseVariants => {

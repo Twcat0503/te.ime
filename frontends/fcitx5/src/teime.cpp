@@ -212,11 +212,15 @@ std::unique_ptr<fcitx::CommonCandidateList> candidatePage(State *state, TeEngine
     const size_t count = te_engine_candidate_count(engine);
     for (size_t i = 0; i < count; i++) {
         list->append<Candidate>(state, i, te_engine_candidate(engine, i));
-        // The labels are ASCII digits and letters, whose key symbols are their code points.
-        keys.emplace_back(static_cast<fcitx::KeySym>(te_engine_candidate_label(engine, i)));
+        // The labels are ASCII digits and letters, whose key symbols are their code points; 0
+        // while the select keys still type, and then no candidate has one.
+        if (const uint32_t label = te_engine_candidate_label(engine, i))
+            keys.emplace_back(static_cast<fcitx::KeySym>(label));
     }
     list->setSelectionKey(keys);
-    list->setGlobalCursorIndex(static_cast<int>(te_engine_candidate_highlighted(engine)));
+    // Nothing is highlighted (-1) while Enter still sends what was typed.
+    const size_t highlighted = te_engine_candidate_highlighted(engine);
+    list->setGlobalCursorIndex(highlighted < count ? static_cast<int>(highlighted) : -1);
     return list;
 }
 

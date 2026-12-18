@@ -20,6 +20,9 @@ final class CandidatePageTests: XCTestCase {
             texts: ["的", "地"], labels: ["a", "s"], highlighted: 0, page: 0, pageCount: 1)
         XCTAssertEqual(letters.rows, ["a. 的", "s. 地"])
         XCTAssertEqual(letters.label(2), "")
+        let typing = CandidatePage(
+            texts: ["app", "apple"], labels: ["", ""], highlighted: 0, page: 0, pageCount: 1)
+        XCTAssertEqual(typing.rows, ["app", "apple"])
     }
 
     func testAccessibilityLabelListsTheRows() {
@@ -181,6 +184,8 @@ final class CandidateListFrameTests: XCTestCase {
         XCTAssertEqual(first, [1, 2, 3])
         let nothingChosen = (0..<5).filter { list.separator(after: $0, highlighted: nil) != nil }
         XCTAssertEqual(nothingChosen, [0, 1, 2, 3])
+        let pastTheEnd = (0..<5).filter { list.separator(after: $0, highlighted: 5) != nil }
+        XCTAssertEqual(pastTheEnd, nothingChosen, "how the core says that no row is chosen")
     }
 
     func testNoScrollerForASinglePage() {

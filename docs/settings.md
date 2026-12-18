@@ -66,7 +66,7 @@ Windows、macOS、Linux 的設定視窗與全形／半形的快捷鍵存檔時�
 | `code_mode_exclude_apps` | 逗號分隔（支援 `*` 萬用字元） | 空白 | 不要自動開啟 Code 模式的 app 例外清單 |
 | `english_candidates` | `on`、`off` | `on` | 在組字中的英文按 ↓ 列出英文單字（見下方「英文候選」）。`off` 時不列出，英文照樣保留 |
 | `english_autocomplete` | `on`、`off` | `on` | 打英文時在讀音提示的位置顯示一個補全，按 Tab 或在組字結尾按 → 接受（見下方「英文補全」） |
-| `english_popup_auto` | `on`、`off` | `off` | 智慧模式打英文達 `english_min_chars` 個字母時自動跳出英文候選（Space 不翻頁，選字鍵為字母時改用 1–9，Code 模式下停用） |
+| `english_popup_auto` | `on`、`off` | `off` | 智慧模式打英文達 `english_min_chars` 個字母時自動跳出英文候選（Space 不翻頁，按 ↓ 後選字鍵與 Enter 才選字，Code 模式下停用） |
 | `english_min_chars` | `1`–`5` | `2` | 英文打到幾個字母才顯示補全或自動跳出候選 |
 | `english_case_variants` | `canonical`、`all`、`off` | `canonical` | 英文候選的大小寫：`canonical` 是詞表的寫法（`iphone` 列出 `iPhone`）；`all` 再加開頭大寫與全大寫（本來就有大寫的詞只加全大寫）；`off` 每個打過的字母照打的大小寫（`iPhone` 照樣是 `iPhone`） |
 | `english_select_append_space` | `off`、`smart`、`on` | `off` | 選英文候選或接受補全後自動加空白：`off` 不加、`smart` 下一個鍵是英文字母時才補、`on` 一律加 |
@@ -244,7 +244,7 @@ Windows 的設定視窗「按鍵與快捷鍵」分頁，每個動作一列，列
 - 列出的順序：先列使用者記住的英文詞（`learned/en-words.txt`）與自訂英文詞（`user-english.txt`）中以輸入開頭的詞（最近選過的在前），再列詞表裡和打的字相同的寫法（`iphone` → `iPhone`、`cia` → `CIA`、`dont` → `don't`），接著是以它開頭、比較長的字，依常用程度、長短、字母排列，最多 45 個（5 頁）。比較長的字跟著打的大小寫：全小寫給詞表的寫法，開頭大寫給開頭大寫（`App` → `Apple`），兩個字以上全大寫給全大寫。所有格（`apple's`）只在打完整個字（`apples`）時列出。
 - 選字鍵、翻頁、Enter、Esc 和中文的候選窗相同。沒有可以列出的字時，↓ 不做事，英文也不會被切斷。在英文候選上按 `Shift+Delete`（Mac 風格也支援 `⇧⌫`）會就地遺忘高亮的英文學習詞並同步到其他程式與 `te-sync`（自訂英文詞不受影響）。
 - 選了英文以後，那段英文就定案：後面接著打的注音從頭判斷；組字只有英文時按 Space，連同空白送出。若設定 `english_select_append_space`：`on` 選詞後一律補空白，`smart` 只在接著輸入英文字母時補空白。
-- `english_popup_auto = on` 時，英文打滿 `english_min_chars` 個字母會自動跳出英文候選（Code 模式下不自動跳出）：此時 Space 照常加空白或送出而不翻頁（翻頁用 PageDown／PageUp）；若選字鍵是字母（如 `asdfghjkl`），自動跳出的英文候選暫改用數字 `1–9` 選字，讓字母繼續拼字。
+- `english_popup_auto = on` 時，英文打滿 `english_min_chars` 個字母會自動跳出英文候選（Code 模式下不自動跳出）：此時 Space 照常加空白或送出而不翻頁（翻頁用 PageDown／PageUp），Backspace 直接刪掉一個字母，候選跟著更新；選字鍵照常打字（數字可以接著打注音或數字），Enter 送出打的字，這時候選沒有反白也不顯示選字鍵。按 ↓ 等方向鍵或翻頁鍵進入候選窗後，才有反白與選字鍵，並用選字鍵或 Enter 選字（第一次按 ↓ 反白目前的字）；滑鼠隨時可以點選。
 - `english_in_english_mode = on` 時，英文模式也會組字並提供英文候選與補全（Code 模式下自動停用）。
 - `smart_english = off` 時，智慧模式不再自動把按鍵轉成英文或切分英文接注音（同槽位注音取代、打不成有效音節時清掉未完成讀音；Shift＋字母仍可輸入大寫英文，單按 Shift 照舊切到英文模式）。`bare_initial = zhuyin` 時，單一裸聲母鍵（如 `a`、`s`）直接按 Space 會打出注音符號本身。
 - 詞表是內建的 SCOWLv2 美式 size 35／50／60（[data-sources](data-sources.md)），size 越小越常用。

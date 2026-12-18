@@ -226,10 +226,18 @@ static void te_ibus_engine_update_candidates(TeIbusEngine *self) {
         ibus_lookup_table_append_candidate(
             table, ibus_text_new_from_string(te_engine_candidate(self->core, i)));
         gchar label[8] = {0};
-        g_unichar_to_utf8((gunichar)te_engine_candidate_label(self->core, i), label);
+        gunichar key = (gunichar)te_engine_candidate_label(self->core, i);
+        /* 0 while the select keys still type. Panels show their own number for an empty label,
+         * so a space stands for none. */
+        g_unichar_to_utf8(key != 0 ? key : ' ', label);
         ibus_lookup_table_append_label(table, ibus_text_new_from_string(label));
     }
-    ibus_lookup_table_set_cursor_pos(table, (guint)te_engine_candidate_highlighted(self->core));
+    /* Nothing is highlighted while Enter still sends what was typed. */
+    size_t highlighted = te_engine_candidate_highlighted(self->core);
+    if (highlighted < count)
+        ibus_lookup_table_set_cursor_pos(table, (guint)highlighted);
+    else
+        ibus_lookup_table_set_cursor_visible(table, FALSE);
     /* The table is floating, so IBus releases it after sending. */
     ibus_engine_update_lookup_table(IBUS_ENGINE(self), table, TRUE);
     self->candidates_shown = TRUE;

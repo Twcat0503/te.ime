@@ -255,6 +255,10 @@ struct CandidateList {
     target: Target,
     /// Opened automatically while typing English (ADR-0038 decision 4): Space does not page.
     auto_popup: bool,
+    /// The select keys and Enter choose. In an auto popup they go on typing until a key moves
+    /// into the list, which shows no highlight before: nobody asked for it, and the number row
+    /// is Zhuyin too (ADR-0038 decision 4).
+    entered: bool,
     /// Original English query for refreshing after Shift+Delete forgetting.
     query: String,
 }
@@ -272,12 +276,14 @@ impl CandidateList {
 /// The page of the open candidate list that a frontend shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CandidatePage<'a> {
-    /// Candidates on this page; the key `labels[i]` chooses `texts[i]`.
+    /// Candidates on this page; the key `labels[i]`, if any, chooses `texts[i]`.
     pub texts: Vec<&'a str>,
-    /// The select key of each candidate, to show before it.
+    /// The select key of each candidate, to show before it; empty while those keys still type,
+    /// in a list that opened by itself.
     pub labels: Vec<char>,
-    /// Index into `texts` of the highlighted candidate, which Enter chooses.
-    pub highlighted: usize,
+    /// Index into `texts` of the highlighted candidate, which Enter chooses; `None` while Enter
+    /// still sends what was typed, in a list that opened by itself.
+    pub highlighted: Option<usize>,
     pub page: usize,
     pub page_count: usize,
 }
@@ -681,9 +687,10 @@ impl Engine {
                 .map(|c| c.choice.text.as_str())
                 .collect(),
             labels: (0..end - start)
+                .filter(|_| list.entered)
                 .filter_map(|i| list.select_keys.label(i))
                 .collect(),
-            highlighted: list.highlighted - start,
+            highlighted: list.entered.then_some(list.highlighted - start),
             page: start / list.page_size(),
             page_count: list.items.len().div_ceil(list.page_size()),
         })
@@ -1285,12 +1292,42 @@ impl Engine {
         let last = list.items.len().saturating_sub(1);
         let start = list.page_start();
         let size = list.page_size();
-        let select_keys = list.select_keys;
         let action = self
             .behavior
             .keymap
             .find(Context::Candidates, event, |_| true);
+        // Nor Backspace: the popup opens again at the next letter, so closing it first would
+        // take two presses for every letter.
+        let deletes = matches!(action, None | Some(Action::CandidateClose))
+            && self
+                .behavior
+                .keymap
+                .find(Context::Composing, event, |_| true)
+                == Some(Action::Backspace);
+        // Nor Enter, until a key moves into the list: it sends what was typed.
+        let sends = !list.entered && action == Some(Action::CandidateChoose);
+        if list.auto_popup && (deletes || sends) {
+            self.candidates = None;
+            return None;
+        }
+        let entering = !list.entered;
+        if matches!(
+            action,
+            Some(
+                Action::CandidateNext
+                    | Action::CandidatePrevious
+                    | Action::CandidateFirst
+                    | Action::CandidateLast
+                    | Action::CandidatePageNext
+                    | Action::CandidatePagePrevious
+            )
+        ) {
+            list.entered = true;
+        }
+        let select_keys = list.entered.then_some(list.select_keys);
         match action {
+            // The first ↓ only shows the highlight, as when ↓ opens the list.
+            Some(Action::CandidateNext) if entering => {}
             Some(Action::CandidateNext) => list.highlighted = (list.highlighted + 1).min(last),
             Some(Action::CandidatePrevious) => {
                 list.highlighted = list.highlighted.saturating_sub(1);
@@ -1313,6 +1350,8 @@ impl Engine {
                 self.choose(chosen);
             }
             Some(Action::CandidateClose) => self.candidates = None,
+            // Nothing is highlighted yet.
+            Some(Action::CandidateForget) if entering => {}
             Some(Action::CandidateForget) => self.forget_highlighted_candidate(),
             _ => {
                 // Shift, the keypad and shortcuts make a select key type rather than choose.
@@ -1321,7 +1360,7 @@ impl Engine {
                     || modifiers.contains(Modifiers::SHIFT)
                     || modifiers.has_shortcut_modifier();
                 let chosen = match event.key {
-                    Key::Char(c) if !typed => select_keys.index_of(c),
+                    Key::Char(c) if !typed => select_keys.and_then(|keys| keys.index_of(c)),
                     _ => None,
                 };
                 match chosen {
@@ -1464,25 +1503,14 @@ impl Engine {
                 prev: None,
             })
             .collect::<Vec<_>>();
-        // Letter select keys keep typing during an auto-opened English popup (ADR-0038 d4).
-        let has_letter_select_keys = (0..self.behavior.select_keys.page_size()).any(|i| {
-            self.behavior
-                .select_keys
-                .label(i)
-                .is_some_and(|c| !c.is_ascii_digit())
-        });
-        let select_keys = if auto_popup && has_letter_select_keys {
-            SelectKeys::default()
-        } else {
-            self.behavior.select_keys
-        };
         log::debug!(target: log_target::ENGINE, "English candidates count={}", items.len());
         self.candidates = Some(CandidateList {
             items,
             highlighted,
-            select_keys,
+            select_keys: self.behavior.select_keys,
             target,
             auto_popup,
+            entered: !auto_popup,
             query: text.to_owned(),
         });
     }
@@ -1619,6 +1647,7 @@ impl Engine {
             select_keys: self.behavior.select_keys,
             target: Target::Chinese,
             auto_popup: false,
+            entered: true,
             query: String::new(),
         });
     }
@@ -1643,6 +1672,9 @@ impl Engine {
             if forgotten {
                 self.english_choices.retain(|c| c.text != choice.text);
                 self.open_english_candidates(&list.query, list.target, list.auto_popup);
+                if let Some(reopened) = &mut self.candidates {
+                    reopened.entered = list.entered;
+                }
             } else {
                 self.candidates = Some(list);
             }
@@ -2977,7 +3009,7 @@ mod tests {
             Some(CandidatePage {
                 texts: vec!["他", "她", "它"],
                 labels: vec!['1', '2', '3'],
-                highlighted: 0,
+                highlighted: Some(0),
                 page: 0,
                 page_count: 1,
             })
@@ -3002,7 +3034,7 @@ mod tests {
         assert!(
             !engine.wants_key(KeyEvent::press(Key::Char('c')).with_modifiers(Modifiers::CONTROL))
         );
-        assert_eq!(engine.candidates().map(|p| p.highlighted), Some(0));
+        assert_eq!(engine.candidates().and_then(|p| p.highlighted), Some(0));
         assert_eq!(engine.preedit(), "他");
     }
 

@@ -16,8 +16,10 @@ public enum Placement: Sendable {
 /// while the popup is drawn.
 public struct CandidatePage: Equatable, Sendable {
     public var texts: [String]
-    /// The key that chooses each row (the `candidate_select_keys` setting); 1–9 when not given.
+    /// The key that chooses each row (the `candidate_select_keys` setting); 1–9 when not given,
+    /// empty while those keys still type.
     public var labels: [String]
+    /// The row Enter chooses; past the last row while Enter still sends what was typed.
     public var highlighted: Int
     public var page: Int
     public var pageCount: Int
@@ -37,9 +39,9 @@ public struct CandidatePage: Equatable, Sendable {
         labels.indices.contains(index) ? labels[index] : ""
     }
 
-    /// A row as a screen reader gets it: the key, then the text.
+    /// A row as a screen reader gets it: the key, if any, then the text.
     public static func rowLabel(_ label: String, _ text: String) -> String {
-        "\(label). \(text)"
+        label.isEmpty ? text : "\(label). \(text)"
     }
 
     public var rows: [String] {

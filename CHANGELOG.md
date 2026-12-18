@@ -10,6 +10,9 @@
 - Windows「設定同步…」、「瀏覽官方與已驗證外掛…」與「管理 App 清單…」的對話框原本開在主螢幕左上角，改成疊在設定視窗中央，並留在同一個螢幕的工作區內。
 - Windows「設定同步…」選「共用資料夾」時中間有一塊空白：hub 密鑰欄改成一直顯示，用不到時變灰。
 - 同步外掛在 Windows 上啟用背景同步時，沒有系統管理員權限會出現「Access is denied」而無法建立排程：登入觸發改成只針對目前的使用者（[ISSUE-0019](docs/issues/0019-windows-background-sync-schedule-denied.md)）。
+- `english_popup_auto = on` 時，刪英文的每個字母要按兩次 Backspace（第一次只關掉自動跳出的候選窗）：改成按一次就刪一個字母，候選跟著更新。按 ↓ 打開的候選窗不變。
+- `english_popup_auto = on` 時，英文後面直接接 ㄅ、ㄉ 等數字鍵的注音會被當成選字，`session1u/4` 變成「session應」：自動跳出的候選不再接走選字鍵，現在是「session並」，`win10` 這類英文加數字也能直接打。要用選字鍵時先按 ↓，候選前面這時才顯示編號。
+- `english_popup_auto = on` 時，打到一半的英文按 Enter 會變成第一個候選（`hel` 變成 `hello`）：改成送出打的字。先按 ↓ 才會反白候選，這時 Enter 選反白的候選。
 
 ### Changed
 

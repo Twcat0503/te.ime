@@ -442,8 +442,9 @@ pub struct TeEngine {
 #[derive(Debug)]
 struct Candidates {
     texts: Vec<CString>,
-    /// Code points of the select keys, one per text.
+    /// Code points of the select keys, one per text or none.
     labels: Vec<u32>,
+    /// The number of texts when none is highlighted.
     highlighted: usize,
     page: usize,
     page_count: usize,
@@ -488,9 +489,9 @@ impl TeEngine {
         self.completion = to_c_string(&self.engine.completion().unwrap_or_default());
         self.commit = self.engine.commit_text().map(to_c_string);
         self.candidates = self.engine.candidates().map(|page| Candidates {
+            highlighted: page.highlighted.unwrap_or(page.texts.len()),
             texts: page.texts.into_iter().map(to_c_string).collect(),
             labels: page.labels.into_iter().map(u32::from).collect(),
-            highlighted: page.highlighted,
             page: page.page,
             page_count: page.page_count,
         });
@@ -1245,8 +1246,10 @@ pub unsafe extern "C" fn te_engine_candidate(
 }
 
 /// The key that chooses candidate `index` on the open page, as a Unicode code point (an ASCII
-/// digit or lowercase letter, `1`–`9` by default), to show before the candidate. 0 when no list
-/// is open, `index` is not below `te_engine_candidate_count`, or for NULL.
+/// digit or lowercase letter, `1`–`9` by default), to show before the candidate. 0 when the
+/// select keys still type, in an English list that opened by itself (`english_popup_auto`): show
+/// the candidate without a key. Also 0 when no list is open, `index` is not below
+/// `te_engine_candidate_count`, or for NULL.
 ///
 /// # Safety
 /// `engine` must be NULL or a live pointer from `te_engine_new`.
@@ -1260,7 +1263,9 @@ pub unsafe extern "C" fn te_engine_candidate_label(engine: *const TeEngine, inde
 }
 
 /// Index on the open page of the highlighted candidate, which Enter chooses; ↑↓←→ move it
-/// across pages. 0 when no list is open or for NULL.
+/// across pages. `te_engine_candidate_count` when none is highlighted, in an English list that
+/// opened by itself (`english_popup_auto`), where Enter still sends what was typed. 0 when no
+/// list is open or for NULL.
 ///
 /// # Safety
 /// `engine` must be NULL or a live pointer from `te_engine_new`.
@@ -3079,6 +3084,22 @@ mod tests {
             assert!(te_engine_process_key(engine, key('s')));
             assert!(!te_engine_candidates_open(engine));
             assert_eq!(read(te_engine_preedit(engine)), Some(second));
+
+            // A list that opened by itself shows no keys and no highlight until ↓
+            std::fs::write(&path, "english_popup_auto = on\n").unwrap();
+            *SETTINGS.lock().unwrap() =
+                Some(SettingsFile::new(Some(path.clone()), Platform::Linux));
+            assert!(te_settings_refresh());
+            assert!(te_engine_apply_settings(engine));
+            te_engine_reset(engine);
+            type_keys(engine, "hello");
+            let count = te_engine_candidate_count(engine);
+            assert!(count > 0);
+            assert_eq!(te_engine_candidate_label(engine, 0), 0);
+            assert_eq!(te_engine_candidate_highlighted(engine), count);
+            assert!(te_engine_process_key(engine, special(TE_KEY_DOWN)));
+            assert_eq!(te_engine_candidate_label(engine, 0), u32::from('1'));
+            assert_eq!(te_engine_candidate_highlighted(engine), 0);
             te_engine_free(engine);
         }
         *SETTINGS.lock().unwrap() = None;

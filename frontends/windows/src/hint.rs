@@ -121,9 +121,10 @@ pub enum Placement {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CandidateView {
     pub texts: Vec<String>,
-    /// The select key of each candidate.
+    /// The select key of each candidate; empty while those keys still type.
     pub labels: Vec<char>,
-    pub highlighted: usize,
+    /// `None` while Enter still sends what was typed.
+    pub highlighted: Option<usize>,
     pub page: usize,
     pub page_count: usize,
 }
@@ -136,7 +137,7 @@ fn row_label(label: char, text: &str) -> String {
     format!("{label}. {text}")
 }
 
-/// The rows of a page; a candidate without a label (never from the engine) gets none.
+/// The rows of a page; a candidate without a select key is only its text.
 fn rows(view: &CandidateView) -> impl Iterator<Item = String> + '_ {
     view.texts
         .iter()
@@ -175,7 +176,7 @@ enum Body {
 
 struct List {
     rows: Vec<Vec<u16>>,
-    highlighted: usize,
+    highlighted: Option<usize>,
     footer: Option<Vec<u16>>,
     choose: Option<Chooser>,
     /// The row the left button went down on; a click chooses it only if released there.
@@ -432,7 +433,7 @@ fn paint_list(dc: HDC, client: &RECT, list: &List, colors: &Palette, dpi: u32) {
     let (frame, ..) = list_layout(dc, list, dpi);
     for (index, line) in list.rows.iter().enumerate() {
         let row = frame.row(index, client);
-        let chosen = index == list.highlighted;
+        let chosen = list.highlighted == Some(index);
         if chosen {
             fill(dc, &row, colors.highlight);
         }
@@ -966,7 +967,7 @@ mod tests {
         CandidateView {
             texts: texts.iter().map(|&text| text.to_owned()).collect(),
             labels: ('1'..='9').take(texts.len()).collect(),
-            highlighted,
+            highlighted: Some(highlighted),
             page,
             page_count,
         }
@@ -980,6 +981,8 @@ mod tests {
         assert_eq!(accessible_name(&page), "1. 的 2. 得");
         page.labels = vec!['j', 'k'];
         assert_eq!(accessible_name(&page), "j. 的 k. 得");
+        page.labels.clear();
+        assert_eq!(accessible_name(&page), "的 得");
     }
 
     #[test]
@@ -1002,7 +1005,7 @@ mod tests {
     fn list_keeps_rows_highlight_and_footer() {
         let list = List::new(&view(&["的", "地"], 1, 1, 4), None).unwrap();
         assert_eq!(list.rows, [units("1. 的"), units("2. 地")]);
-        assert_eq!(list.highlighted, 1);
+        assert_eq!(list.highlighted, Some(1));
         assert_eq!(list.footer, Some(units("2/4")));
         assert_eq!(list.line_count(), 3);
         assert_eq!(list.lines().count(), 3);
