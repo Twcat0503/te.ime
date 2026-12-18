@@ -7,7 +7,7 @@
 
 在 Windows、macOS 與 Linux 上行為一致的中英智慧輸入法：預設的智慧注音不用切換就能中英混打，單按 Shift 切換英文；內建開發者 Code 模式（依前景 IDE／終端機與自訂清單自動切換），並可自訂按鍵、41 鍵注音鍵盤、標點風格與英文單字選詞。外掛（資料包、跨裝置同步 `te-sync`）不放進安裝檔，在設定視窗另外安裝，每個版本另附外掛的 `.zip`。
 
-> **狀態：第八個測試版 [v0.1.0-beta.8](https://github.com/Twcat0503/te.ime/releases)，還不建議日常使用。** 內建小麥注音詞庫與詞對前後文轉換、英文詞表（候選、補全與記住選過的字）、開發者 Code 模式、五分頁設定介面、就地加刪詞，以及在設定視窗安裝外掛與設定同步。Windows 已在記事本實測基礎中文、全半形標點、自動跳出英文候選時的按鍵，以及設定視窗的同步流程，beta.6 起的其他新功能尚待實機驗證；macOS 開發版已實測基礎功能、全半形標點、自訂按鍵與英文候選，英文補全、41 鍵／Mac 標點、Code 模式與外掛介面尚待實機確認（`.pkg` 僅在 CI 測過）；Linux 的 IBus 與 Fcitx5 還沒在桌面上實機打過字。所有設定項目見[設定說明](docs/settings.md)。
+> **狀態：第九個測試版 [v0.1.0-beta.9](https://github.com/Twcat0503/te.ime/releases)，還不建議日常使用。** 內建小麥注音詞庫與詞對前後文轉換、英文詞表（候選、補全與記住選過的字）、開發者 Code 模式、五分頁設定介面、就地加刪詞，以及在設定視窗安裝外掛與設定同步。Windows 已在記事本實測基礎中文、全半形標點、自動跳出英文候選時的按鍵、智慧注音的數字，以及設定視窗的同步流程，beta.6 起的其他新功能尚待實機驗證；macOS 開發版已實測基礎功能、全半形標點、自訂按鍵與英文候選，英文補全、41 鍵／Mac 標點、Code 模式與外掛介面尚待實機確認（`.pkg` 僅在 CI 測過）；Linux 的 IBus 與 Fcitx5 還沒在桌面上實機打過字。所有設定項目見[設定說明](docs/settings.md)。
 
 ## 下載與平台
 
@@ -15,7 +15,7 @@
 
 | 平台 | 前端 | 安裝檔 | 狀態 |
 | --- | --- | --- | --- |
-| Windows 10 22H2+／11（x64） | TSF 輸入法（Rust） | zip（`install.cmd`） | CI 建置、註冊與單元測試通過；記事本曾實機確認中英判斷、中文標點、選字學習、全半形標點與標記片段；2026-12-18 的安裝版在記事本確認自動跳出英文候選時的 Backspace、數字鍵與 Enter，設定視窗的同步流程與兩組資料夾之間的同步也跑過。beta.6 起新增的自訂按鍵／錄製／41 鍵／英文候選與補全／Code 模式／外掛管理尚待實機打字（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)） |
+| Windows 10 22H2+／11（x64） | TSF 輸入法（Rust） | zip（`install.cmd`） | CI 建置、註冊與單元測試通過；記事本曾實機確認中英判斷、中文標點、選字學習、全半形標點與標記片段；2026-12-18 的安裝版在記事本確認自動跳出英文候選時的 Backspace、數字鍵與 Enter，設定視窗的同步流程與兩組資料夾之間的同步也跑過；2026-12-19 的安裝版在記事本確認智慧注音的數字規則（ADR-0044）。beta.6 起新增的自訂按鍵／錄製／41 鍵／英文候選與補全／Code 模式／外掛管理尚待實機打字（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)） |
 | Ubuntu 24.04+（GNOME） | IBus engine | `te-ime-ibus` `.deb` | 容器與 CI 建置、安裝、smoke test 與單元測試通過；未在桌面實機打字（[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)） |
 | KDE Plasma 等 | Fcitx5 addon | `te-ime-fcitx5` `.deb` | 容器與 CI 建置、安裝、smoke test 與單元測試通過；未在桌面實機打字（[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)） |
 | macOS 13+（Apple Silicon） | InputMethodKit | `.pkg` | 開發版（`build.sh --install`）實機通過基礎組字、候選窗、中文／全半形標點、選字學習、前後文轉換、自訂按鍵、`preset = mac` 與英文候選；英文補全、41 鍵／Mac 標點與 Code 模式已通過建置與 `swift test`，尚待實機確認；`.pkg` 僅在 CI 測過（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)） |

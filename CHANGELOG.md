@@ -4,9 +4,13 @@
 
 ## [Unreleased]
 
+## [0.1.0-beta.9] - 2026-12-19
+
+第九個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.9.md)）。
+
 ### Added
 
-- 智慧注音裡只用數字鍵打出的字（`10` 加 Space 是「班」、`194` 是「拜」），按 ↓ 時候選最前面是原本打的數字，數字和中文可以互相改回來；選數字不會記住（[ADR-0044](docs/adr/0044-numbers-in-smart-mode.md)）。
+- 智慧注音裡只用數字鍵打出的字（`10` 加 Space 是「班」、`194` 是「敗」），按 ↓ 時候選最前面是原本打的數字，數字和中文可以互相改回來；選數字不會記住（[ADR-0044](docs/adr/0044-numbers-in-smart-mode.md)）。
 
 ### Changed
 
@@ -289,7 +293,8 @@
 - 專案授權：Apache-2.0（`LICENSE`、`NOTICE`）。
 - 社群文件：行為準則（Contributor Covenant 2.1 正體中文版）、安全政策（GitHub 私下回報）、issue 表單與 PR 範本；README 加上 CI 與授權徽章、英文簡介，以及與華碩無關的聲明。
 
-[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.8...HEAD
+[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.9...HEAD
+[0.1.0-beta.9]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.9
 [0.1.0-beta.8]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.8
 [0.1.0-beta.7]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.7
 [0.1.0-beta.6]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.6
