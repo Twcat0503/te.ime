@@ -13,8 +13,9 @@
 ## 重現／驗證方式
 
 1. 在 Mac 或 CI（macos-15）執行 `sh frontends/macos/build.sh`，應產生 `dist/macos/TeIME.app` 並通過 `codesign --verify`。
-2. 有 Mac 時：`sh frontends/macos/build.sh --install`，到「系統設定 → 鍵盤 → 輸入方式」加入 te.ime，在 TextEdit 打 `su3cl3` + Enter 應出現「你好」（內建詞庫，[ADR-0013](../adr/0013-builtin-dictionary.md)）；單按 Shift 後打 `abc` 應直接輸出英文。
+2. 有 Mac 時：`sh frontends/macos/build.sh --install`，到「系統設定 → 鍵盤 → 輸入方式」加入 te.ime，在 TextEdit 以智慧注音打 `su3cl3` + Enter 應出現「你好」（內建詞庫，[ADR-0013](../adr/0013-builtin-dictionary.md)）；單按 Shift 切到英文後打 `abc` 應直接輸出英文。
 3. `log stream --predicate 'subsystem == "io.github.twcat0503.inputmethod.TeIME"'` 應看到 `te.ime started`。
+4. 有 Mac 時：輸入法選單的「設定…」應開啟設定視窗，分頁是「一般」「按鍵」「標點」「詞庫與英文」「外掛」；視窗只放標籤，每個標籤的說明在 [te.ime 設定](../settings.md)。
 
 ## 分析
 
@@ -218,3 +219,4 @@
   - `frontends/macos/Sources/TeIME/SyncClient.swift:134` 在 async 環境呼叫 `DispatchGroup.wait()`，CI 的 macOS 建置有警告（Swift 6 語言模式會變成錯誤）；`5fa62d8` 起就有，不是外掛目錄的程式（已修正，見下一則）。
   - 待 Mac 實機驗證：`Contents/Helpers/te-plugin --version`；打開 sheet 時官方目錄列出 `te-sync` 與範例資料包（2026-12-17 登錄 v0.1.0-beta.7 的 `.zip`），從目錄安裝 `te-sync`（macos-arm64）後 `sync` 那一列可以按「設定同步…」；改用自訂目錄網址時的清單、安裝與更新確認、第三方 `github:` 來源的檢視與安裝，裝完外掛清單出現新外掛。
 - 2026-12-17（`SyncClient.swift` 的 Swift 6 警告）：CI 的 macOS 建置警告 `SyncClient.swift:134` 在 async 環境呼叫 `DispatchGroup.wait()`；已改成在 Dispatch 執行緒上執行並等待 `te-sync`（`withCheckedThrowingContinuation`，同 `PluginCatalogClient.swift`），stdout／stderr 改在寫入 stdin 之前開始讀取。`e2e8721` 的 CI `50080423402`：macOS `build.sh` 沒有警告、`swift test` 46 個通過（**已驗證**）；「設定同步…」的實機操作照上面的步驟另外確認（**未驗證**）。
+- 2026-12-18（介面文字精簡）：設定、同步與外掛目錄視窗與輸入法選單改成只放標籤（用語見 [ui-terms](../ui-terms.md)），上面「重現／驗證方式」已改用新的標籤。Mac 上 `build.sh` 與 `swift test`（56 個）通過（**已驗證**）；新文字的視窗、確認視窗與選單的實機操作**未驗證**。
