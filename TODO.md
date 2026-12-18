@@ -120,7 +120,7 @@
   - [x] 數字鍵音節緊鄰數字、或被空白與英文隔開時是數字，數字後的冒號半形，↓ 候選有原本打的數字，Backspace 把數字當文字刪（[ADR-0044](docs/adr/0044-numbers-in-smart-mode.md)，維護者 2026-12-18 選定）：golden 測試、核心、混打評測集加 8 句與門檻（數字 18／22、英文 27／28）（2026-12-18，實機未驗證）
   - [ ] 詞對加上 `<NUM>`／`<ENG>`（`1999元`、`第2名`、`再 push`）：重新下載語料快照，改 `bigram-corpus.py` 與 `te-dict count-pairs`，重算 `pairs.txt`
   - [ ] 開發者縮寫資料包（`gpt4`、`k8s` 等，避免誤切）
-  - [ ] 實機確認數字規則（Windows、macOS、IBus、Fcitx5）
+  - [ ] 實機確認數字規則：Windows 記事本已確認（2026-12-19）；macOS、IBus、Fcitx5 未確認
 - [ ] Code 模式（開發者友善輸入與 App 自動切換，[ADR-0042](docs/adr/0042-code-mode.md)）
   - [x] 研究 21、`te-core`（`code_mode.rs`、`engine.rs`、`keymap.rs`、`settings.rs`、`golden.rs`）、C ABI（`te_engine_code_mode` 與 App 規則／選單就地釘選／內建清單 API）、macOS／IBus／Fcitx5／Windows 前端選單（含就地鎖定／排除 App）與 App／Terminal 偵測、三平台設定介面與原生 App 選擇器（2026-12-17；核心、C ABI、macOS 建置與 `swift test`、Linux 容器完整驗證與 Windows CI MSVC 建置／註冊已驗證，見 devlog）
   - [ ] 實機驗證：Windows 分行程 `code_mode_entry = english` 與四平台 IDE／終端機／選單就地釘選／App 選擇器／Vim `Esc`／`CommitRaw` 實機打字（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)）
