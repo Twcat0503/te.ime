@@ -23,9 +23,9 @@ use windows::Win32::Graphics::Gdi::{
     BeginPaint, COLOR_3DFACE, COLOR_GRAYTEXT, COLOR_INFOBK, COLOR_INFOTEXT, COLOR_WINDOW,
     COLOR_WINDOWTEXT, CreateFontIndirectW, DT_CALCRECT, DT_NOPREFIX, DT_WORDBREAK, DeleteObject,
     DrawTextW, EndPaint, FW_BOLD, FillRect, GetDC, GetMonitorInfoW, GetSysColor, GetSysColorBrush,
-    HBRUSH, HDC, HFONT, HGDIOBJ, HMONITOR, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-    MapWindowPoints, MonitorFromRect, MonitorFromWindow, PAINTSTRUCT, ReleaseDC, SelectObject,
-    SetBkColor, SetTextColor,
+    HBRUSH, HDC, HFONT, HGDIOBJ, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MapWindowPoints,
+    MonitorFromRect, MonitorFromWindow, PAINTSTRUCT, RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE,
+    RedrawWindow, ReleaseDC, SelectObject, SetBkColor, SetTextColor,
 };
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx,
@@ -1144,7 +1144,9 @@ impl App {
             None => centered(area, width, height),
         };
         // SAFETY: our own window. Without CS_VREDRAW a new height would leave the footer's old
-        // background where the panel now ends, so the whole window is painted again.
+        // background where the panel now ends, so the whole window is painted again. The window
+        // does not clip its children, so its background covers the panels' controls too: those
+        // that did not move, such as the note below the plugin rows, must be painted again.
         unsafe {
             let _ = SetWindowPos(
                 self.window,
@@ -1155,7 +1157,12 @@ impl App {
                 height,
                 SWP_NOZORDER | SWP_NOACTIVATE,
             );
-            let _ = InvalidateRect(Some(self.window), None, true);
+            let _ = RedrawWindow(
+                Some(self.window),
+                None,
+                None,
+                RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN,
+            );
         }
     }
 
@@ -1188,7 +1195,11 @@ impl App {
                 Item::Plugins { empty_note, rows } => {
                     set(*empty_note, fonts.text);
                     for row in rows {
-                        for control in [row.control, row.remove, row.note] {
+                        for control in [Some(row.control), row.configure, Some(row.remove)]
+                            .into_iter()
+                            .flatten()
+                            .chain([row.note])
+                        {
                             set(control, fonts.text);
                         }
                     }
@@ -1312,9 +1323,11 @@ impl App {
                     Item::List { control: c, .. }
                     | Item::Check { control: c, .. }
                     | Item::Button { control: c, .. } => *c == control,
-                    Item::Plugins { rows, .. } => rows
-                        .iter()
-                        .any(|row| row.control == control || row.remove == control),
+                    Item::Plugins { rows, .. } => rows.iter().any(|row| {
+                        row.control == control
+                            || row.configure == Some(control)
+                            || row.remove == control
+                    }),
                     Item::Marks { marks, .. } => marks.iter().any(|(_, c)| *c == control),
                     Item::Keys(row) => [row.record, row.more, row.restore].contains(&control),
                     Item::Heading(_) | Item::Note(_) => false,
