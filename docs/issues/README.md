@@ -27,7 +27,7 @@
 | [ISSUE-0014](0014-chinese-punctuation.md) | 智慧模式打不出中文標點 | 已解決 | core | 高 | 2026-12-09 |
 | [ISSUE-0015](0015-linux-frontends-hands-on.md) | IBus、Fcitx5 前端的實機檢查 | 未處理 | ibus, fcitx5 | 高 | 2026-12-13 |
 | [ISSUE-0016](0016-editing-keys-and-candidate-paging.md) | 核心缺少基礎編輯鍵（Delete、Home、End、PageUp、PageDown）與候選雙向翻頁 | 已解決 | core, macos, ibus, fcitx5, windows | 中 | 2026-12-13 |
-| [ISSUE-0017](0017-mixed-number-misconversion-and-escape.md) | 智慧模式數字混打誤轉率偏高且缺少猜錯一鍵反悔機制 | 未處理 | core | 中 | 2026-12-13 |
+| [ISSUE-0017](0017-mixed-number-misconversion-and-escape.md) | 智慧模式數字混打誤轉率偏高且缺少猜錯一鍵反悔機制 | 處理中 | core | 中 | 2026-12-13 |
 | [ISSUE-0018](0018-per-key-double-render-and-wants-key-clone.md) | 每鍵重複轉換兩次（preedit 與 cursor）與 wants_key 整顆引擎拷貝 | 處理中 | core | 低 | 2026-12-13 |
 | [ISSUE-0019](0019-windows-background-sync-schedule-denied.md) | Windows 的背景同步排程建立失敗（Access is denied） | 處理中 | windows | 中 | 2026-12-18 |
 | [ISSUE-0020](0020-english-popup-auto-backspace-and-digits.md) | 自動跳出英文候選時，Backspace、數字鍵與 Enter 被候選窗接走 | 處理中 | core | 中 | 2026-12-18 |

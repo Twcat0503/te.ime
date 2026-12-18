@@ -440,6 +440,70 @@ const WORD_LIST_CASES: &[Case] = &[
     Case { keys: "iphoneq9 5l4{bs}{bs}", document: "", preedit: "iphone" },
 ];
 
+/// Syllables typed with number keys only that are a number in Smart mode
+/// (docs/adr/0044-numbers-in-smart-mode.md), with `tests/fixtures/mini-dict.tsv` and
+/// `tests/fixtures/mini-words.txt`.
+#[rustfmt::skip]
+const NUMBER_CASES: &[Case] = &[
+    // On its own a syllable of number keys is Chinese, as before
+    Case { keys: "194", document: "", preedit: "拜" },
+    Case { keys: "10 ", document: "", preedit: "班" },
+    Case { keys: "{enter}10 ", document: "\n", preedit: "班" },
+    // Next to a digit it is part of the number, also a digit that is still a reading's keys
+    Case { keys: "1945", document: "", preedit: "1945" },
+    Case { keys: "1945{enter}", document: "1945", preedit: "" },
+    Case { keys: "1943{enter}", document: "1943", preedit: "" },
+    Case { keys: "1945su06{enter}", document: "1945年", preedit: "" },
+    Case { keys: "su31945su06{enter}", document: "你1945年", preedit: "" },
+    // ... but not next to Zhuyin keys that go on to Chinese
+    Case { keys: "1945k", document: "", preedit: "拜5k" },
+    Case { keys: "1945k4", document: "", preedit: "拜這" },
+    // Backspace edits a number as the text it shows
+    Case { keys: "1945{bs}", document: "", preedit: "194" },
+    Case { keys: "1945{bs}{bs}{enter}", document: "19", preedit: "" },
+    // A colon after a digit is half-width, so times and ratios keep their digits
+    Case { keys: "10{S-:}10{enter}", document: "10:10", preedit: "" },
+    Case { keys: "3{S-:}04", document: "3:", preedit: "04" },
+    Case { keys: "3{S-:}04{enter}", document: "3:04", preedit: "" },
+    Case { keys: "su3 3{S-:}04{enter}", document: "你 3:04", preedit: "" },
+    Case { keys: "su3{S-:}", document: "", preedit: "你：" },
+    Case { keys: "{S-:}", document: "：", preedit: "" },
+    // Set apart by spaces, English or punctuation on both sides it is a number
+    Case { keys: "ok 10 ", document: "ok ", preedit: "10 " },
+    Case { keys: "ok 10 cats ", document: "ok 10 cats ", preedit: "" },
+    Case { keys: "ok 10 {enter}", document: "ok 10 ", preedit: "" },
+    Case { keys: "ok 194 cats{enter}", document: "ok 194 cats", preedit: "" },
+    Case { keys: "su3 10 ek7{enter}", document: "你 10 個", preedit: "" },
+    Case { keys: "su3{S-<}10 ek7{enter}", document: "你，10 個", preedit: "" },
+    Case { keys: "su3 204 cl3{enter}", document: "你 204 好", preedit: "" },
+    Case { keys: "ok 10 {bs}", document: "ok ", preedit: "10" },
+    // ... unless it forms a word with the Chinese next to it, or keys that may still do so follow
+    Case { keys: "ok 5 2l4", document: "ok ", preedit: "知道" },
+    Case { keys: "ok 5 2l", document: "ok ", preedit: "知2l" },
+    Case { keys: "su3 5 2l4{enter}", document: "你 知道", preedit: "" },
+    // Chinese on one side keeps it Chinese, as does the end of the composition after a tone key
+    Case { keys: "su310 ", document: "", preedit: "你班" },
+    Case { keys: "ok 194", document: "ok ", preedit: "拜" },
+];
+
+/// The keys as typed in the candidates of number keys (docs/adr/0044-numbers-in-smart-mode.md),
+/// with `tests/fixtures/mini-dict.tsv`.
+#[rustfmt::skip]
+const NUMBER_CANDIDATE_CASES: &[CandidateCase] = &[
+    // First in their length, so a number turned Chinese can be chosen back ...
+    CandidateCase { keys: "194{down}", document: "", preedit: "拜", cursor: 1, candidates: "194 [拜]" },
+    CandidateCase { keys: "194{down}1", document: "", preedit: "194", cursor: 3, candidates: "" },
+    CandidateCase { keys: "194{down}1{enter}{enter}194", document: "194\n", preedit: "拜", cursor: 1, candidates: "" },
+    // Right after a committed digit it is part of that number
+    CandidateCase { keys: "194{down}1{enter}194", document: "194", preedit: "194", cursor: 3, candidates: "" },
+    CandidateCase { keys: "194{down}1{bs}", document: "", preedit: "19", cursor: 2, candidates: "" },
+    // ... and Chinese shown as a number too
+    CandidateCase { keys: "ok 194 {left}{down}", document: "ok ", preedit: "194 ", cursor: 3, candidates: "[194] 拜" },
+    CandidateCase { keys: "ok 194 {left}{down}2{enter}", document: "ok 拜 ", preedit: "", cursor: 0, candidates: "" },
+    // Zhuyin keys that are not all digits get no such candidate
+    CandidateCase { keys: "5k4{down}", document: "", preedit: "這", cursor: 1, candidates: "[這]" },
+];
+
 struct CandidateCase {
     keys: &'static str,
     document: &'static str,
@@ -1888,6 +1952,28 @@ fn learning_engine() -> Engine {
 }
 
 #[test]
+fn golden_numbers() {
+    check(NUMBER_CASES, word_list_engine);
+    // Choosing the keys as typed is not learned
+    for new_engine in [dictionary_engine as fn() -> Engine, learning_engine] {
+        for case in NUMBER_CANDIDATE_CASES {
+            let (document, engine) = run_on(new_engine(), case.keys);
+            assert_eq!(
+                (
+                    document.as_str(),
+                    engine.preedit().as_str(),
+                    engine.cursor(),
+                    shown_candidates(&engine).as_str()
+                ),
+                (case.document, case.preedit, case.cursor, case.candidates),
+                "keys: {}",
+                case.keys
+            );
+        }
+    }
+}
+
+#[test]
 fn golden_learning() {
     check(LEARNING_CASES, learning_engine);
     // An empty user dictionary changes nothing
@@ -2259,6 +2345,16 @@ fn golden_adr_0033_context_override_decay_and_inplace_editing() {
     assert!(shared_user.refresh());
     let (_, engine) = run_on(engine, "su3w8 ");
     assert_eq!(engine.preedit(), "你她");
+
+    // Syllables shown as a number are not a phrase to add
+    // (docs/adr/0044-numbers-in-smart-mode.md)
+    let custom_before = std::fs::read_to_string(dir.join(CUSTOM_FILE)).unwrap();
+    let (_, engine) = run_on(engine, "{esc}su31943{left}{S-left}{S-left}{enter}");
+    assert_eq!(engine.preedit(), "你1943");
+    assert_eq!(
+        std::fs::read_to_string(dir.join(CUSTOM_FILE)).unwrap(),
+        custom_before
+    );
 
     // In-place delete learned word (Shift+Delete) + multi-process tombstone sync
     let other_user = Arc::new(UserDictionary::open(&dir, true));

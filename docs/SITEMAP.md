@@ -305,6 +305,7 @@
 | `docs/adr/0041-mac-punctuation-preset-and-letter-tone-protection.md` | ADR-0041（已接受）：Mac 標點風格（`punctuation_preset = mac` 為 macOS 預設）、`alt+shift+h` 列入切換快捷鍵選單、IBM 字母聲調鍵保護（前瞻暫存與不切英文詞），以及 macOS 47 個 `kVK_ANSI_*` 硬體鍵碼對應 |
 | `docs/adr/0042-code-mode.md` | ADR-0042（已接受）：開發者 Code 模式（疊加於智慧／英文雙態之外）、IDE／編輯器／終端機與自訂 App 自動開啟、`code_mode_entry`、Vim `Esc`／`Ctrl+[` 切換、識別字與標點保護，以及 `Action::CommitRaw`（`ctrl+shift+enter`） |
 | `docs/adr/0043-plugin-distribution-and-management.md` | ADR-0043（已接受）：外掛分發、離線安裝與移除、三平台設定視窗授權與說明顯示、資料包英文詞表（`english_phrases`），以及後續獨立官方外掛目錄 Git repo 與 `te-plugin` CLI 分期規劃 |
+| `docs/adr/0044-numbers-in-smart-mode.md` | ADR-0044（已接受）：智慧注音裡只用數字鍵打出的音節，緊鄰數字或被空白、英文隔開（且沒有成詞）時是數字；數字後的冒號半形、↓ 候選有原本打的數字、Backspace 把數字當文字刪（部分取代 ADR-0017 決策 7） |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |

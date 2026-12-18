@@ -54,4 +54,5 @@
 | [ADR-0041](0041-mac-punctuation-preset-and-letter-tone-protection.md) | Mac 標點風格（macOS 預設）、字母聲調鍵保護與非 ANSI 鍵碼對應 | 已接受 | 2026-12-17 |
 | [ADR-0042](0042-code-mode.md) | Code 模式（開發者友善輸入與 App 自動切換） | 已接受 | 2026-12-17 |
 | [ADR-0043](0043-plugin-distribution-and-management.md) | 外掛分發、安裝、移除與資料包擴充 | 已接受 | 2026-12-17 |
+| [ADR-0044](0044-numbers-in-smart-mode.md) | 智慧模式的數字：數字鍵音節還原成數字 | 已接受 | 2026-12-18 |
 <!-- logtool:index:end -->

@@ -294,6 +294,9 @@ struct Piece {
     len: usize,
     text: String,
     known: bool,
+    /// Syllables shown as the number keys they were typed with; what follows converts from
+    /// the start, as after English (docs/adr/0044-numbers-in-smart-mode.md).
+    number: bool,
 }
 
 /// Input state machine shared by all frontends: the mode and the composition buffer are
@@ -352,6 +355,11 @@ pub struct Engine {
     /// the keys stay English whatever Backspace removes.
     shifted: Vec<usize>,
     commit: Option<String>,
+    /// The last two characters the application received from this engine or by keys it let
+    /// through, while nothing is composed, nearest first; cleared when any other key may have
+    /// moved the caret. The next composition starts after them
+    /// (docs/adr/0044-numbers-in-smart-mode.md).
+    text_before: [Option<char>; 2],
 }
 
 impl Engine {
@@ -749,6 +757,7 @@ impl Engine {
                         len: 1,
                         text: c.to_string(),
                         known: false,
+                        number: false,
                     });
                     i += 1;
                 }
@@ -762,8 +771,147 @@ impl Engine {
         pieces
     }
 
-    /// Completed readings next to each other convert together, so words can span them.
+    /// Completed readings next to each other convert together, so words can span them; the
+    /// ones typed as a number show their keys and split the run.
     fn convert_run(&self, start: usize, end: usize, pieces: &mut Vec<Piece>) {
+        let mut at = start;
+        for number in self.numbers_in_run(start, end) {
+            if at < number.start {
+                self.convert_syllables(at, number.start, pieces);
+            }
+            for i in number.clone() {
+                pieces.push(Piece {
+                    start: i,
+                    len: 1,
+                    text: digit_keys(&self.units[i]).unwrap_or_default().to_owned(),
+                    known: false,
+                    number: true,
+                });
+            }
+            at = number.end;
+        }
+        if at < end {
+            self.convert_syllables(at, end, pieces);
+        }
+    }
+
+    /// Stretches of syllables in `start..end` typed with number keys that are a number
+    /// (docs/adr/0044-numbers-in-smart-mode.md): next to a digit, or set apart from Chinese
+    /// on both sides without forming a word with it. A chosen candidate keeps its syllables.
+    fn numbers_in_run(&self, start: usize, end: usize) -> Vec<std::ops::Range<usize>> {
+        let mut numbers = Vec::new();
+        if !self.behavior.smart_english {
+            return numbers;
+        }
+        let mut converted: Option<Vec<Piece>> = None;
+        let mut i = start;
+        while i < end {
+            if digit_keys(&self.units[i]).is_none() {
+                i += 1;
+                continue;
+            }
+            let a = i;
+            while i < end && digit_keys(&self.units[i]).is_some() {
+                i += 1;
+            }
+            let b = i;
+            if self
+                .choices
+                .iter()
+                .any(|c| c.start < b && a < c.start + c.len)
+            {
+                continue;
+            }
+            let (left, left_far) = self.char_before(a);
+            let (right, right_far) = self.char_after(b);
+            let touches = |near: Option<char>, far: Option<char>| match near {
+                Some(c) if c.is_ascii_digit() => true,
+                Some(c) if NUMBER_JOINERS.contains(c) => far.is_some_and(|f| f.is_ascii_digit()),
+                _ => false,
+            };
+            if touches(left, left_far) || touches(right, right_far) {
+                numbers.push(a..b);
+                continue;
+            }
+            // Space after the last syllable sets it apart too, unless keys still on their way
+            // to Chinese follow and may form a word with it.
+            let apart = |c: char| c != READING && !is_han(c);
+            let ends_in_space = digit_keys(&self.units[b - 1]).is_some_and(|k| k.ends_with(' '));
+            let apart_right = match right {
+                Some(c) => apart(c) || (ends_in_space && c != READING),
+                None => ends_in_space,
+            };
+            if !left.is_some_and(apart) || !apart_right {
+                continue;
+            }
+            let pieces = converted.get_or_insert_with(|| {
+                let mut pieces = Vec::new();
+                self.convert_syllables(start, end, &mut pieces);
+                pieces
+            });
+            let crosses = |at: usize| pieces.iter().any(|p| p.start < at && at < p.start + p.len);
+            let one_word = pieces
+                .iter()
+                .any(|p| p.start == a && p.len == b - a && p.len > 1 && p.known);
+            if !crosses(a) && !crosses(b) && !one_word {
+                numbers.push(a..b);
+            }
+        }
+        numbers
+    }
+
+    /// The character just before unit `at` and the one before that, as typed: unfinished
+    /// keys at the cursor, a unit's text, or what the composition started after. A syllable
+    /// is [`SYLLABLE`], an unfinished reading [`READING`].
+    fn char_before(&self, at: usize) -> (Option<char>, Option<char>) {
+        let mut chars = Vec::new();
+        if self.cursor == at {
+            chars.extend(self.typed_keys().rev().take(2));
+        }
+        let mut i = at;
+        while chars.len() < 2 && i > 0 {
+            i -= 1;
+            match &self.units[i] {
+                Unit::Char(c) => chars.push(*c),
+                Unit::Syllable { .. } => chars.push(SYLLABLE),
+            }
+        }
+        if i == 0 {
+            chars.extend(self.text_before.iter().flatten());
+        }
+        (chars.first().copied(), chars.get(1).copied())
+    }
+
+    /// The character just after unit `at - 1` and the one after that, as [`Self::char_before`].
+    fn char_after(&self, at: usize) -> (Option<char>, Option<char>) {
+        let mut chars = Vec::new();
+        if self.cursor == at {
+            chars.extend(self.typed_keys().take(2));
+        }
+        let mut i = at;
+        while chars.len() < 2 && i < self.units.len() {
+            match &self.units[i] {
+                Unit::Char(c) => chars.push(*c),
+                Unit::Syllable { .. } => chars.push(SYLLABLE),
+            }
+            i += 1;
+        }
+        (chars.first().copied(), chars.get(1).copied())
+    }
+
+    /// The unfinished keys as text next to a syllable: themselves when they are English or
+    /// digits that commit as typed, otherwise [`READING`].
+    fn typed_keys(&self) -> impl DoubleEndedIterator<Item = char> + '_ {
+        let reading = !self.english && !self.keys.chars().all(|c| c.is_ascii_digit());
+        let (keys, mark) = if reading {
+            ("", Some(READING))
+        } else {
+            (self.keys.as_str(), None)
+        };
+        keys.chars().chain(mark)
+    }
+
+    fn convert_syllables(&self, start: usize, end: usize, pieces: &mut Vec<Piece>) {
         let syllables: Vec<&Syllable> = self.units[start..end]
             .iter()
             .filter_map(|unit| match unit {
@@ -786,11 +934,14 @@ impl Engine {
                     })
                     .collect();
                 for phrase in convert_with_user(dictionary, user.as_deref(), &codes, &fixed) {
+                    let at = start + phrase.start;
+                    let number = self.typed_number(at, phrase.len).as_deref() == Some(&phrase.text);
                     pieces.push(Piece {
-                        start: start + phrase.start,
+                        start: at,
                         len: phrase.len,
                         text: phrase.text,
-                        known: phrase.known,
+                        known: phrase.known && !number,
+                        number,
                     });
                 }
             }
@@ -801,6 +952,7 @@ impl Engine {
                         len: 1,
                         text: syllable.to_string(),
                         known: false,
+                        number: false,
                     });
                 }
             }
@@ -853,7 +1005,11 @@ impl Engine {
         let handled = if self.track_taps(event) || event.released {
             false
         } else {
-            self.dispatch(event)
+            let handled = self.dispatch(event);
+            if !event.key.is_modifier() {
+                self.note_text_before(event, handled);
+            }
+            handled
         };
         log::trace!(
             target: log_target::INPUT,
@@ -881,12 +1037,14 @@ impl Engine {
         self.pending_tap = None;
         self.flush_pending_tone();
         if !self.is_composing() {
+            self.text_before = [None; 2];
             return false;
         }
         let text = self.preedit();
         log::debug!(target: log_target::ENGINE, "flush units={}", self.units.len());
         self.learn_choices();
         self.clear_composition();
+        self.text_before = [None; 2];
         self.commit = Some(text);
         true
     }
@@ -895,7 +1053,34 @@ impl Engine {
     pub fn reset(&mut self) {
         self.commit = None;
         self.pending_tap = None;
+        self.text_before = [None; 2];
         self.clear_composition();
+    }
+
+    /// Keeps [`Engine::text_before`] while nothing is composed: a composition keeps what it
+    /// started after.
+    fn note_text_before(&mut self, event: KeyEvent, handled: bool) {
+        if self.is_composing() {
+            return;
+        }
+        let typed = match event.key {
+            _ if handled || event.modifiers.has_shortcut_modifier() => None,
+            Key::Char(c) => Some(c),
+            Key::Space => Some(' '),
+            _ => {
+                self.text_before = [None; 2];
+                return;
+            }
+        };
+        if typed.is_none() && self.commit.is_none() {
+            if !handled {
+                self.text_before = [None; 2];
+            }
+            return;
+        }
+        for c in self.commit.as_deref().unwrap_or("").chars().chain(typed) {
+            self.text_before = [Some(c), self.text_before[0]];
+        }
     }
 
     /// Returns `true` for Shift events, which are never consumed. A press of Shift or Control
@@ -1609,7 +1794,14 @@ impl Engine {
                     .iter()
                     .flat_map(|u| u.pack_lookup(reading))
                     .map(String::as_str);
-                let texts = context_texts
+                // The keys as typed, so a number turned Chinese and Chinese shown as a number
+                // can both be changed here (docs/adr/0044-numbers-in-smart-mode.md).
+                let number = self.typed_number(start, len);
+                let texts = number
+                    .as_deref()
+                    .filter(|_| self.behavior.smart_english)
+                    .into_iter()
+                    .chain(context_texts)
                     .chain(user_texts)
                     .chain(dict_texts)
                     .chain(pack_texts);
@@ -1752,6 +1944,9 @@ impl Engine {
             return Some(START_TEXT.to_owned());
         }
         if let Some(piece) = pieces.iter().find(|p| p.start + p.len == start) {
+            if piece.number {
+                return Some(START_TEXT.to_owned());
+            }
             return piece.known.then(|| piece.text.clone());
         }
         let prefix_len = start - run_start;
@@ -2071,7 +2266,7 @@ impl Engine {
         {
             return true;
         }
-        if !self.has_chinese_syllable() {
+        if !self.has_chinese_text() {
             return self.commit_and_pass_through();
         }
         self.close_reading();
@@ -2085,6 +2280,15 @@ impl Engine {
     /// English: there Shift+, would be `<`, which Chinese text after `OK` never wants
     /// (docs/adr/0020-chinese-punctuation.md).
     fn input_shifted(&mut self, c: char, modifiers: Modifiers) -> bool {
+        // A colon after a digit is part of a time or a ratio
+        // (docs/adr/0044-numbers-in-smart-mode.md).
+        if c == ':' && self.behavior.smart_english && self.after_digit() {
+            if self.english {
+                self.keys.push(c);
+                return true;
+            }
+            return self.input_english(c, modifiers);
+        }
         // A half-width mark that is the key's own character goes as English does, so an
         // application still receives the key itself where nothing is composed.
         if let Some(mark) = self
@@ -2459,6 +2663,7 @@ impl Engine {
         if self.cursor >= self.units.len() {
             return;
         }
+        self.settle_number(self.cursor);
         self.delete_unit(self.cursor);
     }
 
@@ -2476,6 +2681,9 @@ impl Engine {
     }
 
     fn backspace(&mut self) {
+        if let Some(at) = self.cursor.checked_sub(1) {
+            self.settle_number(at);
+        }
         if self.keys.pop().is_some() {
             let left = self.keys.chars().count();
             if self.shifted.last().is_some_and(|&at| at >= left) {
@@ -2498,19 +2706,19 @@ impl Engine {
         if !self.choices.is_empty() {
             let pieces = self.pieces();
             for choice in &self.choices {
+                if self.typed_number(choice.start, choice.len).as_deref() == Some(&choice.text) {
+                    continue;
+                }
                 let Some(codes) = self.syllable_codes(choice.start, choice.start + choice.len)
                 else {
                     continue;
                 };
                 let (run_start, _) = self.run_bounds(choice.start);
-                let prev = if choice.start == run_start {
+                let before = pieces.iter().find(|p| p.start + p.len == choice.start);
+                let prev = if choice.start == run_start || before.is_some_and(|p| p.number) {
                     Some(START_TEXT.to_owned())
                 } else {
-                    pieces
-                        .iter()
-                        .find(|p| p.start + p.len == choice.start)
-                        .filter(|p| p.known)
-                        .map(|p| p.text.clone())
+                    before.filter(|p| p.known).map(|p| p.text.clone())
                 };
                 user.learn_in_context(prev.as_deref(), &codes, &choice.text);
             }
@@ -2549,6 +2757,85 @@ impl Engine {
         text.push_str(&self.keys);
         self.clear_composition();
         self.commit = Some(text);
+    }
+
+    /// The number keys `len` syllables from `start` were typed with, Space included, when
+    /// they all were (docs/adr/0044-numbers-in-smart-mode.md).
+    fn typed_number(&self, start: usize, len: usize) -> Option<String> {
+        self.units
+            .get(start..start + len)?
+            .iter()
+            .map(digit_keys)
+            .collect::<Option<String>>()
+    }
+
+    /// Turns the number shown at unit `at`, by the rules or as a chosen candidate, into the
+    /// characters it shows, so that deleting edits it as text: `1945` loses its `5`, not `194`
+    /// turning back into 拜 (docs/adr/0044-numbers-in-smart-mode.md).
+    fn settle_number(&mut self, at: usize) {
+        if self.units.get(at).and_then(digit_keys).is_none() {
+            return;
+        }
+        let Some(span) = self
+            .pieces()
+            .into_iter()
+            .find(|p| p.number && p.start <= at && at < p.start + p.len)
+            .map(|p| p.start..p.start + p.len)
+        else {
+            return;
+        };
+        let texts: Vec<String> = span
+            .clone()
+            .map(|i| digit_keys(&self.units[i]).unwrap_or_default().to_owned())
+            .collect();
+        let cursor = self.cursor;
+        let shown = |end: usize| -> usize {
+            texts[..end - span.start]
+                .iter()
+                .map(|t| t.chars().count())
+                .sum()
+        };
+        let moved = if cursor <= span.start {
+            cursor
+        } else if cursor >= span.end {
+            cursor - span.len() + shown(span.end)
+        } else {
+            span.start + shown(cursor)
+        };
+        for _ in span.clone() {
+            self.delete_unit(span.start);
+        }
+        self.cursor = span.start;
+        for c in texts.concat().chars() {
+            self.insert(Unit::Char(c));
+        }
+        self.cursor = moved;
+    }
+
+    /// Whether a syllable in the composition converts to Chinese rather than standing for a
+    /// number (docs/adr/0044-numbers-in-smart-mode.md).
+    fn has_chinese_text(&self) -> bool {
+        let mut i = 0;
+        while i < self.units.len() {
+            if matches!(self.units[i], Unit::Char(_)) {
+                i += 1;
+                continue;
+            }
+            let (_, end) = self.run_bounds(i);
+            let numbers: usize = self.numbers_in_run(i, end).iter().map(|r| r.len()).sum();
+            if numbers < end - i {
+                return true;
+            }
+            i = end;
+        }
+        false
+    }
+
+    /// Whether the character before the cursor is a digit.
+    fn after_digit(&self) -> bool {
+        self.char_before(self.cursor)
+            .0
+            .is_some_and(|c| c.is_ascii_digit())
     }
 
     fn has_chinese_syllable(&self) -> bool {
@@ -2611,6 +2898,29 @@ impl Engine {
     }
 }
 
+/// Marks between digits that keep them one number: `3:30`, `1.5`, `1,000`, `12/25`, `2-1`.
+const NUMBER_JOINERS: &str = ":.,/-";
+
+/// A syllable next to a number, in [`Engine::char_before`] and [`Engine::char_after`].
+const SYLLABLE: char = '中';
+/// Unfinished keys that are a reading: Chinese still to come.
+const READING: char = '\u{E000}';
+
+/// The keys of a syllable typed with number keys only (`194` 拜, `10` and Space 班), Space
+/// included.
+fn digit_keys(unit: &Unit) -> Option<&str> {
+    let Unit::Syllable { raw, .. } = unit else {
+        return None;
+    };
+    let keys = raw.strip_suffix(' ').unwrap_or(raw);
+    (!keys.is_empty() && keys.chars().all(|c| c.is_ascii_digit())).then_some(raw.as_str())
+}
+
+/// CJK ideographs, the text a syllable converts to.
+fn is_han(c: char) -> bool {
+    matches!(c, '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}' | '\u{20000}'..='\u{3FFFF}')
+}
+
 fn shift_choices_on_insert(choices: &mut Vec<Choice>, at: usize) {
     choices.retain(|c| !(c.start < at && at < c.start + c.len));
     for choice in choices {
@@ -2666,7 +2976,7 @@ fn phrase_text_for_span(pieces: &[Piece], start: usize, end: usize) -> Option<St
         if piece_end <= covered {
             continue;
         }
-        if piece.start > covered {
+        if piece.start > covered || piece.number {
             return None;
         }
         let overlap_end = piece_end.min(end);

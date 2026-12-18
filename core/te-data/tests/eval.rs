@@ -41,11 +41,10 @@ fn accuracy_does_not_regress() {
 
 /// Per category of `eval/mixed.tsv`: sentences typed exactly as meant at least, character
 /// edits at most. Raise them when detection improves, and record the numbers in ADR-0015.
-/// `number` lost `3:30`: Shift+; is the Chinese colon in Smart mode (ADR-0020).
 const MIXED_AT_LEAST: &[(&str, usize, usize)] = &[
-    ("english", 26, 5),
-    ("mixed", 24, 4),
-    ("number", 11, 11),
+    ("english", 27, 2),
+    ("mixed", 27, 4),
+    ("number", 18, 6),
     ("punctuation", 14, 0),
 ];
 
