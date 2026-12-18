@@ -41,11 +41,11 @@ final class SyncSettingsViewModel: ObservableObject {
 
     func loadStatus() async {
         busy = true
+        statusFailed = false
         feedback = "讀取中…"
         defer { busy = false }
         do {
             apply(status: try await client.status())
-            statusFailed = false
             feedback = ""
         } catch {
             statusFailed = true
@@ -245,6 +245,8 @@ struct SyncSettingsView: View {
                 } else {
                     dashboardView(status)
                 }
+            } else if vm.statusFailed {
+                failedView
             } else {
                 VStack {
                     if vm.busy {
@@ -344,17 +346,30 @@ struct SyncSettingsView: View {
         return "\(status.backend == "hub" ? "自架 hub" : "共用資料夾")：\(status.target)"
     }
 
+    private var reloadButton: some View {
+        Button {
+            Task { await vm.loadStatus() }
+        } label: {
+            Text(verbatim: "重新整理")
+        }
+        .disabled(vm.busy)
+    }
+
+    private var failedView: some View {
+        Form {
+            Section {
+                reloadButton
+            }
+        }
+        .formStyle(.grouped)
+    }
+
     private var disabledView: some View {
         Form {
             Section {
                 Text(verbatim: "請先在「外掛」啟用")
                     .foregroundStyle(.secondary)
-                Button {
-                    Task { await vm.loadStatus() }
-                } label: {
-                    Text(verbatim: "重新整理")
-                }
-                .disabled(vm.busy)
+                reloadButton
             }
         }
         .formStyle(.grouped)
@@ -419,12 +434,7 @@ struct SyncSettingsView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(vm.busy)
-                    Button {
-                        Task { await vm.loadStatus() }
-                    } label: {
-                        Text(verbatim: "重新整理")
-                    }
-                    .disabled(vm.busy)
+                    reloadButton
                     Spacer()
                     Button(role: .destructive) {
                         confirmingForget = true

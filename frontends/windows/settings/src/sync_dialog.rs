@@ -41,6 +41,7 @@ const ID_BROWSE_FOLDER: i32 = 202;
 const ID_SETUP_SUBMIT: i32 = 203;
 const ID_DISABLED_RELOAD: i32 = 204;
 const ID_SECRET_EDIT: i32 = 205;
+const ID_FAILED_RELOAD: i32 = 206;
 
 const ID_SYNC_NOW: i32 = 210;
 const ID_REFRESH: i32 = 211;
@@ -115,6 +116,7 @@ struct Controls {
     pw_confirm_edit: HWND,
     setup_btn: HWND,
     disabled_reload_btn: HWND,
+    failed_reload_btn: HWND,
 
     last_sync_label: HWND,
     btn_sync_now: HWND,
@@ -297,6 +299,7 @@ fn apply_view_state(state: &DialogState) {
     enable_ctrl(c.btn_apply_config, !busy);
     enable_ctrl(c.btn_apply_autostart, !busy);
     enable_ctrl(c.btn_close, !busy);
+    show_ctrl(c.failed_reload_btn, state.status.is_none() && !busy);
 
     let Some(status) = &state.status else {
         set_text(
@@ -771,7 +774,7 @@ fn handle_command(hwnd: HWND, id: i32, _notify: u16, cell: &RefCell<DialogState>
     }
 
     match id {
-        ID_DISABLED_RELOAD | ID_REFRESH => {
+        ID_DISABLED_RELOAD | ID_FAILED_RELOAD | ID_REFRESH => {
             spawn_job(hwnd, &mut state, JobKind::LoadStatus, "讀取中…");
         }
         ID_SETUP_SUBMIT => {
@@ -988,6 +991,15 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
         SS_NOPREFIX.0 | SS_LEFTNOWORDWRAP.0 | SS_PATHELLIPSIS.0,
         1000,
         [m, 14, cw, 20],
+    );
+
+    // --- The status could not be read ---
+    let failed_reload_btn = ui.add(
+        w!("BUTTON"),
+        "重新整理",
+        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+        ID_FAILED_RELOAD,
+        [m, 44, 96, 26],
     );
 
     // --- View 1: the plugin is off ---
@@ -1284,6 +1296,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
         pw_confirm_edit,
         setup_btn,
         disabled_reload_btn,
+        failed_reload_btn,
         last_sync_label,
         btn_sync_now,
         btn_refresh,

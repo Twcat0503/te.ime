@@ -21,6 +21,9 @@ typedef struct {
     GtkWidget *feedback_label;
     GtkWidget *stack;
 
+    /* The status could not be read */
+    GtkWidget *btn_failed_reload;
+
     /* Disabled view */
     GtkWidget *btn_disabled_reload;
 
@@ -157,6 +160,7 @@ static void update_sensitivity(SyncDialog *dlg) {
     if (dlg->destroyed)
         return;
     gboolean idle = !dlg->busy;
+    gtk_widget_set_sensitive(dlg->btn_failed_reload, idle);
     gtk_widget_set_sensitive(dlg->btn_disabled_reload, idle);
     gtk_widget_set_sensitive(dlg->btn_setup_submit, idle);
     gtk_widget_set_sensitive(dlg->btn_browse, idle);
@@ -331,21 +335,26 @@ static void run_sync_cmd(SyncDialog *dlg, const char *const *sub_args, const cha
     g_object_unref(proc);
 }
 
+/* Without a status to keep showing, the window offers to read it again. */
+static void show_status_error(SyncDialog *dlg, const char *detail) {
+    gtk_label_set_text(GTK_LABEL(dlg->banner_label), "無法讀取同步狀態");
+    gtk_label_set_text(GTK_LABEL(dlg->feedback_label), detail);
+    if (!dlg->has_status)
+        gtk_stack_set_visible_child_name(GTK_STACK(dlg->stack), "failed");
+    show_error(dlg, "無法讀取同步狀態", detail);
+}
+
 static void on_status_loaded(SyncDialog *dlg, const char *stdout_str, const char *error_str) {
     char *notice = g_steal_pointer(&dlg->notice);
     if (error_str != NULL) {
-        gtk_label_set_text(GTK_LABEL(dlg->banner_label), "無法讀取同步狀態");
-        gtk_label_set_text(GTK_LABEL(dlg->feedback_label), error_str);
-        show_error(dlg, "無法讀取同步狀態", error_str);
+        show_status_error(dlg, error_str);
         g_free(notice);
         return;
     }
     char err[512] = "";
     TeSyncStatus st;
     if (!te_sync_parse_status_json(stdout_str, &st, err, sizeof(err))) {
-        gtk_label_set_text(GTK_LABEL(dlg->banner_label), "無法讀取同步狀態");
-        gtk_label_set_text(GTK_LABEL(dlg->feedback_label), err);
-        show_error(dlg, "無法讀取同步狀態", err);
+        show_status_error(dlg, err);
         g_free(notice);
         return;
     }
@@ -357,6 +366,10 @@ static void on_status_loaded(SyncDialog *dlg, const char *stdout_str, const char
 }
 
 static void load_status(SyncDialog *dlg) {
+    if (!dlg->has_status) {
+        gtk_label_set_text(GTK_LABEL(dlg->banner_label), "讀取中…");
+        gtk_stack_set_visible_child_name(GTK_STACK(dlg->stack), "loading");
+    }
     const char *args[] = {"status", "--json", NULL};
     run_sync_cmd(dlg, args, NULL, "讀取中…", on_status_loaded);
 }
@@ -868,6 +881,14 @@ void te_sync_dialog_show(GtkWindow *parent, const char *program_path, const char
 
     /* Loading view: the status line says it all. */
     gtk_stack_add_named(GTK_STACK(dlg->stack), gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), "loading");
+
+    /* The status could not be read */
+    GtkWidget *failed_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    dlg->btn_failed_reload = gtk_button_new_with_label("重新整理");
+    gtk_widget_set_halign(dlg->btn_failed_reload, GTK_ALIGN_START);
+    g_signal_connect(dlg->btn_failed_reload, "clicked", G_CALLBACK(on_refresh_clicked), dlg);
+    gtk_box_append(GTK_BOX(failed_box), dlg->btn_failed_reload);
+    gtk_stack_add_named(GTK_STACK(dlg->stack), failed_box, "failed");
 
     /* Disabled view */
     GtkWidget *disabled_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
