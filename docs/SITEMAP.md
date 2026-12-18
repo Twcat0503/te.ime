@@ -202,7 +202,7 @@
 | `plugins/sync/src/main.rs` | `te-sync` 指令：`setup`、`now`、`watch`、`status`、`config`（`show`／`set`）、`group-exists`、`autostart`、`forget`、`hub serve`／`hub secret`、`--stdin-secrets`、`--json`、`--version`，`disabled_plugins` 有 `sync` 時停止 |
 | `plugins/sync/src/sync.rs` | 加入或建立同步群組（`group.txt`、檢查密碼）與一輪同步：兩階段偵測本機修改（`note_tracked_local_changes`／`note_untracked_local_files`，含 `keymaps/*.ini`）、依 `SyncOptions` 選擇性同步與不刪除遠端停用類別、讀其他裝置快照、清除、匯入中英文學習詞、檔案合併（永遠保留本機 `disabled_plugins` 與 `local_settings`；取代 `settings.ini` 時拿 `settings.lock`；Windows 上更新後補上 AppContainer 讀取權限）、以正規化雜湊決定是否上傳 |
 | `plugins/sync/src/acl.rs` | Windows 上為 `%APPDATA%\te.ime` 補上 AppContainer 讀取權限，讓新裝置同步後 Store App 可讀取設定與詞庫（非 Windows 為 no-op） |
-| `plugins/sync/src/autostart.rs` | 跨平台登入定期同步排程：`enable`、`disable`、`status`（Windows 工作排程 `conhost --headless`、macOS LaunchAgent、Linux systemd user timer） |
+| `plugins/sync/src/autostart.rs` | 跨平台登入定期同步排程：`enable`、`disable`、`status`（Windows 工作排程 `conhost --headless`，登入觸發指定目前使用者的 SID；macOS LaunchAgent、Linux systemd user timer） |
 | `plugins/sync/src/secret.rs` | 作業系統安全憑證庫（Windows DPAPI、macOS Keychain、Linux Secret Service）與無桌面環境的 `0600` 檔案退回保護 |
 | `plugins/sync/src/crypto.rs` | Argon2id 導出群組金鑰、XChaCha20-Poly1305 加解密與容器格式、作業系統的隨機數、十六進位 |
 | `plugins/sync/src/snapshot.rs` | 快照的文字格式（裝置、時間、清除紀錄、同步檔案與版本（含 `keymaps/*.ini`）、中英文學習詞）與大小上限、最後寫入者勝出的比較 |
