@@ -44,5 +44,6 @@
 - 每鍵延遲（`cargo bench -p te-data`）：一般句子 P99 168.6 µs、100 音節長組字 P99 707.7 µs、加上學習詞與資料包片語 P99 1.55 ms，仍遠低於 5 ms（[ADR-0015](0015-conversion-evaluation-and-latency.md)）。
 - 判斷與計分都在 `te-core`；C ABI 與四個前端不用改。
 - 數字只看最近的一個；`3 個 5 元` 這種中間夾著中文的情形，每段各看自己的兩邊。
+- 使用者記住的詞照舊優先於詞庫的詞對（[ADR-0025](0025-user-dictionary-and-learning.md)、[ADR-0033](0033-context-override-and-decay-learning.md)）：記住 ㄉㄧˋ 是「地」之後，`第2名` 打成「地2名」（2026-12-19 Windows 實機）。
 - 組字前的文字最多 16 個字元，更長的數字（例如 17 位以上）前面接英文時會被當成數字，接受。
 - `<ENG>` 詞對與開發者縮寫資料包（`gpt4`）仍留在 ISSUE-0017。

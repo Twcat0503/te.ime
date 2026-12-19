@@ -15,14 +15,14 @@
 
 | 平台 | 前端 | 安裝檔 | 狀態 |
 | --- | --- | --- | --- |
-| Windows 10 22H2+／11（x64） | TSF 輸入法（Rust） | zip（`install.cmd`） | CI 建置、註冊與單元測試通過；記事本曾實機確認中英判斷、中文標點、選字學習、全半形標點與標記片段；2026-12-18 的安裝版在記事本確認自動跳出英文候選時的 Backspace、數字鍵與 Enter，設定視窗的同步流程與兩組資料夾之間的同步也跑過；2026-12-19 的安裝版在記事本確認智慧注音的數字規則（ADR-0044）。beta.6 起新增的自訂按鍵／錄製／41 鍵／英文候選與補全／Code 模式／外掛管理尚待實機打字（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)） |
+| Windows 10 22H2+／11（x64） | TSF 輸入法（Rust） | zip（`install.cmd`） | CI 建置、註冊與單元測試通過；記事本曾實機確認中英判斷、中文標點、選字學習、全半形標點與標記片段；2026-12-18 的安裝版在記事本確認自動跳出英文候選時的 Backspace、數字鍵與 Enter，設定視窗的同步流程與兩組資料夾之間的同步也跑過；2026-12-19 的安裝版在記事本確認智慧注音的數字規則（ADR-0044），開發版也確認了數字前後的選字（ADR-0045）。beta.6 起新增的自訂按鍵／錄製／41 鍵／英文候選與補全／Code 模式／外掛管理尚待實機打字（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)） |
 | Ubuntu 24.04+（GNOME） | IBus engine | `te-ime-ibus` `.deb` | 容器與 CI 建置、安裝、smoke test 與單元測試通過；未在桌面實機打字（[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)） |
 | KDE Plasma 等 | Fcitx5 addon | `te-ime-fcitx5` `.deb` | 容器與 CI 建置、安裝、smoke test 與單元測試通過；未在桌面實機打字（[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)） |
 | macOS 13+（Apple Silicon） | InputMethodKit | `.pkg` | 開發版（`build.sh --install`）實機通過基礎組字、候選窗、中文／全半形標點、選字學習、前後文轉換、自訂按鍵、`preset = mac` 與英文候選；英文補全、41 鍵／Mac 標點與 Code 模式已通過建置與 `swift test`，尚待實機確認；`.pkg` 僅在 CI 測過（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)） |
 
 ## 設計
 
-- **不用切換的中英混打**：智慧注音自己判斷注音或英文（含單一裸聲母加 Space 自動當英文），支援英文段按 `↓` 選英文單字與 `Tab`/`→` 自動補全；未完成的讀音先顯示原始按鍵（`5k`），旁邊提示讀音（ㄓㄜ），加上聲調才轉成中文；數字鍵打的數字緊鄰數字、或被空白與英文隔開時維持數字（`1945`、`I have 10 cats`），猜錯時按 ↓ 可以在數字與中文之間改。Windows、Linux 預設 CapsLock 只讓英文變大寫、注音照樣可打，macOS 預設依 Mac 慣例一律打英文（`caps_lock` 可改）。
+- **不用切換的中英混打**：智慧注音自己判斷注音或英文（含單一裸聲母加 Space 自動當英文），支援英文段按 `↓` 選英文單字與 `Tab`/`→` 自動補全；未完成的讀音先顯示原始按鍵（`5k`），旁邊提示讀音（ㄓㄜ），加上聲調才轉成中文；數字鍵打的數字緊鄰數字、或被空白與英文隔開時維持數字（`1945`、`I have 10 cats`），猜錯時按 ↓ 可以在數字與中文之間改；數字前後的中文參考旁邊的數字選字（`總共 1999 元`、`第2名`，還沒發佈）。Windows、Linux 預設 CapsLock 只讓英文變大寫、注音照樣可打，macOS 預設依 Mac 慣例一律打英文（`caps_lock` 可改）。
 - **開發者 Code 模式**：獨立於智慧注音／英文雙態切換的疊加層，切入內建 IDE／終端機或自訂應用程式（支援 `*` 萬用字元與單一應用程式的 `:smart`/`:english`）自動開啟，停用自動成對括號攔截、保護識別字 token（`user_id`、`std::`、`a->`）、支援無組字時按 `Esc` 退回英文，並可於選單就地釘選或透過三個平台原生的應用程式選擇器管理清單。
 - **跨裝置同步**：同步外掛 `te-sync` 在多台裝置之間同步設定、自訂詞與記住的詞（包括清除），經由你自己的雲端硬碟資料夾或自架 hub（支援 Cloudflare Worker），上傳前加密，不需要帳號（[ADR-0028](docs/adr/0028-sync-plugin.md)；選用外掛，不放進安裝檔，裝好後在設定視窗設定）。
 - **完整客製化**：三個平台皆有五分頁設定介面，可自訂動作按鍵（Windows 支援錄製與設定匯出／匯入）、選字鍵與候選窗行為、41 鍵注音鍵盤（大千、倚天 41、IBM 與自訂鍵位）與標點風格（含 macOS 預設 `mac` 風格與單鍵覆寫），同時保留原本的預設行為。
