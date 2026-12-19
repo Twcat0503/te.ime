@@ -95,7 +95,7 @@
   - [ ] 資料進 repo 後：`te-data` 建置時嵌入詞對（已於 2026-12-13 完成：`cargo test -p te-data` 門檻 127／140、`cargo bench -p te-data` 100 音節 P99 688.4 µs／含 10k 學習詞＋10k 資料包 1.49 ms 記在 ADR-0015）；剩 Windows 實機打字
   - [x] 資料進 repo 與打包授權標示（2026-12-13）：`data/bigram/`（`pairs.txt`、`LICENSE.txt`、`README.md`）、`LICENSES/CC-BY-4.0.txt`、`REUSE.toml`、`NOTICE` 與安裝打包授權複製（`CMakeLists.txt`、`scripts/linux-check.sh`、`frontends/macos/build.sh`、`frontends/windows/build.ps1`、`install.ps1`、`package.ps1`、`package/README.txt`、CI／release workflows；`reuse lint` 與 Windows／Linux 打包檢查通過）
 - [ ] 基礎編輯鍵（`Delete`／`Home`／`End`／`PageUp`／`PageDown`）、候選雙向翻頁（`Shift+Space`）與左文脈候選排序（2026-12-13，[ADR-0032](docs/adr/0032-editing-keys-and-candidate-navigation.md) 已接受、[ISSUE-0016](docs/issues/0016-editing-keys-and-candidate-paging.md) 已解決；核心、C ABI、`te_ime.h`、四個前端按鍵對應與測試通過，Windows／Linux 建置驗證通過；2026-12-14 macOS 在 Mac 上編譯通過，在「文字編輯」實際按過組字中的 Home／End／Delete 與候選窗的 PageDown、Shift＋Space；PageUp、候選窗的 Home／End／Delete、Mac 筆電的 Fn＋↑↓，以及 Windows、IBus、Fcitx5 的實機按鍵未驗證）
-- [x] 每鍵效能優化（[ISSUE-0018](docs/issues/0018-per-key-double-render-and-wants-key-clone.md)）：2026-12-13 `Engine::preedit_with_cursor` 每鍵只轉換一次；2026-12-19 量測後改成讓轉換接著上一次算（`wants_key` 的拷貝 P99 只有 13 µs，不改）。100 音節 P99 729 → 20.5 µs、加學習詞與資料包 1.77 ms → 35.3 µs，評測不變（Windows 與 Linux 容器的測試通過；實機打字未驗證）
+- [x] 每鍵效能優化（[ISSUE-0018](docs/issues/0018-per-key-double-render-and-wants-key-clone.md)）：2026-12-13 `Engine::preedit_with_cursor` 每鍵只轉換一次；2026-12-19 量測後改成讓轉換接著上一次算（`wants_key` 的拷貝 P99 只有 13 µs，不改）。100 音節 P99 729 → 20.5 µs、加學習詞與資料包 1.77 ms → 35.3 µs，評測不變（Windows 與 Linux 容器的測試通過；Windows 記事本實機打長組字和改之前逐字相同，macOS、IBus、Fcitx5 未在實機打過）
 - [ ] 擴充轉換與混打評測集至 500+ 句，加入 `proptest` 不變式測試與 `cargo-fuzz`（[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
 
 ## M3 以後
@@ -119,7 +119,7 @@
 - [ ] 數字／時間／版號混打保護（`1945`、`3:30`、`v1.2`）、bigram `<NUM>`／`<ENG>` 虛擬前詞，與猜錯時一鍵強制轉英反悔機制（[ISSUE-0017](docs/issues/0017-mixed-number-misconversion-and-escape.md)；一鍵原始按鍵送出 `key.comp.commit_raw` 已隨 [ADR-0042](docs/adr/0042-code-mode.md) 實作）
   - [x] 數字鍵音節緊鄰數字、或被空白與英文隔開時是數字，數字後的冒號半形，↓ 候選有原本打的數字，Backspace 把數字當文字刪（[ADR-0044](docs/adr/0044-numbers-in-smart-mode.md)，維護者 2026-12-18 選定）：golden 測試、核心、混打評測集加 8 句與門檻（數字 18／22、英文 27／28）（2026-12-18，實機未驗證）
   - [x] 詞對加上 `<NUM>`（`1999元`、`第2名`）：`bigram-corpus.py` 標數字、`te-dict count-pairs` 計數、詞庫格式 3、數字前後的中文以數字為鄰；用 2026-12-13 的快照重算 `pairs.txt`，數字 21／22（[ADR-0045](docs/adr/0045-number-word-pairs.md)，維護者 2026-12-19 接受；2026-12-19，Windows 記事本已驗證，`第2名` 被記住的「地」蓋過）
-  - [x] 英文後面選的詞，前一個詞記成 `<ENG>`，只記前後文（`再 push`；[ADR-0046](docs/adr/0046-learned-words-after-english.md)，維護者 2026-12-19 接受）：golden 測試、核心（2026-12-19，實機未驗證）
+  - [x] 英文後面選的詞，前一個詞記成 `<ENG>`，只記前後文（`再 push`；[ADR-0046](docs/adr/0046-learned-words-after-english.md)，維護者 2026-12-19 接受）：golden 測試、核心（2026-12-19；Windows 記事本已驗證（用 ㄗㄨㄛˋ：`excel` 後選「做」後英文後是「做」、句首仍是「作」），macOS、IBus、Fcitx5 未驗證）
   - [ ] 詞對加上 `<ENG>`：2026-12-13 的語料做不出效果（「再」後面接英文 0 次），等有含口語或開發者混打、授權乾淨的語料（ISSUE-0017）
   - [ ] 開發者縮寫資料包（`gpt4`、`k8s` 等，避免誤切）
   - [ ] 實機確認數字規則與數字前後的詞對：Windows 記事本已確認（2026-12-19）；macOS、IBus、Fcitx5 未確認

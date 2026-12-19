@@ -224,3 +224,6 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
   - 記事本，以桌面自動操作逐鍵送出：注音組字與讀音提示、「這個」「你好，世界。」、候選窗開啟與 Esc 關閉；英文候選自動跳出時 Backspace 一次刪一個字母、`hel` 加 Enter 送出 `hel`、`session1u/4` 是「session並」，按 ↓ 後才有編號與反白；`su3cl3ok` 加 Space；單按右 Shift 切換並顯示「英」「中」、左 Shift 不切換；Shift+← 的標記段與 Esc；← 後插字；Ctrl+Shift+Enter 送出 `su3`；組字中 Ctrl+A 後 Backspace；工作列圖示的提示文字與左鍵切換，都符合預期（**已驗證**）。
   - `1945` 加 Space 是「敗之」，是已知問題（[ISSUE-0017](0017-mixed-number-misconversion-and-escape.md)）。
   - 工作列右鍵選單的新文字、其他 app 與檢查清單其餘項目**未驗證**。
+- 2026-12-19（安裝版 `bdae672`：轉換沿用上一次的結果與 ADR-0046，記事本，`shift_toggle = right`、`english_popup_auto = on`）：以 `SendInput` 逐鍵送出，打完存檔讀回。預期結果由暫時的模擬程式產生（內建詞庫、維護者的設定與學習詞，學習詞以唯讀開啟）。
+  - 長組字 3 段（40 音節、40 音節加 ← 8 次後插字與 End 後 Backspace 3 次再打、100 音節）：安裝前的 `13cb709` 和安裝後的 `bdae672` 打出的文字逐字相同，也和預期相同（**已驗證**）。
+  - [ADR-0046](../adr/0046-learned-words-after-english.md)：`excel` 後面選「做」之前，英文後、句首、中文後的 ㄗㄨㄛˋ 都是「作」；選了之後 `excel`、`win` 後面是「做」，句首與 `你` 後面仍是「作」；學習詞只多了 `做 ㄗㄨㄛˋ … <ENG>` 一行（**已驗證**）。
