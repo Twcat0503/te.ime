@@ -73,7 +73,7 @@ te-sync --version               # 顯示版本號
 
 ### 登入後背景自動同步（`autostart`）
 
-可由 `te-sync` 直接設定作業系統原生排程（Windows 工作排程以 `conhost.exe --headless` 靜默執行、macOS LaunchAgent、Linux systemd `--user` timer）：
+可由 `te-sync` 直接設定作業系統原生排程（Windows 工作排程以 `conhost.exe --headless` 靜默執行、macOS LaunchAgent、Linux systemd `--user` timer）。啟用時先同步一次，之後每隔設定的間隔同步，重新登入後照樣執行：
 
 ```sh
 te-sync autostart enable [--every 300]

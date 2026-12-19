@@ -12,6 +12,10 @@
 - 組字很長時打字更快：以前每打一個鍵都從頭轉換整段，改成接著上一次的結果，只算新打的音節。100 個音節的組字每鍵最慢的 1% 從約 0.7 ms 降到 0.02 ms，轉換結果不變（[ISSUE-0018](docs/issues/0018-per-key-double-render-and-wants-key-clone.md)）。
 - 英文按 ↓ 開候選更快：只打一、兩個字母時，以前把上萬個以它開頭的字全部排序，改成只挑出要列出的那幾個。最慢的 1% 從約 1.6 ms 降到 0.3 ms，列出的字與順序不變（[ADR-0038](docs/adr/0038-english-word-selection.md)）。
 
+### Fixed
+
+- 同步外掛在 Windows 上啟用背景同步後，要到下次登入才開始同步：改成啟用時就同步一次，之後每隔設定的間隔同步，和 macOS、Linux 一致（[ISSUE-0019](docs/issues/0019-windows-background-sync-schedule-denied.md)）。
+
 ## [0.1.0-beta.9] - 2026-12-19
 
 第九個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.9.md)）。
