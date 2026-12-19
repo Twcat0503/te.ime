@@ -151,11 +151,12 @@ impl EnglishWords {
         let mut exact = Vec::new();
         let mut longer = Vec::new();
         for (tier, word) in self.prefixed(&key) {
-            if word_key(word).count() == key.len() {
+            let len = word_key(word).count();
+            if len == key.len() {
                 exact.push((tier, word));
             } else if !word.ends_with("'s") {
                 // Possessives (and `it's`-like contractions) are only offered for their own key.
-                longer.push((tier, word));
+                longer.push((tier, len, word));
             }
         }
         let mut pack_exact = Vec::new();
@@ -212,13 +213,22 @@ impl EnglishWords {
         };
         // The case forms come last but still get a place when the longer words would fill it.
         let room = max.saturating_sub(out.len() + case_forms.len());
-        longer.sort_by(|&a, &b| longer_order(a, b));
         let before = out.len();
-        for (_, word) in longer {
-            if out.len() - before >= room {
-                break;
+        // A single letter starts ten thousand words and only `room` of them are shown, so the
+        // first ones are picked out a page at a time instead of sorting them all; another page
+        // is picked only when some rendered the same as a word already listed.
+        let mut rest = longer.as_mut_slice();
+        while out.len() - before < room && !rest.is_empty() {
+            let page = (room - (out.len() - before)).min(rest.len());
+            if page < rest.len() {
+                rest.select_nth_unstable_by(page - 1, |&a, &b| longer_order(a, b));
             }
-            push(&mut out, render(word));
+            let (head, tail) = rest.split_at_mut(page);
+            head.sort_unstable_by(|&a, &b| longer_order(a, b));
+            for &(_, _, word) in head.iter() {
+                push(&mut out, render(word));
+            }
+            rest = tail;
         }
         for text in pack_longer {
             if out.len() - before >= room {
@@ -266,9 +276,10 @@ impl EnglishWords {
         let key: Vec<u8> = word_key(input).collect();
         let style = Style::of(input);
         let mut exact: Option<(u8, String, &str)> = None;
-        let mut longer: Option<(u8, &str)> = None;
+        let mut longer: Option<(u8, usize, &str)> = None;
         for (tier, word) in self.prefixed(&key) {
-            if word_key(word).count() == key.len() {
+            let len = word_key(word).count();
+            if len == key.len() {
                 let text = style.render(word, input, variants);
                 let better = exact
                     .as_ref()
@@ -283,9 +294,9 @@ impl EnglishWords {
                 // Stored order puts every spelling of the input before the longer words.
                 break;
             } else if !word.ends_with("'s")
-                && longer.is_none_or(|best| longer_order((tier, word), best) == Ordering::Less)
+                && longer.is_none_or(|best| longer_order((tier, len, word), best) == Ordering::Less)
             {
-                longer = Some((tier, word));
+                longer = Some((tier, len, word));
             }
         }
         if let Some((_, text, _)) = exact {
@@ -307,7 +318,7 @@ impl EnglishWords {
                 pack_longer = Some(style.render(word, input, variants));
             }
         }
-        if let Some((_, word)) = longer {
+        if let Some((_, _, word)) = longer {
             return Some(style.render(word, input, variants));
         }
         pack_longer
@@ -425,14 +436,13 @@ fn exact_order<'a>(tier: u8, text: &str, word: &'a str, input: &str) -> (u8, boo
     (tier, text != input, has_upper(word), word)
 }
 
-/// Longer words: commoner first, then shorter, by key, then without capitals.
-fn longer_order(a: (u8, &str), b: (u8, &str)) -> Ordering {
-    let a_key = word_key(a.1);
-    let b_key = word_key(b.1);
-    (a.0, a_key.clone().count())
-        .cmp(&(b.0, b_key.clone().count()))
-        .then_with(|| a_key.cmp(b_key))
-        .then_with(|| (has_upper(a.1), a.1).cmp(&(has_upper(b.1), b.1)))
+/// Longer words, each with the length of its key: commoner first, then shorter, by key, then
+/// without capitals.
+fn longer_order(a: (u8, usize, &str), b: (u8, usize, &str)) -> Ordering {
+    (a.0, a.1)
+        .cmp(&(b.0, b.1))
+        .then_with(|| word_key(a.2).cmp(word_key(b.2)))
+        .then_with(|| (has_upper(a.2), a.2).cmp(&(has_upper(b.2), b.2)))
 }
 
 fn capitalized(word: &str) -> String {
@@ -667,6 +677,20 @@ mod tests {
         let canonical = list.candidates("ab", CaseVariants::Canonical, 9);
         assert_eq!(canonical.len(), 9);
         assert_eq!(canonical[8], "abah");
+    }
+
+    #[test]
+    fn longer_words_alike_once_rendered_take_one_place() {
+        let list = EnglishWords::from_tiers(&["wa\nWa\nwb\nWb\nwc\nWc\nwd\n"]);
+        let canonical = CaseVariants::Canonical;
+        assert_eq!(list.candidates("W", canonical, 3), ["Wa", "Wb", "Wc"]);
+        assert_eq!(list.candidates("W", canonical, 9), ["Wa", "Wb", "Wc", "Wd"]);
+        assert_eq!(list.candidates("w", CaseVariants::Off, 2), ["wa", "wb"]);
+        let user = ["Wb".to_owned()];
+        assert_eq!(
+            list.candidates_with_user("W", canonical, &user, 3),
+            ["Wb", "Wa", "Wc"]
+        );
     }
 
     #[test]
