@@ -1,10 +1,12 @@
 //! Read-only dictionary: readings (sequences of syllable codes) to words with counts, word pairs
 //! for converting in context, and the builder that turns source text into it. Scoring:
-//! docs/adr/0011-dictionary-format-and-conversion.md, docs/adr/0031-word-bigram.md.
+//! docs/adr/0011-dictionary-format-and-conversion.md, docs/adr/0031-word-bigram.md,
+//! docs/adr/0045-number-word-pairs.md.
 //!
-//! Format 2, little-endian. The 56-byte header holds the magic, the version, then u32 counts of
-//! readings, entries, syllables, text bytes and words, the u64 total of the entries' counts, and
-//! u32 counts of contexts, pairs and folds and a zero. The tables follow in this order:
+//! Format 3, little-endian. The 56-byte header holds the magic, the version, then u32 counts of
+//! readings, entries, syllables, text bytes and words, the u64 total of the entries' counts, u32
+//! counts of contexts, pairs and folds, and the u32 count of words that came right before a
+//! number. The tables follow in this order:
 //!
 //! - readings, 12 bytes: u32 first syllable, u16 syllables, u16 entries, u32 first entry;
 //!   ascending the way slices order.
@@ -12,14 +14,16 @@
 //! - words, 4 bytes: u32 where the word's text ends in the text pool, starting where the one
 //!   before ends; ascending by text, so identical texts share one word.
 //! - contexts, 8 bytes: u32 word << 14 | total code, u32 first pair; ascending by word. Word
-//!   2^18 - 1 is the start of the composition.
-//! - pairs, 4 bytes: u32 word << 14 | count code; each context's ascending by word.
+//!   2^18 - 1 is the start of the composition, 2^18 - 2 a number.
+//! - pairs, 4 bytes: u32 word << 14 | count code; each context's ascending by word, 2^18 - 2
+//!   being a number.
 //! - folds, 8 bytes: u32 word, u32 the word its pairs are counted as; ascending.
 //! - syllables, 2 bytes each; then the text pool, UTF-8.
 //!
-//! A count code keeps a count exactly up to 2047 and its 11 highest bits above that. Format 1
-//! (a 40-byte header, 12-byte entries holding their text, no words, contexts, pairs or folds)
-//! loads as a dictionary without pairs.
+//! A count code keeps a count exactly up to 2047 and its 11 highest bits above that. Format 2
+//! (the same tables, no numbers, a zero in place of their count) loads as a dictionary without
+//! numbers; format 1 (a 40-byte header, 12-byte entries holding their text, no words, contexts,
+//! pairs or folds) as one without pairs.
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -30,7 +34,7 @@ use std::path::Path;
 use crate::zhuyin::Syllable;
 
 const MAGIC: &[u8; 8] = b"TEIMEDIC";
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 const HEADER_LEN_V1: usize = 40;
 const HEADER_LEN: usize = 56;
 const KEY_LEN: usize = 12;
@@ -50,10 +54,15 @@ const CODE_MASK: u32 = (1 << CODE_BITS) - 1;
 /// The word number contexts use for the start of the composition: the highest that fits
 /// beside a count code.
 const START: u32 = (1 << (32 - CODE_BITS)) - 1;
-/// Most words a dictionary with word pairs can have, so their numbers fit beside a count code.
-pub const MAX_PAIR_WORDS: usize = START as usize;
+/// The word number contexts and pairs use for a number (docs/adr/0045-number-word-pairs.md).
+const NUMBER: u32 = START - 1;
+/// Most words a dictionary with word pairs can have, so their numbers fit beside a count code
+/// below the start's and a number's.
+pub const MAX_PAIR_WORDS: usize = NUMBER as usize;
 /// How the source of word pairs writes the start of the composition.
 pub const START_TEXT: &str = "<s>";
+/// How the source of word pairs writes a number.
+pub const NUMBER_TEXT: &str = "<NUM>";
 /// λ of the interpolation (docs/adr/0031-word-bigram.md decision 1, from research 16).
 const PAIR_WEIGHT: f64 = 0.4;
 
@@ -105,6 +114,7 @@ pub(crate) struct WordId(u32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Before {
     Start,
+    Number,
     Word(WordId),
 }
 
@@ -216,6 +226,8 @@ fn offset(base: usize, index: usize, size: usize) -> Option<usize> {
 #[derive(Debug, Clone, Copy)]
 struct Layout {
     version: u32,
+    /// Words that came right before a number; 0 before format 3.
+    numbers: u32,
     key_count: usize,
     entry_count: usize,
     word_count: usize,
@@ -346,6 +358,9 @@ pub struct Dictionary {
     known: Box<[u64; SYLLABLE_WORDS]>,
     /// ln(1 - λ): what a word scores below its unigram score after a word it never followed.
     unseen: f64,
+    /// ln of how often a number comes next, over all words that come before another; `None`
+    /// without numbers.
+    number: Option<f64>,
 }
 
 impl fmt::Debug for Dictionary {
@@ -357,6 +372,7 @@ impl fmt::Debug for Dictionary {
             .field("words", &self.layout.word_count)
             .field("contexts", &self.layout.context_count)
             .field("pairs", &self.layout.pair_count)
+            .field("numbers", &self.layout.numbers)
             .field("bytes", &self.data.len())
             .finish()
     }
@@ -497,6 +513,8 @@ impl Dictionary {
     pub(crate) fn context(&self, before: Before) -> Option<Context> {
         let word = match before {
             Before::Start => START,
+            Before::Number if self.number.is_some() => NUMBER,
+            Before::Number => return None,
             Before::Word(word) => self.paired(word).0,
         };
         let (mut low, mut high) = (0, self.layout.context_count);
@@ -526,6 +544,24 @@ impl Dictionary {
             return base + self.unseen;
         }
         (PAIR_WEIGHT * f64::from(count) / context.total + (1.0 - PAIR_WEIGHT) * base.exp()).ln()
+    }
+
+    /// Whether the dictionary counts numbers among the words before and after others.
+    pub fn has_numbers(&self) -> bool {
+        self.number.is_some()
+    }
+
+    /// Score of a number coming after `context` (none: a word without pairs of its own), the
+    /// same way [`Self::pair_score`] scores a word; 0 for every context without numbers, so it
+    /// changes nothing then (docs/adr/0045-number-word-pairs.md).
+    pub(crate) fn number_after(&self, context: Option<&Context>) -> f64 {
+        let Some(base) = self.number else {
+            return 0.0;
+        };
+        match context {
+            Some(context) => self.pair_score(context, WordId(NUMBER), base),
+            None => base,
+        }
     }
 
     fn pair_in(&self, context: &Context, word: u32) -> u32 {
@@ -579,7 +615,7 @@ impl Dictionary {
         let version = u32_at(&data, 8).ok_or(invalid("truncated header"))?;
         let (header_len, entry_len) = match version {
             1 => (HEADER_LEN_V1, ENTRY_LEN_V1),
-            FORMAT_VERSION => (HEADER_LEN, ENTRY_LEN),
+            2 | FORMAT_VERSION => (HEADER_LEN, ENTRY_LEN),
             _ => return Err(invalid("unsupported format version")),
         };
         let header = |pos| index_at(&data, pos).ok_or(invalid("truncated header"));
@@ -589,16 +625,17 @@ impl Dictionary {
         let text_len = header(24)?;
         let word_count = header(28)?;
         let total = u64_at(&data, 32).ok_or(invalid("truncated header"))?;
-        let (context_count, pair_count, fold_count) = if version == 1 {
+        let (context_count, pair_count, fold_count, numbers) = if version == 1 {
             if word_count != 0 {
                 return Err(invalid("reserved header field is not zero"));
             }
-            (0, 0, 0)
+            (0, 0, 0, 0)
         } else {
-            if header(52)? != 0 {
+            let numbers = u32_at(&data, 52).ok_or(invalid("truncated header"))?;
+            if version == 2 && numbers != 0 {
                 return Err(invalid("reserved header field is not zero"));
             }
-            (header(40)?, header(44)?, header(48)?)
+            (header(40)?, header(44)?, header(48)?, numbers)
         };
         let overflow = || invalid("table sizes overflow");
         let keys = header_len;
@@ -616,6 +653,7 @@ impl Dictionary {
         let pool = std::str::from_utf8(&data[text..]).map_err(|_| invalid("text is not UTF-8"))?;
         let layout = Layout {
             version,
+            numbers,
             key_count,
             entry_count,
             word_count,
@@ -634,8 +672,14 @@ impl Dictionary {
         validate_words(&data, &layout, pool)?;
         let (max_syllables, known) =
             validate_readings(&data, &layout, pool, syllable_count, total)?;
-        validate_pairs(&data, &layout)?;
+        let followed = validate_pairs(&data, &layout)?;
         validate_folds(&data, &layout)?;
+        // Every word before a number is a word before another, so the share is at most one.
+        let number = (numbers > 0 && followed >= u64::from(numbers))
+            .then(|| (f64::from(numbers) / followed as f64).ln());
+        if numbers > 0 && number.is_none() {
+            return Err(invalid("more words before a number than before any word"));
+        }
         Ok(Self {
             data,
             layout,
@@ -643,6 +687,7 @@ impl Dictionary {
             max_syllables,
             known,
             unseen: (1.0 - PAIR_WEIGHT).ln(),
+            number,
         })
     }
 }
@@ -778,20 +823,22 @@ fn validate_readings(
 }
 
 /// Contexts ascend by word and cover the pair table in order; each context's pairs ascend by
-/// word, and no pair counts more than its context's total.
-fn validate_pairs(data: &[u8], layout: &Layout) -> Result<(), DictError> {
+/// word, and no pair counts more than its context's total. Returns the sum of the totals.
+fn validate_pairs(data: &[u8], layout: &Layout) -> Result<u64, DictError> {
     let invalid = DictError::Invalid;
     let words = u32::try_from(layout.word_count).unwrap_or(u32::MAX);
+    let number = |word: u32| layout.version >= 3 && word == NUMBER;
     if layout.context_count == 0 && layout.pair_count != 0 {
         return Err(invalid("pairs not covered by any context"));
     }
     let mut previous: Option<u32> = None;
     let mut next_pair = 0;
+    let mut followed: u64 = 0;
     for i in 0..layout.context_count {
         let (word, code, first) = layout
             .context(data, i)
             .ok_or(invalid("truncated context table"))?;
-        if word != START && word >= words {
+        if word != START && !number(word) && word >= words {
             return Err(invalid("context of a word outside the word table"));
         }
         if previous.is_some_and(|previous| previous >= word) {
@@ -801,6 +848,7 @@ fn validate_pairs(data: &[u8], layout: &Layout) -> Result<(), DictError> {
         if total == 0 {
             return Err(invalid("context without a count"));
         }
+        followed += u64::from(total);
         let end = layout
             .context_end(data, i)
             .ok_or(invalid("truncated context table"))?;
@@ -812,7 +860,7 @@ fn validate_pairs(data: &[u8], layout: &Layout) -> Result<(), DictError> {
             let (own, code) = layout
                 .pair(data, p)
                 .ok_or(invalid("truncated pair table"))?;
-            if own >= words {
+            if !number(own) && own >= words {
                 return Err(invalid("pair of a word outside the word table"));
             }
             if last.is_some_and(|last| last >= own) {
@@ -830,7 +878,7 @@ fn validate_pairs(data: &[u8], layout: &Layout) -> Result<(), DictError> {
     if next_pair != layout.pair_count {
         return Err(invalid("pairs not covered by any context"));
     }
-    Ok(())
+    Ok(followed)
 }
 
 fn validate_folds(data: &[u8], layout: &Layout) -> Result<(), DictError> {
@@ -857,9 +905,20 @@ fn validate_folds(data: &[u8], layout: &Layout) -> Result<(), DictError> {
 #[derive(Debug, Default)]
 pub struct Builder {
     readings: BTreeMap<Vec<u16>, BTreeMap<String, u32>>,
-    /// Totals of the words before others; `None` is the start of the composition.
-    contexts: BTreeMap<Option<String>, u32>,
-    pairs: BTreeMap<(Option<String>, String), u32>,
+    /// Totals of the words before others.
+    contexts: BTreeMap<Token, u32>,
+    pairs: BTreeMap<(Token, Token), u32>,
+    /// How often any word came right before a number.
+    numbers: u32,
+}
+
+/// A word of the pairs, or what stands in for one.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Token {
+    /// The start of the composition; never a right word.
+    Start,
+    Number,
+    Word(String),
 }
 
 impl Builder {
@@ -909,21 +968,19 @@ impl Builder {
     /// Adds every line of `pairs` (docs/adr/0031-word-bigram.md): `left TAB * TAB total TAB
     /// right words` is how often `left` came before any word and before how many different
     /// ones, `left TAB right TAB count` how often it came right before `right`; `<s>` as `left`
-    /// is the start of the composition. Every pair needs its left word's total, in the same
-    /// text or added before, and cannot count more. Blank lines and lines starting with `#` are
-    /// skipped; a line given again keeps the larger count.
+    /// is the start of the composition, `<NUM>` either side a number, and `* TAB <NUM> TAB
+    /// count` how often any word came right before a number
+    /// (docs/adr/0045-number-word-pairs.md). Every pair needs its left word's total, in the
+    /// same text or added before, and cannot count more. Blank lines and lines starting with
+    /// `#` are skipped; a line given again keeps the larger count.
     pub fn add_pairs(&mut self, pairs: &str) -> Result<(), DictError> {
-        fn word(s: &str) -> Option<&str> {
-            (!s.is_empty() && s.trim() == s && s != START_TEXT).then_some(s)
-        }
         let pairs = pairs.strip_prefix('\u{feff}').unwrap_or(pairs);
-        let before = |s: &str| {
-            if s == START_TEXT {
-                Some(None)
-            } else {
-                word(s).map(|w| Some(w.to_owned()))
-            }
+        let before = |s: &str| match s {
+            START_TEXT => Some(Token::Start),
+            NUMBER_TEXT => Some(Token::Number),
+            _ => (!s.is_empty() && s.trim() == s).then(|| Token::Word(s.to_owned())),
         };
+        let after = |s: &str| before(s).filter(|t| *t != Token::Start && s != "*");
         let positive = |s: &str| s.parse::<u32>().ok().filter(|&n| n > 0);
         let mut pending = Vec::new();
         for (index, line) in pairs.lines().enumerate() {
@@ -936,6 +993,11 @@ impl Builder {
             };
             let fields: Vec<&str> = line.split('\t').collect();
             match fields.as_slice() {
+                ["*", NUMBER_TEXT, count] => {
+                    let count =
+                        positive(count).ok_or_else(|| error("count is not a positive number"))?;
+                    self.numbers = self.numbers.max(count);
+                }
                 [left, "*", total, right_words] => {
                     let left = before(left)
                         .ok_or_else(|| error("empty word or surrounding whitespace"))?;
@@ -949,8 +1011,7 @@ impl Builder {
                 [left, right, count] => {
                     let left = before(left)
                         .ok_or_else(|| error("empty word or surrounding whitespace"))?;
-                    let right = word(right)
-                        .filter(|&right| right != "*")
+                    let right = after(right)
                         .ok_or_else(|| error("empty word or surrounding whitespace"))?;
                     let count =
                         positive(count).ok_or_else(|| error("count is not a positive number"))?;
@@ -980,7 +1041,7 @@ impl Builder {
                 }
                 Some(_) => {}
             }
-            let slot = self.pairs.entry((left, right.to_owned())).or_insert(0);
+            let slot = self.pairs.entry((left, right)).or_insert(0);
             *slot = (*slot).max(count);
         }
         Ok(())
@@ -1012,13 +1073,12 @@ impl Builder {
     pub fn unknown_pair_words(&self) -> usize {
         let known = self.words();
         let mut unknown: BTreeSet<&str> = BTreeSet::new();
-        let lefts = self.contexts.keys().flatten();
-        let pairs = self
-            .pairs
-            .keys()
-            .flat_map(|(left, right)| left.iter().chain([right]));
-        for word in lefts.chain(pairs) {
-            if !known.contains(word.as_str()) {
+        let lefts = self.contexts.keys();
+        let pairs = self.pairs.keys().flat_map(|(left, right)| [left, right]);
+        for token in lefts.chain(pairs) {
+            if let Token::Word(word) = token
+                && !known.contains(word.as_str())
+            {
                 unknown.insert(word);
             }
         }
@@ -1085,21 +1145,22 @@ impl Builder {
             }
         }
 
+        let token = |token: &Token| match token {
+            Token::Start => Some(START),
+            Token::Number => Some(NUMBER),
+            Token::Word(text) => number(text),
+        };
         // (word, total, pairs) of every context whose word the readings have.
         let mut contexts = Vec::new();
         for (left, &left_total) in &self.contexts {
-            let id = match left {
-                None => START,
-                Some(left) => match number(left) {
-                    Some(id) => id,
-                    None => continue,
-                },
+            let Some(id) = token(left) else {
+                continue;
             };
             let mut pairs: Vec<(u32, u32)> = self
                 .pairs
-                .range((left.clone(), String::new())..)
+                .range((left.clone(), Token::Start)..)
                 .take_while(|((l, _), _)| l == left)
-                .filter_map(|((_, right), &count)| number(right).map(|id| (id, count)))
+                .filter_map(|((_, right), &count)| token(right).map(|id| (id, count)))
                 .collect();
             pairs.sort_unstable();
             contexts.push((id, left_total, pairs));
@@ -1112,13 +1173,23 @@ impl Builder {
         let mut context_table: Vec<u8> = Vec::new();
         let mut pair_table: Vec<u8> = Vec::new();
         let mut pair_count: usize = 0;
+        let mut followed: u64 = 0;
         for (word, left_total, pairs) in &contexts {
-            context_table.extend(((word << CODE_BITS) | code(*left_total)?).to_le_bytes());
+            let total = code(*left_total)?;
+            followed += u64::from(decode_count(total));
+            context_table.extend(((word << CODE_BITS) | total).to_le_bytes());
             context_table.extend(position(pair_count, "pairs")?.to_le_bytes());
             for &(right, count) in pairs {
                 pair_table.extend(((right << CODE_BITS) | code(count)?).to_le_bytes());
                 pair_count += 1;
             }
+        }
+        // Without pairs a number has nothing to be weighed against.
+        let numbers = if contexts.is_empty() { 0 } else { self.numbers };
+        if u64::from(numbers) > followed {
+            return Err(DictError::Invalid(
+                "more words before a number than before any word",
+            ));
         }
 
         let mut fold_table: Vec<u8> = Vec::new();
@@ -1159,7 +1230,7 @@ impl Builder {
         out.extend(count(contexts.len(), "contexts")?.to_le_bytes());
         out.extend(count(pair_count, "pairs")?.to_le_bytes());
         out.extend(count(fold_count, "folds")?.to_le_bytes());
-        out.extend(0u32.to_le_bytes());
+        out.extend(numbers.to_le_bytes());
         out.extend(keys);
         out.extend(entries);
         out.extend(word_table);
@@ -1193,6 +1264,14 @@ mod tests {
 這\t個\t12
 這\t者\t3
 個\t*\t4\t1
+";
+
+    /// Numbers beside the words of [`PAIRS`]; the totals sum to 9 + 20 + 4 + 5 = 38.
+    const NUMBERS: &str = "\
+*\t<NUM>\t4
+<NUM>\t*\t5\t1
+<NUM>\t個\t3
+這\t<NUM>\t2
 ";
 
     fn codes(reading: &str) -> Vec<u16> {
@@ -1386,6 +1465,10 @@ mod tests {
             ("這\t*\t3\t1\n這\t個\t0", 2),
             ("這\t個\t1", 1),
             ("這\t*\t3\t1\n\n這\t個\t4", 3),
+            ("*\t<NUM>\t0", 1),
+            ("*\t<NUM>\tx", 1),
+            ("<NUM>\t*\t3\t1\n<NUM>\t<s>\t2", 2),
+            ("<NUM>\t個\t1", 1),
         ];
         for (pairs, line) in cases {
             let err = Builder::new().add_pairs(pairs).unwrap_err();
@@ -1442,8 +1525,8 @@ mod tests {
         assert!(!dict.has_pairs());
         assert_eq!(dict.word_of("這"), None);
         assert!(dict.context(Before::Start).is_none());
-        let v2 = Dictionary::from_bytes(build(SOURCE)).unwrap();
-        assert_eq!(dict.score(80), v2.score(80));
+        let current = Dictionary::from_bytes(build(SOURCE)).unwrap();
+        assert_eq!(dict.score(80), current.score(80));
         let mut reserved = v1;
         reserved[28] = 1;
         assert!(Dictionary::from_bytes(reserved).is_err());
@@ -1456,7 +1539,7 @@ mod tests {
             |bytes: Vec<u8>| matches!(Dictionary::from_bytes(bytes), Err(DictError::Invalid(_)));
         assert!(invalid(Vec::new()));
         assert!(invalid(b"TEIMEDIX".to_vec()));
-        for version in [0, 3] {
+        for version in [0, 4] {
             let mut other = bytes.clone();
             other[8] = version;
             assert!(invalid(other));
@@ -1467,9 +1550,29 @@ mod tests {
         let mut total = bytes.clone();
         total[32] ^= 1;
         assert!(invalid(total));
-        let mut reserved = bytes;
+        // Numbers without any word before another
+        let mut numbers = bytes;
+        numbers[52] = 1;
+        assert!(invalid(numbers));
+    }
+
+    #[test]
+    fn format_2_still_loads_without_numbers() {
+        let mut v2 = builder(SOURCE, PAIRS).build().unwrap();
+        v2[8] = 2;
+        let dict = Dictionary::from_bytes(v2.clone()).unwrap();
+        assert!(dict.has_pairs() && !dict.has_numbers());
+        assert!(dict.context(Before::Start).is_some());
+        assert!(dict.context(Before::Number).is_none());
+        assert_eq!(dict.number_after(None), 0.0);
+        let mut reserved = v2;
         reserved[52] = 1;
-        assert!(invalid(reserved));
+        assert!(Dictionary::from_bytes(reserved).is_err());
+        let mut numbers = builder(SOURCE, &format!("{PAIRS}{NUMBERS}"))
+            .build()
+            .unwrap();
+        numbers[8] = 2;
+        assert!(Dictionary::from_bytes(numbers).is_err());
     }
 
     #[test]
@@ -1525,6 +1628,41 @@ mod tests {
     }
 
     #[test]
+    fn numbers_are_words_before_and_after() {
+        let dict = with_pairs(SOURCE, &format!("{PAIRS}{NUMBERS}"));
+        assert!(dict.has_numbers());
+        assert_eq!((dict.context_count(), dict.pair_count()), (4, 5));
+        let number = dict.context(Before::Number).unwrap();
+        let base = dict.score(80);
+        let ge = word(&dict, "個");
+        let expected = (0.4 * 3.0 / 5.0 + 0.6 * base.exp()).ln();
+        assert!((dict.pair_score(&number, ge, base) - expected).abs() < 1e-12);
+        let share: f64 = 4.0 / 38.0;
+        let this = dict.context(Before::Word(word(&dict, "這"))).unwrap();
+        let one = dict.context(Before::Word(word(&dict, "個"))).unwrap();
+        let after_this = (0.4 * 2.0 / 20.0 + 0.6 * share).ln();
+        assert!((dict.number_after(Some(&this)) - after_this).abs() < 1e-12);
+        assert!((dict.number_after(Some(&one)) - (share.ln() + 0.6f64.ln())).abs() < 1e-12);
+        assert!((dict.number_after(None) - share.ln()).abs() < 1e-12);
+        // Without numbers they change nothing
+        let plain = with_pairs(SOURCE, PAIRS);
+        assert!(!plain.has_numbers());
+        assert!(plain.context(Before::Number).is_none());
+        let this = plain.context(Before::Word(word(&plain, "這"))).unwrap();
+        assert_eq!(plain.number_after(Some(&this)), 0.0);
+        assert_eq!(plain.number_after(None), 0.0);
+        // Numbers are no unknown words, and need words before others to be counted against
+        assert_eq!(
+            builder(SOURCE, &format!("{PAIRS}{NUMBERS}")).unknown_pair_words(),
+            0
+        );
+        let alone = builder(SOURCE, "*\t<NUM>\t4\n").build().unwrap();
+        assert!(!Dictionary::from_bytes(alone).unwrap().has_numbers());
+        let too_many = builder(SOURCE, &format!("{PAIRS}*\t<NUM>\t40\n"));
+        assert!(matches!(too_many.build(), Err(DictError::Invalid(_))));
+    }
+
+    #[test]
     fn pairs_of_words_the_readings_lack_are_left_out() {
         let pairs = "這\t*\t9\t3\n這\t個\t2\n這\t乙\t3\n甲\t*\t5\t1\n甲\t個\t5\n";
         let builder = builder(SOURCE, pairs);
@@ -1573,9 +1711,10 @@ mod tests {
                 for entry in dict.lookup(reading) {
                     if let Some(word) = entry.word {
                         let paired = dict.paired(word);
-                        for before in [Before::Start, Before::Word(word)] {
+                        for before in [Before::Start, Before::Number, Before::Word(word)] {
                             if let Some(context) = dict.context(before) {
                                 let _ = dict.pair_score(&context, paired, -3.0);
+                                let _ = dict.number_after(Some(&context));
                             }
                         }
                     }
@@ -1588,7 +1727,9 @@ mod tests {
         let source = format!("{SOURCE}她\tㄊㄚ\t3\n他\tㄊㄚ\t5\n");
         for bytes in [
             build(SOURCE),
-            builder(&source, PAIRS).build().unwrap(),
+            builder(&source, &format!("{PAIRS}{NUMBERS}"))
+                .build()
+                .unwrap(),
             build_v1(&builder(SOURCE, "")),
         ] {
             for len in 0..bytes.len() {

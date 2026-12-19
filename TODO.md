@@ -118,7 +118,8 @@
   - [x] 單一字母加 Space 是英文還是注音符號（ADR-0019 決策 8）：維護者 2026-12-15 決定英文，保留之後做成設定的空間（核心的 `BareInitial::Zhuyin`）；golden 測試與核心，混打評測的英文從 24／28 到 26／28（實機未驗證，ISSUE-0002／0010／0015 的「中英混打」）
 - [ ] 數字／時間／版號混打保護（`1945`、`3:30`、`v1.2`）、bigram `<NUM>`／`<ENG>` 虛擬前詞，與猜錯時一鍵強制轉英反悔機制（[ISSUE-0017](docs/issues/0017-mixed-number-misconversion-and-escape.md)；一鍵原始按鍵送出 `key.comp.commit_raw` 已隨 [ADR-0042](docs/adr/0042-code-mode.md) 實作）
   - [x] 數字鍵音節緊鄰數字、或被空白與英文隔開時是數字，數字後的冒號半形，↓ 候選有原本打的數字，Backspace 把數字當文字刪（[ADR-0044](docs/adr/0044-numbers-in-smart-mode.md)，維護者 2026-12-18 選定）：golden 測試、核心、混打評測集加 8 句與門檻（數字 18／22、英文 27／28）（2026-12-18，實機未驗證）
-  - [ ] 詞對加上 `<NUM>`／`<ENG>`（`1999元`、`第2名`、`再 push`）：重新下載語料快照，改 `bigram-corpus.py` 與 `te-dict count-pairs`，重算 `pairs.txt`
+  - [x] 詞對加上 `<NUM>`（`1999元`、`第2名`）：`bigram-corpus.py` 標數字、`te-dict count-pairs` 計數、詞庫格式 3、數字前後的中文以數字為鄰；用 2026-12-13 的快照重算 `pairs.txt`，數字 21／22（[ADR-0045](docs/adr/0045-number-word-pairs.md)，維護者 2026-12-19 接受；2026-12-19，實機未驗證）
+  - [ ] 詞對加上 `<ENG>`（`再 push`）
   - [ ] 開發者縮寫資料包（`gpt4`、`k8s` 等，避免誤切）
   - [ ] 實機確認數字規則：Windows 記事本已確認（2026-12-19）；macOS、IBus、Fcitx5 未確認
 - [ ] Code 模式（開發者友善輸入與 App 自動切換，[ADR-0042](docs/adr/0042-code-mode.md)）

@@ -46,29 +46,29 @@
 | `core/te-core/src/engine.rs` | 輸入狀態機：模式、Code 模式疊加層與識別字／Vim `Esc`／`CommitRaw` 規則（ADR-0042）、單按 Shift 與 Ctrl 判斷、依 `Keymap` 分派按鍵（全域、候選窗、組字；ADR-0035）、CapsLock、組字單位與游標／編輯（ADR-0014、ADR-0032）、固定選字與就地加刪詞（`selection`、`Shift+←/→+Enter`、`Shift+Delete`；ADR-0033）、左文脈候選重排、掛上詞庫時的轉換顯示、`preedit_with_cursor`（ISSUE-0018）、智慧注音的注音／英文判斷與切分（ADR-0017、ADR-0019、ADR-0021；IBM 等字母聲調鍵的前瞻暫存保護，ADR-0041）、中文標點與動態標點表（ADR-0020、ADR-0023、ADR-0037、ADR-0041）、掛上使用者詞庫的轉換與學習（ADR-0025、ADR-0026、ADR-0027、ADR-0033） |
 | `core/te-core/src/code_mode.rs` | 開發者 Code 模式（ADR-0042）：內建常見 IDE／編輯器／終端機清單 `BUILTIN_IDE_APPS`、`CodeModeEntry`、ID 正規化與字尾 `*` 比對、`CodeModeTracker`（工作階段手動覆寫、`code_mode_entry = english` 離場還原，以及純記憶體最多 10 筆最近使用過的 App） |
 | `core/te-core/src/zhuyin.rs` | 注音符號、聲調、三套內建 41 鍵注音鍵盤（`standard`、`eten41`、`ibm`）與 `keymaps/<名稱>.ini` 自訂鍵位檔解析／驗證／列舉（ADR-0037）、標準中文標點對照（ADR-0020）與半形對照（ADR-0034）、Ctrl＋符號的全形標點（ADR-0023）、音節組字、音節編碼（`u16`）與字串解析 |
-| `core/te-core/src/dict.rs` | 唯讀二進位詞庫：載入時驗證、依讀音查詞、分數；`Builder` 把來源文字與詞對建成詞庫（ADR-0011）。格式第 2 版（相同文字共用詞編號、詞對區段、代名詞併計；格式說明在檔頭）與詞對分數，第 1 版的檔案當成沒有詞對（ADR-0031） |
+| `core/te-core/src/dict.rs` | 唯讀二進位詞庫：載入時驗證、依讀音查詞、分數；`Builder` 把來源文字與詞對建成詞庫（ADR-0011）。格式第 3 版（相同文字共用詞編號、詞對區段、代名詞併計、數字 `<NUM>` 當前後的詞；格式說明在檔頭）與詞對分數，第 2 版當成沒有數字、第 1 版當成沒有詞對（ADR-0031、ADR-0045） |
 | `core/te-core/src/english.rs` | 英文候選的詞表 `EnglishWords`（ADR-0038）：一行一個「層級數字＋詞」，依比對鍵（小寫、去掉撇號）、層級、詞排序，原地二分搜尋前綴範圍；`from_tiers` 從常用到少用的詞表建立，`from_stored` 驗證建置時產生的詞表；`candidates` 依決策 2 合併同一個字的寫法、比較長的字與大小寫變化（`CaseVariants`），最多 `MAX_ENGLISH_CANDIDATES` 個；`first` 只找第一個候選，給英文補全用 |
 | `core/te-core/src/wordlist.rs` | 英文詞表 `WordList`：小寫、排序、每行一字的文字，原地二分搜尋、查詢不分大小寫；`from_text` 整理任意文字，`from_static` 驗證建置時產生的詞表（ADR-0019） |
-| `core/te-core/src/convert.rs` | 音節 → 詞的最佳切分（unigram 動態規劃，查不到的音節保留注音；`convert_with` 保留使用者選定的詞；`convert_with_user` 結合使用者詞庫衰減權重與上下文覆寫，ADR-0025、ADR-0033；多音節使用者詞／資料包片語以左文脈詞對路徑比較，資料包只補內建詞庫沒有的讀音，ADR-0027）；詞庫有詞對或使用者有上下文覆寫時走每段前 16 個詞的詞圖（ADR-0031） |
+| `core/te-core/src/convert.rs` | 音節 → 詞的最佳切分（unigram 動態規劃，查不到的音節保留注音；`convert_with` 保留使用者選定的詞；`convert_with_user` 結合使用者詞庫衰減權重與上下文覆寫，ADR-0025、ADR-0033；多音節使用者詞／資料包片語以左文脈詞對路徑比較，資料包只補內建詞庫沒有的讀音，ADR-0027）；詞庫有詞對或使用者有上下文覆寫時走每段前 16 個詞的詞圖（ADR-0031）；`convert_with_neighbours` 把前後的數字當成第一個詞之前、最後一個詞之後的詞（ADR-0045） |
 | `core/te-core/src/user_dict.rs` | 使用者詞庫 `UserDictionary`（ADR-0025）：一般記住的詞與上下文覆寫 `(prev, reading)`（合計上限 10,000 筆）、二次邏輯時鐘衰減權重、`add_custom`（就地加自訂詞）與 `forget_word`（`count = 0` 墓碑；ADR-0033）、兩階段無關順序合併、自訂詞檔與記住的詞檔格式（向下相容 `# te.ime user dictionary 1`）、`open`／`refresh`／`compact`；資料包載入與開關（ADR-0027）；給設定程式與同步外掛的 `forget_learned`、`read_learned_state`、`import_learned`（ADR-0026、ADR-0028） |
 | `core/te-core/src/user_files.rs` | 使用者詞庫在 te.ime 資料夾裡的檔案（ADR-0025 決策 8）：各行程紀錄 `learned/journal-<行程 ID>.txt` 的附加、`append_custom` 附加 `user-phrases.txt`（ADR-0033）、`learned/lock` 檔案鎖（`hold` 也給設定檔的鎖用）、變更偵測、`words.txt` 取代與 `learned/reset` 讀寫（ADR-0026） |
 | `core/te-core/src/settings.rs` | 使用者設定（ADR-0023）：`Settings`（含 `disabled_plugins`、`half_width_punctuation`、`punctuation_toggle_key`、`preset`、`key.*`、候選窗與切換選項、`zhuyin_layout`／`punctuation_preset`／`punct.*`／`mod_punct.*`（ADR-0037、ADR-0041）與開發者 Code 模式的五個 `code_*` 設定（ADR-0042）；各平台預設值）、`settings.ini` 的解析與保留註解的寫回、`SettingsFile`、`reset_*`、`Section`、`Engine::apply_settings`、供 `te-sync` 使用的本機欄位驗證／保留合併／正規化雜湊輔助函式（`is_valid_key`、`merge_local_keys`、`normalize_for_sync_hash`） |
 | `core/te-core/src/settings/transfer.rs` | 設定的匯出與匯入（ADR-0036 決策 7）：`Settings::export`（`# te.ime settings 1`、平台與部分的註解行，所選部分的每一個設定）、`preview_import`（會改變的設定、略過的行、新出現的按鍵問題、其他平台的 `super`、較新的格式）、在鎖內備份後只寫入有變設定的 `import` |
 | `core/te-core/src/plugins.rs` | 外掛（ADR-0027）：列出 te.ime 資料夾 `plugins/` 裡的外掛、解析描述檔 `plugin.ini`（id、種類、檔名與最低版本的檢查）、不能用的原因；測試也讀 repo 裡 `plugins/` 的範例 |
 | `core/te-core/src/log_target.rs` | runtime log 分類名稱 |
-| `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試（含轉換、游標、編輯鍵 `Delete`／`Home`／`End`、`PageUp`／`PageDown`／`Shift+Space` 雙向翻頁、左文脈候選排序、智慧英語切分與讀音提示、裸聲母加 Space（多列注音符號的測試詞庫）、中文標點與開關、使用者詞庫學習／衰減／上下文覆寫／就地加刪詞、資料包、詞 bigram 前後文、按鍵設定與候選窗／切換的選項、Mac 鍵盤的風格；ADR-0014～0035、ADR-0039、ADR-0040） |
+| `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試（含轉換、游標、編輯鍵 `Delete`／`Home`／`End`、`PageUp`／`PageDown`／`Shift+Space` 雙向翻頁、左文脈候選排序、智慧英語切分與讀音提示、裸聲母加 Space（多列注音符號的測試詞庫）、中文標點與開關、使用者詞庫學習／衰減／上下文覆寫／就地加刪詞、資料包、詞 bigram 前後文與數字前後的詞對、按鍵設定與候選窗／切換的選項、Mac 鍵盤的風格；ADR-0014～0035、ADR-0039、ADR-0040、ADR-0044、ADR-0045） |
 | `core/te-core/tests/fixtures/mini-dict.tsv` | golden 測試用的手寫小型詞庫（自編次數，不取自任何詞典或語料；含同音字與超過一頁的候選） |
 | `core/te-core/tests/fixtures/mini-context-words.tsv` | golden 測試前後文案例的手寫補充詞（過、的／得、代／帶、散／傘、再／在等，自編次數，不取自任何詞典或語料） |
-| `core/te-core/tests/fixtures/mini-pairs.txt` | golden 測試用的手寫詞對（自編次數，不取自任何語料；ADR-0031） |
+| `core/te-core/tests/fixtures/mini-pairs.txt` | golden 測試用的手寫詞對，含數字 `<NUM>` 前後的詞（自編次數，不取自任何語料；ADR-0031、ADR-0045） |
 | `core/te-core/tests/fixtures/mini-words.txt` | golden 測試用的手寫英文詞表（9 個字，不取自任何詞表；ADR-0019 的切分案例） |
 | `core/te-dict/Cargo.toml` | 詞庫工具 crate（lib＋bin，只依賴 `te-core`） |
 | `core/te-dict/src/lib.rs` | library：公開匯入程式（供 `te-dict` 指令與 `te-data` 的 build script 共用）、詞對計數與評測模組 |
 | `core/te-dict/src/main.rs` | `te-dict` 指令：`build`（來源文字與詞對 → 詞庫）、`lookup`、`convert`、`eval`（評測集的準確度與每鍵延遲）、`import-mcbopomofo`、`count-pairs`（文字 → 詞對檔） |
-| `core/te-dict/src/pairs.rs` | 詞對計數：以來源文字的詞與次數做最大機率斷詞、每行開頭當句首、代名詞併計、加權差剪枝，輸出 `Builder::add_pairs` 讀的詞對檔（ADR-0031） |
+| `core/te-dict/src/pairs.rs` | 詞對計數：以來源文字的詞與次數做最大機率斷詞、每行開頭當句首、行首行尾的 `<NUM>` 當數字、代名詞併計、加權差剪枝，輸出 `Builder::add_pairs` 讀的詞對檔（ADR-0031、ADR-0045） |
 | `core/te-dict/src/mcbopomofo.rs` | 小麥注音資料檔 → 來源文字的匯入規則（`import`、讀目錄的 `import_dir`）與測試（ADR-0012） |
 | `core/te-dict/src/eval.rs` | 轉換評測：解析評測集、檢查讀音是否列在詞庫、以大千鍵位逐鍵輸入 `Engine`、整句與字錯誤率、每鍵延遲的百分位數（ADR-0015；可掛使用者詞庫，ADR-0026）；中英混打評測集的解析（全形標點反查按鍵）與分類計分，可掛英文詞表（ADR-0017、ADR-0019、ADR-0020）；英文段按 ↓ 的延遲、打英文連同補全與 Tab 的延遲（ADR-0038） |
 | `core/te-data/Cargo.toml` | 內建詞庫 crate（建置依賴 `te-dict`、`te-core`；開發依賴 `te-dict`；`typing` bench；ADR-0013） |
-| `core/te-data/build.rs` | 建置時把 `data/mcbopomofo/` 與 `data/bigram/pairs.txt` 匯入並建成內建詞庫第 2 版（寫到 `OUT_DIR` 前先載入驗證）；把 `data/scowl/en_US-50.txt` 轉成小寫、排序的英文詞表；把 size 35／50／60 合成保留大小寫與撇號、以 size 當層級的英文候選詞表 `english.txt`（ADR-0013、ADR-0019、ADR-0031、ADR-0038） |
+| `core/te-data/build.rs` | 建置時把 `data/mcbopomofo/` 與 `data/bigram/pairs.txt` 匯入並建成內建詞庫第 3 版（寫到 `OUT_DIR` 前先載入驗證）；把 `data/scowl/en_US-50.txt` 轉成小寫、排序的英文詞表；把 size 35／50／60 合成保留大小寫與撇號、以 size 當層級的英文候選詞表 `english.txt`（ADR-0013、ADR-0019、ADR-0031、ADR-0038） |
 | `core/te-data/src/lib.rs` | 嵌入詞庫、英文詞表與英文候選詞表；`dictionary()`、`word_list()`、`english_words()` 第一次呼叫時驗證，同一行程共用；以真實資料抽查轉換、同音字選字、智慧注音判斷與切分、中文標點、英文候選的測試 |
 | `core/te-data/eval/sentences.tsv` | 轉換評測集：專案自寫的 140 行常用句與詞（`文字<TAB>讀音`，本調、一字一音節；ADR-0015） |
 | `core/te-data/eval/mixed.tsv` | 中英混打評測集：專案自寫的英文、中英夾雜、數字、標點共 92 行（`類別<TAB>輸入`，中文寫成 `{文字\|讀音}`，標點以按鍵輸入；ADR-0017、ADR-0020） |
@@ -223,7 +223,7 @@
 | `data/bigram/` | 由四個核准語料來源統計出的衍生詞對資料，以 CC BY 4.0 釋出（ADR-0031） |
 | `data/bigram/README.md` | 來源快照網址、雜湊、署名格式、計數數字與重建指令 |
 | `data/bigram/LICENSE.txt` | CC BY 4.0 授權全文（隨安裝檔複製散布） |
-| `data/bigram/pairs.txt` | 剪枝後的詞對檔（44,308 個前詞、713,123 個詞對），建置時由 `te-data` 嵌入內建詞庫 |
+| `data/bigram/pairs.txt` | 剪枝後的詞對檔（44,447 個前詞、715,827 個詞對，含數字 `<NUM>` 前後的詞），建置時由 `te-data` 嵌入內建詞庫 |
 | `data/mcbopomofo/` | 小麥注音 `Source/Data` 的資料檔，原樣保存（MIT，commit `d2ab27f`；ADR-0010） |
 | `data/mcbopomofo/README.md` | 來源、commit、取得日期、各檔 SHA-256、轉成詞庫的指令與更新步驟 |
 | `data/mcbopomofo/LICENSE.txt` | 上游的 MIT 授權全文 |
@@ -245,7 +245,7 @@
 | `scripts/linux-deps.sh` | Linux 建置與打包依賴（容器與 CI 共用；含 GTK 4、CPack 用的 `file`） |
 | `scripts/linux-check.sh` | 一鍵驗證：fmt、clippy、test、header、建置、ctest、安裝（含授權檔）、煙霧測試（圖示、設定程式與 Fcitx5 的 `Configurable`、前端） |
 | `scripts/linux-package.sh` | 以 CPack 建出 `te-ime-ibus`、`te-ime-fcitx5` 兩個 `.deb` 到 `dist/linux/`，列出欄位與內容（ADR-0016） |
-| `scripts/bigram-corpus.py` | 詞對語料的前處理（只用標準函式庫、不連網）：從維護者下載的四個來源快照取出漢字段落、排除簡體為主的文章與含評測句的段落，寫到 repo 外給 `te-dict count-pairs`（ADR-0031） |
+| `scripts/bigram-corpus.py` | 詞對語料的前處理（只用標準函式庫、不連網）：從維護者下載的四個來源快照取出漢字段落、排除簡體為主的文章與含評測句的段落，在緊鄰數字的一端標 `<NUM>`，寫到 repo 外給 `te-dict count-pairs`（ADR-0031、ADR-0045） |
 | `scripts/package-plugins.py` | 建置並驗證標準外掛 `.zip` 封裝（ADR-0043 Phase 1：`te-sync` 三平台版與資料包；只用標準函式庫，含 Zip Slip／權限／描述檔檢查與 `self-test`） |
 | `scripts/build-catalog.py` | 從各外掛的描述檔產生外掛目錄 `catalog.ini` 並檢查（ADR-0043 Phase 2：`build`、`validate`、`self-test`；只用標準函式庫） |
 | `scripts/logtool.py` | 紀錄工具：新增 devlog／ADR／issue、重建索引、檢查 |
@@ -306,6 +306,7 @@
 | `docs/adr/0042-code-mode.md` | ADR-0042（已接受）：開發者 Code 模式（疊加於智慧／英文雙態之外）、IDE／編輯器／終端機與自訂 App 自動開啟、`code_mode_entry`、Vim `Esc`／`Ctrl+[` 切換、識別字與標點保護，以及 `Action::CommitRaw`（`ctrl+shift+enter`） |
 | `docs/adr/0043-plugin-distribution-and-management.md` | ADR-0043（已接受）：外掛分發、離線安裝與移除、三平台設定視窗授權與說明顯示、資料包英文詞表（`english_phrases`），以及後續獨立官方外掛目錄 Git repo 與 `te-plugin` CLI 分期規劃 |
 | `docs/adr/0044-numbers-in-smart-mode.md` | ADR-0044（已接受）：智慧注音裡只用數字鍵打出的音節，緊鄰數字或被空白、英文隔開（且沒有成詞）時是數字；數字後的冒號半形、↓ 候選有原本打的數字、Backspace 把數字當文字刪（部分取代 ADR-0017 決策 7） |
+| `docs/adr/0045-number-word-pairs.md` | ADR-0045（已接受）：詞對加上數字 `<NUM>`：語料標記、計數、詞庫格式 3，數字前後的中文以數字為鄰轉換（部分取代 ADR-0031 決策 11、ADR-0044 決策 4 與 8） |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |

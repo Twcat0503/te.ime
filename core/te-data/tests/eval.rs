@@ -44,7 +44,7 @@ fn accuracy_does_not_regress() {
 const MIXED_AT_LEAST: &[(&str, usize, usize)] = &[
     ("english", 27, 2),
     ("mixed", 27, 4),
-    ("number", 18, 6),
+    ("number", 21, 3),
     ("punctuation", 14, 0),
 ];
 

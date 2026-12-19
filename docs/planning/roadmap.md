@@ -42,7 +42,7 @@
 - 按鍵序列同時以注音與英文解析並評分（讀音前綴判斷、中文後空白、英文／數字接注音切分、英文段提示已實作，[ADR-0017](../adr/0017-smart-english-detection.md)、[ADR-0018](../adr/0018-space-after-chinese.md)、[ADR-0019](../adr/0019-split-english-before-zhuyin.md)、[ADR-0021](../adr/0021-zhuyin-after-english.md)）
 - 英文詞表（SCOWLv2 size 50 已內嵌）
 - 英文單字選詞與自動完成（[ADR-0038](../adr/0038-english-word-selection.md) 已接受）：英文段按 ↓ 開英文候選，補全先顯示在讀音提示框、Tab 或組字結尾的 → 接受，詞頻先用 SCOWLv2 分級；之後與中文的下一字建議、聯想詞統一介面（F-06）
-- 避開智慧輸入法常見的問題：數字／時間／版號誤轉保護（`1945`、`3:30`、`v1.2`）、bigram `<NUM>`／`<ENG>` 虛擬前詞，以及智慧猜錯時的一鍵反悔轉英機制（[ISSUE-0017](../issues/0017-mixed-number-misconversion-and-escape.md)；`Action::CommitRaw` 已隨 [ADR-0042](../adr/0042-code-mode.md) 實作，數字保護與 ↓ 候選裡的原本數字已隨 [ADR-0044](../adr/0044-numbers-in-smart-mode.md) 實作，`<NUM>`／`<ENG>` 詞對待做）
+- 避開智慧輸入法常見的問題：數字／時間／版號誤轉保護（`1945`、`3:30`、`v1.2`）、bigram `<NUM>`／`<ENG>` 虛擬前詞，以及智慧猜錯時的一鍵反悔轉英機制（[ISSUE-0017](../issues/0017-mixed-number-misconversion-and-escape.md)；`Action::CommitRaw` 已隨 [ADR-0042](../adr/0042-code-mode.md) 實作，數字保護與 ↓ 候選裡的原本數字已隨 [ADR-0044](../adr/0044-numbers-in-smart-mode.md) 實作，`<NUM>` 詞對已隨 [ADR-0045](../adr/0045-number-word-pairs.md) 實作，`<ENG>` 詞對待做）
 - 開發者 Code 模式（[ADR-0042](../adr/0042-code-mode.md) 已接受）：作為疊加層支援 IDE／終端機／自訂 App 自動開啟（`code_mode_*` 與 `*` 萬用字元、`:smart`/`:english`）、識別字鎖定與半形標點保護、不阻塞 IDE 成對括號、Vim 友善 `Esc`／`Ctrl+[` 切英，以及跨平台選單就地釘選與三平台設定介面 App 選擇器（核心、C ABI、macOS／Linux／Windows 程式碼與自動化測試已完成；實機未驗證）
 - 可選「中英自動加空格（盤古之白）」設定（預設關閉，F-22）
 

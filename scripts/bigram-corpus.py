@@ -6,8 +6,10 @@
 """Runs of Han characters to count word pairs from (docs/adr/0031-word-bigram.md), stdlib only.
 
 Reads the snapshots the maintainer downloaded (data/bigram/README lists them) and writes one
-file per source to the output directory, one run a line, for `te-dict count-pairs`. It does
-not go online. Write the output outside the repository: the text itself is not committed.
+file per source to the output directory, one run a line, for `te-dict count-pairs`. A number
+right before or after a run, spaces aside, is `<NUM>` at that end of its line
+(docs/adr/0045-number-word-pairs.md). It does not go online. Write the output outside the
+repository: the text itself is not committed.
 
   uv run scripts/bigram-corpus.py -o <dir> --tatoeba <dir> --common-voice <file>
       --wikinews <file> --ey <file>
@@ -39,9 +41,38 @@ SIMPLIFIED_SHARE = 0.002
 EVAL_MIN_CHARS = 5
 
 
-def runs_of(text: str) -> list[str]:
-    """Runs of two or more Han characters; Zhuyin ㄧ written for 一 counts as 一."""
-    return [run for run in HAN.findall(text.replace("ㄧ", "一")) if len(run) >= 2]
+# What the engine takes for a number next to Chinese: digits, maybe joined by these marks, not
+# part of English such as `win10` or `A4`.
+DIGITS = frozenset("0123456789０１２３４５６７８９")
+JOINERS = frozenset(".,:/-．：")
+SPACES = frozenset(" 　")
+NUMBER = "<NUM>"
+
+
+def number_at(text: str, i: int, step: int) -> bool:
+    """Whether a number, maybe after spaces, starts at `text[i]` going by `step`."""
+    n = len(text)
+    while 0 <= i < n and text[i] in SPACES:
+        i += step
+    if not (0 <= i < n) or text[i] not in DIGITS:
+        return False
+    while 0 <= i < n and (text[i] in DIGITS or text[i] in JOINERS):
+        i += step
+    return not (0 <= i < n and text[i].isascii() and text[i].isalpha())
+
+
+def runs_of(text: str) -> list[tuple[str, bool, bool]]:
+    """Runs of Han characters, with whether a number comes right before and after each: those
+    next to a number, and the others of two characters or more. Zhuyin ㄧ written for 一 counts
+    as 一."""
+    text = text.replace("ㄧ", "一")
+    runs = []
+    for match in HAN.finditer(text):
+        before = number_at(text, match.start() - 1, -1)
+        after = number_at(text, match.end(), 1)
+        if before or after or len(match.group()) >= 2:
+            runs.append((match.group(), before, after))
+    return runs
 
 
 def tatoeba(directory: Path) -> tuple[list[str], set[str]]:
@@ -199,18 +230,21 @@ def main() -> int:
     }
     args.output.mkdir(parents=True, exist_ok=True)
     for name, texts in sources.items():
-        runs, left_out = [], 0
+        lines, characters, numbers, left_out = [], 0, 0, 0
         for text in texts:
-            for run in runs_of(text):
+            for run, before, after in runs_of(text):
                 if any(sentence in run for sentence in evals):
                     left_out += 1
-                else:
-                    runs.append(run)
+                    continue
+                lines.append((NUMBER if before else "") + run + (NUMBER if after else ""))
+                characters += len(run)
+                numbers += before + after
         path = args.output / f"{name}.txt"
-        path.write_text("".join(run + "\n" for run in runs), encoding="utf-8", newline="\n")
+        path.write_text("".join(line + "\n" for line in lines), encoding="utf-8", newline="\n")
         print(
-            f"{path}: {len(texts)} texts, {len(runs)} runs, {sum(map(len, runs))} characters; "
-            f"{left_out} runs left out for containing an evaluation sentence"
+            f"{path}: {len(texts)} texts, {len(lines)} runs, {characters} characters, "
+            f"{numbers} numbers next to them; {left_out} runs left out for containing an "
+            "evaluation sentence"
         )
     return 0
 

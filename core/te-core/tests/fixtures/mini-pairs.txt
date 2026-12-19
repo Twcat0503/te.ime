@@ -1,7 +1,14 @@
 # Hand-written word pairs for the context tests: made-up counts, not taken from any corpus
 # (docs/data-sources.md). `left<TAB>*<TAB>total<TAB>right words` is how often a word was
 # followed by any word, and by how many different ones; `left<TAB>right<TAB>count` is one pair.
-# <s> is the start of the composition.
+# <s> is the start of the composition, <NUM> a number; `*<TAB><NUM><TAB>count` is how often
+# any word came right before a number.
+*	<NUM>	6
+<NUM>	*	10	2
+<NUM>	元	4
+<NUM>	名	3
+第	*	5	1
+第	<NUM>	4
 <s>	*	10	3
 <s>	在	4
 過	*	10	2

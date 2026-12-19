@@ -76,11 +76,34 @@ pub fn convert_with_user<'a>(
     reading: &[u16],
     fixed: &[Fixed<'a>],
 ) -> Vec<Phrase> {
+    convert_with_neighbours(dict, user, reading, fixed, Neighbours::default())
+}
+
+/// What is right outside the syllables being converted, other than the edges of the
+/// composition.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Neighbours {
+    /// A number comes right before the first syllable.
+    pub number_before: bool,
+    /// A number comes right after the last syllable.
+    pub number_after: bool,
+}
+
+/// Like [`convert_with_user`], with a number right before the first syllable as the word before
+/// the first word, and one right after the last syllable as the word after the last word, when
+/// the dictionary counts numbers (docs/adr/0045-number-word-pairs.md).
+pub fn convert_with_neighbours<'a>(
+    dict: &'a Dictionary,
+    user: Option<&'a UserWords>,
+    reading: &[u16],
+    fixed: &[Fixed<'a>],
+    neighbours: Neighbours,
+) -> Vec<Phrase> {
     let owner = owners(reading.len(), fixed);
     let user = user.filter(|u| !u.is_empty());
     let longest = longest(dict, user);
     if dict.has_pairs() || user.is_some_and(UserWords::has_context_overrides) {
-        convert_in_context(dict, user, reading, &owner, longest)
+        convert_in_context(dict, user, reading, &owner, longest, neighbours)
     } else {
         convert_by_counts(dict, user, reading, &owner, longest)
     }
@@ -417,11 +440,19 @@ fn convert_in_context<'a>(
     reading: &[u16],
     owner: &[Option<Fixed<'a>>],
     longest: usize,
+    neighbours: Neighbours,
 ) -> Vec<Phrase> {
-    let start_context = dict.context(Before::Start);
+    let start = dict.context(Before::Start);
+    // What the first word sees before it: a number when there is one and the dictionary counts
+    // them; the start otherwise.
+    let start_context = neighbours
+        .number_before
+        .then(|| dict.context(Before::Number))
+        .flatten()
+        .or(start);
     let context_of = |text: &str| match dict.word_of(text) {
         Some(word) => dict.context(Before::Word(word)),
-        None => start_context,
+        None => start,
     };
     let mut nodes: Vec<Node<'a>> = Vec::new();
     // ending[i]: the nodes that end at syllable i; nodes are added in order of their end.
@@ -595,16 +626,24 @@ fn convert_in_context<'a>(
         best_ctx_at[end] = best_end.and_then(|(_, _, ctx)| ctx);
     }
 
-    let mut last: Option<usize> = None;
+    let finish = |node: &Node<'_>| {
+        if neighbours.number_after {
+            node.score + dict.number_after(node.next.as_ref())
+        } else {
+            node.score
+        }
+    };
+    let mut last: Option<(usize, f64)> = None;
     for i in ending[reading.len()].clone() {
         let node = &nodes[i];
-        if node.score.is_finite()
-            && last
-                .is_none_or(|l| beats(node.score, node.pieces, (nodes[l].score, nodes[l].pieces)))
+        let score = finish(node);
+        if score.is_finite()
+            && last.is_none_or(|(l, l_score)| beats(score, node.pieces, (l_score, nodes[l].pieces)))
         {
-            last = Some(i);
+            last = Some((i, score));
         }
     }
+    let mut last = last.map(|(i, _)| i);
     let mut phrases = Vec::new();
     while let Some(i) = last {
         let node = &nodes[i];
@@ -817,7 +856,14 @@ mod tests {
                     let owner = owners(reading.len(), &fixed);
                     let longest = longest(&dict, user);
                     assert_eq!(
-                        convert_in_context(&dict, user, reading, &owner, longest),
+                        convert_in_context(
+                            &dict,
+                            user,
+                            reading,
+                            &owner,
+                            longest,
+                            Neighbours::default()
+                        ),
                         convert_by_counts(&dict, user, reading, &owner, longest),
                         "{reading:?} {fixed:?} {}",
                         user.is_some()
@@ -898,6 +944,45 @@ mod tests {
             text_in_context(&no_start, "ㄉㄞˋ ㄙㄢˇ", &[fixed(0, "帶")]),
             ["帶", "傘"]
         );
+    }
+
+    fn text_beside(dict: &Dictionary, reading: &[u16], before: bool, after: bool) -> Vec<String> {
+        let neighbours = Neighbours {
+            number_before: before,
+            number_after: after,
+        };
+        convert_with_neighbours(dict, None, reading, &[], neighbours)
+            .into_iter()
+            .map(|p| p.text)
+            .collect()
+    }
+
+    #[test]
+    fn numbers_are_the_word_before_and_after() {
+        let pairs = "<s>\t*\t4\t1\n<s>\t代\t3\n*\t<NUM>\t5\n<NUM>\t*\t5\t1\n<NUM>\t帶\t4\n\
+                     傘\t*\t5\t1\n傘\t<NUM>\t5\n散\t*\t100\t1\n";
+        let dict = with_pairs(CONTEXT_SOURCE, pairs);
+        let beside = |reading, before, after| text_beside(&dict, &codes(reading), before, after);
+        assert_eq!(beside("ㄉㄞˋ", false, false), ["代"]);
+        assert_eq!(beside("ㄉㄞˋ", true, false), ["帶"]);
+        assert_eq!(beside("ㄙㄢˇ", false, false), ["散"]);
+        assert_eq!(beside("ㄙㄢˇ", false, true), ["傘"]);
+        assert_eq!(beside("ㄉㄞˋ ㄙㄢˇ", true, true), ["帶", "傘"]);
+        // A dictionary without numbers converts as if there were none
+        let plain = with_pairs(
+            CONTEXT_SOURCE,
+            "<s>\t*\t4\t1\n<s>\t代\t3\n帶\t*\t6\t2\n帶\t傘\t5\n",
+        );
+        for reading in &every_reading(&["ㄉㄞˋ", "ㄙㄢˇ", "ㄩˇ"], 3) {
+            let alone = text_beside(&plain, reading, false, false);
+            for (before, after) in [(true, false), (false, true), (true, true)] {
+                assert_eq!(
+                    text_beside(&plain, reading, before, after),
+                    alone,
+                    "{reading:?}"
+                );
+            }
+        }
     }
 
     #[test]

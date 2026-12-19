@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::convert::{Fixed, convert_with_user};
+use crate::convert::{Fixed, Neighbours, convert_with_neighbours, convert_with_user};
 use crate::dict::{Before, Dictionary, START_TEXT};
 use crate::english::{CaseVariants, EnglishWords, MAX_ENGLISH_CANDIDATES};
 use crate::key::{HOTKEY_MODIFIERS, Hotkey, Key, KeyEvent, Modifiers};
@@ -355,11 +355,12 @@ pub struct Engine {
     /// the keys stay English whatever Backspace removes.
     shifted: Vec<usize>,
     commit: Option<String>,
-    /// The last two characters the application received from this engine or by keys it let
+    /// The last characters the application received from this engine or by keys it let
     /// through, while nothing is composed, nearest first; cleared when any other key may have
     /// moved the caret. The next composition starts after them
-    /// (docs/adr/0044-numbers-in-smart-mode.md).
-    text_before: [Option<char>; 2],
+    /// (docs/adr/0044-numbers-in-smart-mode.md); enough of them to tell a number from the end
+    /// of English like `win10` (docs/adr/0045-number-word-pairs.md).
+    text_before: [Option<char>; TEXT_BEFORE],
 }
 
 impl Engine {
@@ -772,12 +773,18 @@ impl Engine {
     }
 
     /// Completed readings next to each other convert together, so words can span them; the
-    /// ones typed as a number show their keys and split the run.
+    /// ones typed as a number show their keys and split the run. A number on either side is a
+    /// word beside the syllables (docs/adr/0045-number-word-pairs.md).
     fn convert_run(&self, start: usize, end: usize, pieces: &mut Vec<Piece>) {
+        let outer = self.numbers_beside(start, end);
         let mut at = start;
-        for number in self.numbers_in_run(start, end) {
+        for number in self.numbers_in_run(start, end, outer) {
             if at < number.start {
-                self.convert_syllables(at, number.start, pieces);
+                let neighbours = Neighbours {
+                    number_before: at > start || outer.number_before,
+                    number_after: true,
+                };
+                self.convert_syllables(at, number.start, neighbours, pieces);
             }
             for i in number.clone() {
                 pieces.push(Piece {
@@ -791,14 +798,60 @@ impl Engine {
             at = number.end;
         }
         if at < end {
-            self.convert_syllables(at, end, pieces);
+            let neighbours = Neighbours {
+                number_before: at > start || outer.number_before,
+                number_after: outer.number_after,
+            };
+            self.convert_syllables(at, end, neighbours, pieces);
         }
+    }
+
+    /// Whether a number comes right before unit `start` and right after unit `end - 1`.
+    fn numbers_beside(&self, start: usize, end: usize) -> Neighbours {
+        Neighbours {
+            number_before: self.number_before(start),
+            number_after: ends_with_number(
+                self.cursor_keys(end, false)
+                    .chain(self.units[end..].iter().map(unit_char)),
+            ),
+        }
+    }
+
+    /// Whether a number comes right before unit `at`, typed or in what the composition started
+    /// after.
+    fn number_before(&self, at: usize) -> bool {
+        ends_with_number(
+            self.cursor_keys(at, true)
+                .chain(self.units[..at].iter().rev().map(unit_char))
+                .chain(self.text_before.iter().flatten().copied()),
+        )
+    }
+
+    /// The unfinished keys when the cursor is at unit `at`, as [`Self::typed_keys`], nearest
+    /// to unit `at` first when `backwards`.
+    fn cursor_keys(&self, at: usize, backwards: bool) -> impl Iterator<Item = char> + '_ {
+        let keys: Vec<char> = if self.cursor == at {
+            self.typed_keys().collect()
+        } else {
+            Vec::new()
+        };
+        let keys = if backwards {
+            keys.into_iter().rev().collect()
+        } else {
+            keys
+        };
+        keys.into_iter()
     }
 
     /// Stretches of syllables in `start..end` typed with number keys that are a number
     /// (docs/adr/0044-numbers-in-smart-mode.md): next to a digit, or set apart from Chinese
     /// on both sides without forming a word with it. A chosen candidate keeps its syllables.
-    fn numbers_in_run(&self, start: usize, end: usize) -> Vec<std::ops::Range<usize>> {
+    fn numbers_in_run(
+        &self,
+        start: usize,
+        end: usize,
+        outer: Neighbours,
+    ) -> Vec<std::ops::Range<usize>> {
         let mut numbers = Vec::new();
         if !self.behavior.smart_english {
             return numbers;
@@ -846,7 +899,7 @@ impl Engine {
             }
             let pieces = converted.get_or_insert_with(|| {
                 let mut pieces = Vec::new();
-                self.convert_syllables(start, end, &mut pieces);
+                self.convert_syllables(start, end, outer, &mut pieces);
                 pieces
             });
             let crosses = |at: usize| pieces.iter().any(|p| p.start < at && at < p.start + p.len);
@@ -911,7 +964,13 @@ impl Engine {
         keys.chars().chain(mark)
     }
 
-    fn convert_syllables(&self, start: usize, end: usize, pieces: &mut Vec<Piece>) {
+    fn convert_syllables(
+        &self,
+        start: usize,
+        end: usize,
+        neighbours: Neighbours,
+        pieces: &mut Vec<Piece>,
+    ) {
         let syllables: Vec<&Syllable> = self.units[start..end]
             .iter()
             .filter_map(|unit| match unit {
@@ -933,7 +992,14 @@ impl Engine {
                         text: &c.text,
                     })
                     .collect();
-                for phrase in convert_with_user(dictionary, user.as_deref(), &codes, &fixed) {
+                let phrases = convert_with_neighbours(
+                    dictionary,
+                    user.as_deref(),
+                    &codes,
+                    &fixed,
+                    neighbours,
+                );
+                for phrase in phrases {
                     let at = start + phrase.start;
                     let number = self.typed_number(at, phrase.len).as_deref() == Some(&phrase.text);
                     pieces.push(Piece {
@@ -1037,14 +1103,14 @@ impl Engine {
         self.pending_tap = None;
         self.flush_pending_tone();
         if !self.is_composing() {
-            self.text_before = [None; 2];
+            self.text_before = [None; TEXT_BEFORE];
             return false;
         }
         let text = self.preedit();
         log::debug!(target: log_target::ENGINE, "flush units={}", self.units.len());
         self.learn_choices();
         self.clear_composition();
-        self.text_before = [None; 2];
+        self.text_before = [None; TEXT_BEFORE];
         self.commit = Some(text);
         true
     }
@@ -1053,7 +1119,7 @@ impl Engine {
     pub fn reset(&mut self) {
         self.commit = None;
         self.pending_tap = None;
-        self.text_before = [None; 2];
+        self.text_before = [None; TEXT_BEFORE];
         self.clear_composition();
     }
 
@@ -1068,18 +1134,19 @@ impl Engine {
             Key::Char(c) => Some(c),
             Key::Space => Some(' '),
             _ => {
-                self.text_before = [None; 2];
+                self.text_before = [None; TEXT_BEFORE];
                 return;
             }
         };
         if typed.is_none() && self.commit.is_none() {
             if !handled {
-                self.text_before = [None; 2];
+                self.text_before = [None; TEXT_BEFORE];
             }
             return;
         }
         for c in self.commit.as_deref().unwrap_or("").chars().chain(typed) {
-            self.text_before = [Some(c), self.text_before[0]];
+            self.text_before.rotate_right(1);
+            self.text_before[0] = Some(c);
         }
     }
 
@@ -1789,7 +1856,17 @@ impl Engine {
                     .iter()
                     .flat_map(|u| u.lookup(reading))
                     .map(|w| w.text.as_str());
-                let dict_texts = ranked_dictionary_texts(dictionary, reading, prev_word.as_deref());
+                let after_number = if start == run_start {
+                    self.number_before(run_start)
+                } else {
+                    pieces.iter().any(|p| p.number && p.start + p.len == start)
+                };
+                let dict_texts = ranked_dictionary_texts(
+                    dictionary,
+                    reading,
+                    prev_word.as_deref(),
+                    after_number,
+                );
                 let pack_texts = user
                     .iter()
                     .flat_map(|u| u.pack_lookup(reading))
@@ -2822,7 +2899,12 @@ impl Engine {
                 continue;
             }
             let (_, end) = self.run_bounds(i);
-            let numbers: usize = self.numbers_in_run(i, end).iter().map(|r| r.len()).sum();
+            let outer = self.numbers_beside(i, end);
+            let numbers: usize = self
+                .numbers_in_run(i, end, outer)
+                .iter()
+                .map(|r| r.len())
+                .sum();
             if numbers < end - i {
                 return true;
             }
@@ -2901,6 +2983,9 @@ impl Engine {
 /// Marks between digits that keep them one number: `3:30`, `1.5`, `1,000`, `12/25`, `2-1`.
 const NUMBER_JOINERS: &str = ":.,/-";
 
+/// Characters kept of what a composition starts after.
+const TEXT_BEFORE: usize = 16;
+
 /// A syllable next to a number, in [`Engine::char_before`] and [`Engine::char_after`].
 const SYLLABLE: char = '中';
 /// Unfinished keys that are a reading: Chinese still to come.
@@ -2914,6 +2999,27 @@ fn digit_keys(unit: &Unit) -> Option<&str> {
     };
     let keys = raw.strip_suffix(' ').unwrap_or(raw);
     (!keys.is_empty() && keys.chars().all(|c| c.is_ascii_digit())).then_some(raw.as_str())
+}
+
+/// A unit as text next to a number, as in [`Engine::char_before`].
+fn unit_char(unit: &Unit) -> char {
+    match unit {
+        Unit::Char(c) => *c,
+        Unit::Syllable { .. } => SYLLABLE,
+    }
+}
+
+/// Whether `chars`, nearest first, start with a number, maybe after spaces: digits, maybe
+/// joined by [`NUMBER_JOINERS`], that are not part of English such as `win10` or `A4`.
+fn ends_with_number(chars: impl Iterator<Item = char>) -> bool {
+    let digit = |c: char| c.is_ascii_digit() || ('０'..='９').contains(&c);
+    let mut chars = chars.skip_while(|&c| c == ' ' || c == '\u{3000}');
+    if !chars.next().is_some_and(digit) {
+        return false;
+    }
+    chars
+        .find(|&c| !digit(c) && !NUMBER_JOINERS.contains(c))
+        .is_none_or(|c| !c.is_ascii_alphabetic())
 }
 
 /// CJK ideographs, the text a syllable converts to.
@@ -2998,16 +3104,22 @@ fn phrase_text_for_span(pieces: &[Piece], start: usize, end: usize) -> Option<St
 }
 
 /// Built-in dictionary entries for `reading`, ranked by bigram score after `prev_word` when the
-/// dictionary has pairs and `prev_word` is known (docs/adr/0032-editing-keys-and-candidate-navigation.md).
+/// dictionary has pairs and `prev_word` is known (docs/adr/0032-editing-keys-and-candidate-navigation.md),
+/// or after a number when `after_number` and the dictionary counts them
+/// (docs/adr/0045-number-word-pairs.md).
 fn ranked_dictionary_texts<'a>(
     dictionary: &'a Dictionary,
     reading: &[u16],
     prev_word: Option<&str>,
+    after_number: bool,
 ) -> Vec<&'a str> {
     let context = if dictionary.has_pairs() {
         prev_word.and_then(|word| {
             if word == START_TEXT {
-                dictionary.context(Before::Start)
+                after_number
+                    .then(|| dictionary.context(Before::Number))
+                    .flatten()
+                    .or_else(|| dictionary.context(Before::Start))
             } else {
                 match dictionary.word_of(word) {
                     Some(id) => dictionary.context(Before::Word(id)),

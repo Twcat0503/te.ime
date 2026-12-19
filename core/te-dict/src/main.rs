@@ -28,12 +28,14 @@ usage:
                                          McBopomofo's data files to a source file
   te-dict count-pairs -o <output> [--min-difference <n>] <source> <text>...
                                          count word pairs in text, one run of Han characters
-                                         a line, splitting it into the source's words
+                                         a line, splitting it into the source's words; `<NUM>`
+                                         starting or ending a line is a number next to it
 
 A source line is `word<TAB>reading<TAB>count`; a reading is space-separated Zhuyin
 syllables with the first tone unmarked, e.g. `ㄓㄜˋ ㄍㄜ˙`. A pairs file has
 `left<TAB>*<TAB>total<TAB>right words` and `left<TAB>right<TAB>count` lines; `<s>` is the
-start of the composition.";
+start of the composition, `<NUM>` a number, and `*<TAB><NUM><TAB>count` how often any word
+came right before a number.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -122,10 +124,15 @@ fn build(args: &[String]) -> Result<(), String> {
     );
     if dictionary.has_pairs() {
         eprintln!(
-            "  {} words before others, {} pairs, {} bytes of pairs",
+            "  {} words before others, {} pairs, {} bytes of pairs{}",
             dictionary.context_count(),
             dictionary.pair_count(),
-            dictionary.pair_bytes()
+            dictionary.pair_bytes(),
+            if dictionary.has_numbers() {
+                ", numbers counted"
+            } else {
+                ""
+            }
         );
     }
     Ok(())

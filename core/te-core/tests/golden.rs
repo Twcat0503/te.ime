@@ -1046,6 +1046,34 @@ const CONTEXT_LEARNING_CASES: &[Case] = &[
     Case { keys: "294n03{down}2{enter}294n03", document: "代散", preedit: "代散" },
 ];
 
+/// A number next to Chinese is a word before or after it of its own (docs/adr/0045-number-word-pairs.md),
+/// with the context dictionary and `tests/fixtures/mini-words.txt`.
+#[rustfmt::skip]
+const NUMBER_CONTEXT_CASES: &[Case] = &[
+    // Without a number each reading's most frequent word, as the pairs have none for them
+    Case { keys: "m06", document: "", preedit: "員" },
+    Case { keys: "2u4au/6", document: "", preedit: "地明" },
+    // After a number: typed as English keys, as a number syllable, or committed just before
+    Case { keys: "1999m06", document: "", preedit: "1999元" },
+    Case { keys: "su3 10 m06{enter}", document: "你 10 元", preedit: "" },
+    Case { keys: "1999{enter}m06", document: "1999", preedit: "元" },
+    // Before a number, also one still being typed
+    Case { keys: "2u42au/6", document: "", preedit: "第2名" },
+    Case { keys: "2u42", document: "", preedit: "第2" },
+    // Spaces between change nothing; a number ending English is English
+    Case { keys: "1999 m06", document: "1999 ", preedit: "元" },
+    Case { keys: "win10 m06", document: "win10 ", preedit: "員" },
+];
+
+/// The same keys without the word pairs: the numbers change nothing.
+#[rustfmt::skip]
+const NUMBER_CONTEXT_CASES_WITHOUT_PAIRS: &[Case] = &[
+    Case { keys: "1999m06", document: "", preedit: "1999員" },
+    Case { keys: "su3 10 m06{enter}", document: "你 10 員", preedit: "" },
+    Case { keys: "1999 m06", document: "1999 ", preedit: "員" },
+    Case { keys: "2u42au/6", document: "", preedit: "地2明" },
+];
+
 /// Dictionary candidates follow the left-context score (docs/adr/0032-editing-keys-and-candidate-navigation.md).
 #[rustfmt::skip]
 const CONTEXT_CANDIDATE_CASES: &[CandidateCase] = &[
@@ -1535,12 +1563,17 @@ fn golden_commit_on_super_press() {
     check(COMMIT_ON_SUPER_PRESS_CASES, commit_on_super_press_engine);
 }
 
-fn word_list_engine() -> Engine {
+fn mini_word_list() -> Arc<WordList> {
     static WORD_LIST: OnceLock<Arc<WordList>> = OnceLock::new();
-    let word_list = WORD_LIST
-        .get_or_init(|| Arc::new(WordList::from_text(include_str!("fixtures/mini-words.txt"))));
+    Arc::clone(
+        WORD_LIST
+            .get_or_init(|| Arc::new(WordList::from_text(include_str!("fixtures/mini-words.txt")))),
+    )
+}
+
+fn word_list_engine() -> Engine {
     let mut engine = dictionary_engine();
-    engine.set_word_list(Some(Arc::clone(word_list)));
+    engine.set_word_list(Some(mini_word_list()));
     engine
 }
 
@@ -2100,6 +2133,21 @@ fn context_learning_engine() -> Engine {
     let mut engine = context_engine();
     engine.set_user_dictionary(Some(Arc::new(UserDictionary::new())));
     engine
+}
+
+fn context_word_list_engine(pairs: bool) -> Engine {
+    let mut engine = Engine::new();
+    engine.set_dictionary(Some(context_dictionary(pairs)));
+    engine.set_word_list(Some(mini_word_list()));
+    engine
+}
+
+#[test]
+fn golden_number_context() {
+    check(NUMBER_CONTEXT_CASES_WITHOUT_PAIRS, || {
+        context_word_list_engine(false)
+    });
+    check(NUMBER_CONTEXT_CASES, || context_word_list_engine(true));
 }
 
 #[test]
