@@ -221,3 +221,9 @@
 - 2026-12-17（`SyncClient.swift` 的 Swift 6 警告）：CI 的 macOS 建置警告 `SyncClient.swift:134` 在 async 環境呼叫 `DispatchGroup.wait()`；已改成在 Dispatch 執行緒上執行並等待 `te-sync`（`withCheckedThrowingContinuation`，同 `PluginCatalogClient.swift`），stdout／stderr 改在寫入 stdin 之前開始讀取。`e2e8721` 的 CI `50080423402`：macOS `build.sh` 沒有警告、`swift test` 46 個通過（**已驗證**）；「設定同步…」的實機操作照上面的步驟另外確認（**未驗證**）。
 - 2026-12-18（介面文字精簡）：設定、同步與外掛目錄視窗與輸入法選單改成只放標籤（用語見 [ui-terms](../ui-terms.md)），上面「重現／驗證方式」已改用新的標籤。Mac 上 `build.sh` 與 `swift test`（56 個）通過（**已驗證**）；新文字的視窗、確認視窗與選單的實機操作**未驗證**。
 - 2026-12-18（同步視窗的重試按鈕）：`SyncSettingsView.swift` 在讀不到同步狀態時顯示「重新整理」，不必關掉視窗再開。CI `50321219079` 的 macOS `build.sh` 沒有警告、`swift test` 56 個通過（**已驗證**）；畫面**未驗證**。
+- 2026-12-20（實機打字：數字、詞對、英文候選、ADR-0046）：維護者打開 VS Code 的「輔助使用」權限後，用自己寫的測試 app（一個 `NSTextView`）以 CGEvent 逐鍵送出，經過已安裝的 TeIME（`f01b073`），記下送出的文字與組字區。預期值用 C ABI 在維護者資料的副本上模擬。測試前備份 te.ime 資料夾，測試後停掉 TeIME、放回備份，11 個檔案的 SHA-256 都和備份相同。
+  - ADR-0044：`1945年`、`10:10`、`3:04`、`ok 10 cats `、`你 204 好`、`你 10 個`、`ok 194 cats`、Backspace 刪成 `ok 194`、↓ 選回 `194`、`你 知道`；先打「你好」再單獨打 `194` 是「拜」，接在送出的 `194` 後面打的 `194` 是數字（決策 2）（**已驗證**）。
+  - ADR-0045：`總共 1999 元`、`總共1999元`、`win10 員`、`1999 元`；`第2名` 打成「第2明」，和用同一份資料模擬的結果相同（Windows 是「地2名」；差異見 ISSUE-0017）（**已驗證**）。
+  - 英文候選：`S`、`Wi`、`TH`、`194` 按 ↓ 的候選窗以 `screencapture` 截圖，和模擬逐字相同，反白在目前打的字上；`app` 按 ↓ 選 2 是 `apple`（**已驗證**）。
+  - ISSUE-0020（`english_popup_auto = on`）：`hello` 按兩次 Backspace 送出 `hel`、`hel` 按 Enter 送出 `hel`、`session1u/4` 是「session並」、`win10` 照原樣送出、`Str` 按 ↓ 再 Enter 選 `Strap`、`Struct` 按 Enter 送出 `Struct`（**已驗證**）。
+  - ADR-0046：選字前 `excel 力`、`excel力`、句首「力」、「你力」；在 `excel` 後面按 ↓ 選「利」之後，`excel利`、`excel 利`、`win利`，句首仍是「力」、「你」後面仍是「力」，學習詞只多了 `<ENG>` 前後文的一行（**已驗證**）。

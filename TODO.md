@@ -117,12 +117,12 @@
   - [x] 維護者決定：ADR-0019 決策 7 採 V7、決策 8 等華碩實測（2026-12-08）
   - [x] 單一字母加 Space 是英文還是注音符號（ADR-0019 決策 8）：維護者 2026-12-15 決定英文，保留之後做成設定的空間（核心的 `BareInitial::Zhuyin`）；golden 測試與核心，混打評測的英文從 24／28 到 26／28（實機未驗證，ISSUE-0002／0010／0015 的「中英混打」）
 - [ ] 數字／時間／版號混打保護（`1945`、`3:30`、`v1.2`）、bigram `<NUM>`／`<ENG>` 虛擬前詞，與猜錯時一鍵強制轉英反悔機制（[ISSUE-0017](docs/issues/0017-mixed-number-misconversion-and-escape.md)；一鍵原始按鍵送出 `key.comp.commit_raw` 已隨 [ADR-0042](docs/adr/0042-code-mode.md) 實作）
-  - [x] 數字鍵音節緊鄰數字、或被空白與英文隔開時是數字，數字後的冒號半形，↓ 候選有原本打的數字，Backspace 把數字當文字刪（[ADR-0044](docs/adr/0044-numbers-in-smart-mode.md)，維護者 2026-12-18 選定）：golden 測試、核心、混打評測集加 8 句與門檻（數字 18／22、英文 27／28）（2026-12-18，實機未驗證）
+  - [x] 數字鍵音節緊鄰數字、或被空白與英文隔開時是數字，數字後的冒號半形，↓ 候選有原本打的數字，Backspace 把數字當文字刪（[ADR-0044](docs/adr/0044-numbers-in-smart-mode.md)，維護者 2026-12-18 選定）：golden 測試、核心、混打評測集加 8 句與門檻（數字 18／22、英文 27／28）（2026-12-18；2026-12-19 Windows 記事本、2026-12-20 macOS 已驗證，IBus、Fcitx5 未驗證）
   - [x] 詞對加上 `<NUM>`（`1999元`、`第2名`）：`bigram-corpus.py` 標數字、`te-dict count-pairs` 計數、詞庫格式 3、數字前後的中文以數字為鄰；用 2026-12-13 的快照重算 `pairs.txt`，數字 21／22（[ADR-0045](docs/adr/0045-number-word-pairs.md)，維護者 2026-12-19 接受；2026-12-19，Windows 記事本已驗證，`第2名` 被記住的「地」蓋過）
-  - [x] 英文後面選的詞，前一個詞記成 `<ENG>`，只記前後文（`再 push`；[ADR-0046](docs/adr/0046-learned-words-after-english.md)，維護者 2026-12-19 接受）：golden 測試、核心（2026-12-19；Windows 記事本已驗證（用 ㄗㄨㄛˋ：`excel` 後選「做」後英文後是「做」、句首仍是「作」），macOS、IBus、Fcitx5 未驗證）
+  - [x] 英文後面選的詞，前一個詞記成 `<ENG>`，只記前後文（`再 push`；[ADR-0046](docs/adr/0046-learned-words-after-english.md)，維護者 2026-12-19 接受）：golden 測試、核心（2026-12-19；Windows 記事本已驗證（用 ㄗㄨㄛˋ：`excel` 後選「做」後英文後是「做」、句首仍是「作」）；2026-12-20 macOS 已驗證（用 ㄌㄧˋ：`excel` 後選「利」）；IBus、Fcitx5 未驗證）
   - [ ] 詞對加上 `<ENG>`：2026-12-13 的語料做不出效果（「再」後面接英文 0 次），等有含口語或開發者混打、授權乾淨的語料（ISSUE-0017）
   - [ ] 開發者縮寫資料包（`gpt4`、`k8s` 等，避免誤切）：切分不查資料包，要先改核心；[ADR-0047](docs/adr/0047-developer-abbreviations-with-digits.md)（維護者 2026-12-20 接受：只認使用者加的字、後面緊接注音時切出中文、官方目錄提供 35 個字的資料包）；核心、golden 測試、其他注音配置與資料包都還沒做
-  - [ ] 實機確認數字規則與數字前後的詞對：Windows 記事本已確認（2026-12-19）；macOS、IBus、Fcitx5 未確認
+  - [ ] 實機確認數字規則與數字前後的詞對：Windows 記事本已確認（2026-12-19）；macOS 已確認（2026-12-20，ISSUE-0002）；IBus、Fcitx5 未確認
   - [x] 維護者決定：記住的詞仍然優先於數字前後的詞對（記住 ㄉㄧˋ 是「地」時 `第2名` 打成「地2名」，按 ↓ 改；ISSUE-0017，2026-12-19）
 - [ ] Code 模式（開發者友善輸入與 App 自動切換，[ADR-0042](docs/adr/0042-code-mode.md)）
   - [x] 研究 21、`te-core`（`code_mode.rs`、`engine.rs`、`keymap.rs`、`settings.rs`、`golden.rs`）、C ABI（`te_engine_code_mode` 與 App 規則／選單就地釘選／內建清單 API）、macOS／IBus／Fcitx5／Windows 前端選單（含就地鎖定／排除 App）與 App／Terminal 偵測、三平台設定介面與原生 App 選擇器（2026-12-17；核心、C ABI、macOS 建置與 `swift test`、Linux 容器完整驗證與 Windows CI MSVC 建置／註冊已驗證，見 devlog）
@@ -180,7 +180,7 @@
     - [ ] 補全（決策 3，`te_engine_completion`、Tab 與組字結尾的 → 接受、四個前端的提示框顯示，`english_autocomplete`、`english_min_chars`）（2026-12-15 已實作：golden、`te-data` 與 C ABI 測試、clippy、`build.ps1`、`cargo bench -p te-data`（打英文連同補全每鍵 p99 22.1 µs）通過；`te_ime.h` 以 cbindgen 0.29.4 重新產生；容器驗證、IBus／Fcitx5 與 macOS 的編譯 2026-12-17 已驗證；四平台實機未驗證：ISSUE-0002／0010／0015 的「英文補全」；三個設定視窗 2026-12-17 已加入選項）
     - [ ] 英文學習詞與 `user-english.txt`（決策 6，候選第 1 層、`Shift+Delete` 忘詞、清除記住的詞、`te-sync` 同步清單）（2026-12-17 已實作：`te-core`、`te-sync` 單元與 golden 測試、容器驗證與 macOS `te-sync` 端對端測試通過；四平台實機打字未驗證：ISSUE-0002／0010／0015）
     - [ ] 自動跳出候選（決策 4）、`english_select_append_space` 與 `english_in_english_mode`（決策 7）、`smart_english`（決策 8，已查證小麥注音與新酷音原始碼）、`bare_initial` 與三個設定視窗的「詞庫與英文」10 項選項（決策 9）（2026-12-17 已實作：核心 golden 與單元測試、`te-windows-settings` 單元測試、macOS 建置與 `swift test`、Linux 容器完整驗證含 GTK `settings-choices` 測試、`cargo bench -p te-data`（127/140、p99 1.21 ms）全通過；Windows MSVC 建置 2026-12-17 起的 `build.ps1` 已通過；四平台實機打字／設定視窗操作未驗證：ISSUE-0002／0010／0015）
-    - [ ] 自動跳出英文候選時，Backspace、數字鍵與 Enter 被候選窗接走（[ISSUE-0020](docs/issues/0020-english-popup-auto-backspace-and-digits.md)）：2026-12-18 依維護者決定修正（Backspace 按一次刪一個字母；進入候選窗前數字鍵照常打注音、Enter 送出打的字，不顯示編號與反白），核心、C ABI、四個前端的建置與測試、Windows 記事本實機已驗證；macOS、Linux 實機未驗證
+    - [ ] 自動跳出英文候選時，Backspace、數字鍵與 Enter 被候選窗接走（[ISSUE-0020](docs/issues/0020-english-popup-auto-backspace-and-digits.md)）：2026-12-18 依維護者決定修正（Backspace 按一次刪一個字母；進入候選窗前數字鍵照常打注音、Enter 送出打的字，不顯示編號與反白），核心、C ABI、四個前端的建置與測試、Windows 記事本實機已驗證；macOS 實機 2026-12-20 已驗證（ISSUE-0002）；Linux 實機未驗證
   - [ ] 現有問題：正在打的英文段按 ↓ 會被切斷且不開候選（ADR-0038 決策 1 修正；2026-12-15 核心已修正、golden 測試通過，macOS 實機已驗證，Windows、Linux 實機未驗證）
 - [ ] 智慧模式標點的全形／半形、個別符號與切換快捷鍵（預設沒有）：核心、C ABI、四個前端與三個設定視窗已實作，Rust 測試、Windows 建置與容器驗證通過；macOS 已在 Mac 建置並實測大部分步驟。快捷鍵與選單寫入設定檔、設定視窗只存改過的設定：Rust 測試與 Windows 建置通過，Swift、GTK 的編譯已在 Mac 與容器確認，Windows 實機（記事本、Microsoft Store）與 macOS 的 7 個步驟已確認，Ubuntu 實機未驗證；Windows 設定視窗在矮螢幕被工作列蓋住按鈕，已改成可捲動（畫面在 200% 縮放確認；2026-12-14 以 beta.5 的 zip 安裝，裝上後還沒看過）（2026-12-14，[ADR-0034](docs/adr/0034-punctuation-width.md) 2026-12-15 已接受）
   - [ ] 存檔只改有變的設定行、`settings.lock` 讓同時存檔的程式輪流寫入、Windows 設定視窗的點擊／滾輪／換 DPI 螢幕／套用後重讀、GTK 下拉選單不重建（2026-12-14，agy 評估後修正；Rust 測試、Windows 建置通過，各平台實機未驗證）
