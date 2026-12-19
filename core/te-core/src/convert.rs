@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 use std::ops::Range;
 
 use crate::dict::{Before, Context, Dictionary, START_TEXT, WordId};
-use crate::user_dict::{START_CONTEXT, UserWords};
+use crate::user_dict::{ENGLISH_CONTEXT, START_CONTEXT, UserWords};
 use crate::zhuyin::Syllable;
 
 /// `len` syllables starting at syllable `start`, shown as `text`. `known` is false for a
@@ -87,11 +87,15 @@ pub struct Neighbours {
     pub number_before: bool,
     /// A number comes right after the last syllable.
     pub number_after: bool,
+    /// English comes right before the first syllable, and no number.
+    pub english_before: bool,
 }
 
 /// Like [`convert_with_user`], with a number right before the first syllable as the word before
 /// the first word, and one right after the last syllable as the word after the last word, when
-/// the dictionary counts numbers (docs/adr/0045-number-word-pairs.md).
+/// the dictionary counts numbers (docs/adr/0045-number-word-pairs.md). After English the
+/// user's words in context are those learned after English
+/// (docs/adr/0046-learned-words-after-english.md).
 pub fn convert_with_neighbours<'a>(
     dict: &'a Dictionary,
     user: Option<&'a UserWords>,
@@ -450,6 +454,12 @@ fn convert_in_context<'a>(
         .then(|| dict.context(Before::Number))
         .flatten()
         .or(start);
+    // The word before the first one for the user's words in context.
+    let start_text = if neighbours.english_before && !neighbours.number_before {
+        ENGLISH_CONTEXT
+    } else {
+        START_CONTEXT
+    };
     let context_of = |text: &str| match dict.word_of(text) {
         Some(word) => dict.context(Before::Word(word)),
         None => start,
@@ -491,12 +501,13 @@ fn convert_in_context<'a>(
                             let list_by_start =
                                 overridden.get_or_insert_with(|| vec![Vec::new(); end - min_start]);
                             list_by_start[start - min_start].push(prev.as_ref());
-                            let req_ctx =
-                                if prev.as_ref() == START_TEXT || prev.as_ref() == START_CONTEXT {
-                                    start_context
-                                } else {
-                                    context_of(prev.as_ref())
-                                };
+                            let req_ctx = if [START_TEXT, START_CONTEXT, ENGLISH_CONTEXT]
+                                .contains(&prev.as_ref())
+                            {
+                                start_context
+                            } else {
+                                context_of(prev.as_ref())
+                            };
                             let base = dictionary_best_in_context(dict, req_ctx.as_ref(), span)
                                 + USER_WORD_BONUS * factor;
                             let next = context_of(&word.text);
@@ -586,8 +597,8 @@ fn convert_in_context<'a>(
             let mut best: (f64, usize, Option<usize>) = (f64::NEG_INFINITY, usize::MAX, None);
             if start == 0 {
                 let allowed = match only_after {
-                    Some(req) => req == START_TEXT || req == START_CONTEXT,
-                    None => !blocked.contains(&START_TEXT),
+                    Some(req) => req == start_text,
+                    None => !blocked.contains(&start_text),
                 };
                 if allowed {
                     best = (after(start_context.as_ref()), 1, None);
@@ -950,6 +961,7 @@ mod tests {
         let neighbours = Neighbours {
             number_before: before,
             number_after: after,
+            english_before: false,
         };
         convert_with_neighbours(dict, None, reading, &[], neighbours)
             .into_iter()
@@ -983,6 +995,29 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn words_learned_after_english_stay_after_english() {
+        let dict = with_pairs(CONTEXT_SOURCE, "<s>\t*\t4\t1\n<s>\t代\t3\n");
+        let user = crate::UserDictionary::new();
+        user.learn_context_only(ENGLISH_CONTEXT, &codes("ㄉㄞˋ"), "帶");
+        let words = user.words();
+        let text = |number_before, english_before| {
+            let neighbours = Neighbours {
+                number_before,
+                english_before,
+                ..Neighbours::default()
+            };
+            convert_with_neighbours(&dict, Some(&words), &codes("ㄉㄞˋ ㄙㄢˇ"), &[], neighbours)
+                .into_iter()
+                .map(|p| p.text)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(text(false, true), ["帶", "散"]);
+        assert_eq!(text(false, false), ["代", "散"]);
+        // A number right before is the word before, as without English
+        assert_eq!(text(true, true), ["代", "散"]);
     }
 
     #[test]

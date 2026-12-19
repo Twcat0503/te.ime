@@ -61,6 +61,10 @@ pub const ENGLISH_LEARNED_HEADER: &str = "# te.ime user english 1";
 /// Left context recorded when a learned word is at the start of a Chinese run.
 pub const START_CONTEXT: &str = crate::dict::START_TEXT;
 
+/// Left context recorded when a learned word comes right after English, kept apart from the
+/// start (docs/adr/0046-learned-words-after-english.md).
+pub const ENGLISH_CONTEXT: &str = "<ENG>";
+
 /// Minimum quadratic decay factor for a non-custom learned word to keep winning over the
 /// built-in dictionary in conversion (docs/adr/0033-context-override-and-decay-learning.md).
 pub const DECAY_THRESHOLD: f64 = 0.25;
@@ -608,19 +612,35 @@ impl UserWords {
 
     /// Records a choice, updating unigram `reading -> text` and, when `prev` is given, the
     /// context override `(prev, reading) -> text` at the same logical clock tick.
+    #[cfg(test)]
     fn learn_in_context(
         &mut self,
         prev: Option<&str>,
         reading: &[u16],
         text: &str,
     ) -> (UserWord, Option<UserWord>) {
+        let (unigram, contextual) = self.learn_choice(prev, reading, text, false);
+        (unigram.expect("a unigram is learned"), contextual)
+    }
+
+    /// [`Self::learn_in_context`], without the unigram when `context_only`.
+    fn learn_choice(
+        &mut self,
+        prev: Option<&str>,
+        reading: &[u16],
+        text: &str,
+        context_only: bool,
+    ) -> (Option<UserWord>, Option<UserWord>) {
         self.clock += 1;
         let clock = self.clock;
-        let words = self.by_reading.entry(reading.into()).or_default();
-        let (unigram, added) = bump_word(words, text, clock);
-        if added {
-            self.learned += 1;
-        }
+        let unigram = (!context_only).then(|| {
+            let words = self.by_reading.entry(reading.into()).or_default();
+            let (unigram, added) = bump_word(words, text, clock);
+            if added {
+                self.learned += 1;
+            }
+            unigram
+        });
         let contextual = prev.map(|prev| {
             let by_prev = self.by_context.entry(reading.into()).or_default();
             let list = by_prev.entry(prev.into()).or_default();
@@ -1395,6 +1415,16 @@ impl UserDictionary {
     /// Records that the user chose `text` for `reading`, and when `prev` is given, also records
     /// a context override `(prev, reading) -> text` at the same logical clock tick.
     pub fn learn_in_context(&self, prev: Option<&str>, reading: &[u16], text: &str) {
+        self.learn_choice(prev, reading, text, false);
+    }
+
+    /// Records only the context override `(prev, reading) -> text`, so the choice does not
+    /// reach other places the reading is typed (docs/adr/0046-learned-words-after-english.md).
+    pub fn learn_context_only(&self, prev: &str, reading: &[u16], text: &str) {
+        self.learn_choice(Some(prev), reading, text, true);
+    }
+
+    fn learn_choice(&self, prev: Option<&str>, reading: &[u16], text: &str, context_only: bool) {
         if reading.is_empty()
             || reading.len() > MAX_SYLLABLES
             || !valid_text(text)
@@ -1402,15 +1432,19 @@ impl UserDictionary {
         {
             return;
         }
-        let (unigram, contextual) = self.words_mut().learn_in_context(prev, reading, text);
+        let (unigram, contextual) =
+            self.words_mut()
+                .learn_choice(prev, reading, text, context_only);
         if let Some(store) = self.store().as_mut() {
-            store.files.record(record_line(
-                None,
-                reading,
-                &unigram.text,
-                unigram.count,
-                unigram.last_used,
-            ));
+            if let Some(unigram) = unigram {
+                store.files.record(record_line(
+                    None,
+                    reading,
+                    &unigram.text,
+                    unigram.count,
+                    unigram.last_used,
+                ));
+            }
             if let (Some(prev), Some(word)) = (prev, contextual) {
                 store.files.record(record_line(
                     Some(prev),
@@ -2766,6 +2800,34 @@ mod tests {
         assert!(b.words().lookup(&ta).is_empty());
         let again = UserDictionary::open(&dir, true);
         assert!(again.words().lookup_in_context("<s>", &ta).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_context_only_choice_keeps_out_of_the_reading() {
+        let dir = temp_dir("context-only");
+        let a = UserDictionary::open(&dir, true);
+        let b = UserDictionary::open(&dir, true);
+        let zai = codes("ㄗㄞˋ");
+        a.learn_context_only(ENGLISH_CONTEXT, &zai, "再");
+        assert_eq!(
+            a.words().lookup_in_context(ENGLISH_CONTEXT, &zai)[0].text,
+            "再"
+        );
+        assert!(a.words().lookup(&zai).is_empty());
+        assert_eq!(a.words().learned_count(), 1);
+        assert!(b.refresh());
+        assert_eq!(
+            b.words().lookup_in_context(ENGLISH_CONTEXT, &zai)[0].text,
+            "再"
+        );
+        assert!(b.words().lookup(&zai).is_empty());
+        let again = UserDictionary::open(&dir, true);
+        assert_eq!(
+            again.words().lookup_in_context(ENGLISH_CONTEXT, &zai)[0].text,
+            "再"
+        );
+        assert!(again.words().lookup(&zai).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

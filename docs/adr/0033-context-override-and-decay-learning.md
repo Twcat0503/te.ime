@@ -19,7 +19,7 @@
 
 1. **上下文改選鍵值（Context Override）**：
    - 除了既有的無上下文學習鍵 `reading → text` 外，在 `UserDictionary` 新增可選前詞的覆寫鍵 `(prev_word, reading) → text`。`prev_word` 為連續注音片段開頭的 `"<s>"`，或左側緊鄰已轉換詞的實際文字（使用者上下文覆寫不做 [ADR-0031](0031-word-bigram.md) 決策 3 的代名詞併計，讓「她」「他」的前後文區分得以保留）。
-   - 當送出（`flush`）包含從候選窗選定的詞時，以同一個邏輯時鐘遞增值同時記錄無上下文 `reading → text` 與確定脈絡 `(prev_word, reading) → text`。
+   - 當送出（`flush`）包含從候選窗選定的詞時，以同一個邏輯時鐘遞增值同時記錄無上下文 `reading → text` 與確定脈絡 `(prev_word, reading) → text`。（[ADR-0046](0046-learned-words-after-english.md) 起，緊接在英文後面選的詞，前一個詞是 `<ENG>`，而且只記確定脈絡。）
    - 轉換與候選清單查詢時優先比對 `(prev_word, reading)` 的覆寫紀錄（計為該右文脈範圍在該 `prev_word` 下的詞對最佳分數加上衰減後的 `+0.5`），其次退回純 `reading` 的學習詞；藉此保護如「你好／妳」或不同語境搭配（「過得／過的」「我是她／我他」），亦能由使用者透過 `(<s>, 讀音)` 覆寫句首單字轉換。
 2. **時間衰減權重（參考 POM 漸退概念）**：
    - 利用既有 `UserWord` 的 `count` 與邏輯時鐘 `last_used`（不讀系統牆上時鐘，維持確定性與跨裝置 Lamport 時鐘相容）。

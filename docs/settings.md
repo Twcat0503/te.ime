@@ -335,7 +335,7 @@ Code 模式是疊加在智慧注音與英文兩個模式之外的開發者模式
 
 ## 記住選過的詞與自訂詞
 
-te.ime 會記住你在候選窗選過的詞（[ADR-0025](adr/0025-user-dictionary-and-learning.md)、[ADR-0033](adr/0033-context-override-and-decay-learning.md)）：例如先在「過得」或句首選了「她／得」並送出以後，te.ime 會依目前的前一個詞（上下文）與該讀音一起記住偏好，讓不同語境下的改選（「她是」與「你他」）互不干擾；沒有見過的前詞則退回最近選過的詞（不看前後文）。偶發選過一次且長期未再使用的詞，在約 173 次選字後權重會自然淡出自動轉換、退回候選窗前段；常用詞與 `user-phrases.txt` 自訂詞則不會衰減。組字區也支援常見編輯與快捷操作：
+te.ime 會記住你在候選窗選過的詞（[ADR-0025](adr/0025-user-dictionary-and-learning.md)、[ADR-0033](adr/0033-context-override-and-decay-learning.md)）：例如先在「過得」或句首選了「她／得」並送出以後，te.ime 會依目前的前一個詞（上下文）與該讀音一起記住偏好，讓不同語境下的改選（「她是」與「你他」）互不干擾；沒有見過的前詞則退回最近選過的詞（不看前後文）。緊接在英文後面選的詞只記在英文後面：例如在 `commit` 後面選了「再」，之後英文後面打 ㄗㄞˋ 是「再」，句首照樣是「在」（[ADR-0046](adr/0046-learned-words-after-english.md)）。偶發選過一次且長期未再使用的詞，在約 173 次選字後權重會自然淡出自動轉換、退回候選窗前段；常用詞與 `user-phrases.txt` 自訂詞則不會衰減。組字區也支援常見編輯與快捷操作：
 
 - `Delete`／`Home`／`End`：在組字區向後刪除游標後的單位，或跳至開頭／結尾（[ADR-0032](adr/0032-editing-keys-and-candidate-navigation.md)）。
 - 候選窗 `PageDown`／`PageUp`／`Shift+Space`：雙向翻頁，`Home`／`End` 跳至第一項／最後一項，單純 `Delete` 關閉清單。

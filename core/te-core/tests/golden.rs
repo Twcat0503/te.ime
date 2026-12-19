@@ -2150,6 +2150,54 @@ fn golden_number_context() {
     check(NUMBER_CONTEXT_CASES, || context_word_list_engine(true));
 }
 
+/// A word chosen right after English is remembered for right after English only, so the
+/// start of a composition keeps its own (docs/adr/0046-learned-words-after-english.md).
+#[test]
+fn golden_learned_after_english() {
+    let user = Arc::new(UserDictionary::new());
+    let with_user = || {
+        let mut engine = context_word_list_engine(true);
+        engine.set_user_dictionary(Some(Arc::clone(&user)));
+        engine
+    };
+    let typed = |keys: &str| {
+        let (document, engine) = run_on(with_user(), keys);
+        (document, engine.preedit(), shown_candidates(&engine))
+    };
+    let state = |document: &str, preedit: &str, candidates: &str| {
+        (
+            document.to_owned(),
+            preedit.to_owned(),
+            candidates.to_owned(),
+        )
+    };
+    // Before any choice, after English is like the start
+    assert_eq!(typed("win y94"), state("win ", "在", ""));
+    assert_eq!(typed("y94"), state("", "在", ""));
+    // Chosen after English committed just before
+    assert_eq!(typed("win y94{down}2{enter}"), state("win 再", "", ""));
+    for (keys, document, preedit) in [
+        ("win y94", "win ", "再"),
+        ("win10 y94", "win10 ", "再"),
+        // English in the composition, with a space or split off without one
+        ("su3 win y94", "", "你 win 再"),
+        ("winy94", "", "win再"),
+        // The start and after Chinese keep their own
+        ("y94", "", "在"),
+        ("su3 y94", "", "你 在"),
+    ] {
+        assert_eq!(typed(keys), state(document, preedit, ""), "keys: {keys}");
+    }
+    assert_eq!(typed("win y94{down}"), state("win ", "再", "[再] 在"));
+    assert_eq!(typed("y94{down}"), state("", "在", "[在] 再"));
+    // Forgetting it there brings back the dictionary's word
+    assert_eq!(
+        typed("win y94{down}{S-del}"),
+        state("win ", "在", "[在] 再")
+    );
+    assert_eq!(typed("win y94"), state("win ", "在", ""));
+}
+
 #[test]
 fn golden_context() {
     check(CONTEXT_CASES, context_engine);

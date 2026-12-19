@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::convert::{Fixed, Neighbours, convert_with_neighbours, convert_with_user};
+use crate::convert::{Fixed, Neighbours, convert_with_neighbours};
 use crate::dict::{Before, Dictionary, START_TEXT};
 use crate::english::{CaseVariants, EnglishWords, MAX_ENGLISH_CANDIDATES};
 use crate::key::{HOTKEY_MODIFIERS, Hotkey, Key, KeyEvent, Modifiers};
 use crate::keymap::{Action, Context, KeyTrigger, Keymap, Preset, SelectKeys, TapKey};
 use crate::log_target;
 use crate::punctuation::{MarkSet, PunctuationMap, PunctuationPreset};
-use crate::user_dict::{UserDictionary, UserWords};
+use crate::user_dict::{ENGLISH_CONTEXT, UserDictionary, UserWords};
 use crate::wordlist::WordList;
 use crate::zhuyin::{Syllable, Symbol, Tone, ZhuyinLayout};
 
@@ -783,6 +783,7 @@ impl Engine {
                 let neighbours = Neighbours {
                     number_before: at > start || outer.number_before,
                     number_after: true,
+                    english_before: at == start && outer.english_before,
                 };
                 self.convert_syllables(at, number.start, neighbours, pieces);
             }
@@ -801,12 +802,14 @@ impl Engine {
             let neighbours = Neighbours {
                 number_before: at > start || outer.number_before,
                 number_after: outer.number_after,
+                english_before: at == start && outer.english_before,
             };
             self.convert_syllables(at, end, neighbours, pieces);
         }
     }
 
-    /// Whether a number comes right before unit `start` and right after unit `end - 1`.
+    /// Whether a number comes right before unit `start` and right after unit `end - 1`, and
+    /// English right before unit `start`.
     fn numbers_beside(&self, start: usize, end: usize) -> Neighbours {
         Neighbours {
             number_before: self.number_before(start),
@@ -814,17 +817,37 @@ impl Engine {
                 self.cursor_keys(end, false)
                     .chain(self.units[end..].iter().map(unit_char)),
             ),
+            english_before: self.english_before(start),
         }
     }
 
     /// Whether a number comes right before unit `at`, typed or in what the composition started
     /// after.
     fn number_before(&self, at: usize) -> bool {
-        ends_with_number(
-            self.cursor_keys(at, true)
-                .chain(self.units[..at].iter().rev().map(unit_char))
-                .chain(self.text_before.iter().flatten().copied()),
-        )
+        ends_with_number(self.chars_before(at))
+    }
+
+    /// Whether English comes right before unit `at`, as [`Self::number_before`].
+    fn english_before(&self, at: usize) -> bool {
+        ends_with_english(self.chars_before(at))
+    }
+
+    /// What comes before unit `at`, nearest first: unfinished keys, units, then what the
+    /// composition started after.
+    fn chars_before(&self, at: usize) -> impl Iterator<Item = char> + '_ {
+        self.cursor_keys(at, true)
+            .chain(self.units[..at].iter().rev().map(unit_char))
+            .chain(self.text_before.iter().flatten().copied())
+    }
+
+    /// The word before a word starting the run at unit `run_start`, for the user's words in
+    /// context (docs/adr/0046-learned-words-after-english.md).
+    fn run_start_text(&self, run_start: usize) -> &'static str {
+        if self.english_before(run_start) {
+            ENGLISH_CONTEXT
+        } else {
+            START_TEXT
+        }
     }
 
     /// The unfinished keys when the cursor is at unit `at`, as [`Self::typed_keys`], nearest
@@ -2018,7 +2041,7 @@ impl Engine {
         user: Option<&UserWords>,
     ) -> Option<String> {
         if start == run_start {
-            return Some(START_TEXT.to_owned());
+            return Some(self.run_start_text(run_start).to_owned());
         }
         if let Some(piece) = pieces.iter().find(|p| p.start + p.len == start) {
             if piece.number {
@@ -2037,11 +2060,21 @@ impl Engine {
                 text: &c.text,
             })
             .collect();
-        convert_with_user(dictionary, user, &codes[..prefix_len], &prefix_fixed)
-            .into_iter()
-            .last()
-            .filter(|p| p.known)
-            .map(|p| p.text)
+        let neighbours = Neighbours {
+            english_before: self.english_before(run_start),
+            ..Neighbours::default()
+        };
+        convert_with_neighbours(
+            dictionary,
+            user,
+            &codes[..prefix_len],
+            &prefix_fixed,
+            neighbours,
+        )
+        .into_iter()
+        .last()
+        .filter(|p| p.known)
+        .map(|p| p.text)
     }
 
     /// Chooses candidate `index` of the open page; false if the page has no such candidate.
@@ -2792,12 +2825,21 @@ impl Engine {
                 };
                 let (run_start, _) = self.run_bounds(choice.start);
                 let before = pieces.iter().find(|p| p.start + p.len == choice.start);
-                let prev = if choice.start == run_start || before.is_some_and(|p| p.number) {
+                let prev = if choice.start == run_start {
+                    Some(self.run_start_text(run_start).to_owned())
+                } else if before.is_some_and(|p| p.number) {
                     Some(START_TEXT.to_owned())
                 } else {
                     before.filter(|p| p.known).map(|p| p.text.clone())
                 };
-                user.learn_in_context(prev.as_deref(), &codes, &choice.text);
+                // Chosen right after English: kept to there, so the start keeps its own word
+                // (docs/adr/0046-learned-words-after-english.md).
+                match prev.as_deref() {
+                    Some(ENGLISH_CONTEXT) => {
+                        user.learn_context_only(ENGLISH_CONTEXT, &codes, &choice.text);
+                    }
+                    prev => user.learn_in_context(prev, &codes, &choice.text),
+                }
             }
             log::debug!(target: log_target::ENGINE, "learned count={}", self.choices.len());
         }
@@ -3020,6 +3062,15 @@ fn ends_with_number(chars: impl Iterator<Item = char>) -> bool {
     chars
         .find(|&c| !digit(c) && !NUMBER_JOINERS.contains(c))
         .is_none_or(|c| !c.is_ascii_alphabetic())
+}
+
+/// Whether `chars`, nearest first, start with English, maybe after spaces: letters and digits
+/// with a letter among them, so `win10` is English and `10` is not.
+fn ends_with_english(chars: impl Iterator<Item = char>) -> bool {
+    chars
+        .skip_while(|&c| c == ' ' || c == '\u{3000}')
+        .take_while(char::is_ascii_alphanumeric)
+        .any(|c| c.is_ascii_alphabetic())
 }
 
 /// CJK ideographs, the text a syllable converts to.
