@@ -1,7 +1,8 @@
 //! OS-native periodic background sync management for `te-sync` without adding crates:
 //! - Windows: Task Scheduler (`schtasks`) running `conhost.exe --headless te-sync.exe now`
 //!   so no console window flashes. The logon trigger names the current user: one for any user
-//!   needs administrator privilege.
+//!   needs administrator privilege. A registration trigger repeats too, so sync starts when
+//!   enabled instead of at the next logon, like RunAtLoad and the elapsed OnBootSec below.
 //! - macOS: LaunchAgent plist (`~/Library/LaunchAgents/io.github.twcat0503.te-ime.sync.plist`).
 //! - Linux: systemd user service + timer (`~/.config/systemd/user/te-ime-sync.{service,timer}`).
 
@@ -213,6 +214,13 @@ fn render_windows_task_xml(
     <Description>Periodic encrypted sync for te.ime settings and user words</Description>\r\n\
   </RegistrationInfo>\r\n\
   <Triggers>\r\n\
+    <RegistrationTrigger>\r\n\
+      <Repetition>\r\n\
+        <Interval>PT{every}S</Interval>\r\n\
+        <StopAtDurationEnd>false</StopAtDurationEnd>\r\n\
+      </Repetition>\r\n\
+      <Enabled>true</Enabled>\r\n\
+    </RegistrationTrigger>\r\n\
     <LogonTrigger>\r\n\
       <Repetition>\r\n\
         <Interval>PT{every}S</Interval>\r\n\
@@ -766,6 +774,26 @@ mod tests {
         // The task schema fixes the order: the base trigger's elements come first.
         assert!(trigger.find("</Repetition>").unwrap() < user);
         assert!(trigger.find("<Enabled>").unwrap() < user);
+    }
+
+    /// The logon trigger alone left sync off until the next logon
+    /// (docs/issues/0019-windows-background-sync-schedule-denied.md).
+    #[test]
+    fn windows_task_starts_repeating_when_registered() {
+        let xml = render_windows_task_xml(
+            Path::new(r"C:\te-sync.exe"),
+            240,
+            &Overrides::default(),
+            "S-1-5-21-1-2-3-1001",
+        );
+        let start = xml.find("<RegistrationTrigger>").unwrap();
+        let end = xml.find("</RegistrationTrigger>").unwrap();
+        let trigger = &xml[start..end];
+        assert_eq!(parse_windows_interval(trigger), Some(240));
+        assert!(trigger.contains("<StopAtDurationEnd>false</StopAtDurationEnd>"));
+        assert!(trigger.contains("<Enabled>true</Enabled>"));
+        assert!(!trigger.contains("<UserId>"));
+        assert!(end < xml.find("<LogonTrigger>").unwrap());
     }
 
     #[cfg(windows)]
