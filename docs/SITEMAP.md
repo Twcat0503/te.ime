@@ -308,6 +308,7 @@
 | `docs/adr/0044-numbers-in-smart-mode.md` | ADR-0044（已接受）：智慧注音裡只用數字鍵打出的音節，緊鄰數字或被空白、英文隔開（且沒有成詞）時是數字；數字後的冒號半形、↓ 候選有原本打的數字、Backspace 把數字當文字刪（部分取代 ADR-0017 決策 7） |
 | `docs/adr/0045-number-word-pairs.md` | ADR-0045（已接受）：詞對加上數字 `<NUM>`：語料標記、計數、詞庫格式 3，數字前後的中文以數字為鄰轉換（部分取代 ADR-0031 決策 11、ADR-0044 決策 4 與 8） |
 | `docs/adr/0046-learned-words-after-english.md` | ADR-0046（已接受）：緊接在英文後面選的詞，前一個詞記成 `<ENG>` 而且只記上下文，句首不受影響；詞庫的 `<ENG>` 詞對因語料做不出效果暫緩（部分取代 ADR-0033 決策 1） |
+| `docs/adr/0047-developer-abbreviations-with-digits.md` | ADR-0047（提議中）：含數字的開發者縮寫（`gpt4`、`mp3`）在智慧注音保持英文的選項與原型結果：使用者自己加的保護詞、保護詞後面的注音切不切、官方縮寫資料包 |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |

@@ -57,4 +57,5 @@
 | [ADR-0044](0044-numbers-in-smart-mode.md) | 智慧模式的數字：數字鍵音節還原成數字 | 已接受 | 2026-12-18 |
 | [ADR-0045](0045-number-word-pairs.md) | 數字前後的詞對 | 已接受 | 2026-12-19 |
 | [ADR-0046](0046-learned-words-after-english.md) | 英文後面記住的詞 | 已接受 | 2026-12-19 |
+| [ADR-0047](0047-developer-abbreviations-with-digits.md) | 智慧注音裡含數字的英文縮寫 | 已接受 | 2026-12-20 |
 <!-- logtool:index:end -->
