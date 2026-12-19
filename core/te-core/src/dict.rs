@@ -140,6 +140,14 @@ pub struct Entry<'a> {
     pub count: u32,
     /// `None` in a format 1 dictionary.
     pub(crate) word: Option<WordId>,
+    pub(crate) at: TextRef,
+}
+
+/// Where a dictionary's text sits in it, to read it back without holding a borrow of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TextRef {
+    start: usize,
+    len: usize,
 }
 
 /// The text a word's pairs are counted and looked up as (docs/adr/0031-word-bigram.md decision
@@ -455,8 +463,17 @@ impl Dictionary {
                 text: self.layout.text(&self.data, record.text, record.text_len)?,
                 count: record.count,
                 word: record.word.map(WordId),
+                at: TextRef {
+                    start: record.text,
+                    len: record.text_len,
+                },
             })
         })
+    }
+
+    /// The text of an entry of this dictionary.
+    pub(crate) fn text(&self, at: TextRef) -> Option<&str> {
+        self.layout.text(&self.data, at.start, at.len)
     }
 
     /// Natural log of the add-one smoothed unigram probability of a word seen `count` times.

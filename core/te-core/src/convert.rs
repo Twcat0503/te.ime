@@ -3,10 +3,12 @@
 //! the dictionary has word pairs (docs/adr/0031-word-bigram.md).
 
 use std::cmp::Ordering;
+use std::fmt;
 use std::ops::Range;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use crate::dict::{Before, Context, Dictionary, START_TEXT, WordId};
-use crate::user_dict::{ENGLISH_CONTEXT, START_CONTEXT, UserWords};
+use crate::dict::{Before, Context, Dictionary, START_TEXT, TextRef, WordId};
+use crate::user_dict::{ENGLISH_CONTEXT, START_CONTEXT, UserDictionary, UserWords};
 use crate::zhuyin::Syllable;
 
 /// `len` syllables starting at syllable `start`, shown as `text`. `known` is false for a
@@ -103,14 +105,14 @@ pub fn convert_with_neighbours<'a>(
     fixed: &[Fixed<'a>],
     neighbours: Neighbours,
 ) -> Vec<Phrase> {
-    let owner = owners(reading.len(), fixed);
-    let user = user.filter(|u| !u.is_empty());
-    let longest = longest(dict, user);
-    if dict.has_pairs() || user.is_some_and(UserWords::has_context_overrides) {
-        convert_in_context(dict, user, reading, &owner, longest, neighbours)
-    } else {
-        convert_by_counts(dict, user, reading, &owner, longest)
-    }
+    convert_resuming(
+        dict,
+        user,
+        reading,
+        fixed,
+        neighbours,
+        &mut Lattice::default(),
+    )
 }
 
 /// `owner[i]`: the fixed phrase that syllable i belongs to.
@@ -374,17 +376,27 @@ fn dictionary_best_in_context(
 /// (docs/adr/0031-word-bigram.md decision 1).
 const WORDS_PER_READING: usize = 16;
 
+/// What a node shows, held without borrowing the dictionaries so that a [`Lattice`] outlives
+/// the conversion that made it.
+#[derive(Debug)]
+enum NodeText {
+    /// A syllable the dictionary has no word for.
+    Unknown,
+    Entry(TextRef),
+    Own(Box<str>),
+}
+
 /// A word the conversion with word pairs may use, and the best way to end with it.
-struct Node<'a> {
+#[derive(Debug)]
+struct Node {
     start: usize,
     end: usize,
-    /// `None` for a syllable the dictionary has no word for.
-    text: Option<&'a str>,
+    text: NodeText,
     /// Score after a word without counts.
     base: f64,
     /// When set, this context-override node is only valid after `START_TEXT` (`"<s>"` at start
     /// `0`) or after a predecessor node whose `text` matches it.
-    only_after: Option<&'a str>,
+    only_after: Option<Box<str>>,
     /// For a dictionary word, the word its pairs are counted as; other words score `base`
     /// after any word.
     word: Option<WordId>,
@@ -395,10 +407,10 @@ struct Node<'a> {
     back: Option<usize>,
 }
 
-impl<'a> Node<'a> {
+impl Node {
     fn new(
         span: Range<usize>,
-        text: Option<&'a str>,
+        text: NodeText,
         base: f64,
         word: Option<WordId>,
         next: Option<Context>,
@@ -417,9 +429,18 @@ impl<'a> Node<'a> {
         }
     }
 
-    fn with_only_after(mut self, prev: &'a str) -> Self {
-        self.only_after = Some(prev);
+    fn with_only_after(mut self, prev: &str) -> Self {
+        self.only_after = Some(prev.into());
         self
+    }
+
+    /// `None` for a syllable the dictionary has no word for.
+    fn text<'d>(&'d self, dict: &'d Dictionary) -> Option<&'d str> {
+        match &self.text {
+            NodeText::Unknown => None,
+            NodeText::Entry(at) => dict.text(*at),
+            NodeText::Own(text) => Some(text),
+        }
     }
 }
 
@@ -432,248 +453,493 @@ fn beats(score: f64, pieces: usize, than: (f64, usize)) -> bool {
     }
 }
 
-/// [`convert_with_user`] for a dictionary with word pairs: the best path through every
-/// reading's most frequent words, each scored after the word before it. Words the user chose,
-/// user words and data pack phrases score as without pairs (using contextual path comparison
-/// for multi-syllable phrases and context overrides) and are the word before the next one: as
-/// their dictionary word, or as the start when the dictionary lacks them
-/// (docs/adr/0031-word-bigram.md decision 4, docs/adr/0033-context-override-and-decay-learning.md).
-fn convert_in_context<'a>(
-    dict: &'a Dictionary,
-    user: Option<&'a UserWords>,
-    reading: &[u16],
-    owner: &[Option<Fixed<'a>>],
+/// A conversion with word pairs, kept for the next one: the nodes that end at a syllable
+/// depend only on the syllables up to it, so a reading that starts the same way, as one with a
+/// key typed at its end does, scores only the syllables after the part that stayed
+/// (docs/issues/0018-per-key-double-render-and-wants-key-clone.md).
+#[derive(Debug, Default)]
+pub(crate) struct Lattice {
+    reading: Vec<u16>,
+    /// The fixed phrase each syllable belongs to.
+    owner: Vec<Option<(usize, usize, Box<str>)>>,
     longest: usize,
-    neighbours: Neighbours,
-) -> Vec<Phrase> {
-    let start = dict.context(Before::Start);
-    // What the first word sees before it: a number when there is one and the dictionary counts
-    // them; the start otherwise.
-    let start_context = neighbours
-        .number_before
-        .then(|| dict.context(Before::Number))
-        .flatten()
-        .or(start);
-    // The word before the first one for the user's words in context.
-    let start_text = if neighbours.english_before && !neighbours.number_before {
-        ENGLISH_CONTEXT
-    } else {
-        START_CONTEXT
-    };
-    let context_of = |text: &str| match dict.word_of(text) {
-        Some(word) => dict.context(Before::Word(word)),
-        None => start,
-    };
-    let mut nodes: Vec<Node<'a>> = Vec::new();
-    // ending[i]: the nodes that end at syllable i; nodes are added in order of their end.
-    let mut ending: Vec<Range<usize>> = vec![0..0; reading.len() + 1];
-    let mut best_ctx_at: Vec<Option<Context>> = vec![None; reading.len() + 1];
-    best_ctx_at[0] = start_context;
-    for end in 1..=reading.len() {
-        let first = nodes.len();
-        let min_start = end.saturating_sub(longest);
-        let mut overridden: Option<Vec<Vec<&'a str>>> = None;
-        if let Some(phrase) = owner[end - 1] {
-            if phrase.start + phrase.len == end {
-                let span = phrase.start..end;
-                nodes.push(Node::new(
-                    span,
-                    Some(phrase.text),
-                    0.0,
-                    None,
-                    context_of(phrase.text),
-                ));
-            }
+    start_context: Option<(usize, usize)>,
+    start_text: &'static str,
+    nodes: Vec<Node>,
+    /// `ending[i]`: the nodes that end at syllable i; nodes are added in order of their end.
+    ending: Vec<Range<usize>>,
+    best_ctx_at: Vec<Option<Context>>,
+}
+
+impl Lattice {
+    /// [`convert_with_user`] for a dictionary with word pairs: the best path through every
+    /// reading's most frequent words, each scored after the word before it. Words the user
+    /// chose, user words and data pack phrases score as without pairs (using contextual path
+    /// comparison for multi-syllable phrases and context overrides) and are the word before the
+    /// next one: as their dictionary word, or as the start when the dictionary lacks them
+    /// (docs/adr/0031-word-bigram.md decision 4,
+    /// docs/adr/0033-context-override-and-decay-learning.md).
+    fn convert(
+        &mut self,
+        dict: &Dictionary,
+        user: Option<&UserWords>,
+        reading: &[u16],
+        owner: &[Option<Fixed<'_>>],
+        longest: usize,
+        neighbours: Neighbours,
+    ) -> Vec<Phrase> {
+        let start = dict.context(Before::Start);
+        // What the first word sees before it: a number when there is one and the dictionary
+        // counts them; the start otherwise.
+        let start_context = neighbours
+            .number_before
+            .then(|| dict.context(Before::Number))
+            .flatten()
+            .or(start);
+        // The word before the first one for the user's words in context.
+        let start_text = if neighbours.english_before && !neighbours.number_before {
+            ENGLISH_CONTEXT
         } else {
-            for start in min_start..end {
-                if owner[start..end].iter().any(Option::is_some) {
-                    continue;
+            START_CONTEXT
+        };
+        let kept = self.kept_ends(reading, owner, longest, start_context, start_text);
+        self.reading.truncate(kept);
+        self.reading.extend_from_slice(&reading[kept..]);
+        self.owner.truncate(kept);
+        self.owner.extend(
+            owner[kept..]
+                .iter()
+                .map(|o| o.map(|f| (f.start, f.len, Box::from(f.text)))),
+        );
+        self.longest = longest;
+        self.start_context = start_context.as_ref().map(Context::key);
+        self.start_text = start_text;
+        if kept == 0 {
+            self.nodes.clear();
+            self.ending.clear();
+            self.ending.push(0..0);
+            self.best_ctx_at.clear();
+            self.best_ctx_at.push(start_context);
+        } else {
+            self.nodes.truncate(self.ending[kept].end);
+            self.ending.truncate(kept + 1);
+            self.best_ctx_at.truncate(kept + 1);
+        }
+        self.extend(dict, user, reading, owner, start, start_context);
+        self.phrases(dict, reading, neighbours)
+    }
+
+    /// How many syllables from the start are as they were, with what they depend on.
+    fn kept_ends(
+        &self,
+        reading: &[u16],
+        owner: &[Option<Fixed<'_>>],
+        longest: usize,
+        start_context: Option<Context>,
+        start_text: &str,
+    ) -> usize {
+        if self.ending.is_empty()
+            || self.longest != longest
+            || self.start_context != start_context.as_ref().map(Context::key)
+            || self.start_text != start_text
+        {
+            return 0;
+        }
+        let same_owner =
+            |kept: &Option<(usize, usize, Box<str>)>, now: &Option<Fixed<'_>>| match (kept, now) {
+                (None, None) => true,
+                (Some((start, len, text)), Some(now)) => {
+                    *start == now.start && *len == now.len && **text == *now.text
                 }
-                let span = &reading[start..end];
-                if let Some(user) = user
-                    && let Some(contexts) = user.context_map(span)
-                {
-                    for (prev, list) in contexts {
-                        if let Some((word, factor)) = list
-                            .iter()
-                            .find_map(|w| user.decay_factor(w).map(|f| (w, f)))
-                        {
-                            let list_by_start =
-                                overridden.get_or_insert_with(|| vec![Vec::new(); end - min_start]);
-                            list_by_start[start - min_start].push(prev.as_ref());
-                            let req_ctx = if [START_TEXT, START_CONTEXT, ENGLISH_CONTEXT]
-                                .contains(&prev.as_ref())
+                _ => false,
+            };
+        reading
+            .iter()
+            .zip(&self.reading)
+            .zip(owner.iter().zip(&self.owner))
+            .take_while(|((now, kept), (now_owner, kept_owner))| {
+                now == kept && same_owner(kept_owner, now_owner)
+            })
+            .count()
+    }
+
+    /// Scores the nodes that end after the ones already scored, through the end of `reading`.
+    fn extend(
+        &mut self,
+        dict: &Dictionary,
+        user: Option<&UserWords>,
+        reading: &[u16],
+        owner: &[Option<Fixed<'_>>],
+        start: Option<Context>,
+        start_context: Option<Context>,
+    ) {
+        let start_text = self.start_text;
+        let longest = self.longest;
+        let context_of = |text: &str| match dict.word_of(text) {
+            Some(word) => dict.context(Before::Word(word)),
+            None => start,
+        };
+        let nodes = &mut self.nodes;
+        for end in self.ending.len()..=reading.len() {
+            let first = nodes.len();
+            let min_start = end.saturating_sub(longest);
+            let mut overridden: Option<Vec<Vec<&str>>> = None;
+            if let Some(phrase) = owner[end - 1] {
+                if phrase.start + phrase.len == end {
+                    let span = phrase.start..end;
+                    nodes.push(Node::new(
+                        span,
+                        NodeText::Own(phrase.text.into()),
+                        0.0,
+                        None,
+                        context_of(phrase.text),
+                    ));
+                }
+            } else {
+                for start in min_start..end {
+                    if owner[start..end].iter().any(Option::is_some) {
+                        continue;
+                    }
+                    let span = &reading[start..end];
+                    if let Some(user) = user
+                        && let Some(contexts) = user.context_map(span)
+                    {
+                        for (prev, list) in contexts {
+                            if let Some((word, factor)) = list
+                                .iter()
+                                .find_map(|w| user.decay_factor(w).map(|f| (w, f)))
                             {
-                                start_context
-                            } else {
-                                context_of(prev.as_ref())
-                            };
-                            let base = dictionary_best_in_context(dict, req_ctx.as_ref(), span)
-                                + USER_WORD_BONUS * factor;
-                            let next = context_of(&word.text);
-                            nodes.push(
-                                Node::new(start..end, Some(&word.text), base, None, next)
+                                let list_by_start = overridden
+                                    .get_or_insert_with(|| vec![Vec::new(); end - min_start]);
+                                list_by_start[start - min_start].push(prev.as_ref());
+                                let req_ctx = if [START_TEXT, START_CONTEXT, ENGLISH_CONTEXT]
+                                    .contains(&prev.as_ref())
+                                {
+                                    start_context
+                                } else {
+                                    context_of(prev.as_ref())
+                                };
+                                let base = dictionary_best_in_context(dict, req_ctx.as_ref(), span)
+                                    + USER_WORD_BONUS * factor;
+                                let next = context_of(&word.text);
+                                nodes.push(
+                                    Node::new(
+                                        start..end,
+                                        NodeText::Own(word.text.as_str().into()),
+                                        base,
+                                        None,
+                                        next,
+                                    )
                                     .with_only_after(prev.as_ref()),
-                            );
+                                );
+                            }
                         }
                     }
-                }
-                if let Some((word, factor)) = user.and_then(|u| u.active_word(span)) {
-                    let bonus = USER_WORD_BONUS * factor;
-                    let base = if span.len() >= 2 {
-                        dictionary_best_in_context(dict, best_ctx_at[start].as_ref(), span) + bonus
-                    } else {
-                        dictionary_best(dict, span) + bonus
-                    };
-                    nodes.push(Node::new(
-                        start..end,
-                        Some(&word.text),
-                        base,
-                        None,
-                        context_of(&word.text),
-                    ));
-                    continue;
-                }
-                let before = nodes.len();
-                for entry in dict.lookup(span).take(WORDS_PER_READING) {
-                    let word = entry.word.map(|word| dict.paired(word));
-                    let next = entry.word.and_then(|word| dict.context(Before::Word(word)));
-                    let base = dict.score(entry.count);
-                    nodes.push(Node::new(start..end, Some(entry.text), base, word, next));
-                }
-                if nodes.len() > before {
-                    continue;
-                }
-                match user.and_then(|u| u.pack_lookup(span).first()) {
-                    Some(text) => {
+                    if let Some((word, factor)) = user.and_then(|u| u.active_word(span)) {
+                        let bonus = USER_WORD_BONUS * factor;
                         let base = if span.len() >= 2 {
-                            dictionary_best_in_context(dict, best_ctx_at[start].as_ref(), span)
-                                + PACK_WORD_BONUS
+                            dictionary_best_in_context(dict, self.best_ctx_at[start].as_ref(), span)
+                                + bonus
                         } else {
-                            dictionary_best(dict, span) + PACK_WORD_BONUS
+                            dictionary_best(dict, span) + bonus
                         };
                         nodes.push(Node::new(
                             start..end,
-                            Some(text),
+                            NodeText::Own(word.text.as_str().into()),
                             base,
                             None,
-                            context_of(text),
+                            context_of(&word.text),
                         ));
+                        continue;
                     }
-                    None if end - start == 1 => {
+                    let before = nodes.len();
+                    for entry in dict.lookup(span).take(WORDS_PER_READING) {
+                        let word = entry.word.map(|word| dict.paired(word));
+                        let next = entry.word.and_then(|word| dict.context(Before::Word(word)));
+                        let base = dict.score(entry.count);
                         nodes.push(Node::new(
                             start..end,
-                            None,
-                            dict.unknown_score(),
-                            None,
-                            None,
+                            NodeText::Entry(entry.at),
+                            base,
+                            word,
+                            next,
                         ));
                     }
-                    None => {}
-                }
-            }
-        }
-        ending[end] = first..nodes.len();
-        // Every node that ends where these start is already scored.
-        let mut best_end: Option<(f64, usize, Option<Context>)> = None;
-        for i in first..nodes.len() {
-            let (start, base, only_after, word) = (
-                nodes[i].start,
-                nodes[i].base,
-                nodes[i].only_after,
-                nodes[i].word,
-            );
-            let blocked: &[&str] = if only_after.is_none() {
-                overridden
-                    .as_ref()
-                    .map_or(&[], |list| list[start - min_start].as_slice())
-            } else {
-                &[]
-            };
-            let after = |context: Option<&Context>| match (context, word) {
-                (Some(context), Some(word)) => dict.pair_score(context, word, base),
-                _ => base,
-            };
-            let mut best: (f64, usize, Option<usize>) = (f64::NEG_INFINITY, usize::MAX, None);
-            if start == 0 {
-                let allowed = match only_after {
-                    Some(req) => req == start_text,
-                    None => !blocked.contains(&start_text),
-                };
-                if allowed {
-                    best = (after(start_context.as_ref()), 1, None);
-                }
-            } else {
-                for j in ending[start].clone() {
-                    let before = &nodes[j];
-                    if !before.score.is_finite() {
+                    if nodes.len() > before {
                         continue;
                     }
-                    if let Some(req) = only_after {
-                        if before.text != Some(req) {
+                    match user.and_then(|u| u.pack_lookup(span).first()) {
+                        Some(text) => {
+                            let base = if span.len() >= 2 {
+                                dictionary_best_in_context(
+                                    dict,
+                                    self.best_ctx_at[start].as_ref(),
+                                    span,
+                                ) + PACK_WORD_BONUS
+                            } else {
+                                dictionary_best(dict, span) + PACK_WORD_BONUS
+                            };
+                            nodes.push(Node::new(
+                                start..end,
+                                NodeText::Own(text.as_str().into()),
+                                base,
+                                None,
+                                context_of(text),
+                            ));
+                        }
+                        None if end - start == 1 => {
+                            nodes.push(Node::new(
+                                start..end,
+                                NodeText::Unknown,
+                                dict.unknown_score(),
+                                None,
+                                None,
+                            ));
+                        }
+                        None => {}
+                    }
+                }
+            }
+            self.ending.push(first..nodes.len());
+            // Every node that ends where these start is already scored.
+            let mut best_end: Option<(f64, usize, Option<Context>)> = None;
+            for i in first..nodes.len() {
+                let (start, base, word) = (nodes[i].start, nodes[i].base, nodes[i].word);
+                let only_after = nodes[i].only_after.as_deref();
+                let blocked: &[&str] = if only_after.is_none() {
+                    overridden
+                        .as_ref()
+                        .map_or(&[], |list| list[start - min_start].as_slice())
+                } else {
+                    &[]
+                };
+                let after = |context: Option<&Context>| match (context, word) {
+                    (Some(context), Some(word)) => dict.pair_score(context, word, base),
+                    _ => base,
+                };
+                let mut best: (f64, usize, Option<usize>) = (f64::NEG_INFINITY, usize::MAX, None);
+                if start == 0 {
+                    let allowed = match only_after {
+                        Some(req) => req == start_text,
+                        None => !blocked.contains(&start_text),
+                    };
+                    if allowed {
+                        best = (after(start_context.as_ref()), 1, None);
+                    }
+                } else {
+                    for j in self.ending[start].clone() {
+                        let before = &nodes[j];
+                        if !before.score.is_finite() {
                             continue;
                         }
-                    } else if !blocked.is_empty()
-                        && before.text.is_some_and(|text| blocked.contains(&text))
-                    {
-                        continue;
-                    }
-                    let score = before.score + after(before.next.as_ref());
-                    if best.2.is_none() || beats(score, before.pieces + 1, (best.0, best.1)) {
-                        best = (score, before.pieces + 1, Some(j));
+                        if let Some(req) = only_after {
+                            if before.text(dict) != Some(req) {
+                                continue;
+                            }
+                        } else if !blocked.is_empty()
+                            && before
+                                .text(dict)
+                                .is_some_and(|text| blocked.contains(&text))
+                        {
+                            continue;
+                        }
+                        let score = before.score + after(before.next.as_ref());
+                        if best.2.is_none() || beats(score, before.pieces + 1, (best.0, best.1)) {
+                            best = (score, before.pieces + 1, Some(j));
+                        }
                     }
                 }
+                let node = &mut nodes[i];
+                (node.score, node.pieces, node.back) = best;
+                if node.score.is_finite()
+                    && best_end.is_none_or(|(b_score, b_pieces, _)| {
+                        beats(node.score, node.pieces, (b_score, b_pieces))
+                    })
+                {
+                    best_end = Some((node.score, node.pieces, node.next));
+                }
             }
-            let node = &mut nodes[i];
-            (node.score, node.pieces, node.back) = best;
-            if node.score.is_finite()
-                && best_end.is_none_or(|(b_score, b_pieces, _)| {
-                    beats(node.score, node.pieces, (b_score, b_pieces))
-                })
-            {
-                best_end = Some((node.score, node.pieces, node.next));
-            }
+            self.best_ctx_at.push(best_end.and_then(|(_, _, ctx)| ctx));
         }
-        best_ctx_at[end] = best_end.and_then(|(_, _, ctx)| ctx);
     }
 
-    let finish = |node: &Node<'_>| {
-        if neighbours.number_after {
-            node.score + dict.number_after(node.next.as_ref())
-        } else {
-            node.score
-        }
-    };
-    let mut last: Option<(usize, f64)> = None;
-    for i in ending[reading.len()].clone() {
-        let node = &nodes[i];
-        let score = finish(node);
-        if score.is_finite()
-            && last.is_none_or(|(l, l_score)| beats(score, node.pieces, (l_score, nodes[l].pieces)))
-        {
-            last = Some((i, score));
-        }
-    }
-    let mut last = last.map(|(i, _)| i);
-    let mut phrases = Vec::new();
-    while let Some(i) = last {
-        let node = &nodes[i];
-        let text = match node.text {
-            Some(text) => text.to_owned(),
-            None => Syllable::from_code(reading[node.start])
-                .map(|s| s.to_string())
-                .unwrap_or_default(),
+    /// The best path through the nodes that end at the end of `reading`.
+    fn phrases(&self, dict: &Dictionary, reading: &[u16], neighbours: Neighbours) -> Vec<Phrase> {
+        let nodes = &self.nodes;
+        let finish = |node: &Node| {
+            if neighbours.number_after {
+                node.score + dict.number_after(node.next.as_ref())
+            } else {
+                node.score
+            }
         };
-        phrases.push(Phrase {
-            start: node.start,
-            len: node.end - node.start,
-            text,
-            known: node.text.is_some(),
-        });
-        last = node.back;
+        let mut last: Option<(usize, f64)> = None;
+        for i in self.ending[reading.len()].clone() {
+            let node = &nodes[i];
+            let score = finish(node);
+            if score.is_finite()
+                && last.is_none_or(|(l, l_score)| {
+                    beats(score, node.pieces, (l_score, nodes[l].pieces))
+                })
+            {
+                last = Some((i, score));
+            }
+        }
+        let mut last = last.map(|(i, _)| i);
+        let mut phrases = Vec::new();
+        while let Some(i) = last {
+            let node = &nodes[i];
+            let shown = node.text(dict);
+            let text = match shown {
+                Some(text) => text.to_owned(),
+                None => Syllable::from_code(reading[node.start])
+                    .map(|s| s.to_string())
+                    .unwrap_or_default(),
+            };
+            phrases.push(Phrase {
+                start: node.start,
+                len: node.end - node.start,
+                text,
+                known: shown.is_some(),
+            });
+            last = node.back;
+        }
+        phrases.reverse();
+        phrases
     }
-    phrases.reverse();
-    phrases
+}
+
+/// Like [`convert_with_neighbours`], going on from `lattice`, a conversion with the same
+/// dictionary and the same user words as these, as they were then; it then holds this one.
+pub(crate) fn convert_resuming<'a>(
+    dict: &'a Dictionary,
+    user: Option<&'a UserWords>,
+    reading: &[u16],
+    fixed: &[Fixed<'a>],
+    neighbours: Neighbours,
+    lattice: &mut Lattice,
+) -> Vec<Phrase> {
+    let owner = owners(reading.len(), fixed);
+    let user = user.filter(|u| !u.is_empty());
+    let longest = longest(dict, user);
+    if dict.has_pairs() || user.is_some_and(UserWords::has_context_overrides) {
+        lattice.convert(dict, user, reading, &owner, longest, neighbours)
+    } else {
+        convert_by_counts(dict, user, reading, &owner, longest)
+    }
+}
+
+/// The conversions an engine keeps for its next key
+/// (docs/issues/0018-per-key-double-render-and-wants-key-clone.md).
+#[derive(Default)]
+pub(crate) struct Conversions(Arc<Mutex<Vec<Kept>>>);
+
+/// A composition converts a few readings each key: its runs of syllables, and the parts of a
+/// run beside a number.
+const KEPT: usize = 4;
+
+struct Kept {
+    /// Held so that neither is dropped and another put at its address while this is kept.
+    dictionary: Arc<Dictionary>,
+    user: Option<(Arc<UserDictionary>, u64)>,
+    lattice: Lattice,
+}
+
+impl Kept {
+    fn of(&self, dictionary: &Arc<Dictionary>, user: Option<&(Arc<UserDictionary>, u64)>) -> bool {
+        Arc::ptr_eq(&self.dictionary, dictionary)
+            && match (&self.user, user) {
+                (None, None) => true,
+                (Some((kept, kept_generation)), Some((now, generation))) => {
+                    Arc::ptr_eq(kept, now) && kept_generation == generation
+                }
+                _ => false,
+            }
+    }
+}
+
+impl Clone for Conversions {
+    /// A copy goes its own way, so it keeps none; [`Conversions::share`] makes one that shares.
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl fmt::Debug for Conversions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Conversions").finish_non_exhaustive()
+    }
+}
+
+impl Conversions {
+    pub(crate) fn share(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+
+    /// [`convert_with_neighbours`], going on from the kept conversion that best fits.
+    pub(crate) fn convert(
+        &self,
+        dictionary: &Arc<Dictionary>,
+        user: Option<&Arc<UserDictionary>>,
+        reading: &[u16],
+        fixed: &[Fixed<'_>],
+        neighbours: Neighbours,
+    ) -> Vec<Phrase> {
+        let words = user.map(|user| user.words());
+        let source = user.map(|user| (Arc::clone(user), user.generation()));
+        let mut kept = self.take(dictionary, source, reading);
+        let phrases = convert_resuming(
+            dictionary,
+            words.as_deref(),
+            reading,
+            fixed,
+            neighbours,
+            &mut kept.lattice,
+        );
+        drop(words);
+        // Put back only once it is whole: a panic above drops it instead.
+        let mut all = self.lock();
+        all.insert(0, kept);
+        all.truncate(KEPT);
+        phrases
+    }
+
+    /// The kept conversion whose reading starts most like `reading`, out of the ones with these
+    /// dictionaries; the others are of dictionaries since replaced or changed, and go.
+    fn take(
+        &self,
+        dictionary: &Arc<Dictionary>,
+        user: Option<(Arc<UserDictionary>, u64)>,
+        reading: &[u16],
+    ) -> Kept {
+        let mut all = self.lock();
+        all.retain(|kept| kept.of(dictionary, user.as_ref()));
+        let common = |kept: &Kept| {
+            kept.lattice
+                .reading
+                .iter()
+                .zip(reading)
+                .take_while(|(a, b)| a == b)
+                .count()
+        };
+        let best = all
+            .iter()
+            .enumerate()
+            .max_by_key(|&(i, kept)| (common(kept), std::cmp::Reverse(i)))
+            .map(|(i, _)| i);
+        match best {
+            Some(i) => all.remove(i),
+            None => Kept {
+                dictionary: Arc::clone(dictionary),
+                user,
+                lattice: Lattice::default(),
+            },
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Vec<Kept>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 #[cfg(test)]
@@ -685,6 +951,17 @@ mod tests {
         let mut builder = Builder::new();
         builder.add_source(source).unwrap();
         Dictionary::from_bytes(builder.build().unwrap()).unwrap()
+    }
+
+    fn convert_in_context<'a>(
+        dict: &'a Dictionary,
+        user: Option<&'a UserWords>,
+        reading: &[u16],
+        owner: &[Option<Fixed<'a>>],
+        longest: usize,
+        neighbours: Neighbours,
+    ) -> Vec<Phrase> {
+        Lattice::default().convert(dict, user, reading, owner, longest, neighbours)
     }
 
     fn codes(reading: &str) -> Vec<u16> {
@@ -1042,5 +1319,124 @@ mod tests {
                 .map(|p| p.text)
                 .collect();
         assert_eq!(custom_result, ["代傘"]);
+    }
+
+    /// Going on from a kept conversion gives what starting over does, whatever changed since:
+    /// syllables typed or removed at the end or in the middle, fixed phrases, and the numbers
+    /// and English beside the syllables; with user words in and out of context too.
+    #[test]
+    fn going_on_agrees_with_starting_over() {
+        let pairs = "<s>\t*\t4\t2\n<s>\t帶\t3\n帶\t*\t6\t2\n帶\t傘\t5\n雨\t*\t1\t1\n\
+                     *\t<NUM>\t5\n<NUM>\t*\t5\t1\n<NUM>\t帶\t4\n傘\t*\t5\t1\n傘\t<NUM>\t5\n";
+        let dict = with_pairs(CONTEXT_SOURCE, pairs);
+        let user = crate::UserDictionary::new();
+        user.learn(&codes("ㄩˇ ㄙㄢˇ"), "語散");
+        user.learn_in_context(Some("帶"), &codes("ㄙㄢˇ"), "散");
+        user.learn_context_only(ENGLISH_CONTEXT, &codes("ㄉㄞˋ"), "待");
+        user.load_pack("散雨\tㄙㄢˇ ㄩˇ\n").unwrap();
+        let words = user.words();
+        assert!(words.has_context_overrides());
+        // What comes before, changed alone
+        let mut lattice = Lattice::default();
+        let reading = codes("ㄉㄞˋ ㄙㄢˇ");
+        let english = Neighbours {
+            english_before: true,
+            ..Neighbours::default()
+        };
+        let number = Neighbours {
+            number_before: true,
+            ..Neighbours::default()
+        };
+        let mut shown = Vec::new();
+        for neighbours in [english, Neighbours::default(), number, english] {
+            let phrases =
+                convert_resuming(&dict, Some(&words), &reading, &[], neighbours, &mut lattice);
+            assert_eq!(
+                phrases,
+                convert_with_neighbours(&dict, Some(&words), &reading, &[], neighbours),
+                "{neighbours:?}"
+            );
+            shown.push(phrases[0].text.clone());
+        }
+        assert_eq!(shown, ["待", "帶", "帶", "待"]);
+        let syllables = codes("ㄉㄞˋ ㄙㄢˇ ㄩˇ ㄓㄨㄥ");
+        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        for user in [None, Some(&*words)] {
+            let mut lattice = Lattice::default();
+            let mut reading: Vec<u16> = Vec::new();
+            let mut fixed: Vec<(usize, &str)> = Vec::new();
+            let mut neighbours = Neighbours::default();
+            for _ in 0..3000 {
+                match next(10) {
+                    0..=3 if reading.len() < 12 => reading.push(syllables[next(syllables.len())]),
+                    4 => {
+                        reading.pop();
+                    }
+                    5 if !reading.is_empty() => {
+                        let i = next(reading.len());
+                        reading[i] = syllables[next(syllables.len())];
+                    }
+                    6 if !reading.is_empty() => {
+                        fixed = vec![(next(reading.len()), ["帶", "岱", "傘"][next(3)])];
+                    }
+                    7 => fixed.clear(),
+                    8 => {
+                        neighbours = Neighbours {
+                            number_before: next(2) == 0,
+                            number_after: next(2) == 0,
+                            english_before: next(2) == 0,
+                        };
+                    }
+                    _ => {}
+                }
+                let phrases: Vec<Fixed<'_>> = fixed
+                    .iter()
+                    .map(|&(start, text)| Fixed {
+                        start,
+                        len: 1,
+                        text,
+                    })
+                    .collect();
+                assert_eq!(
+                    convert_resuming(&dict, user, &reading, &phrases, neighbours, &mut lattice),
+                    convert_with_neighbours(&dict, user, &reading, &phrases, neighbours),
+                    "{reading:?} {fixed:?} {neighbours:?} {}",
+                    user.is_some()
+                );
+            }
+        }
+    }
+
+    /// A kept conversion is not gone on from once the user words change, or for another
+    /// dictionary.
+    #[test]
+    fn kept_conversions_follow_the_dictionaries() {
+        let pairs = "<s>\t*\t4\t2\n<s>\t帶\t3\n帶\t*\t6\t2\n帶\t傘\t5\n";
+        let dict = Arc::new(with_pairs(CONTEXT_SOURCE, pairs));
+        let reading = codes("ㄉㄞˋ ㄙㄢˇ");
+        let text = |conversions: &Conversions, dict, user| {
+            conversions
+                .convert(dict, user, &reading, &[], Neighbours::default())
+                .into_iter()
+                .map(|p| p.text)
+                .collect::<Vec<_>>()
+        };
+        let user = Arc::new(crate::UserDictionary::new());
+        let conversions = Conversions::default();
+        assert_eq!(text(&conversions, &dict, Some(&user)), ["帶", "傘"]);
+        user.learn(&reading, "代散");
+        assert_eq!(text(&conversions, &dict, Some(&user)), ["代散"]);
+
+        let plain = Arc::new(with_pairs(CONTEXT_SOURCE, "<s>\t*\t4\t1\n<s>\t代\t3\n"));
+        let conversions = Conversions::default();
+        assert_eq!(text(&conversions, &dict, None), ["帶", "傘"]);
+        assert_eq!(text(&conversions, &plain, None), ["代", "散"]);
+        assert_eq!(text(&conversions, &dict, None), ["帶", "傘"]);
     }
 }

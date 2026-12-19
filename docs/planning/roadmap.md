@@ -32,7 +32,7 @@
 - 基礎編輯鍵（`Delete`／`Home`／`End`）、候選雙向翻頁（`PageUp`／`PageDown`／`Shift+Space`）與左文脈候選排序（[ADR-0032](../adr/0032-editing-keys-and-candidate-navigation.md) 已接受與實作、[ISSUE-0016](../issues/0016-editing-keys-and-candidate-paging.md) 已解決；macOS 2026-12-14 已編譯並實測部分按鍵，其他按鍵與 Windows、Linux 的實機待測）
 - C ABI 與 `te-core` API 擴充：候選清單、游標、選字
 - 四個前端的候選窗（四個前端都已實作；Windows、macOS 已實機確認，IBus／Fcitx5 待實機確認）
-- 以標準函式庫實作 `cargo bench -p te-data` 校正延遲目標（[ADR-0015](../adr/0015-conversion-evaluation-and-latency.md)，不加 criterion）；每鍵效能優化（[ISSUE-0018](../issues/0018-per-key-double-render-and-wants-key-clone.md) `preedit_with_cursor`、內部渲染快取、`wants_key` 免深拷貝）
+- 以標準函式庫實作 `cargo bench -p te-data` 校正延遲目標（[ADR-0015](../adr/0015-conversion-evaluation-and-latency.md)，不加 criterion）；每鍵效能優化（[ISSUE-0018](../issues/0018-per-key-double-render-and-wants-key-clone.md) 已解決：`preedit_with_cursor`、轉換接著上一次算；`wants_key` 的拷貝量過不是瓶頸，不改）
 - 擴充轉換與混打評測集至 500+ 句，並加入 `proptest` 不變式測試與 `cargo-fuzz`
 
 完成條件：常用句子轉換正確率有可重現的評測集與數字（含 bigram 入庫門檻 ≥ 127／140）；P99 延遲 < 5 ms 達標。

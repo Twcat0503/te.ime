@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::convert::{Fixed, Neighbours, convert_with_neighbours};
+use crate::convert::{Conversions, Fixed, Neighbours};
 use crate::dict::{Before, Dictionary, START_TEXT};
 use crate::english::{CaseVariants, EnglishWords, MAX_ENGLISH_CANDIDATES};
 use crate::key::{HOTKEY_MODIFIERS, Hotkey, Key, KeyEvent, Modifiers};
 use crate::keymap::{Action, Context, KeyTrigger, Keymap, Preset, SelectKeys, TapKey};
 use crate::log_target;
 use crate::punctuation::{MarkSet, PunctuationMap, PunctuationPreset};
-use crate::user_dict::{ENGLISH_CONTEXT, UserDictionary, UserWords};
+use crate::user_dict::{ENGLISH_CONTEXT, UserDictionary};
 use crate::wordlist::WordList;
 use crate::zhuyin::{Syllable, Symbol, Tone, ZhuyinLayout};
 
@@ -331,6 +331,7 @@ pub struct Engine {
     english_words: Option<Arc<EnglishWords>>,
     /// A copy that only answers [`Engine::wants_key`]: it must not learn.
     probe: bool,
+    conversions: Conversions,
     /// Shift or Control pressed on its own so far, and when: a lone tap of it may be bound.
     pending_tap: Option<(Key, u32)>,
     units: Vec<Unit>,
@@ -1004,7 +1005,6 @@ impl Engine {
         let codes: Option<Vec<u16>> = syllables.iter().map(|s| s.code()).collect();
         match (&self.dictionary, codes) {
             (Some(dictionary), Some(codes)) => {
-                let user = self.user_dictionary.as_deref().map(UserDictionary::words);
                 let fixed: Vec<Fixed<'_>> = self
                     .choices
                     .iter()
@@ -1015,9 +1015,9 @@ impl Engine {
                         text: &c.text,
                     })
                     .collect();
-                let phrases = convert_with_neighbours(
+                let phrases = self.conversions.convert(
                     dictionary,
-                    user.as_deref(),
+                    self.user_dictionary.as_ref(),
                     &codes,
                     &fixed,
                     neighbours,
@@ -1115,6 +1115,7 @@ impl Engine {
     pub fn wants_key(&self, event: KeyEvent) -> bool {
         let mut probe = self.clone();
         probe.probe = true;
+        probe.conversions = self.conversions.share();
         probe.process_key(event) || probe.commit.is_some()
     }
 
@@ -1847,25 +1848,28 @@ impl Engine {
         } else {
             at - run_start
         };
-        // Compute current pieces before locking UserDictionary to avoid re-entrant RwLock borrow.
+        // The current pieces and the word before each candidate convert, which reads the user's
+        // words: they come before the lock below, which must not be taken twice.
         let pieces = self.pieces();
+        let longest = dictionary.max_syllables().max(
+            self.user_dictionary
+                .as_deref()
+                .map_or(0, |user| user.words().max_syllables()),
+        );
+        let lens: Vec<usize> = (1..=room.min(longest)).rev().collect();
+        let prev_words: Vec<Option<String>> = lens
+            .iter()
+            .map(|&len| {
+                let start = if forward { at } else { at - len };
+                self.left_context_word(start, run_start, &codes, &pieces)
+            })
+            .collect();
         let mut items: Vec<Candidate> = Vec::new();
         {
             let user = self.user_dictionary.as_deref().map(UserDictionary::words);
-            let longest = dictionary
-                .max_syllables()
-                .max(user.as_ref().map_or(0, |u| u.max_syllables()));
-            for len in (1..=room.min(longest)).rev() {
+            for (&len, prev_word) in lens.iter().zip(prev_words) {
                 let start = if forward { at } else { at - len };
                 let reading = &codes[start - run_start..start - run_start + len];
-                let prev_word = self.left_context_word(
-                    start,
-                    run_start,
-                    &codes,
-                    &pieces,
-                    dictionary,
-                    user.as_deref(),
-                );
                 let first = items.len();
                 let context_texts = prev_word
                     .as_deref()
@@ -2037,8 +2041,6 @@ impl Engine {
         run_start: usize,
         codes: &[u16],
         pieces: &[Piece],
-        dictionary: &Dictionary,
-        user: Option<&UserWords>,
     ) -> Option<String> {
         if start == run_start {
             return Some(self.run_start_text(run_start).to_owned());
@@ -2064,17 +2066,18 @@ impl Engine {
             english_before: self.english_before(run_start),
             ..Neighbours::default()
         };
-        convert_with_neighbours(
-            dictionary,
-            user,
-            &codes[..prefix_len],
-            &prefix_fixed,
-            neighbours,
-        )
-        .into_iter()
-        .last()
-        .filter(|p| p.known)
-        .map(|p| p.text)
+        self.conversions
+            .convert(
+                self.dictionary.as_ref()?,
+                self.user_dictionary.as_ref(),
+                &codes[..prefix_len],
+                &prefix_fixed,
+                neighbours,
+            )
+            .into_iter()
+            .last()
+            .filter(|p| p.known)
+            .map(|p| p.text)
     }
 
     /// Chooses candidate `index` of the open page; false if the page has no such candidate.

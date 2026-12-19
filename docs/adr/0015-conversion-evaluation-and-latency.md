@@ -106,6 +106,8 @@ macOS runner 的最大值與長組字 P99 比較高，同一個 job 的其他數
 
 [ADR-0045](0045-number-word-pairs.md) 在詞對加上 `<NUM>`、數字前後的中文以數字為鄰之後（2026-12-19，Windows MSVC，`cargo bench -p te-data`）：數字 **21／22（3／151）**，`1999元` 兩句與 `第2名` 都對了，剩 `我 18 歲`；英文、中英夾雜、標點與轉換評測（127／140，16／996）不變。`MIXED_AT_LEAST` 的數字改成 21／3。每鍵延遲：一般句子 P99 168.6 µs，100 音節長組字 P99 707.7 µs，加上學習詞與資料包片語 P99 **1.55 ms**。
 
+轉換改成接著上一次的結果算之後（[ISSUE-0018](../issues/0018-per-key-double-render-and-wants-key-clone.md)，2026-12-19，Windows MSVC，`cargo bench -p te-data`）：準確度完全相同（轉換 127／140、16／996；混打英文 27／28、中英夾雜 27／30、數字 21／22、標點 14／14）。每鍵延遲：一般句子（含按 ↓ 開候選）P99 **84.9 µs**，100 音節長組字 P99 **20.5 µs**，加上學習詞與資料包片語 P99 **35.3 µs**。最慢的換成英文段按 ↓（P99 1.98 ms，[ADR-0038](0038-english-word-selection.md) 的候選排序）。
+
 ## 考慮過的選項
 
 - **criterion**：見決策 5。
@@ -119,7 +121,7 @@ macOS runner 的最大值與長組字 P99 比較高，同一個 job 的其他數
 - M2 完成條件的「評測集與數字」有了；「P99 延遲達標」在 Windows、Linux 容器、CI 的三個平台（含 macOS runner）與實體 Mac（2026-12-10）量過。
 - 評測集只有 140 行，偏日常與工作用語，沒有專有名詞、數字、標點與中英混打（M3 另建混打評測集）。數字用來比較不同版本與詞庫，不代表一般使用的準確度。
 - 改轉換（bigram、使用者詞庫）或換詞庫來源（CNS11643 校對）時跑 `cargo test -p te-data` 與 `cargo bench -p te-data`；準確度改善時提高 `tests/eval.rs` 的門檻，並更新這裡的數字。
-- 組字越長每鍵越慢（整段重算，且每鍵轉換兩次）；100 音節 P99 仍在 0.3 ms 內，暫時不需要快取。
+- 組字越長每鍵越慢（整段重算，且每鍵轉換兩次）；100 音節 P99 仍在 0.3 ms 內，暫時不需要快取。（2026-12-13 起每鍵只轉換一次；2026-12-19 起在結尾打字只轉換新的音節，在中間改字從改的地方重算到結尾，見 [ISSUE-0018](../issues/0018-per-key-double-render-and-wants-key-clone.md)。）
 - CI 的 `bench` job 在三個平台跑 `cargo bench -p te-data`（`continue-on-error`，不擋 PR；[ADR-0016](0016-beta-release-packaging.md) 決策 8），結果寫進 job summary。CI 機器的時間會波動，看趨勢，不以單次數字判斷退步。
 
 ## 相關文件

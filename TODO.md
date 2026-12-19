@@ -95,7 +95,7 @@
   - [ ] 資料進 repo 後：`te-data` 建置時嵌入詞對（已於 2026-12-13 完成：`cargo test -p te-data` 門檻 127／140、`cargo bench -p te-data` 100 音節 P99 688.4 µs／含 10k 學習詞＋10k 資料包 1.49 ms 記在 ADR-0015）；剩 Windows 實機打字
   - [x] 資料進 repo 與打包授權標示（2026-12-13）：`data/bigram/`（`pairs.txt`、`LICENSE.txt`、`README.md`）、`LICENSES/CC-BY-4.0.txt`、`REUSE.toml`、`NOTICE` 與安裝打包授權複製（`CMakeLists.txt`、`scripts/linux-check.sh`、`frontends/macos/build.sh`、`frontends/windows/build.ps1`、`install.ps1`、`package.ps1`、`package/README.txt`、CI／release workflows；`reuse lint` 與 Windows／Linux 打包檢查通過）
 - [ ] 基礎編輯鍵（`Delete`／`Home`／`End`／`PageUp`／`PageDown`）、候選雙向翻頁（`Shift+Space`）與左文脈候選排序（2026-12-13，[ADR-0032](docs/adr/0032-editing-keys-and-candidate-navigation.md) 已接受、[ISSUE-0016](docs/issues/0016-editing-keys-and-candidate-paging.md) 已解決；核心、C ABI、`te_ime.h`、四個前端按鍵對應與測試通過，Windows／Linux 建置驗證通過；2026-12-14 macOS 在 Mac 上編譯通過，在「文字編輯」實際按過組字中的 Home／End／Delete 與候選窗的 PageDown、Shift＋Space；PageUp、候選窗的 Home／End／Delete、Mac 筆電的 Fn＋↑↓，以及 Windows、IBus、Fcitx5 的實機按鍵未驗證）
-- [ ] 每鍵效能優化（`Engine::preedit_with_cursor` 已實作並降低長組字延遲；內部渲染快取與 `wants_key` 免深拷貝待辦，[ISSUE-0018](docs/issues/0018-per-key-double-render-and-wants-key-clone.md)）
+- [x] 每鍵效能優化（[ISSUE-0018](docs/issues/0018-per-key-double-render-and-wants-key-clone.md)）：2026-12-13 `Engine::preedit_with_cursor` 每鍵只轉換一次；2026-12-19 量測後改成讓轉換接著上一次算（`wants_key` 的拷貝 P99 只有 13 µs，不改）。100 音節 P99 729 → 20.5 µs、加學習詞與資料包 1.77 ms → 35.3 µs，評測不變（Windows 與 Linux 容器的測試通過；實機打字未驗證）
 - [ ] 擴充轉換與混打評測集至 500+ 句，加入 `proptest` 不變式測試與 `cargo-fuzz`（[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
 
 ## M3 以後

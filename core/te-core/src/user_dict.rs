@@ -9,6 +9,7 @@ use std::fmt;
 use std::io;
 use std::ops::Bound;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{self, AtomicU64};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::english;
@@ -1111,6 +1112,7 @@ fn merge_word_into_list(words: &mut Vec<UserWord>, word: UserWord) -> bool {
 #[derive(Debug, Default)]
 pub struct UserDictionary {
     words: RwLock<UserWords>,
+    generation: AtomicU64,
     /// `None` for a dictionary kept in memory only.
     store: Mutex<Option<Store>>,
 }
@@ -1223,6 +1225,7 @@ impl UserDictionary {
     pub fn open_with_disabled(dir: &Path, save: bool, disabled: &[String]) -> Self {
         let user = Self {
             words: RwLock::default(),
+            generation: AtomicU64::default(),
             store: Mutex::new(Some(Store {
                 files: Files::new(dir, save),
                 disabled: disabled.to_vec(),
@@ -1397,8 +1400,18 @@ impl UserDictionary {
         self.words.read().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Changes whenever the words may have: read it while holding [`UserDictionary::words`],
+    /// so that it goes with what the guard shows.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(atomic::Ordering::Relaxed)
+    }
+
     fn words_mut(&self) -> RwLockWriteGuard<'_, UserWords> {
-        self.words.write().unwrap_or_else(PoisonError::into_inner)
+        let words = self.words.write().unwrap_or_else(PoisonError::into_inner);
+        // Bumped under the write lock, so a reader holding the read lock sees the count of the
+        // words it reads.
+        self.generation.fetch_add(1, atomic::Ordering::Relaxed);
+        words
     }
 
     fn store(&self) -> MutexGuard<'_, Option<Store>> {
