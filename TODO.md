@@ -136,7 +136,10 @@
   - [x] Windows 階段：golden 測試、核心、Windows 前端、設定檔、`docs/settings.md`（含舊版請裝 IMBlocker）（2026-12-20；核心測試、Windows clippy／test／`build.ps1` 與設定視窗截圖已驗證，安裝與遊戲內未驗證）
   - [x] 使用者自己加入的應用程式（第 6 項）：`game_mode_apps`／`game_mode_exclude_apps`、輸入法選單的就地加入與排除、設定視窗的應用程式清單與選擇器（Windows，2026-12-20；同上）
   - [x] 評估做成外掛：機制與內建規則留在本體，以後清單可以由資料包提供（ADR-0048「放在本體還是外掛」，2026-12-20）
-  - [ ] 安裝後在 Windows 實測：記事本裡手動開遊戲模式（選單、`key.global.toggle_game_mode`）、選單的就地加入與排除、設定視窗存檔（ISSUE-0010），以及 ISSUE-0021 的遊戲內檢查清單
+  - [x] 安裝後在 Windows 以替身程式實測：設定視窗存檔、`key.global.toggle_game_mode`、26.1–26.2 的路徑都和設計相同（2026-12-20，`8beaee7`；ISSUE-0010、ISSUE-0021）
+  - [ ] 26.3 起（SDL3 解除輸入法 context）te.ime 在遊戲中收不到任何按鍵，`/` 打開的聊天不會切到英文：維護者決定 ADR-0048「替身程式實測」的提議（焦點文件、指令鍵改由放開判斷），先用 trace 等級確認 `/` 的放開送得到 te.ime
+  - [ ] Windows 剩輸入法選單的「遊戲模式」與就地加入／排除、記事本裡手動開遊戲模式後切到沒有 context 的地方單按 Shift（ISSUE-0010）
+  - [ ] 英文組字送出後交還的鍵在 IMM32 應用程式裡不見（`english_in_english_mode = on`，[ISSUE-0022](docs/issues/0022-english-commit-key-lost-in-imm-apps.md)）
   - [ ] macOS、Linux：記下遊戲的 bundle ID／app ID 後接上起始模式，設定視窗的應用程式清單
 - [ ] 下一字建議（灰框，→／Tab 接受）（M3）；英文的自動完成與選詞照 ADR-0038（客製化第四期）
 - [ ] 聯想詞：送出後列出以該字開頭的詞，從內建詞庫推導（不需新資料來源）、預設關閉，與下一字建議／英文補全一起設計（M3；[研究 12](docs/research/12-advanced-features-reference.md)、[研究 17](docs/research/17-project-review-and-ime-landscape.md)）

@@ -115,4 +115,22 @@
 - **Windows 前端**：每個按鍵先把「`Gate` 是不是 `Open`」交給引擎，文字欄位打開而模式改變時，公布模式並更新工作列按鈕，不顯示切換提示。遊戲中所有按鍵都交給引擎（引擎只記最後一個鍵），不再改成 `Key::Modifier`。遊戲模式開著時，第一次取得焦點不重新開啟被關閉的輸入法（ISSUE-0011 的修正不適用於遊戲）。Java 版在行程內以 `std::env::args_os()` 比對兩個字串，結果只留一個布林值。輸入法選單加「遊戲模式」與就地加入／排除的項目。
 - **設定視窗**：「一般」分頁的「遊戲模式」區塊有「自動開啟」與「應用程式清單…」。清單沿用 Code 模式的對話框，按鈕改成「使用」「不使用」「移除」。`game_command_keys` 只能在設定檔改。跨裝置同步的「不同步」沒有加遊戲模式清單的勾選（三個平台共用同一組勾選），要只留在本機時在「其他」填 `game_mode_apps, game_mode_exclude_apps`。
 - **和推論不同的地方**：背景說「這台 Windows 沒有安裝 Minecraft」，後來發現維護者的 Windows 有 Java 1.20.1 的模組包，它的命令列沒有 `net.minecraft.client.main.Main`、有 `--assetIndex`（ISSUE-0021），兩個字串都要比對，決策 5 不用改。
-- **還沒做**：遊戲內實測（ISSUE-0021 的檢查清單）；C ABI、macOS、IBus、Fcitx5（第二階段）。
+- **還沒做**：遊戲內實測（ISSUE-0021 的檢查清單）；26.3 起的路徑（見下一節）；C ABI、macOS、IBus、Fcitx5（第二階段）。
+
+## 替身程式實測（2026-12-20）
+
+安裝 `8beaee7` 的建置後，維護者的 Minecraft 已關閉，但這台的模組包是 1.20.1（決策 4，遊戲模式沒有效果），所以先用自己寫的替身程式測 26.x 的兩條路徑。替身程式是一個 WinForms 視窗加一個文字框：遊戲中的按鍵記錄後丟掉，`T` 打開聊天、`/` 打開以 `/` 開頭的聊天，Enter 送出、Esc 關閉。它不支援 TSF，和 GLFW、SDL3 一樣經過 Windows 的 IMM32 相容層。設定檔加入它（`game_mode_apps`），以 `SendInput` 送鍵，`OutputDebugString` 擷取 te.ime 的紀錄。
+
+- **26.1–26.2（遊戲中每 50 ms `ImmSetOpenStatus(FALSE)`）**：和設計相同。遊戲中的 Shift、Ctrl 是 `Gate::Closed`，不切換、不重新開啟、不顯示提示；`T` 打開的是智慧注音（`你好`），`/` 打開的是英文（`/tp100 64 100`，少的空白是 [ISSUE-0022](../issues/0022-english-commit-key-lost-in-imm-apps.md)，和遊戲模式無關），接著的 `T` 回到智慧注音。在聊天裡按 `key.global.toggle_game_mode` 可以開關遊戲模式；關掉之後，遊戲中單按 Shift 又會重新開啟並切換（ISSUE-0021 原本的現象）。
+- **26.3 起（SDL3：遊戲中 `ImmAssociateContextEx(hwnd, NULL, 0)`，打字時 `IACE_DEFAULT`）：和推論不同。** 遊戲中 te.ime 完全收不到按鍵，連 Shift、Ctrl 都沒有（這兩個鍵在 debug 紀錄裡一定會出現）。結果：
+  - 蹲下不會切換 te.ime，ISSUE-0021 在這條路徑上沒有出現。背景裡「TSF 輸入法在遊戲中仍收到 Shift」是 MC-312123 對微軟拼音的回報，te.ime 在替身程式裡不是這樣；真的遊戲是否相同未驗證。
+  - 但 te.ime 也不知道「現在沒有文字欄位」，更收不到 `/`，所以決策 3A 沒有作用：聊天沿用上一次的模式，智慧注音時 `/tp 100 64 100` 打出 `/琛100 64 100`。
+  - te.ime 收得到的訊號是 TSF 的焦點：遊戲中 `ITfThreadMgrEventSink::OnSetFocus` 的文件是空的，打開聊天時換成文字框的文件（紀錄的 `document focus document=false／true`）。
+
+**提議的修改（待維護者決定，決定後先改決策 3 與實作段落，再寫 golden 測試）**：
+
+1. Windows 前端在遊戲模式的應用程式裡，焦點文件消失時也把「沒有文字欄位」交給核心，焦點文件回來時交「有」；按鍵時的 `Gate` 照舊。
+2. 指令鍵改由放開判斷：遊戲在按下 `/` 時就打開聊天，所以 te.ime 收到的第一個事件是 `/` 的放開。文字欄位打開後、還沒打字前，第一個「沒看到按下」的放開就當成打開欄位的鍵。替身程式的 debug 紀錄不記錄字母與符號鍵，`/` 的放開是否真的送到 te.ime 還沒確認，要用 trace 等級再測一次。
+3. 焦點與放開的先後不固定，核心要在兩者都到之前不打出字，或者在第一個字之前改好模式。
+
+另外：`key.global.toggle_game_mode` 實測時先用 Ctrl+Alt+G，被 Google 雲端硬碟的全域快捷鍵拿走，te.ime 收不到；改用 Ctrl+Shift+F11 後正常。預設沒有綁按鍵，所以不影響預設行為。

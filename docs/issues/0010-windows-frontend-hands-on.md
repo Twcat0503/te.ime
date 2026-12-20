@@ -243,3 +243,9 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
   - Windows（MSVC）的 `cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、`build.ps1`（x64、x86、設定程式）通過（**已驗證**）；新的單元測試 `grayed_pins_run_nothing`、`game_app_rows_and_rules_exclude_code_rules`。
   - 以建置的 `te-settings.exe` 截圖：「一般」分頁的「遊戲模式」區塊、「遊戲模式應用程式」對話框（使用、不使用、移除）、「內建清單…」的訊息框都正確顯示（**已驗證**）；沒有按確定或套用，設定檔沒有變。
   - 沒有安裝：維護者的 Minecraft（`javaw.exe`）正在執行並載入 te.ime。待測（**未驗證**）：記事本裡用選單或 `key.global.toggle_game_mode` 手動開遊戲模式後，切到沒有 context 的地方單按 Shift 不切換；選單的「在「X」使用遊戲模式」等三項寫進 `settings.ini`，並把同一個應用程式從 `code_mode_apps` 移除；設定視窗加入與存檔；遊戲內的部分在 [ISSUE-0021](0021-minecraft-shift-toggles-mode.md)。
+- 2026-12-20（遊戲模式安裝後，`8beaee7`）：維護者關閉 Minecraft 後以提權的 `install.ps1` 安裝，兩個 DLL、`te-settings.exe`、`te-plugin.exe` 和 `dist/windows` 的 SHA-256 相同（**已驗證**）。測前備份 `%APPDATA%\te.ime` 並記下 28 個檔案的雜湊。
+  - 設定視窗：「應用程式清單…」→ 輸入 `te-gametest.exe` → 加入 → 確定 → 主視窗確定，`settings.ini` 多了 `game_mode_apps = te-gametest.exe`（**已驗證**）。
+  - 替身程式（WinForms 文字框）裡在打字時按 `key.global.toggle_game_mode`（Ctrl+Shift+F11）開、關遊戲模式，紀錄是 `game mode changed by a key -> true／false`，開著時遊戲中單按右 Shift 不切換、不重新開啟（**已驗證**）。先試的 Ctrl+Alt+G 被 Google 雲端硬碟的全域快捷鍵拿走，te.ime 收不到。遊戲內的其他結果記在 ISSUE-0021 與 ADR-0048。
+  - 找到 [ISSUE-0022](0022-english-commit-key-lost-in-imm-apps.md)：`english_in_english_mode = on` 時，英文組字中按數字或空白，那個鍵在 IMM32 應用程式裡不見。
+  - 測完把模式切回智慧注音、還原 `settings.ini`（雜湊和測前相同）；另一個不同的檔案是 Edge 在測試期間寫的學習紀錄，沒有動。作用中的輸入法仍是 te.ime。
+  - 輸入法選單的「遊戲模式」與就地加入／排除、記事本裡手動開遊戲模式後切到沒有 context 的地方單按 Shift，仍**未驗證**。
