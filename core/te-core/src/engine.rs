@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::convert::{Conversions, Fixed, Neighbours};
 use crate::dict::{Before, Dictionary, START_TEXT};
 use crate::english::{CaseVariants, EnglishWords, MAX_ENGLISH_CANDIDATES};
-use crate::key::{HOTKEY_MODIFIERS, Hotkey, Key, KeyEvent, Modifiers};
+use crate::key::{HOTKEY_MODIFIERS, Hotkey, Key, KeyEvent, Modifiers, us_key};
 use crate::keymap::{Action, Context, KeyTrigger, Keymap, Preset, SelectKeys, TapKey};
 use crate::log_target;
 use crate::punctuation::{MarkSet, PunctuationMap, PunctuationPreset};
@@ -653,10 +653,12 @@ impl Engine {
 
     /// The frontend reports whether the focused application has a text field taking typing,
     /// before each key or when it learns of a change. In game mode, a text field that goes away
-    /// takes the composition with it, and one that comes back starts in English when the last
-    /// key in the game was a command key, otherwise in Smart mode (decision 3). Returns whether
-    /// the mode changed.
-    pub fn set_text_field(&mut self, present: bool) -> bool {
+    /// takes the composition with it, and one that comes back starts in English when a command
+    /// key opened it, otherwise in Smart mode (decision 3). The opener is the last key pressed
+    /// in the game or one of `opening`: a game that keeps its keys from the input method shows
+    /// none in play, so the frontend reports with the text field the key whose release told it
+    /// and the keys still held then. Returns whether the mode changed.
+    pub fn set_text_field(&mut self, present: bool, opening: &[KeyEvent]) -> bool {
         let was_in_game = self.in_game();
         self.no_text_field = !present;
         if !self.game_mode || was_in_game != present {
@@ -668,17 +670,39 @@ impl Engine {
             }
             return false;
         }
-        let command = self.game_last_key.take().is_some_and(|event| {
-            self.behavior
-                .game_command_keys
-                .iter()
-                .any(|key| key.matches(event))
-        });
+        let last = self.game_last_key.take();
+        let command = last
+            .iter()
+            .chain(opening)
+            .any(|&event| self.is_game_command(event));
         let mode = if command { Mode::English } else { Mode::Smart };
         log::debug!(target: log_target::ENGINE, "game text field opened mode={mode:?}");
         let changed = self.mode != mode;
         self.mode = mode;
         changed
+    }
+
+    /// Whether `event`, pressed or released, opens a game's commands. Shift is the game's
+    /// (crouching), so a command key pressed with it counts all the same.
+    fn is_game_command(&self, event: KeyEvent) -> bool {
+        let pressed = KeyEvent {
+            released: false,
+            ..event
+        };
+        let unshifted = KeyEvent {
+            key: match pressed.key {
+                Key::Char(c) => Key::Char(us_key(c).0),
+                key => key,
+            },
+            modifiers: Modifiers::from_bits_truncate(
+                pressed.modifiers.bits() & !Modifiers::SHIFT.bits(),
+            ),
+            ..pressed
+        };
+        self.behavior
+            .game_command_keys
+            .iter()
+            .any(|key| key.matches(pressed) || key.matches(unshifted))
     }
 
     /// In a game outside its text fields: every key belongs to the game.

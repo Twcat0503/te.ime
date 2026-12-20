@@ -137,7 +137,7 @@
   - [x] 使用者自己加入的應用程式（第 6 項）：`game_mode_apps`／`game_mode_exclude_apps`、輸入法選單的就地加入與排除、設定視窗的應用程式清單與選擇器（Windows，2026-12-20；同上）
   - [x] 評估做成外掛：機制與內建規則留在本體，以後清單可以由資料包提供（ADR-0048「放在本體還是外掛」，2026-12-20）
   - [x] 安裝後在 Windows 以替身程式實測：設定視窗存檔、`key.global.toggle_game_mode`、26.1–26.2 的路徑都和設計相同（2026-12-20，`8beaee7`；ISSUE-0010、ISSUE-0021）
-  - [ ] 26.3 起（SDL3 解除輸入法 context）te.ime 在遊戲中收不到任何按鍵，`/` 打開的聊天不會切到英文：維護者決定 ADR-0048「替身程式實測」的提議（焦點文件、指令鍵改由放開判斷），先用 trace 等級確認 `/` 的放開送得到 te.ime
+  - [x] 26.3 起（SDL3 解除輸入法 context）te.ime 在遊戲中收不到任何按鍵，`/` 打開的聊天不會切到英文：焦點文件消失時回報沒有文字欄位，欄位打開時看觸發的放開與還按著的鍵，比對指令鍵不看 Shift（2026-12-20；golden 測試、Windows 建置與替身程式已驗證，真的遊戲未驗證）
   - [ ] Windows 剩輸入法選單的「遊戲模式」與就地加入／排除、記事本裡手動開遊戲模式後切到沒有 context 的地方單按 Shift（ISSUE-0010）
   - [ ] 英文組字送出後交還的鍵在 IMM32 應用程式裡不見（`english_in_english_mode = on`，[ISSUE-0022](docs/issues/0022-english-commit-key-lost-in-imm-apps.md)）
   - [ ] macOS、Linux：記下遊戲的 bundle ID／app ID 後接上起始模式，設定視窗的應用程式清單

@@ -249,3 +249,7 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
   - 找到 [ISSUE-0022](0022-english-commit-key-lost-in-imm-apps.md)：`english_in_english_mode = on` 時，英文組字中按數字或空白，那個鍵在 IMM32 應用程式裡不見。
   - 測完把模式切回智慧注音、還原 `settings.ini`（雜湊和測前相同）；另一個不同的檔案是 Edge 在測試期間寫的學習紀錄，沒有動。作用中的輸入法仍是 te.ime。
   - 輸入法選單的「遊戲模式」與就地加入／排除、記事本裡手動開遊戲模式後切到沒有 context 的地方單按 Shift，仍**未驗證**。
+- 2026-12-20（ADR-0048 的 26.3 路徑修改）：`tip.rs` 在文字欄位打開時讀執行緒的鍵盤狀態（`GetKeyboardState`），把觸發的放開與還按著的鍵交給核心；`ITfThreadMgrEventSink::OnSetFocus` 沒有焦點文件、`ITfKeyEventSink::OnSetFocus` 回到前景時沒有焦點文件、啟用時沒有焦點文件，三處在遊戲模式而且前景視窗屬於同一條執行緒時回報沒有文字欄位。
+  - Windows（MSVC）的 clippy、`cargo test --workspace`（486 個）、`build.ps1`（x64、x86、設定程式、`te-plugin.exe`）通過；以提權的 `install.ps1` 安裝，四個檔案和 `dist/windows` 的 SHA-256 相同（**已驗證**）。
+  - 替身程式兩條路徑的結果記在 ADR-0048 的「修改後的實測」（**已驗證**）。測完還原 `settings.ini`（雜湊和測前相同）與這個 shell 的 `LogLevel`；模式停在智慧注音，作用中的輸入法仍是 te.ime。
+  - 記事本等一般應用程式不受影響（遊戲模式關閉時不讀鍵盤狀態、不看焦點文件），沒有另外實測。

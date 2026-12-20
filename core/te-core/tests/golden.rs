@@ -17,7 +17,9 @@
 //! (another window, an input method switch, a mouse click), where the frontend ends the
 //! composition with `Engine::flush`; `{game}` is the application losing its text field (a game
 //! back in play) and `{field}` a text field taking focus again, which the frontend reports with
-//! `Engine::set_text_field`. Without a text field the frontend hands the engine only Shift and
+//! `Engine::set_text_field`; `{field:xy}` reports it with the keys `x` and `y` that may have
+//! opened it, pressed where the engine did not see them (`?` and capitals with Shift held, as a
+//! US layout reports them). Without a text field the frontend hands the engine only Shift and
 //! Control, other keys as a bare modifier, unless the engine is in a game, which sees every key;
 //! those keys go to the application, not the document. "Document" simulates the application:
 //! committed text plus the keys the engine let through.
@@ -1156,7 +1158,18 @@ const KEY_INTERVAL_MS: u32 = 10;
 enum Step {
     Key(KeyEvent),
     Blur,
-    TextField(bool),
+    TextField(bool, Vec<KeyEvent>),
+}
+
+/// A key the frontend reports with a text field, as it reads it from the keyboard state.
+fn opening_key(c: char) -> KeyEvent {
+    let shifted = c.is_ascii_uppercase() || "~!@#$%^&*()_+{}|:\"<>?".contains(c);
+    let modifiers = if shifted {
+        Modifiers::SHIFT
+    } else {
+        Modifiers::NONE
+    };
+    KeyEvent::press(Key::Char(c)).with_modifiers(modifiers)
 }
 
 #[derive(Default)]
@@ -1264,8 +1277,12 @@ fn parse(keys: &str) -> Vec<Step> {
             "shift-down" => timeline.push(shift(Side::Left, false, lock)),
             "shift-up" => timeline.push(shift(Side::Left, true, lock)),
             "blur" => timeline.steps.push(Step::Blur),
-            "game" => timeline.steps.push(Step::TextField(false)),
-            "field" => timeline.steps.push(Step::TextField(true)),
+            "game" => timeline.steps.push(Step::TextField(false, Vec::new())),
+            "field" => timeline.steps.push(Step::TextField(true, Vec::new())),
+            t if t.starts_with("field:") => {
+                let opening = t["field:".len()..].chars().map(opening_key).collect();
+                timeline.steps.push(Step::TextField(true, opening));
+            }
             "CS-enter" => {
                 timeline.push(shift(Side::Left, false, lock));
                 timeline.push(
@@ -1367,9 +1384,9 @@ fn run_on(mut engine: Engine, keys: &str) -> (String, Engine) {
                 }
                 continue;
             }
-            Step::TextField(present) => {
+            Step::TextField(present, opening) => {
                 text_field = present;
-                engine.set_text_field(present);
+                engine.set_text_field(present, &opening);
                 continue;
             }
         };
@@ -3506,7 +3523,7 @@ fn golden_game_mode() {
         shown_mode("", "", Smart)
     );
     let mut engine = game_engine();
-    engine.set_text_field(false);
+    engine.set_text_field(false, &[]);
     assert!(!engine.wants_key(KeyEvent::press(Key::Char('w'))));
     assert!(!engine.process_key(KeyEvent::press(Key::Char('s'))));
     assert_eq!(engine.preedit(), "");
@@ -3601,12 +3618,97 @@ fn golden_game_mode() {
     );
     assert!(engine.process_key(toggle));
     assert!(engine.game_mode());
-    engine.set_text_field(false);
+    engine.set_text_field(false, &[]);
     assert!(!engine.process_key(toggle));
     assert!(engine.game_mode());
-    engine.set_text_field(true);
+    engine.set_text_field(true, &[]);
     assert!(engine.process_key(toggle));
     assert!(!engine.game_mode());
+}
+
+/// docs/adr/0048-game-mode-minecraft.md decision 3A, 2026-12-20: a game that keeps its keys from
+/// the input method (Minecraft 26.3 on, IMBlocker) shows the engine no key in play. The keys the
+/// frontend reports with the text field, released or still held as it opened, decide instead.
+#[test]
+fn golden_game_mode_unseen_keys() {
+    use Mode::{English, Smart};
+    let in_english = |mut engine: Engine| {
+        engine.set_mode(English);
+        engine
+    };
+
+    assert_eq!(
+        game_state(game_engine(), "{game}{field:/}tp 100 64 100{enter}"),
+        shown_mode("tp 100 64 100\n", "", English)
+    );
+    assert_eq!(
+        game_state(in_english(game_engine()), "{game}{field:t}su3cl3{enter}"),
+        shown_mode("你好", "", Smart)
+    );
+    // Walking (W held) while pressing the command key.
+    assert_eq!(
+        game_state(game_engine(), "{game}{field:w/}tp{enter}"),
+        shown_mode("tp\n", "", English)
+    );
+    // Crouching: with Shift held the command key reads as `?`, and the game opens commands all
+    // the same; the last key seen in the game is compared the same way.
+    assert_eq!(
+        game_state(game_engine(), "{game}{field:?}tp{enter}"),
+        shown_mode("tp\n", "", English)
+    );
+    assert_eq!(
+        game_state(game_engine(), "{game}{S-?}{field}tp{enter}"),
+        shown_mode("tp\n", "", English)
+    );
+    assert_eq!(
+        game_state(game_engine(), "{game}{field:T}su3{enter}"),
+        shown_mode("你", "", Smart)
+    );
+    // Modifier keys held as the text field opens (crouching, sprinting) are not openers.
+    let mut engine = in_english(game_engine());
+    engine.set_text_field(false, &[]);
+    let held = [
+        KeyEvent::press(Key::Shift(Side::Left)),
+        KeyEvent::press(Key::Control(Side::Left)),
+    ];
+    assert!(engine.set_text_field(true, &held));
+    assert_eq!(engine.mode(), Smart);
+    let keys = "game_command_keys = none";
+    assert_eq!(
+        game_state(
+            with_settings(in_english(game_engine()), keys),
+            "{game}{field:/}"
+        ),
+        shown_mode("", "", Smart)
+    );
+    let keys = "game_command_keys = period, t";
+    assert_eq!(
+        game_state(with_settings(game_engine(), keys), "{game}{field:t}"),
+        shown_mode("", "", English)
+    );
+    let keys = "game_command_keys = shift+t";
+    assert_eq!(
+        game_state(with_settings(game_engine(), keys), "{game}{field:T}"),
+        shown_mode("", "", English)
+    );
+
+    // The keys count only when a text field opens in game mode.
+    assert_eq!(
+        game_state(game_engine(), "{field:/}su3{enter}"),
+        shown_mode("你", "", Smart)
+    );
+    assert_eq!(
+        game_state(game_engine(), "{game}t{field}{field:/}su3{enter}"),
+        shown_mode("你", "", Smart)
+    );
+    assert_eq!(
+        game_state(in_english(dictionary_engine()), "{game}{field:t}"),
+        shown_mode("", "", English)
+    );
+    assert_eq!(
+        game_state(dictionary_engine(), "{game}{field:/}su3{enter}"),
+        shown_mode("你", "", Smart)
+    );
 }
 
 /// Decisions 5 and 6: which applications are in game mode.

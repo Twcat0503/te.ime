@@ -57,8 +57,10 @@ use te_core::{CandidatePage, Engine, Key, KeyEvent, Mode, ModeScope, Settings};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
 use windows::Win32::System::SystemInformation::GetTickCount64;
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    GetKeyState, GetKeyboardState, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN,
+    VK_SHIFT,
 };
 use windows::Win32::UI::TextServices::{
     GUID_COMPARTMENT_EMPTYCONTEXT, GUID_COMPARTMENT_KEYBOARD_DISABLED,
@@ -72,6 +74,7 @@ use windows::Win32::UI::TextServices::{
     ITfThreadMgr, ITfThreadMgrEventSink, ITfThreadMgrEventSink_Impl, TF_ES_ASYNCDONTCARE,
     TF_ES_READ, TF_ES_READWRITE, TF_ES_SYNC, TF_INVALID_COOKIE, TF_SD_READONLY,
 };
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 use windows::core::{
     BOOL, BSTR, ComObject, GUID, IUnknown, IUnknownImpl, Interface, Ref, Result, implement,
 };
@@ -270,25 +273,58 @@ fn now_ms() -> u32 {
     ticks as u32
 }
 
-fn read_key(wparam: WPARAM, lparam: LPARAM, released: bool) -> KeyEvent {
+fn modifier_state() -> KeyState {
     // SAFETY: GetKeyState has no preconditions; it reads this thread's keyboard state.
     let key_state = |vk: u16| unsafe { GetKeyState(i32::from(vk)) };
     let down = |vk: u16| key_state(vk) < 0;
-    let state = KeyState {
+    KeyState {
         shift: down(VK_SHIFT.0),
         control: down(VK_CONTROL.0),
         alt: down(VK_MENU.0),
         win: down(VK_LWIN.0) || down(VK_RWIN.0),
         caps_lock: key_state(VK_CAPITAL.0) & 1 != 0,
-    };
+    }
+}
+
+fn read_key(wparam: WPARAM, lparam: LPARAM, released: bool) -> KeyEvent {
     keymap::key_event(
         wparam.0 as u32,
         keymap::scan_code(lparam.0),
         keymap::extended(lparam.0),
-        state,
+        modifier_state(),
         released,
         now_ms(),
     )
+}
+
+/// The keys that may have opened a text field in a game that showed no key in play
+/// (docs/adr/0048-game-mode-minecraft.md decision 3A): `event` if it is a release, and the keys
+/// this thread's keyboard state still holds, except the one `event` presses. Never logged.
+fn opening_keys(event: KeyEvent) -> Vec<KeyEvent> {
+    let mut held = [0u8; 256];
+    // SAFETY: the buffer is the 256 bytes GetKeyboardState fills for this thread.
+    if unsafe { GetKeyboardState(&mut held) }.is_err() {
+        held = [0; 256];
+    }
+    let state = modifier_state();
+    let time = now_ms();
+    // Below VK_BACK are the mouse buttons.
+    let mut keys: Vec<KeyEvent> = (u32::from(VK_BACK.0)..=0xFE)
+        .filter(|&vk| held[vk as usize] & 0x80 != 0)
+        .map(|vk| keymap::key_event(vk, 0, false, state, false, time))
+        .filter(|key| event.released || key.key != event.key)
+        .collect();
+    if event.released {
+        keys.push(event);
+    }
+    keys
+}
+
+/// Whether the window in front belongs to this thread: a game that drops its text field stays
+/// in front, while switching to another window takes the document focus away as well.
+fn foreground_on_this_thread() -> bool {
+    // SAFETY: no preconditions; with no foreground window the thread is 0.
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), None) == GetCurrentThreadId() }
 }
 
 /// Shift and Control are logged with their side, for their taps; other keys only with what
@@ -1024,13 +1060,17 @@ impl TextService_Impl {
         }
     }
 
-    /// Tells the engine whether the application takes typing now (`gate`). In game mode a text
-    /// field that opens may switch the mode, shown on the button only, and one that goes away
-    /// ends the composition (docs/adr/0048-game-mode-minecraft.md).
-    fn follow_text_field(&self, gate: Gate) {
+    /// Tells the engine whether the application takes typing now, before `event` if a key
+    /// told. In game mode a text field that opens may switch the mode, shown on the button
+    /// only, and one that goes away ends the composition (docs/adr/0048-game-mode-minecraft.md).
+    fn follow_text_field(&self, present: bool, event: Option<KeyEvent>) {
         let (changed, game_mode, composing) = {
             let mut state = self.state.borrow_mut();
-            let changed = state.engine.set_text_field(gate == Gate::Open);
+            let opening = match event {
+                Some(event) if present && state.engine.in_game() => opening_keys(event),
+                _ => Vec::new(),
+            };
+            let changed = state.engine.set_text_field(present, &opening);
             (
                 changed,
                 state.engine.game_mode(),
@@ -1040,7 +1080,7 @@ impl TextService_Impl {
         if !game_mode {
             return;
         }
-        if gate != Gate::Open && composing {
+        if !present && composing {
             self.finish_composition();
         }
         if changed {
@@ -1048,6 +1088,18 @@ impl TextService_Impl {
             self.publish_mode();
             self.refresh_button();
         }
+    }
+
+    /// A game that keeps its keys from the input method (Minecraft 26.3 on, IMBlocker) drops the
+    /// document focus with its text field, and no key tells. Switching to another window drops
+    /// it as well, so it counts only while this thread's window stays in front.
+    fn follow_document_focus(&self, document: bool) {
+        let game_mode = self.state.borrow().engine.game_mode();
+        if document || !game_mode || !foreground_on_this_thread() {
+            return;
+        }
+        log::debug!(target: APP, "no document focus in front: no game text field");
+        self.follow_text_field(false, None);
     }
 
     fn app_mode_uninitialized(&self) -> bool {
@@ -1167,7 +1219,7 @@ impl TextService_Impl {
         let event = read_key(wparam, lparam, true);
         let gate = self.gate(context);
         log_key(stage, event, gate, context.is_some());
-        self.follow_text_field(gate);
+        self.follow_text_field(gate == Gate::Open, Some(event));
         if gate == Gate::Open {
             let (_, changed) = self.with_engine(|engine| engine.process_key(event));
             if changed.mode {
@@ -1565,6 +1617,7 @@ impl TextService_Impl {
         self.add_button(thread_mgr);
         self.follow_stored_punctuation();
         self.state.borrow_mut().active = true;
+        self.follow_document_focus(focus.is_some());
         let state = self.state.borrow();
         log::info!(
             target: APP,
@@ -1677,6 +1730,7 @@ impl ITfThreadMgrEventSink_Impl for TextService_Impl {
                 self.reopen_after_start();
                 self.sync_on_focus();
             }
+            self.follow_document_focus(focus.is_some());
             Ok(())
         })
     }
@@ -1696,6 +1750,13 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             log::debug!(target: APP, "key sink foreground={}", foreground.as_bool());
             if foreground.as_bool() {
                 self.sync_on_focus();
+                // A game may have dropped its text field while another window was in front.
+                let thread_mgr = self.state.borrow().thread_mgr.clone();
+                if let Some(thread_mgr) = thread_mgr {
+                    // SAFETY: a live thread manager; no document focus comes back as an error.
+                    let document = unsafe { thread_mgr.GetFocus() }.is_ok();
+                    self.follow_document_focus(document);
+                }
             } else {
                 self.ui.composition.hide();
                 self.ui.notice.hide();
@@ -1714,7 +1775,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             let event = read_key(wparam, lparam, false);
             let gate = self.gate(context.as_ref());
             log_key("test down", event, gate, context.is_some());
-            self.follow_text_field(gate);
+            self.follow_text_field(gate == Gate::Open, Some(event));
             if gate != Gate::Open {
                 self.track_shift_only(event, context.as_ref(), gate);
                 return Ok(BOOL::from(false));
@@ -1748,7 +1809,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             let event = read_key(wparam, lparam, false);
             let gate = self.gate(context.as_ref());
             log_key("down", event, gate, context.is_some());
-            self.follow_text_field(gate);
+            self.follow_text_field(gate == Gate::Open, Some(event));
             if gate != Gate::Open {
                 self.track_shift_only(event, context.as_ref(), gate);
                 return Ok(BOOL::from(false));
