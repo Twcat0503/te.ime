@@ -3296,3 +3296,139 @@ fn golden_english_data_pack() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// ADR-0047: English words with digits that the user added (`user-english.txt`) or an installed
+/// data pack lists stay English in Smart mode. A tone key that continues one is English, Space
+/// does not split one, and Zhuyin right after one splits off as after a listed word. Without
+/// such words nothing changes, and Code mode is unaffected.
+#[test]
+fn golden_abbreviations_with_digits() {
+    use te_core::user_dict::CUSTOM_ENGLISH_FILE;
+
+    let root = std::env::temp_dir().join(format!("te-golden-abbrev-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let open = |name: &str, words: &str| {
+        let dir = root.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(CUSTOM_ENGLISH_FILE), words).unwrap();
+        Arc::new(UserDictionary::open(&dir, true))
+    };
+    let with_user = |mut engine: Engine, user: &Arc<UserDictionary>| {
+        engine.set_user_dictionary(Some(Arc::clone(user)));
+        engine
+    };
+    let text = |engine: Engine, keys: &str| {
+        let (doc, engine) = run_on(engine, keys);
+        (doc, engine.preedit(), engine.reading())
+    };
+    let shown = |doc: &str, preedit: &str, reading: &str| {
+        (doc.to_owned(), preedit.to_owned(), reading.to_owned())
+    };
+
+    // Without such words, nothing changes.
+    let none = open("none", "# letters only\nmyCustomWord\n");
+    let plain = || with_user(english_engine(), &none);
+    assert_eq!(text(plain(), "jpg4"), shown("", "jp是", ""));
+    assert_eq!(text(plain(), "su3"), shown("", "你", ""));
+    assert_eq!(text(plain(), "q9 "), shown("", "拍", ""));
+    assert_eq!(text(plain(), "iphoneq9"), shown("", "iphoneq9", "ㄆㄞ"));
+    assert_eq!(text(plain(), "iphoneq9 "), shown("", "iphone拍", ""));
+
+    // A word with digits, in any case: the tone key that ends it is English, Space does not
+    // split it, and Zhuyin right after it splits off.
+    let jpg = open("jpg", "# abbreviations\nJPG4\n");
+    let make = || with_user(english_engine(), &jpg);
+    assert_eq!(text(make(), "jpg4"), shown("", "jpg4", ""));
+    assert_eq!(text(make(), "jpg4 "), shown("jpg4 ", "", ""));
+    assert_eq!(text(make(), "jpg4{enter}"), shown("jpg4", "", ""));
+    assert_eq!(text(make(), "jpg45l4"), shown("", "jpg4照", ""));
+    assert_eq!(text(make(), "jpg4q9 "), shown("", "jpg4拍", ""));
+    assert_eq!(text(make(), "su3jpg45l4{enter}"), shown("你jpg4照", "", ""));
+    assert_eq!(text(make(), "jpg4{bs}4"), shown("", "jpg4", ""));
+    assert_eq!(text(make(), "{S-J}{S-P}{S-G}4 "), shown("JPG4 ", "", ""));
+    // It is a candidate and a completion as written, and choosing it does not learn it.
+    let (_, engine) = run_on(make(), "jpg4{down}");
+    assert_eq!(shown_candidates(&engine), "[JPG4]");
+    let (_, engine) = run_on(make(), "jpg");
+    assert_eq!(engine.completion().as_deref(), Some("JPG4"));
+    assert_eq!(text(make(), "jpg{tab}{enter}"), shown("JPG4", "", ""));
+    assert_eq!(jpg.words().english_learned_count(), 0);
+    // Other Zhuyin is read as before.
+    assert_eq!(text(make(), "su3cl3"), shown("", "你好", ""));
+    assert_eq!(text(make(), "jpq9 "), shown("", "jp拍", ""));
+
+    // A word that is Zhuyin itself: those keys no longer type the reading, and what follows splits
+    // off after it.
+    let zhuyin = open("zhuyin", "su3\nq9\niphoneq9\n");
+    let make = || with_user(english_engine(), &zhuyin);
+    assert_eq!(text(make(), "su3"), shown("", "su3", ""));
+    assert_eq!(text(make(), "su3 "), shown("su3 ", "", ""));
+    assert_eq!(text(make(), "su3{enter}"), shown("su3", "", ""));
+    assert_eq!(text(make(), "su3cl3"), shown("", "su3好", ""));
+    assert_eq!(text(make(), "q9"), shown("", "q9", "ㄆㄞ"));
+    assert_eq!(text(make(), "q9 "), shown("q9 ", "", ""));
+    assert_eq!(text(make(), "iphoneq9"), shown("", "iphoneq9", ""));
+    assert_eq!(text(make(), "iphoneq9 "), shown("iphoneq9 ", "", ""));
+    assert_eq!(text(make(), "5l4"), shown("", "照", ""));
+
+    // The start of such a word is English too; the word's end decides nothing more.
+    let prefix = open("prefix", "su3d\n");
+    let make = || with_user(english_engine(), &prefix);
+    assert_eq!(text(make(), "su3"), shown("", "su3", ""));
+    assert_eq!(text(make(), "su3 "), shown("su3 ", "", ""));
+    assert_eq!(text(make(), "su3d "), shown("su3d ", "", ""));
+    assert_eq!(text(make(), "q9 "), shown("", "拍", ""));
+
+    // Code mode is unaffected.
+    for keys in ["su3", "su3 ", "jpg4", "jpg45l4", "q9 "] {
+        let mut code = with_user(english_engine(), &zhuyin);
+        code.set_code_mode(true);
+        let mut code_plain = plain();
+        code_plain.set_code_mode(true);
+        assert_eq!(text(code, keys), text(code_plain, keys), "keys: {keys}");
+    }
+
+    // A data pack's words count as the user's own, while it is on.
+    let pack_dir = root.join("pack");
+    let src = root.join("pack-src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(
+        src.join("plugin.ini"),
+        "format = 1\nid = dev-terms\nname = 開發者縮寫\nversion = 1.0.0\nkind = data\n\
+         license = Apache-2.0\nenglish_phrases = english.txt\n",
+    )
+    .unwrap();
+    std::fs::write(src.join("english.txt"), "# abbreviations\njpg4\n").unwrap();
+    te_core::plugins::install_from_folder(&pack_dir, &src, false).unwrap();
+    let pack = Arc::new(UserDictionary::open(&pack_dir, true));
+    let make = || with_user(english_engine(), &pack);
+    assert_eq!(text(make(), "jpg4"), shown("", "jpg4", ""));
+    assert_eq!(text(make(), "jpg45l4"), shown("", "jpg4照", ""));
+    let (_, engine) = run_on(make(), "jpg{down}");
+    assert_eq!(shown_candidates(&engine), "[jpg4]");
+    assert!(pack.set_disabled_plugins(&["dev-terms".to_owned()]));
+    assert!(pack.refresh());
+    assert_eq!(text(make(), "jpg4"), shown("", "jp是", ""));
+
+    // Other layouts: ETen 41 (tones on digits) and IBM (a letter tone key).
+    let eten = open("eten", "ne3\n");
+    let make = |user: &Arc<UserDictionary>| {
+        with_settings(with_user(english_engine(), user), "zhuyin_layout = eten41")
+    };
+    assert_eq!(text(make(&none), "ne3"), shown("", "你", ""));
+    assert_eq!(text(make(&eten), "ne3"), shown("", "ne3", ""));
+    assert_eq!(text(make(&eten), "ne3 "), shown("ne3 ", "", ""));
+    let ibm = open("ibm", "3abm\nusm5\n");
+    let make = |user: &Arc<UserDictionary>| {
+        let mut engine = with_user(dictionary_engine(), user);
+        engine.set_word_list(Some(Arc::new(WordList::from_text("am\nusmc\n"))));
+        with_settings(engine, "zhuyin_layout = ibm")
+    };
+    assert_eq!(text(make(&none), "3abm"), shown("", "名", ""));
+    assert_eq!(text(make(&ibm), "3abm"), shown("", "3abm", ""));
+    assert_eq!(text(make(&none), "usm{enter}"), shown("如", "", ""));
+    assert_eq!(text(make(&ibm), "usm"), shown("", "usm", ""));
+    assert_eq!(text(make(&ibm), "usm5 "), shown("usm5 ", "", ""));
+
+    let _ = std::fs::remove_dir_all(&root);
+}

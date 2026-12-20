@@ -66,13 +66,14 @@
 | `core/te-dict/src/main.rs` | `te-dict` 指令：`build`（來源文字與詞對 → 詞庫）、`lookup`、`convert`、`eval`（評測集的準確度與每鍵延遲）、`import-mcbopomofo`、`count-pairs`（文字 → 詞對檔） |
 | `core/te-dict/src/pairs.rs` | 詞對計數：以來源文字的詞與次數做最大機率斷詞、每行開頭當句首、行首行尾的 `<NUM>` 當數字、代名詞併計、加權差剪枝，輸出 `Builder::add_pairs` 讀的詞對檔（ADR-0031、ADR-0045） |
 | `core/te-dict/src/mcbopomofo.rs` | 小麥注音資料檔 → 來源文字的匯入規則（`import`、讀目錄的 `import_dir`）與測試（ADR-0012） |
-| `core/te-dict/src/eval.rs` | 轉換評測：解析評測集、檢查讀音是否列在詞庫、以大千鍵位逐鍵輸入 `Engine`、整句與字錯誤率、每鍵延遲的百分位數（ADR-0015；可掛使用者詞庫，ADR-0026）；中英混打評測集的解析（全形標點反查按鍵）與分類計分，可掛英文詞表（ADR-0017、ADR-0019、ADR-0020）；英文段按 ↓ 的延遲、打英文連同補全與 Tab 的延遲（ADR-0038） |
+| `core/te-dict/src/eval.rs` | 轉換評測：解析評測集、檢查讀音是否列在詞庫、以大千鍵位逐鍵輸入 `Engine`、整句與字錯誤率、每鍵延遲的百分位數（ADR-0015；可掛使用者詞庫，ADR-0026）；中英混打評測集的解析（全形標點反查按鍵）與分類計分，可掛英文詞表（ADR-0017、ADR-0019、ADR-0020）；兩種評測都可掛使用者詞庫與資料包（`run_with_user`、`run_mixed_with_user`，不記住詞；ADR-0047）；英文段按 ↓ 的延遲、打英文連同補全與 Tab 的延遲（ADR-0038） |
 | `core/te-data/Cargo.toml` | 內建詞庫 crate（建置依賴 `te-dict`、`te-core`；開發依賴 `te-dict`；`typing` bench；ADR-0013） |
 | `core/te-data/build.rs` | 建置時把 `data/mcbopomofo/` 與 `data/bigram/pairs.txt` 匯入並建成內建詞庫第 3 版（寫到 `OUT_DIR` 前先載入驗證）；把 `data/scowl/en_US-50.txt` 轉成小寫、排序的英文詞表；把 size 35／50／60 合成保留大小寫與撇號、以 size 當層級的英文候選詞表 `english.txt`（ADR-0013、ADR-0019、ADR-0031、ADR-0038） |
 | `core/te-data/src/lib.rs` | 嵌入詞庫、英文詞表與英文候選詞表；`dictionary()`、`word_list()`、`english_words()` 第一次呼叫時驗證，同一行程共用；以真實資料抽查轉換、同音字選字、智慧注音判斷與切分、中文標點、英文候選的測試 |
 | `core/te-data/eval/sentences.tsv` | 轉換評測集：專案自寫的 140 行常用句與詞（`文字<TAB>讀音`，本調、一字一音節；ADR-0015） |
 | `core/te-data/eval/mixed.tsv` | 中英混打評測集：專案自寫的英文、中英夾雜、數字、標點共 92 行（`類別<TAB>輸入`，中文寫成 `{文字\|讀音}`，標點以按鍵輸入；ADR-0017、ADR-0020） |
 | `core/te-data/tests/eval.rs` | 兩個評測集對內建詞庫：讀音都列在詞庫裡、準確度不低於記錄的數字（中英混打依類別） |
+| `core/te-data/tests/dev_terms.rs` | `plugins/dev-terms` 資料包對內建資料的檢查：每個字單獨打與夾在中文之間都保持英文；標準、倚天 41、IBM 配置裡沒有字或開頭吃掉讀音；裝了之後兩個評測集不變差（ADR-0047） |
 | `core/te-data/benches/typing.rs` | `cargo bench -p te-data`：release 建置的準確度、轉錯的句子、中英混打各類別的結果、每鍵延遲（一般句子、100 音節長組字、掛 10,000 個記住的詞與 10,000 個資料包詞的長組字、所有 1～2 個字母的英文段按 ↓，以及逐鍵打這些英文連同補全再按 Tab），P99 超過 5 ms 就失敗 |
 | `core/te-capi/Cargo.toml` | C ABI crate（staticlib `te_ime`） |
 | `core/te-capi/cbindgen.toml` | header 產生設定 |
@@ -194,6 +195,8 @@
 
 | 路徑 | 用途 |
 | --- | --- |
+| `plugins/dev-terms/plugin.ini` | 「開發者縮寫」資料包的描述檔（id `dev-terms`，只有 `english_phrases`；ADR-0047） |
+| `plugins/dev-terms/english.txt` | 「開發者縮寫」資料包的詞：專案自己整理的含數字縮寫（`GPT4`、`k8s`…）與收錄規則（Apache-2.0） |
 | `plugins/example-pack/plugin.ini` | 資料包範例的描述檔（含 `author`、`homepage`；ADR-0027、ADR-0043） |
 | `plugins/example-pack/phrases.txt` | 資料包範例的詞：專案自寫的幾個 te.ime 用語（Apache-2.0，不取自任何詞典） |
 | `plugins/sync/plugin.ini` | 同步外掛的描述檔（種類為程式，id `sync`，含 `author`、`homepage`） |
@@ -308,7 +311,7 @@
 | `docs/adr/0044-numbers-in-smart-mode.md` | ADR-0044（已接受）：智慧注音裡只用數字鍵打出的音節，緊鄰數字或被空白、英文隔開（且沒有成詞）時是數字；數字後的冒號半形、↓ 候選有原本打的數字、Backspace 把數字當文字刪（部分取代 ADR-0017 決策 7） |
 | `docs/adr/0045-number-word-pairs.md` | ADR-0045（已接受）：詞對加上數字 `<NUM>`：語料標記、計數、詞庫格式 3，數字前後的中文以數字為鄰轉換（部分取代 ADR-0031 決策 11、ADR-0044 決策 4 與 8） |
 | `docs/adr/0046-learned-words-after-english.md` | ADR-0046（已接受）：緊接在英文後面選的詞，前一個詞記成 `<ENG>` 而且只記上下文，句首不受影響；詞庫的 `<ENG>` 詞對因語料做不出效果暫緩（部分取代 ADR-0033 決策 1） |
-| `docs/adr/0047-developer-abbreviations-with-digits.md` | ADR-0047（提議中）：含數字的開發者縮寫（`gpt4`、`mp3`）在智慧注音保持英文的選項與原型結果：使用者自己加的保護詞、保護詞後面的注音切不切、官方縮寫資料包 |
+| `docs/adr/0047-developer-abbreviations-with-digits.md` | ADR-0047（已接受）：含數字的開發者縮寫（`gpt4`）在智慧注音保持英文：使用者自己加的與資料包的字當保護詞、保護詞後面的注音切成中文、官方縮寫資料包 `dev-terms`；原型與實作後的評測 |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |

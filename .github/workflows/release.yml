@@ -111,6 +111,7 @@ jobs:
           cargo build --release -p te-sync
           python3 scripts/package-plugins.py sync --target linux-x64
           python3 scripts/package-plugins.py data plugins/example-pack
+          python3 scripts/package-plugins.py data plugins/dev-terms
           tmp=$(mktemp -d)
           unzip -q dist/plugins/te-plugin-sync-*-linux-x64.zip -d "$tmp"
           test -x "$tmp/sync/te-sync"

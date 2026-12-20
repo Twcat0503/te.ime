@@ -654,18 +654,27 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
         let listed = list(&root);
         let ids: Vec<&str> = listed.iter().map(|l| l.folder.as_str()).collect();
-        assert_eq!(ids, ["example-pack", "sync"]);
-        let pack = listed[0].plugin.as_ref().unwrap();
-        assert_eq!(pack.kind, Kind::Data);
-        assert_eq!(pack.author.as_deref(), Some("The te.ime Authors"));
-        assert_eq!(
-            pack.homepage.as_deref(),
-            Some("https://github.com/Twcat0503/te.ime")
-        );
+        assert_eq!(ids, ["dev-terms", "example-pack", "sync"]);
+        for listed in &listed[..2] {
+            let pack = listed.plugin.as_ref().unwrap();
+            assert_eq!(pack.kind, Kind::Data);
+            assert_eq!(pack.author.as_deref(), Some("The te.ime Authors"));
+            assert_eq!(
+                pack.homepage.as_deref(),
+                Some("https://github.com/Twcat0503/te.ime")
+            );
+        }
+        let terms = listed[0].plugin.as_ref().unwrap();
+        let text = fs::read_to_string(terms.english_phrases_path().unwrap()).unwrap();
+        let loaded = crate::UserDictionary::new()
+            .load_custom_english(&text)
+            .unwrap();
+        assert!(loaded.words > 0 && loaded.skipped.is_empty());
+        let pack = listed[1].plugin.as_ref().unwrap();
         let text = fs::read_to_string(pack.phrases_path().unwrap()).unwrap();
         let loaded = crate::UserDictionary::new().load_pack(&text).unwrap();
         assert!(loaded.words > 0 && loaded.skipped.is_empty());
-        let sync = listed[1].plugin.as_ref().unwrap();
+        let sync = listed[2].plugin.as_ref().unwrap();
         assert_eq!(sync.kind, Kind::Program);
         assert_eq!(sync.author.as_deref(), Some("The te.ime Authors"));
         assert_eq!(

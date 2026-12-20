@@ -1721,7 +1721,7 @@ impl Engine {
         let Some(user) = self.user_dictionary.as_deref() else {
             return Vec::new();
         };
-        if !crate::english::is_word(input) {
+        if !crate::english::is_term(input) {
             return Vec::new();
         }
         let prefix = crate::english::key_string(input);
@@ -1732,7 +1732,7 @@ impl Engine {
         let Some(user) = self.user_dictionary.as_deref() else {
             return Vec::new();
         };
-        if !crate::english::is_word(input) {
+        if !crate::english::is_term(input) {
             return Vec::new();
         }
         let prefix = crate::english::key_string(input);
@@ -2310,6 +2310,11 @@ impl Engine {
             if !self.reading.has_phonetic() {
                 return self.input_latin(c);
             }
+            if self.starts_abbreviation(c) {
+                self.keys.push(c);
+                self.become_english();
+                return true;
+            }
             if self.completes(tone) {
                 if c.is_ascii_alphabetic()
                     && self.word_list.as_deref().is_some_and(|w| {
@@ -2366,7 +2371,7 @@ impl Engine {
             }
             let english_initial = self.behavior.bare_initial == BareInitial::English
                 && self.reading.is_bare_initial();
-            if !english_initial && self.completes(Tone::First) {
+            if !english_initial && !self.keys_are_abbreviation() && self.completes(Tone::First) {
                 self.keys.push(' ');
                 self.complete_reading(Tone::First);
                 return true;
@@ -2566,12 +2571,58 @@ impl Engine {
             .is_none_or(|known| reading.completable(known))
     }
 
+    /// Whether the unfinished keys and then `next` are, or start, an English word with digits
+    /// that the user or a data pack listed, which makes `next` English however it would read
+    /// (docs/adr/0047-developer-abbreviations-with-digits.md). Code mode keeps identifiers its
+    /// own way.
+    fn starts_abbreviation(&self, next: char) -> bool {
+        if self.code_mode || self.keys.is_empty() {
+            return false;
+        }
+        let Some(user) = self.user_dictionary.as_deref() else {
+            return false;
+        };
+        let mut typed = self.keys.to_ascii_lowercase();
+        typed.push(next.to_ascii_lowercase());
+        user.words().starts_abbreviation(&typed)
+    }
+
+    /// Whether the unfinished keys are such a word, which Space leaves whole.
+    fn keys_are_abbreviation(&self) -> bool {
+        !self.code_mode
+            && self.user_dictionary.as_deref().is_some_and(|user| {
+                user.words()
+                    .is_abbreviation(&self.keys.to_ascii_lowercase())
+            })
+    }
+
+    /// The numbers of keys from the start that are such a word, of those a split may end a word
+    /// at and of all the keys. Found before the split takes the user words' read lock, which
+    /// the same thread may not take twice.
+    fn abbreviation_ends(&self) -> Vec<usize> {
+        if self.code_mode {
+            return Vec::new();
+        }
+        let Some(user) = self.user_dictionary.as_deref() else {
+            return Vec::new();
+        };
+        let keys: Vec<char> = self.keys.chars().map(|c| c.to_ascii_lowercase()).collect();
+        let words = user.words();
+        split_ends(keys.len())
+            .chain([keys.len()])
+            .filter(|&at| words.is_abbreviation(&keys[..at].iter().collect::<String>()))
+            .collect()
+    }
+
     /// English typed without a space before Zhuyin: when `keys` end in a syllable after a
     /// listed word or a number, the word joins the composition and the syllable completes
     /// with `tone`, typed by a tone key or by Space. There is no undo: Backspace deletes the
     /// syllable like any converted one, and Zhuyin typed after the word is read afresh
     /// (docs/adr/0021-zhuyin-after-english.md).
     fn split_english(&mut self, tone: Tone, tone_key: Option<char>) -> bool {
+        if tone_key.is_some_and(|k| self.starts_abbreviation(k)) {
+            return false;
+        }
         let allow_word = !tone_key.is_some_and(|k| k.is_ascii_alphabetic());
         let Some((at, syllable)) = self.split_point(tone, allow_word) else {
             return false;
@@ -2592,9 +2643,10 @@ impl Engine {
     /// Where `keys` end in a syllable with `tone` after a listed word or a number, and the
     /// syllable (docs/adr/0019-split-english-before-zhuyin.md).
     fn split_point(&self, tone: Tone, allow_word: bool) -> Option<(usize, Syllable)> {
+        let abbreviations = self.abbreviation_ends();
         let known = self.known_syllables()?;
         let layout = &self.behavior.zhuyin_layout;
-        self.find_split(allow_word, |tail| {
+        self.find_split(allow_word, &abbreviations, |tail| {
             split_syllable(layout, tail, Some(tone)).filter(|s| s.code().is_some_and(&known))
         })
     }
@@ -2608,9 +2660,10 @@ impl Engine {
         }
         // With one key the hint would show in the middle of most English words.
         const MIN_KEYS: usize = 2;
+        let abbreviations = self.abbreviation_ends();
         let known = self.known_syllables()?;
         let layout = &self.behavior.zhuyin_layout;
-        let (at, syllable) = self.find_split(true, |tail| {
+        let (at, syllable) = self.find_split(true, &abbreviations, |tail| {
             split_syllable(layout, tail, None).filter(|s| s.completable(&known))
         })?;
         // A short tail is no hint, not a reason to try a shorter word with a longer tail:
@@ -2620,11 +2673,14 @@ impl Engine {
 
     /// Where `keys` split into a listed word or a number and a tail that `tail_syllable`
     /// accepts, with the syllable it returns: the longest word, or after a number the longest
-    /// tail. Not when `keys` are a word themselves, or a letter typed with Shift is in the
-    /// tail. The split and its reading hint both search here.
+    /// tail. A word may also be one with digits that the user or a data pack listed, which
+    /// `abbreviations` gives as numbers of keys from [`Engine::abbreviation_ends`]. Not when
+    /// `keys` are a word themselves, or a letter typed with Shift is in the tail. The split and
+    /// its reading hint both search here.
     fn find_split(
         &self,
         allow_word: bool,
+        abbreviations: &[usize],
         tail_syllable: impl Fn(&[char]) -> Option<Syllable>,
     ) -> Option<(usize, Syllable)> {
         if self.code_mode
@@ -2634,13 +2690,13 @@ impl Engine {
             return None;
         }
         let words = self.word_list.as_deref()?;
-        if words.contains(&self.keys) {
+        let keys: Vec<char> = self.keys.chars().collect();
+        if words.contains(&self.keys) || abbreviations.contains(&keys.len()) {
             return None;
         }
-        let keys: Vec<char> = self.keys.chars().collect();
         let shifted_end = self.shifted.last().map_or(0, |&at| at + 1);
         let mut after_number = None;
-        for at in (keys.len().saturating_sub(3).max(1)..keys.len()).rev() {
+        for at in split_ends(keys.len()).rev() {
             if at < shifted_end {
                 break;
             }
@@ -2649,7 +2705,8 @@ impl Engine {
             let is_word = allow_word
                 && !is_number
                 && word.len() >= 2
-                && words.contains(&word.iter().collect::<String>());
+                && (abbreviations.contains(&at)
+                    || words.contains(&word.iter().collect::<String>()));
             if !is_number && !is_word {
                 continue;
             }
@@ -3199,6 +3256,12 @@ fn ranked_dictionary_texts<'a>(
         .collect();
     ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
     ranked.into_iter().map(|(text, _)| text).collect()
+}
+
+/// Where `len` keys may split into a word and the keys of one syllable without its tone: at most
+/// three keys from the end, and never before the first key.
+fn split_ends(len: usize) -> std::ops::Range<usize> {
+    len.saturating_sub(3).max(1)..len
 }
 
 /// `keys` as one syllable where English splits from Zhuyin: typed in order, not digit keys

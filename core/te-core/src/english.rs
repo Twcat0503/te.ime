@@ -142,7 +142,7 @@ impl EnglishWords {
         pack_words: &[String],
         max: usize,
     ) -> Vec<String> {
-        if !is_word(input) {
+        if !is_term(input) {
             return Vec::new();
         }
         let key: Vec<u8> = word_key(input).collect();
@@ -162,7 +162,7 @@ impl EnglishWords {
         let mut pack_exact = Vec::new();
         let mut pack_longer = Vec::new();
         for word in pack_words {
-            if !is_word(word) {
+            if !is_term(word) {
                 continue;
             }
             let mut wkey = word_key(word);
@@ -267,7 +267,7 @@ impl EnglishWords {
         user_words: &[String],
         pack_words: &[String],
     ) -> Option<String> {
-        if !is_word(input) {
+        if !is_term(input) {
             return None;
         }
         if let Some(first) = user_words.first() {
@@ -304,7 +304,7 @@ impl EnglishWords {
         }
         let mut pack_longer: Option<String> = None;
         for word in pack_words {
-            if !is_word(word) {
+            if !is_term(word) {
                 continue;
             }
             let mut wkey = word_key(word);
@@ -467,6 +467,19 @@ fn has_upper(word: &str) -> bool {
 pub(crate) fn is_word(word: &str) -> bool {
     word.bytes().all(|b| b.is_ascii_alphabetic() || b == b'\'')
         && word.bytes().any(|b| b.is_ascii_alphabetic())
+}
+
+/// ASCII letters and digits with at least one of each, such as `gpt4`: only the user and data
+/// packs list these (docs/adr/0047-developer-abbreviations-with-digits.md).
+pub(crate) fn is_abbreviation(word: &str) -> bool {
+    word.bytes().all(|b| b.is_ascii_alphanumeric())
+        && word.bytes().any(|b| b.is_ascii_alphabetic())
+        && word.bytes().any(|b| b.is_ascii_digit())
+}
+
+/// A word or an abbreviation: what English candidates and completions are found for.
+pub(crate) fn is_term(word: &str) -> bool {
+    is_word(word) || is_abbreviation(word)
 }
 
 /// Comparison key of an English word: ASCII letters lowercased, apostrophes removed.
@@ -718,6 +731,35 @@ mod tests {
         assert_eq!(
             list.candidates_with_user_and_pack("app", CaseVariants::Canonical, &[], &pack, 10),
             ["app", "apple", "apply", "apples", "application", "appwrite"]
+        );
+    }
+
+    /// docs/adr/0047-developer-abbreviations-with-digits.md.
+    #[test]
+    fn abbreviations_have_letters_and_digits_and_are_candidates_when_listed() {
+        for word in ["gpt4", "K8s", "h264", "2fa", "win10"] {
+            assert!(is_abbreviation(word) && is_term(word), "{word}");
+        }
+        for word in ["gpt", "2024", "gp't4", "gpt-4", "", "ｇpt4"] {
+            assert!(!is_abbreviation(word), "{word}");
+        }
+        assert!(is_term("don't") && !is_term("2024"));
+
+        let list = words();
+        let pack: Vec<String> = ["gpt4", "gpt4o", "GPT3"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let shown = |input: &str| {
+            list.candidates_with_user_and_pack(input, CaseVariants::Canonical, &[], &pack, 10)
+        };
+        assert_eq!(shown("gpt"), ["gpt4", "gpt4o", "GPT3"]);
+        assert_eq!(shown("gpt4"), ["gpt4", "gpt4o"]);
+        assert!(shown("2024").is_empty());
+        assert!(list.candidates("win10", CaseVariants::All, 10).is_empty());
+        assert_eq!(
+            list.first_with_user_and_pack("gpt4", CaseVariants::Canonical, &[], &pack),
+            Some("gpt4".to_owned())
         );
     }
 }

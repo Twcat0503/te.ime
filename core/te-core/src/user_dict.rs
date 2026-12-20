@@ -4,7 +4,7 @@
 //! docs/adr/0026-forgetting-and-the-shared-folder.md,
 //! docs/adr/0027-plugin-descriptor-and-data-packs.md).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::io;
 use std::ops::Bound;
@@ -128,6 +128,9 @@ pub struct Loaded {
 pub struct PackWords {
     by_reading: HashMap<Box<[u16]>, Vec<String>>,
     en_by_key: BTreeMap<Box<str>, Vec<String>>,
+    /// The English words with digits, lowercased: typed, they stay English
+    /// (docs/adr/0047-developer-abbreviations-with-digits.md).
+    abbreviations: BTreeSet<Box<str>>,
     syllables: HashSet<u16>,
     max_syllables: usize,
     count: usize,
@@ -160,8 +163,20 @@ impl PackWords {
             words.push(text.to_owned());
             self.count += 1;
         }
+        if english::is_abbreviation(text) {
+            self.abbreviations
+                .insert(text.to_ascii_lowercase().into_boxed_str());
+        }
         true
     }
+}
+
+/// Whether `typed` is in `words` or starts one of them.
+fn starts_any(words: &BTreeSet<Box<str>>, typed: &str) -> bool {
+    words
+        .range::<str, _>((Bound::Included(typed), Bound::Unbounded))
+        .next()
+        .is_some_and(|word| word.starts_with(typed))
 }
 
 /// The words of a [`UserDictionary`], read under its lock.
@@ -176,6 +191,9 @@ pub struct UserWords {
     /// Per comparison key (lowercase ASCII letters without apostrophes): chosen English words
     /// (most recent first) and custom English words from `user-english.txt`.
     en_by_key: BTreeMap<Box<str>, Vec<UserWord>>,
+    /// The custom English words with digits, lowercased: typed, they stay English
+    /// (docs/adr/0047-developer-abbreviations-with-digits.md). Learned words have no digits.
+    abbreviations: BTreeSet<Box<str>>,
     /// Deleted English words recorded as `count = 0` tombstones: `word -> deleted_at`.
     en_tombstones: HashMap<Box<str>, u64>,
     /// Syllables of the user's words: a reading the built-in dictionary lacks is still Zhuyin
@@ -362,6 +380,17 @@ impl UserWords {
         self.en_by_key.get(key).map_or(&[], Vec::as_slice)
     }
 
+    /// Whether `typed`, lowercase, is or starts a custom or pack English word with digits
+    /// (docs/adr/0047-developer-abbreviations-with-digits.md).
+    pub fn starts_abbreviation(&self, typed: &str) -> bool {
+        starts_any(&self.abbreviations, typed) || starts_any(&self.packs.abbreviations, typed)
+    }
+
+    /// Whether `typed`, lowercase, is a custom or pack English word with digits.
+    pub fn is_abbreviation(&self, typed: &str) -> bool {
+        self.abbreviations.contains(typed) || self.packs.abbreviations.contains(typed)
+    }
+
     /// Records a chosen English word on the shared logical clock (ADR-0038 decision 6).
     fn learn_english(&mut self, text: &str) -> UserWord {
         self.clock += 1;
@@ -399,6 +428,10 @@ impl UserWords {
     }
 
     fn add_custom_english(&mut self, text: &str) -> bool {
+        if english::is_abbreviation(text) {
+            self.abbreviations
+                .insert(text.to_ascii_lowercase().into_boxed_str());
+        }
         let key: Box<str> = english::key_string(text).into_boxed_str();
         let words = self.en_by_key.entry(key).or_default();
         match words.iter_mut().find(|w| w.text == text) {
@@ -1973,7 +2006,7 @@ fn parse_english_words(text: &str, max_bytes: usize) -> Result<(Vec<String>, Loa
     let mut words = Vec::new();
     for (number, line) in lines(text) {
         let word = line.trim();
-        if valid_english_word(word) {
+        if valid_listed_english(word) {
             words.push(word.to_owned());
             loaded.words += 1;
         } else {
@@ -2041,6 +2074,12 @@ fn english_record_line(text: &str, count: u32, time: u64) -> String {
 
 fn valid_english_word(word: &str) -> bool {
     !word.is_empty() && word.len() <= MAX_ENGLISH_WORD_CHARS && english::is_word(word)
+}
+
+/// A word the user or a data pack lists may also be an abbreviation with digits, which is never
+/// learned (docs/adr/0047-developer-abbreviations-with-digits.md).
+fn valid_listed_english(word: &str) -> bool {
+    !word.is_empty() && word.len() <= MAX_ENGLISH_WORD_CHARS && english::is_term(word)
 }
 
 fn parse_custom_text(text: &str) -> Result<CustomWords, LoadError> {
@@ -2891,5 +2930,33 @@ mod tests {
 
         std::fs::remove_dir_all(&dir).unwrap();
         std::fs::remove_dir_all(&other).unwrap();
+    }
+
+    /// docs/adr/0047-developer-abbreviations-with-digits.md decision 1.
+    #[test]
+    fn custom_english_words_with_digits_are_abbreviations_never_learned() {
+        let dir = temp_dir("en-abbreviations");
+        std::fs::write(
+            dir.join(CUSTOM_ENGLISH_FILE),
+            "GPT4\nk8s\nmyLib\n2024\ngp't4\ngpt-4\n",
+        )
+        .unwrap();
+        let user = UserDictionary::open(&dir, true);
+        let words = user.words();
+        assert_eq!(words.english_matches("gpt", false), ["GPT4"]);
+        assert!(words.english_matches("2024", false).is_empty());
+        assert!(words.is_abbreviation("gpt4"));
+        assert!(words.is_abbreviation("k8s"));
+        assert!(!words.is_abbreviation("mylib"));
+        assert!(!words.is_abbreviation("gpt"));
+        assert!(words.starts_abbreviation("gpt"));
+        assert!(words.starts_abbreviation("k8"));
+        assert!(!words.starts_abbreviation("gpt4o"));
+        assert!(!words.starts_abbreviation("my"));
+        drop(words);
+
+        user.learn_english("gpt4");
+        assert_eq!(user.words().english_learned_count(), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

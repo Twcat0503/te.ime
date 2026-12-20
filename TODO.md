@@ -121,7 +121,9 @@
   - [x] 詞對加上 `<NUM>`（`1999元`、`第2名`）：`bigram-corpus.py` 標數字、`te-dict count-pairs` 計數、詞庫格式 3、數字前後的中文以數字為鄰；用 2026-12-13 的快照重算 `pairs.txt`，數字 21／22（[ADR-0045](docs/adr/0045-number-word-pairs.md)，維護者 2026-12-19 接受；2026-12-19，Windows 記事本已驗證，`第2名` 被記住的「地」蓋過）
   - [x] 英文後面選的詞，前一個詞記成 `<ENG>`，只記前後文（`再 push`；[ADR-0046](docs/adr/0046-learned-words-after-english.md)，維護者 2026-12-19 接受）：golden 測試、核心（2026-12-19；Windows 記事本已驗證（用 ㄗㄨㄛˋ：`excel` 後選「做」後英文後是「做」、句首仍是「作」）；2026-12-20 macOS 已驗證（用 ㄌㄧˋ：`excel` 後選「利」）；IBus、Fcitx5 未驗證）
   - [ ] 詞對加上 `<ENG>`：2026-12-13 的語料做不出效果（「再」後面接英文 0 次），等有含口語或開發者混打、授權乾淨的語料（ISSUE-0017）
-  - [ ] 開發者縮寫資料包（`gpt4`、`k8s` 等，避免誤切）：切分不查資料包，要先改核心；[ADR-0047](docs/adr/0047-developer-abbreviations-with-digits.md)（維護者 2026-12-20 接受：只認使用者加的字、後面緊接注音時切出中文、官方目錄提供 35 個字的資料包）；核心、golden 測試、其他注音配置與資料包都還沒做
+  - [x] 開發者縮寫資料包（`gpt4`、`k8s` 等，避免誤切；[ADR-0047](docs/adr/0047-developer-abbreviations-with-digits.md)，維護者 2026-12-20 接受）：`user-english.txt` 與資料包收字母加數字的字並當保護詞、golden 測試（含倚天 41、IBM）、核心、`plugins/dev-terms`（36 個字）與它的評測測試、release workflow 打包（2026-12-20；實機未驗證）
+  - [ ] 實機打字：含數字的縮寫（裝 `dev-terms` 後打 `gpt4`、`用gpt4寫`；沒裝時照舊是「gp赤」），Windows、macOS、IBus、Fcitx5 都未驗證（ISSUE-0002／0010／0015）
+  - [ ] 官方外掛目錄（`te.ime-plugins`）收錄 `dev-terms`：等下一版 Release 附上 `te-plugin-dev-terms-1.0.0.zip`、有 SHA-256 之後
   - [ ] 實機確認數字規則與數字前後的詞對：Windows 記事本已確認（2026-12-19）；macOS 已確認（2026-12-20，ISSUE-0002）；IBus、Fcitx5 未確認
   - [x] 維護者決定：記住的詞仍然優先於數字前後的詞對（記住 ㄉㄧˋ 是「地」時 `第2名` 打成「地2名」，按 ↓ 改；ISSUE-0017，2026-12-19）
 - [ ] Code 模式（開發者友善輸入與 App 自動切換，[ADR-0042](docs/adr/0042-code-mode.md)）

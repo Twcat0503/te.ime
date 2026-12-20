@@ -1,0 +1,42 @@
+# 含數字的開發者縮寫（docs/adr/0047-developer-abbreviations-with-digits.md）。
+# 在智慧注音裡打這些字會保持英文，也會出現在英文候選與補全裡，寫法就是候選顯示的寫法。
+# 加字的條件（core/te-data/tests/dev_terms.rs 會檢查）：
+# - 在標準、倚天 41、IBM 配置裡，這個字本身不是注音（mp3 是「允」、倚天 41 的 s3 是「死」）；
+# - 它的開頭也不是可以打的讀音（k3s 的 k3 是「噁」、倚天 41 的 a11y 的 a1 是「阿」）；
+# - 在標準配置裡單獨打（加 Space）會得到這個字：第一個鍵是聲調鍵的字不行，按下去還沒組字就送出了（4k、3g）。
+2FA
+arm64
+Base64
+CSS3
+EC2
+ES6
+GPT3
+GPT4
+GPT4o
+GPT5
+H264
+H265
+HTML5
+HTTP2
+HTTP3
+i18n
+IPv4
+IPv6
+ISO8601
+k8s
+l10n
+Log4j
+MD5
+OAuth2
+P2P
+python3
+SHA1
+SHA256
+SHA512
+UTF8
+UTF16
+Vue3
+Web3
+Win10
+Win11
+x64

@@ -213,7 +213,20 @@ impl fmt::Display for Report {
 /// Types each sample into an empty composition, reads what it converted to, opens and closes
 /// the candidate list and commits with Enter, timing every key.
 pub fn run(dictionary: &Arc<Dictionary>, samples: &[Sample]) -> Report {
+    run_with_user(dictionary, None, samples)
+}
+
+/// Like [`run`], with the user's words, data packs included
+/// (docs/adr/0047-developer-abbreviations-with-digits.md).
+pub fn run_with_user(
+    dictionary: &Arc<Dictionary>,
+    user: Option<&Arc<UserDictionary>>,
+    samples: &[Sample],
+) -> Report {
     let mut typist = Typist::new(dictionary);
+    typist.engine.set_user_dictionary(user.cloned());
+    // Measured on the words given, not on what the run itself would learn.
+    typist.engine.set_learning(false);
     let mut report = Report::default();
     for sample in samples {
         for syllable in &sample.reading {
@@ -505,11 +518,24 @@ pub fn run_mixed(
     word_list: Option<&Arc<WordList>>,
     samples: &[MixedSample],
 ) -> MixedReport {
+    run_mixed_with_user(dictionary, word_list, None, samples)
+}
+
+/// Like [`run_mixed`], with the user's words, data packs included
+/// (docs/adr/0047-developer-abbreviations-with-digits.md).
+pub fn run_mixed_with_user(
+    dictionary: &Arc<Dictionary>,
+    word_list: Option<&Arc<WordList>>,
+    user: Option<&Arc<UserDictionary>>,
+    samples: &[MixedSample],
+) -> MixedReport {
     let mut report = MixedReport::default();
     for sample in samples {
         let mut engine = Engine::new();
         engine.set_dictionary(Some(Arc::clone(dictionary)));
         engine.set_word_list(word_list.cloned());
+        engine.set_user_dictionary(user.cloned());
+        engine.set_learning(false);
         let mut document = String::new();
         for &event in &sample.keys {
             let handled = engine.process_key(event);

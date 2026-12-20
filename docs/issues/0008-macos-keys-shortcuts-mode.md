@@ -36,6 +36,7 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 - [x] 英文後接注音（[ADR-0021](../adr/0021-zhuyin-after-english.md)）：打以 ⇧+`s` 開頭的 `Session1u/4`，組字是「Session並」；打 `session1u/4` 是「session並」，Backspace 刪掉「並」、剩下 `session`，再打 `1u/4` 又是「session並」（2026-12-10 維護者在開發版上回報刪回 `session` 重打仍是英文，原因是 Backspace 還原後這一段不再切；改版後維護者確認）
 - [ ] 英文段的讀音提示：打 `session1u` 時提示框顯示「ㄅㄧ」，再打 `/` 顯示「ㄅㄧㄥ」，打 `4` 後提示框消失；一般英文字（`hello`）打到一半偶爾閃出提示是預期的，約每 16 個字 1 個（2026-12-10 維護者確認打到 `/` 時顯示「ㄅㄧㄥ」；「ㄅㄧ」與打 `4` 後消失沒有另外回報）
 - [ ] 大寫開頭的字與 Enter：`Hi`（⇧+`h` 開頭）加 Enter 只送出 `Hi`、不換行（再按一次 Enter 才換行），加 Space 送出 `Hi` 與空白；`gpt4` 切成 `gp` 加「赤」時，Backspace 刪掉「赤」，單按 Shift 切到英文模式再打 `t4` 得到 `gpt4`（2026-12-10 維護者確認 `Hi` 加 Enter 只送出 `Hi`、不換行；再按 Enter、加 Space 與 `gpt4` 沒有另外回報）
+- [ ] 含數字的縮寫（[ADR-0047](../adr/0047-developer-abbreviations-with-digits.md)；beta.9 沒有）：沒裝資料包時 `gpt4` 是「gp赤」；在設定視窗「外掛」分頁用「從資料夾安裝…」裝原始碼的 `plugins/dev-terms`，切換 app 後 `gpt4`、`gpt4o` 保持英文、加 Space 送出英文與空白，`su3gpt4cl3` 是「你gpt4好」，`su3cl3` 仍是「你好」；停用資料包後 `gpt4` 回到「gp赤」
 - [ ] 裸聲母加 Space（[ADR-0019](../adr/0019-split-english-before-zhuyin.md) 決策 8，2026-12-15）：`a` 加 Space 送出 `a` 與空白、`this is a book` 照樣打出來；`t` 加 Space 仍是「吃」
 - [x] ⇧+字母與 ⇧+符號：⇧+`s` 開頭打 `ession` 是 `Session`（大寫），⇧+`,` 是「，」、⇧+`1` 是「！」（2026-12-10 `KeyMapper` 修正後維護者確認）
 - [ ] 單按 Shift：游標下方出現強調色的「中」或「英」徽章，約 1.2 秒後淡出；讀音提示框或候選窗在下方時改到游標上方

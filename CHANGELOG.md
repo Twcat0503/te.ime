@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 含數字的開發者縮寫在智慧注音裡保持英文：`user-english.txt` 或資料包的英文詞可以同時有字母與數字（`GPT4`、`k8s`），列了的詞打 `gpt4` 不再變成「gp赤」，按 Space 也不會切開，後面直接打注音會切成中文（`用gpt4寫`）。這些詞也會出現在英文候選與補全裡，但不會被記住；Code 模式不受影響（[ADR-0047](docs/adr/0047-developer-abbreviations-with-digits.md)）。
+- 「開發者縮寫」資料包 `dev-terms`（原始碼的 `plugins/dev-terms/`，36 個詞），Release 附上 `te-plugin-dev-terms-1.0.0.zip`。收錄的詞在標準、倚天 41 與 IBM 配置都不會吃掉能打的讀音。
+
 ### Changed
 
 - 數字前後的中文會參考旁邊的數字選字：`總共 1999 元` 不再打成「員」，`第2名` 不再打成「的2名」（[ADR-0045](docs/adr/0045-number-word-pairs.md)）。數字的另一邊接英文時（`win10`）不算。
