@@ -8,7 +8,7 @@
 
 ## 現象
 
-從程式碼與 [研究 22](../research/22-minecraft-and-input-methods.md) 推斷，還沒有在遊戲裡實測（這台 Windows 沒有安裝 Minecraft）：
+從程式碼與 [研究 22](../research/22-minecraft-and-input-methods.md) 推斷，還沒有在遊戲裡實測：
 
 - Minecraft Java 26.3 起（最新 26.4.1）：遊戲中解除輸入法 context，te.ime 的 Windows 前端是 `Gate::ShiftOnly`。玩家輕按左 Shift 蹲下時，te.ime 切換智慧注音／英文，並在滑鼠指標的位置閃出「中」「英」。按鍵仍然交給遊戲，所以不影響移動，但打開聊天時是哪一種模式要碰運氣。
 - Minecraft Java 26.1、26.2：遊戲每個 tick 關閉輸入法，te.ime 是 `Gate::Closed`。輕按 Shift 會把輸入法重新開啟成智慧注音（[ADR-0009](../adr/0009-windows-closed-keyboard.md)），到下一個 tick 被遊戲關掉之前，按下的字母可能被組字。
@@ -30,7 +30,7 @@
 7. 告示牌、鐵砧、創造模式的搜尋框各打一次中文。
 8. 無邊框全螢幕與視窗模式下，提示框、候選窗與通知是否看得到。
 
-要測的版本：26.4.1、26.2、1.21.11（原版與加裝 IMBlocker）、基岩版（`Minecraft.Windows.exe`）。macOS 與 Linux 只確認遊戲中 te.ime 收不到按鍵，並記下 IMK 的 `client.bundleIdentifier()`、IBus／Fcitx5 的 client 名稱。
+要測的版本：26.4.1、26.2、1.21.11 以前（原版或沒有 IMBlocker 的模組包，與加裝 IMBlocker）、基岩版（`Minecraft.Windows.exe`）。macOS 與 Linux 只確認遊戲中 te.ime 收不到按鍵，並記下 IMK 的 `client.bundleIdentifier()`、IBus／Fcitx5 的 client 名稱。
 
 ## 分析
 
@@ -42,3 +42,4 @@
 
 - 2026-12-20：維護者要求構思「Minecraft 模式」。子代理查證 Minecraft 各版本、GLFW／LWJGL／SDL3、mod 與其他輸入法的做法，主代理在本機核對 Minecraft 26.2、26.4.1 `client.jar` 的字串與 SDL 3.4.14 的原始碼（研究 22）；以內建資料打常見指令，只有 `tp` 加空白變成「琛」。提議 ADR-0048，五個決定點等維護者選。這台 Windows 沒有安裝 Minecraft，以上都還沒有在遊戲裡驗證。
 - 2026-12-20：維護者接受 ADR-0048，五項都選建議的選項：叫「遊戲模式」、遊戲中的單按 Shift／Ctrl 不做事、指令鍵打開的文字欄位用英文、舊版請玩家裝 IMBlocker、以命令列與 `Minecraft.Windows.exe` 認出遊戲；另外要求使用者可以自己加入要用遊戲模式的應用程式（ADR-0048 第 6 項：設定檔、輸入法選單、設定視窗的清單與選擇器）。程式還沒寫。
+- 2026-12-20（更正）：上面「這台 Windows 沒有安裝 Minecraft」是只看了 `%APPDATA%\.minecraft`。維護者的 Windows 有一個由啟動器開啟的 Minecraft Java 1.20.1 模組包（60 個 mod，沒有 IMBlocker），遊戲行程（`javaw.exe`，用 GLFW／LWJGL）載入了 te.ime 的 `teime.dll`，`MainWindowTitle` 有 `Minecraft 1.20.1`；只唯讀查看，沒有對遊戲送按鍵。1.20.1 是 ADR-0048 決策 4 的情況（遊戲不關輸入法，遊戲模式沒有效果），可以拿來測「1.21.11 以前、沒有 IMBlocker」與「加裝 IMBlocker」兩列（IMBlocker 支援 1.16.5 起）。在記憶體裡比對 ADR-0048 決策 5 的字串（命令列沒有印出或存檔）：這個行程的命令列沒有 `net.minecraft.client.main.Main`（模組載入器換了主類別），有 `--assetIndex`。只比對主類別會認不出模組包，兩個字串都要留著。
