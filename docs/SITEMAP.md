@@ -312,6 +312,7 @@
 | `docs/adr/0045-number-word-pairs.md` | ADR-0045（已接受）：詞對加上數字 `<NUM>`：語料標記、計數、詞庫格式 3，數字前後的中文以數字為鄰轉換（部分取代 ADR-0031 決策 11、ADR-0044 決策 4 與 8） |
 | `docs/adr/0046-learned-words-after-english.md` | ADR-0046（已接受）：緊接在英文後面選的詞，前一個詞記成 `<ENG>` 而且只記上下文，句首不受影響；詞庫的 `<ENG>` 詞對因語料做不出效果暫緩（部分取代 ADR-0033 決策 1） |
 | `docs/adr/0047-developer-abbreviations-with-digits.md` | ADR-0047（已接受）：含數字的開發者縮寫（`gpt4`）在智慧注音保持英文：使用者自己加的與資料包的字當保護詞、保護詞後面的注音切成中文、官方縮寫資料包 `dev-terms`；原型與實作後的評測 |
+| `docs/adr/0048-game-mode-minecraft.md` | ADR-0048（已接受）：遊戲模式：在 Minecraft 等遊戲裡沒有文字欄位時不切換、不重新開啟，文字欄位打開時的模式、舊版遊戲、怎麼認出遊戲、使用者自己加入的應用程式與設定 |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |
@@ -327,3 +328,4 @@
 | `docs/research/19-mac-keyboard-keys.md` | 研究 19：MacBook 鍵盤沒有的鍵（Fn 組合）、macOS 文字欄位的 Control 編輯鍵、Apple 內建注音的候選窗按鍵、小麥注音與威注音在組字與候選窗用的鍵（ADR-0040 的來源） |
 | `docs/research/20-macbook-zhuyin-layouts-and-punctuation.md` | 研究 20：本機實測 Apple 內建注音與 MacBook JIS 錯位、41 鍵配置與 IBM 字母聲調鍵 SCOWLv2 碰撞率重算（ADR-0041 的來源） |
 | `docs/research/21-developer-code-mode-and-app-detection.md` | 研究 21：開發者 Code 模式需求整理、Rime／Fcitx5／小麥／Hammerspoon 與四平台前景 App／Terminal 偵測能力調查（ADR-0042 的來源） |
+| `docs/research/22-minecraft-and-input-methods.md` | 研究 22：Minecraft Java 版與基岩版怎麼開關輸入法、GLFW／LWJGL／SDL3 在各平台的做法、修正用的 mod、其他輸入法的遊戲做法、怎麼認出遊戲視窗，以及 te.ime 在遊戲裡的現況（ADR-0048 的來源） |

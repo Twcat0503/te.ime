@@ -1,0 +1,44 @@
+# ISSUE-0021: 在 Minecraft 遊戲中單按 Shift（蹲下）會切換或重新開啟 te.ime
+
+- 狀態：處理中
+- 範圍：windows, core
+- 嚴重度：中
+- 建立：2026-12-20
+- 解決：—
+
+## 現象
+
+從程式碼與 [研究 22](../research/22-minecraft-and-input-methods.md) 推斷，還沒有在遊戲裡實測（這台 Windows 沒有安裝 Minecraft）：
+
+- Minecraft Java 26.3 起（最新 26.4.1）：遊戲中解除輸入法 context，te.ime 的 Windows 前端是 `Gate::ShiftOnly`。玩家輕按左 Shift 蹲下時，te.ime 切換智慧注音／英文，並在滑鼠指標的位置閃出「中」「英」。按鍵仍然交給遊戲，所以不影響移動，但打開聊天時是哪一種模式要碰運氣。
+- Minecraft Java 26.1、26.2：遊戲每個 tick 關閉輸入法，te.ime 是 `Gate::Closed`。輕按 Shift 會把輸入法重新開啟成智慧注音（[ADR-0009](../adr/0009-windows-closed-keyboard.md)），到下一個 tick 被遊戲關掉之前，按下的字母可能被組字。
+- Minecraft Java 1.21.11 以前（原版、沒裝 mod）：遊戲不關輸入法，智慧注音把 WASD 等字母與數字組成注音，遊戲收不到。
+- 基岩版：未知。
+
+使用者綁了 `tap:ctrl_l` 時，左 Ctrl（衝刺）也一樣。macOS 與 Linux 在 26.3 起的遊戲中收不到按鍵，推測沒有這個問題。
+
+## 重現／驗證方式
+
+在 Windows 上安裝 te.ime 與 Minecraft，`LogLevel` 設成 debug，用 `OutputDebugString` 擷取 te.ime 的紀錄（AGENTS.local.md 的做法）；紀錄不含輸入內容。每個版本都做：
+
+1. 進入單人世界，按住 W 前進：遊戲收到按鍵（角色移動）。紀錄裡的 `Gate` 是哪一種、有沒有 context。
+2. 遊戲中輕按左 Shift 數次（短於 `shift_tap_timeout_ms`）：te.ime 有沒有切換、有沒有顯示「中」「英」、有沒有重新開啟輸入法。
+3. 按 `T` 打開聊天：`T` 沒有打進聊天框；te.ime 的模式；打 `su3cl3` 與 Space，候選窗與讀音提示的位置（26.1 起遊戲以 `SDL_SetTextInputArea` 告訴輸入法文字欄位的位置），組字是否顯示在聊天框裡；Enter 選字後再按 Enter 送出。
+4. 按 `/` 打開聊天：打 `tp` 與 Space 的結果（智慧注音是「琛」）。
+5. 打字中按 Esc：有組字時只取消組字、聊天框不關；沒有組字時關閉聊天。
+6. 組字到一半時死掉或被傳送（遊戲在沒有畫面時取消組字）：te.ime 的組字與提示框有沒有清掉。
+7. 告示牌、鐵砧、創造模式的搜尋框各打一次中文。
+8. 無邊框全螢幕與視窗模式下，提示框、候選窗與通知是否看得到。
+
+要測的版本：26.4.1、26.2、1.21.11（原版與加裝 IMBlocker）、基岩版（`Minecraft.Windows.exe`）。macOS 與 Linux 只確認遊戲中 te.ime 收不到按鍵，並記下 IMK 的 `client.bundleIdentifier()`、IBus／Fcitx5 的 client 名稱。
+
+## 分析
+
+- 遊戲中仍收到 Shift 是 TSF 的行為，不是 te.ime 的錯：遊戲只解除了應用程式的輸入法 context，TSF 仍把按鍵事件交給輸入法（MC-312123 的微軟拼音也一樣）。te.ime 從不吃掉 Shift，所以遊戲照樣收到蹲下。
+- 問題在 te.ime 的規則：沒有文字欄位時仍讓單按 Shift 切換（ADR-0003），輸入法關閉時單按 Shift 重新開啟（ADR-0009）。這兩條在一般應用程式是刻意的，所以處理方式是只在遊戲裡改，提議在 [ADR-0048](../adr/0048-game-mode-minecraft.md)（遊戲模式）。
+- IMBlocker、IMELangRestorer 用 `ImmSetConversionStatus` 設定中英，在 TSF 是 `GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION`；te.ime 的 Windows 前端沒有讀這個 compartment，所以這兩個 mod 的中英設定對 te.ime 沒有作用。這是一般的相容性，ADR-0048 之外另行處理。
+
+## 處理紀錄
+
+- 2026-12-20：維護者要求構思「Minecraft 模式」。子代理查證 Minecraft 各版本、GLFW／LWJGL／SDL3、mod 與其他輸入法的做法，主代理在本機核對 Minecraft 26.2、26.4.1 `client.jar` 的字串與 SDL 3.4.14 的原始碼（研究 22）；以內建資料打常見指令，只有 `tp` 加空白變成「琛」。提議 ADR-0048，五個決定點等維護者選。這台 Windows 沒有安裝 Minecraft，以上都還沒有在遊戲裡驗證。
+- 2026-12-20：維護者接受 ADR-0048，五項都選建議的選項：叫「遊戲模式」、遊戲中的單按 Shift／Ctrl 不做事、指令鍵打開的文字欄位用英文、舊版請玩家裝 IMBlocker、以命令列與 `Minecraft.Windows.exe` 認出遊戲；另外要求使用者可以自己加入要用遊戲模式的應用程式（ADR-0048 第 6 項：設定檔、輸入法選單、設定視窗的清單與選擇器）。程式還沒寫。

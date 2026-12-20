@@ -129,6 +129,13 @@
 - [ ] Code 模式（開發者友善輸入與 App 自動切換，[ADR-0042](docs/adr/0042-code-mode.md)）
   - [x] 研究 21、`te-core`（`code_mode.rs`、`engine.rs`、`keymap.rs`、`settings.rs`、`golden.rs`）、C ABI（`te_engine_code_mode` 與 App 規則／選單就地釘選／內建清單 API）、macOS／IBus／Fcitx5／Windows 前端選單（含就地鎖定／排除 App）與 App／Terminal 偵測、三平台設定介面與原生 App 選擇器（2026-12-17；核心、C ABI、macOS 建置與 `swift test`、Linux 容器完整驗證與 Windows CI MSVC 建置／註冊已驗證，見 devlog）
   - [ ] 實機驗證：Windows 分行程 `code_mode_entry = english` 與四平台 IDE／終端機／選單就地釘選／App 選擇器／Vim `Esc`／`CommitRaw` 實機打字（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)）
+- [ ] 遊戲模式：在 Minecraft 等遊戲裡不切換輸入法（[ADR-0048](docs/adr/0048-game-mode-minecraft.md) 已接受，[研究 22](docs/research/22-minecraft-and-input-methods.md)，[ISSUE-0021](docs/issues/0021-minecraft-shift-toggles-mode.md)）
+  - [x] 查證 Minecraft 各版本、GLFW／LWJGL／SDL3、mod 與其他輸入法的做法，提議 ADR-0048（2026-12-20；`client.jar` 字串與 SDL 原始碼本機核對已驗證，遊戲內未驗證）
+  - [x] 維護者接受 ADR-0048：五項都選建議的選項，並加上使用者自己加入的應用程式（第 6 項）（2026-12-20）
+  - [ ] 在有 Minecraft 的 Windows 上跑 ISSUE-0021 的檢查清單（26.4.1、26.2、1.21.11＋IMBlocker、基岩版），確認 TSF 的回報與推論相同
+  - [ ] Windows 階段：golden 測試、核心、Windows 前端、設定檔、`docs/settings.md`（含舊版請裝 IMBlocker）
+  - [ ] 使用者自己加入的應用程式（第 6 項）：`game_mode_apps`／`game_mode_exclude_apps`、輸入法選單的就地加入與排除、設定視窗的應用程式清單與選擇器（先 Windows）
+  - [ ] macOS、Linux：記下遊戲的 bundle ID／app ID 後接上起始模式，設定視窗的應用程式清單
 - [ ] 下一字建議（灰框，→／Tab 接受）（M3）；英文的自動完成與選詞照 ADR-0038（客製化第四期）
 - [ ] 聯想詞：送出後列出以該字開頭的詞，從內建詞庫推導（不需新資料來源）、預設關閉，與下一字建議／英文補全一起設計（M3；[研究 12](docs/research/12-advanced-features-reference.md)、[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
 - [ ] 中英自動加空格（盤古之白，預設關閉；待開 ADR，[研究 17](docs/research/17-project-review-and-ime-landscape.md)）

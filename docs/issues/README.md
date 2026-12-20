@@ -31,4 +31,5 @@
 | [ISSUE-0018](0018-per-key-double-render-and-wants-key-clone.md) | 每鍵重複轉換兩次（preedit 與 cursor）與 wants_key 整顆引擎拷貝 | 已解決 | core | 低 | 2026-12-13 |
 | [ISSUE-0019](0019-windows-background-sync-schedule-denied.md) | Windows 的背景同步排程建立失敗（Access is denied） | 處理中 | windows | 中 | 2026-12-18 |
 | [ISSUE-0020](0020-english-popup-auto-backspace-and-digits.md) | 自動跳出英文候選時，Backspace、數字鍵與 Enter 被候選窗接走 | 處理中 | core | 中 | 2026-12-18 |
+| [ISSUE-0021](0021-minecraft-shift-toggles-mode.md) | 在 Minecraft 遊戲中單按 Shift（蹲下）會切換或重新開啟 te.ime | 處理中 | windows, core | 中 | 2026-12-20 |
 <!-- logtool:index:end -->
