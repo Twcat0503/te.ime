@@ -4,8 +4,9 @@
 use std::path::PathBuf;
 
 use te_core::code_mode::{
-    BUILTIN_IDE_APPS, CodeAppRuleAction, apply_app_rule, matches_builtin_ide, parse_app_rule,
+    BUILTIN_IDE_APPS, CodeAppRuleAction, matches_builtin_ide, parse_app_rule,
 };
+use te_core::game_mode::{BUILTIN_GAME_APPS, GameAppRuleAction, JAVA_LAUNCHERS};
 use te_core::keycheck::{Finding, Issue, Level};
 use te_core::keymap::{Action as KeyAction, Context, KeyTrigger, Preset, SelectKeys, TapKey};
 use te_core::plugins::{Kind, Listed, Plugin};
@@ -48,6 +49,67 @@ pub const EXE_FILE_TYPE: &str = "應用程式";
 pub const ALL_FILES: &str = "所有檔案";
 pub const SAME_SETTINGS: &str = "和目前的設定相同";
 pub const CODE_APPS_TITLE: &str = "Code 模式應用程式";
+pub const GAME_APPS_TITLE: &str = "遊戲模式應用程式";
+
+/// The application list a rules dialog edits: Code mode's, or game mode's
+/// (docs/adr/0048-game-mode-minecraft.md decision 6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppList {
+    Code,
+    Game,
+}
+
+impl AppList {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Code => CODE_APPS_TITLE,
+            Self::Game => GAME_APPS_TITLE,
+        }
+    }
+
+    pub fn rows(self, settings: &Settings) -> Vec<CodeAppRow> {
+        match self {
+            Self::Code => code_app_rows(settings),
+            Self::Game => game_app_rows(settings),
+        }
+    }
+
+    pub fn format_row(self, row: &CodeAppRow) -> String {
+        match self {
+            Self::Code => format_code_app_row(row),
+            Self::Game => format_game_app_row(row),
+        }
+    }
+
+    /// The starting mode of `Include` is Code mode's alone.
+    pub fn apply(self, settings: &mut Settings, app: &str, action: CodeAppRuleAction) -> bool {
+        match self {
+            Self::Code => settings.apply_code_app_rule(app, action),
+            Self::Game => settings.apply_game_app_rule(
+                app,
+                match action {
+                    CodeAppRuleAction::Include(_) => GameAppRuleAction::Include,
+                    CodeAppRuleAction::Exclude => GameAppRuleAction::Exclude,
+                    CodeAppRuleAction::Clear => GameAppRuleAction::Clear,
+                },
+            ),
+        }
+    }
+
+    pub fn builtin_text(self) -> String {
+        match self {
+            Self::Code => format!(
+                "自動開啟 Code 模式：\n\n{}",
+                windows_builtin_ide_apps().join(", ")
+            ),
+            Self::Game => format!(
+                "自動開啟遊戲模式：\n\n{}\n{}（執行 Minecraft 時）",
+                BUILTIN_GAME_APPS.join(", "),
+                JAVA_LAUNCHERS.join("、")
+            ),
+        }
+    }
+}
 
 /// One entry in the Code mode application rules list dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,13 +160,39 @@ pub fn format_code_app_row(row: &CodeAppRow) -> String {
     }
 }
 
-pub fn apply_code_app_rule(settings: &mut Settings, app: &str, action: CodeAppRuleAction) -> bool {
-    apply_app_rule(
-        &mut settings.code_mode_apps,
-        &mut settings.code_mode_exclude_apps,
-        app,
-        action,
-    )
+fn is_builtin_game(pattern: &str) -> bool {
+    BUILTIN_GAME_APPS
+        .iter()
+        .any(|builtin| builtin.eq_ignore_ascii_case(pattern))
+}
+
+pub fn game_app_rows(settings: &Settings) -> Vec<CodeAppRow> {
+    let row = |pattern: &String, excluded| CodeAppRow {
+        builtin: is_builtin_game(pattern),
+        pattern: pattern.clone(),
+        entry: None,
+        excluded,
+    };
+    settings
+        .game_mode_apps
+        .iter()
+        .map(|pattern| row(pattern, false))
+        .chain(
+            settings
+                .game_mode_exclude_apps
+                .iter()
+                .map(|pattern| row(pattern, true)),
+        )
+        .collect()
+}
+
+pub fn format_game_app_row(row: &CodeAppRow) -> String {
+    let kind = if row.excluded { "不使用" } else { "使用" };
+    if row.builtin {
+        format!("{}　[{}・內建]", row.pattern, kind)
+    } else {
+        format!("{}　[{}]", row.pattern, kind)
+    }
 }
 
 pub fn windows_builtin_ide_apps() -> Vec<&'static str> {
@@ -177,6 +265,7 @@ pub enum Command {
     OpenPlugins,
     OpenKeymaps,
     ManageCodeApps,
+    ManageGameApps,
     /// Back to the preset's keys and select keys, in the window until saved.
     ResetKeys,
     /// Every setting back to its default in the file, after a backup
@@ -212,6 +301,9 @@ pub const PAGES: [Page; 5] = [
             Row::List("起始模式(&P)：", List::CodeModeEntry),
             Row::Check("Esc 切回英文(&B)", Check::CodeVimMode),
             Row::Button("應用程式清單(&G)…", Command::ManageCodeApps),
+            Row::Heading("遊戲模式"),
+            Row::Check("自動開啟(&U)", Check::GameModeAuto),
+            Row::Button("應用程式清單(&J)…", Command::ManageGameApps),
             Row::Heading("外觀"),
             Row::List("字級(&F)：", List::FontScale),
             Row::Heading("設定檔"),
@@ -317,6 +409,7 @@ pub enum Check {
     EnglishInEnglishMode,
     CodeModeAutoIde,
     CodeVimMode,
+    GameModeAuto,
 }
 
 /// What one entry of a list sets.
@@ -580,6 +673,7 @@ impl Check {
             Check::EnglishInEnglishMode => settings.english_in_english_mode,
             Check::CodeModeAutoIde => settings.code_mode_auto_ide,
             Check::CodeVimMode => settings.code_vim_mode,
+            Check::GameModeAuto => settings.game_mode_auto,
         }
     }
 
@@ -597,6 +691,7 @@ impl Check {
             Check::EnglishInEnglishMode => settings.english_in_english_mode = on,
             Check::CodeModeAutoIde => settings.code_mode_auto_ide = on,
             Check::CodeVimMode => settings.code_vim_mode = on,
+            Check::GameModeAuto => settings.game_mode_auto = on,
         }
     }
 }
@@ -1165,6 +1260,7 @@ mod tests {
             Check::EnglishInEnglishMode,
             Check::CodeModeAutoIde,
             Check::CodeVimMode,
+            Check::GameModeAuto,
         ] {
             let before = check.get(&settings);
             check.set(&mut settings, !before);
@@ -1181,6 +1277,7 @@ mod tests {
         );
         assert!(!settings.switch_notice);
         assert!(!settings.code_mode_auto_ide && !settings.code_vim_mode);
+        assert!(!settings.game_mode_auto);
     }
 
     #[test]
@@ -1490,25 +1587,50 @@ mod tests {
         let builtins = windows_builtin_ide_apps();
         assert!(builtins.contains(&"code.exe"));
         let mut settings = Settings::defaults(Platform::Windows);
-        assert!(apply_code_app_rule(
+        assert!(AppList::Code.apply(
             &mut settings,
             "code.exe",
             CodeAppRuleAction::Include(Some(CodeModeEntry::English)),
         ));
-        assert!(apply_code_app_rule(
-            &mut settings,
-            "obsidian.exe",
-            CodeAppRuleAction::Exclude,
-        ));
+        assert!(AppList::Code.apply(&mut settings, "obsidian.exe", CodeAppRuleAction::Exclude,));
         let rows = code_app_rows(&settings);
         assert_eq!(rows.len(), 2);
         assert_eq!(format_code_app_row(&rows[0]), "code.exe　[英文・內建]");
         assert_eq!(format_code_app_row(&rows[1]), "obsidian.exe　[排除]");
-        assert!(apply_code_app_rule(
-            &mut settings,
-            "obsidian.exe",
-            CodeAppRuleAction::Clear,
-        ));
+        assert!(AppList::Code.apply(&mut settings, "obsidian.exe", CodeAppRuleAction::Clear,));
         assert_eq!(code_app_rows(&settings).len(), 1);
+    }
+
+    #[test]
+    fn game_app_rows_and_rules_exclude_code_rules() {
+        assert_eq!(AppList::Game.title(), "遊戲模式應用程式");
+        assert!(
+            AppList::Game
+                .builtin_text()
+                .contains("minecraft.windows.exe")
+        );
+        let mut settings = Settings::defaults(Platform::Windows);
+        let include = CodeAppRuleAction::Include(Some(CodeModeEntry::English));
+        assert!(AppList::Code.apply(&mut settings, "Example.exe", include));
+        assert!(AppList::Game.apply(&mut settings, "example.exe", include));
+        assert!(settings.code_mode_apps.is_empty());
+        assert!(AppList::Game.apply(
+            &mut settings,
+            "Minecraft.Windows.exe",
+            CodeAppRuleAction::Exclude,
+        ));
+        let rows = AppList::Game.rows(&settings);
+        assert_eq!(
+            rows.iter()
+                .map(|row| AppList::Game.format_row(row))
+                .collect::<Vec<_>>(),
+            [
+                "example.exe　[使用]",
+                "Minecraft.Windows.exe　[不使用・內建]"
+            ]
+        );
+        assert!(AppList::Code.apply(&mut settings, "example.exe", include));
+        assert!(AppList::Game.rows(&settings).len() == 1);
+        assert!(!AppList::Game.apply(&mut settings, "", CodeAppRuleAction::Clear));
     }
 }

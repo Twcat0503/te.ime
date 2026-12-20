@@ -45,6 +45,7 @@
 | `core/te-core/src/punctuation.rs` | 智慧注音的標點表與覆蓋（ADR-0034、ADR-0037、ADR-0041）：`PunctuationPreset`（`standard`、`mac`）、`PunctOverride`／`ModPunctOverride`、`PunctuationMap`（依 `ZhuyinLayout` 保護注音鍵與解析自訂標點）、設定檔用的符號集合 `MarkSet`（含擴充至 32 個 ASCII 標點按鍵位元） |
 | `core/te-core/src/engine.rs` | 輸入狀態機：模式、Code 模式疊加層與識別字／Vim `Esc`／`CommitRaw` 規則（ADR-0042）、單按 Shift 與 Ctrl 判斷、依 `Keymap` 分派按鍵（全域、候選窗、組字；ADR-0035）、CapsLock、組字單位與游標／編輯（ADR-0014、ADR-0032）、固定選字與就地加刪詞（`selection`、`Shift+←/→+Enter`、`Shift+Delete`；ADR-0033）、左文脈候選重排、掛上詞庫時的轉換顯示、`preedit_with_cursor`（ISSUE-0018）、智慧注音的注音／英文判斷與切分（ADR-0017、ADR-0019、ADR-0021；IBM 等字母聲調鍵的前瞻暫存保護，ADR-0041）、中文標點與動態標點表（ADR-0020、ADR-0023、ADR-0037、ADR-0041）、掛上使用者詞庫的轉換與學習（ADR-0025、ADR-0026、ADR-0027、ADR-0033；英文後面選的詞記在 `<ENG>`，ADR-0046） |
 | `core/te-core/src/code_mode.rs` | 開發者 Code 模式（ADR-0042）：內建常見 IDE／編輯器／終端機清單 `BUILTIN_IDE_APPS`、`CodeModeEntry`、ID 正規化與字尾 `*` 比對、`CodeModeTracker`（工作階段手動覆寫、`code_mode_entry = english` 離場還原，以及純記憶體最多 10 筆最近使用過的 App） |
+| `core/te-core/src/game_mode.rs` | 遊戲模式（ADR-0048）：內建遊戲清單 `BUILTIN_GAME_APPS`、Java 版命令列的比對、使用者規則（`game_mode_apps`／`game_mode_exclude_apps`，排除優先；加入時從 `code_mode_apps` 移除）與 `GameModeTracker`（工作階段的手動切換）；遊戲中按鍵的處理在 `engine.rs` |
 | `core/te-core/src/zhuyin.rs` | 注音符號、聲調、三套內建 41 鍵注音鍵盤（`standard`、`eten41`、`ibm`）與 `keymaps/<名稱>.ini` 自訂鍵位檔解析／驗證／列舉（ADR-0037）、標準中文標點對照（ADR-0020）與半形對照（ADR-0034）、Ctrl＋符號的全形標點（ADR-0023）、音節組字、音節編碼（`u16`）與字串解析 |
 | `core/te-core/src/dict.rs` | 唯讀二進位詞庫：載入時驗證、依讀音查詞、分數；`Builder` 把來源文字與詞對建成詞庫（ADR-0011）。格式第 3 版（相同文字共用詞編號、詞對區段、代名詞併計、數字 `<NUM>` 當前後的詞；格式說明在檔頭）與詞對分數，第 2 版當成沒有數字、第 1 版當成沒有詞對（ADR-0031、ADR-0045） |
 | `core/te-core/src/english.rs` | 英文候選的詞表 `EnglishWords`（ADR-0038）：一行一個「層級數字＋詞」，依比對鍵（小寫、去掉撇號）、層級、詞排序，原地二分搜尋前綴範圍；`from_tiers` 從常用到少用的詞表建立，`from_stored` 驗證建置時產生的詞表；`candidates` 依決策 2 合併同一個字的寫法、比較長的字與大小寫變化（`CaseVariants`），最多 `MAX_ENGLISH_CANDIDATES` 個；`first` 只找第一個候選，給英文補全用 |
@@ -182,7 +183,7 @@
 | `frontends/windows/settings/src/main.rs` | 程式進入點（不開主控台視窗）；以 `#[path]` 共用 DLL 的 `src/keymap.rs`（錄製按鍵和打字時的轉換相同） |
 | `frontends/windows/settings/src/choices.rs` | 設定視窗的文字、五個分頁與每一列（ADR-0036 決策 1）、選項和 `Settings` 的對應、按鍵列的標籤與檢查結果的文字、加入與移除按鍵的判斷（拒絕、詢問、確認）、設定問題與匯入摘要的文字、按鈕的命令、外掛勾選框／執行檔驗證與 `disabled_plugins` 的對應與測試（不依賴 Win32） |
 | `frontends/windows/settings/src/dialogs.rs` | 自製對話框的位置（疊在設定視窗中央、不超出工作區）；系統對話框：選擇匯出內容的 task dialog、`IFileSaveDialog`／`IFileOpenDialog`（設定檔、外掛／同步資料夾與 `.exe`/`.lnk` 選擇）、按鍵列「其他…」的選單（ADR-0036 決策 3、7） |
-| `frontends/windows/settings/src/code_apps.rs` | Windows 設定程式「應用程式清單…」Modal 對話框：結構化規則清單、執行中視窗清單、`.exe`/`.lnk` 選擇與內建 IDE 清單檢視（ADR-0042） |
+| `frontends/windows/settings/src/code_apps.rs` | Windows 設定程式「應用程式清單…」Modal 對話框，Code 模式與遊戲模式共用：結構化規則清單、執行中視窗清單、`.exe`/`.lnk` 選擇與內建清單檢視（ADR-0042、ADR-0048） |
 | `frontends/windows/settings/src/sync_client.rs` | `te-sync --json` 平台中立 JSON 解析、快速／進階 `local_settings` 拆分與驗證合併、單元測試及 Windows `CREATE_NO_WINDOW` 子行程呼叫器 |
 | `frontends/windows/settings/src/sync_dialog.rs` | Windows 設定程式「設定同步…」Modal 對話框：背景執行緒＋`WM_APP + 1`、遮罩密碼輸入、資料夾／自架 hub 精靈、4 項同步開關、6 項快速與進階 `local_settings`、排程設定與停止同步的確認 |
 | `frontends/windows/settings/src/catalog_client.rs` | `te-plugin --json` 的平台中立 JSON 解析、目錄列與安裝確認文字、單元測試，以及 Windows 上以 `CREATE_NO_WINDOW` 呼叫和設定程式放在一起的 `te-plugin.exe`（release 建置不讀 `TE_PLUGIN_BIN`） |

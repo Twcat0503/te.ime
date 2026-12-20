@@ -17,9 +17,10 @@ use crate::code_mode::{
 use crate::engine::{
     BareInitial, CandidateAnchor, CapsLockCase, CursorAfterChoose, DEFAULT_ENGLISH_MIN_CHARS,
     DEFAULT_SHIFT_TAP_TIMEOUT_MS, Engine, EnglishAppendSpace, Mode, ModeSwitchComposition,
-    ShiftToggle,
+    ShiftToggle, default_game_command_keys,
 };
 use crate::english::CaseVariants;
+use crate::game_mode::{GameAppRuleAction, apply_game_app_rule, remove_game_app};
 use crate::key::Hotkey;
 use crate::keymap::{
     Action, Bindings, KeyTrigger, Keymap, Preset, SelectKeys, list_to_text, parse_list,
@@ -238,9 +239,46 @@ pub struct Settings {
     pub code_mode_apps: Vec<String>,
     /// Apps excluded from automatic Code mode.
     pub code_mode_exclude_apps: Vec<String>,
+    /// Turns on game mode in the built-in games (docs/adr/0048-game-mode-minecraft.md).
+    pub game_mode_auto: bool,
+    /// Apps the user put in game mode, as `code_mode_apps` writes them.
+    pub game_mode_apps: Vec<String>,
+    /// Apps never in game mode, before the two above.
+    pub game_mode_exclude_apps: Vec<String>,
+    /// Keys that open a text field for commands in a game, which then starts in English.
+    pub game_command_keys: Vec<KeyTrigger>,
 }
 
 impl Settings {
+    /// Applies `action` for `app_id` to the Code mode lists. Including it also removes it from
+    /// `game_mode_apps`: one application is not a rule of both
+    /// (docs/adr/0048-game-mode-minecraft.md decision 6). `false` for an invalid identifier.
+    pub fn apply_code_app_rule(&mut self, app_id: &str, action: CodeAppRuleAction) -> bool {
+        if !apply_app_rule(
+            &mut self.code_mode_apps,
+            &mut self.code_mode_exclude_apps,
+            app_id,
+            action,
+        ) {
+            return false;
+        }
+        if matches!(action, CodeAppRuleAction::Include(_)) {
+            remove_game_app(&mut self.game_mode_apps, app_id);
+        }
+        true
+    }
+
+    /// Like [`Settings::apply_code_app_rule`], for game mode.
+    pub fn apply_game_app_rule(&mut self, app_id: &str, action: GameAppRuleAction) -> bool {
+        apply_game_app_rule(
+            &mut self.game_mode_apps,
+            &mut self.game_mode_exclude_apps,
+            &mut self.code_mode_apps,
+            app_id,
+            action,
+        )
+    }
+
     pub fn defaults(platform: Platform) -> Self {
         Self {
             shift_toggle: ShiftToggle::Both,
@@ -291,6 +329,10 @@ impl Settings {
             code_vim_mode: true,
             code_mode_apps: Vec::new(),
             code_mode_exclude_apps: Vec::new(),
+            game_mode_auto: true,
+            game_mode_apps: Vec::new(),
+            game_mode_exclude_apps: Vec::new(),
+            game_command_keys: default_game_command_keys(),
         }
     }
 
@@ -669,24 +711,51 @@ pub fn save_code_app_rule(
     let _lock = lock(path)?;
     let original = read_original(path)?;
     let mut settings = Settings::parse_in_dir(&original, platform, path.parent()).settings;
-    if !apply_app_rule(
-        &mut settings.code_mode_apps,
-        &mut settings.code_mode_exclude_apps,
-        app_id,
-        action,
-    ) {
+    if !settings.apply_code_app_rule(app_id, action) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "not a valid application identifier for Code mode",
         ));
     }
+    let fields = [
+        Field::CodeModeApps,
+        Field::CodeModeExcludeApps,
+        Field::GameModeApps,
+    ];
     replace(
         path,
-        &settings.write_fields_into(
-            &original,
-            platform,
-            &[Field::CodeModeApps, Field::CodeModeExcludeApps],
-        ),
+        &settings.write_fields_into(&original, platform, &fields),
+        before_replace,
+    )?;
+    Ok(settings)
+}
+
+/// Updates `game_mode_apps` / `game_mode_exclude_apps` as [`save_code_app_rule`] does Code
+/// mode's; including an application also removes it from `code_mode_apps`.
+pub fn save_game_app_rule(
+    path: &Path,
+    app_id: &str,
+    action: GameAppRuleAction,
+    platform: Platform,
+    before_replace: impl FnOnce(&Path),
+) -> io::Result<Settings> {
+    let _lock = lock(path)?;
+    let original = read_original(path)?;
+    let mut settings = Settings::parse_in_dir(&original, platform, path.parent()).settings;
+    if !settings.apply_game_app_rule(app_id, action) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a valid application identifier for game mode",
+        ));
+    }
+    let fields = [
+        Field::GameModeApps,
+        Field::GameModeExcludeApps,
+        Field::CodeModeApps,
+    ];
+    replace(
+        path,
+        &settings.write_fields_into(&original, platform, &fields),
         before_replace,
     )?;
     Ok(settings)
@@ -926,6 +995,7 @@ impl Engine {
         self.set_smart_english(settings.smart_english);
         self.set_bare_initial(settings.bare_initial);
         self.set_code_vim_mode(settings.code_vim_mode);
+        self.set_game_command_keys(settings.game_command_keys.clone());
     }
 }
 
@@ -1225,6 +1295,10 @@ pub(crate) enum Field {
     CodeVimMode,
     CodeModeApps,
     CodeModeExcludeApps,
+    GameModeAuto,
+    GameModeApps,
+    GameModeExcludeApps,
+    GameCommandKeys,
     Key(Action),
     Punct(char),
     ModPunct(ModPunctKey),
@@ -1233,7 +1307,7 @@ pub(crate) enum Field {
 /// The settings a new file lists, each with its comment. Keys of actions and `punct.*` /
 /// `mod_punct.*` overrides are written only where set
 /// (docs/adr/0035-keymap-actions-and-presets.md decision 2).
-const LISTED: [Field; 35] = [
+const LISTED: [Field; 39] = [
     Field::ShiftToggle,
     Field::ShiftTapTimeout,
     Field::CapsLock,
@@ -1269,6 +1343,10 @@ const LISTED: [Field; 35] = [
     Field::CodeVimMode,
     Field::CodeModeApps,
     Field::CodeModeExcludeApps,
+    Field::GameModeAuto,
+    Field::GameModeApps,
+    Field::GameModeExcludeApps,
+    Field::GameCommandKeys,
 ];
 
 pub(crate) fn all_fields_for(a: &Settings, b: Option<&Settings>) -> Vec<Field> {
@@ -1325,7 +1403,11 @@ impl Field {
             | Field::CodeModeEntry
             | Field::CodeVimMode
             | Field::CodeModeApps
-            | Field::CodeModeExcludeApps => Section::General,
+            | Field::CodeModeExcludeApps
+            | Field::GameModeAuto
+            | Field::GameModeApps
+            | Field::GameModeExcludeApps
+            | Field::GameCommandKeys => Section::General,
             Field::Preset
             | Field::ZhuyinLayout
             | Field::CandidateSelectKeys
@@ -1415,6 +1497,10 @@ impl Field {
             Field::CodeVimMode => "code_vim_mode",
             Field::CodeModeApps => "code_mode_apps",
             Field::CodeModeExcludeApps => "code_mode_exclude_apps",
+            Field::GameModeAuto => "game_mode_auto",
+            Field::GameModeApps => "game_mode_apps",
+            Field::GameModeExcludeApps => "game_mode_exclude_apps",
+            Field::GameCommandKeys => "game_command_keys",
             Field::Key(action) => action.name(),
             Field::Punct(key) => return Cow::Owned(format!("punct.{}", format_punct_key(key))),
             Field::ModPunct(key) => return Cow::Owned(format!("mod_punct.{}", key.to_text())),
@@ -1510,6 +1596,16 @@ impl Field {
                 "# 額外自動開啟 Code 模式的應用程式（以逗號分隔，支援 * 萬用字元與 :smart／:english，如 com.example.Editor:english、foo*）"
             }
             Field::CodeModeExcludeApps => "# 不自動開啟 Code 模式的應用程式（以逗號分隔）",
+            Field::GameModeAuto => {
+                "# 切換到 Minecraft（Java 版與基岩版）時自動開啟遊戲模式：on、off"
+            }
+            Field::GameModeApps => {
+                "# 額外開啟遊戲模式的應用程式（以逗號分隔，支援 * 萬用字元，如 game.exe）"
+            }
+            Field::GameModeExcludeApps => "# 不開啟遊戲模式的應用程式（以逗號分隔）",
+            Field::GameCommandKeys => {
+                "# 遊戲中用哪些鍵打開文字欄位時以英文開始，以逗號分隔，例如 slash；none 是不用"
+            }
             Field::Key(action) => {
                 return Cow::Owned(format!(
                     "# 「{}」的按鍵，以逗號分隔，例如 ctrl+m, f2；none 是不用按鍵",
@@ -1628,6 +1724,10 @@ impl Field {
             Field::CodeVimMode => on_off(settings.code_vim_mode).to_owned(),
             Field::CodeModeApps => format_app_list(&settings.code_mode_apps),
             Field::CodeModeExcludeApps => format_app_list(&settings.code_mode_exclude_apps),
+            Field::GameModeAuto => on_off(settings.game_mode_auto).to_owned(),
+            Field::GameModeApps => format_app_list(&settings.game_mode_apps),
+            Field::GameModeExcludeApps => format_app_list(&settings.game_mode_exclude_apps),
+            Field::GameCommandKeys => list_to_text(&settings.game_command_keys),
             Field::Key(action) => list_to_text(settings.keymap().keys(action)),
             Field::Punct(key) => settings
                 .punct_overrides
@@ -1798,6 +1898,17 @@ impl Field {
             Field::CodeModeExcludeApps => {
                 assign(&mut settings.code_mode_exclude_apps, parse_app_list(raw))
             }
+            Field::GameModeAuto => assign(&mut settings.game_mode_auto, on_off),
+            Field::GameModeApps => assign(&mut settings.game_mode_apps, parse_app_list(raw)),
+            Field::GameModeExcludeApps => {
+                assign(&mut settings.game_mode_exclude_apps, parse_app_list(raw))
+            }
+            // A tap is no key that opens a text field.
+            Field::GameCommandKeys => assign(
+                &mut settings.game_command_keys,
+                parse_list(value)
+                    .filter(|keys| keys.iter().all(|key| !matches!(key, KeyTrigger::Tap(_)))),
+            ),
             Field::Key(action) => match parse_list(value).filter(|keys| action.takes(keys)) {
                 Some(keys) => {
                     settings.keys.set(action, keys);
@@ -1892,7 +2003,9 @@ mod tests {
                     english_select_append_space = smart\nenglish_learning = off\n\
                     english_in_english_mode = on\nsmart_english = off\nbare_initial = zhuyin\n\
                     code_mode_auto_ide = off\ncode_mode_entry = english\ncode_vim_mode = off\n\
-                    code_mode_apps = com.example.Editor, foo*\ncode_mode_exclude_apps = bar\n";
+                    code_mode_apps = com.example.Editor, foo*\ncode_mode_exclude_apps = bar\n\
+                    game_mode_auto = off\ngame_mode_apps = Game.exe, game2*\n\
+                    game_mode_exclude_apps = javaw.exe\ngame_command_keys = slash, period\n";
         let parsed = parse(text);
         assert_eq!(parsed.problems, []);
         assert_eq!(
@@ -1937,9 +2050,24 @@ mod tests {
                 code_vim_mode: false,
                 code_mode_apps: vec!["com.example.Editor".to_owned(), "foo*".to_owned()],
                 code_mode_exclude_apps: vec!["bar".to_owned()],
+                game_mode_auto: false,
+                game_mode_apps: vec!["Game.exe".to_owned(), "game2*".to_owned()],
+                game_mode_exclude_apps: vec!["javaw.exe".to_owned()],
+                game_command_keys: parse_list("/, .").unwrap(),
             }
         );
         assert!(parse("disabled_plugins =\n").problems.is_empty());
+        assert!(
+            !parse("game_command_keys = tap:shift_l\n")
+                .problems
+                .is_empty()
+        );
+        assert!(
+            parse("game_command_keys = none\n")
+                .settings
+                .game_command_keys
+                .is_empty()
+        );
         assert_eq!(
             parse("disabled_plugins = ../x\n").problems,
             [Problem::new(
@@ -2647,6 +2775,8 @@ mod tests {
              english_in_english_mode = on\nsmart_english = off\nbare_initial = zhuyin\n\
              code_mode_auto_ide = off\ncode_mode_entry = english\ncode_vim_mode = off\n\
              code_mode_apps = a\ncode_mode_exclude_apps = b\n\
+             game_mode_auto = off\ngame_mode_apps = c\ngame_mode_exclude_apps = d\n\
+             game_command_keys = t\n\
              key.cand.page_next = minus\nkey.comp.commit = ctrl+m\n";
         let parsed = parse(text);
         assert_eq!(parsed.problems, []);
@@ -2849,6 +2979,66 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains("# custom comment"));
         assert!(text.contains("font_scale = 125"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn game_and_code_rules_of_one_app_exclude_each_other() {
+        let dir =
+            std::env::temp_dir().join(format!("te-ime-settings-game-apps-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+        fs::write(
+            &path,
+            "# mine\ncode_mode_apps = game.exe:english, code.exe\n",
+        )
+        .unwrap();
+        let read = || fs::read_to_string(&path).unwrap();
+
+        let saved = save_game_app_rule(
+            &path,
+            r"C:\Games\Game.exe",
+            GameAppRuleAction::Include,
+            Platform::Windows,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(saved.game_mode_apps, ["Game.exe"]);
+        assert_eq!(saved.code_mode_apps, ["code.exe"]);
+        assert!(read().contains("# mine\ncode_mode_apps = code.exe\n"));
+
+        let saved = save_code_app_rule(
+            &path,
+            "game.exe",
+            CodeAppRuleAction::Include(None),
+            Platform::Windows,
+            |_| {},
+        )
+        .unwrap();
+        assert!(saved.game_mode_apps.is_empty());
+        assert_eq!(saved.code_mode_apps, ["code.exe", "game.exe"]);
+
+        // Excluding from one leaves the other alone.
+        let saved = save_game_app_rule(
+            &path,
+            "code.exe",
+            GameAppRuleAction::Exclude,
+            Platform::Windows,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(saved.game_mode_exclude_apps, ["code.exe"]);
+        assert_eq!(saved.code_mode_apps, ["code.exe", "game.exe"]);
+        let error = save_game_app_rule(
+            &path,
+            "  ",
+            GameAppRuleAction::Include,
+            Platform::Windows,
+            |_| {},
+        )
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         fs::remove_dir_all(&dir).unwrap();
     }
 

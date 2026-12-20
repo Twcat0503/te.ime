@@ -161,6 +161,14 @@ struct Behavior {
     /// Switches back to English on unmodified Esc or Ctrl+[ while idle in Code Smart mode
     /// (docs/adr/0042-code-mode.md).
     code_vim_mode: bool,
+    /// Keys that open a text field for commands in a game, which then starts in English
+    /// (docs/adr/0048-game-mode-minecraft.md decision 3).
+    game_command_keys: Arc<[KeyTrigger]>,
+}
+
+/// `game_command_keys` unless the settings say otherwise: Minecraft's command key.
+pub fn default_game_command_keys() -> Vec<KeyTrigger> {
+    KeyTrigger::parse("slash").into_iter().collect()
 }
 
 impl Default for Behavior {
@@ -198,6 +206,7 @@ impl Default for Behavior {
             english_in_english_mode: false,
             smart_english: true,
             code_vim_mode: true,
+            game_command_keys: default_game_command_keys().into(),
         }
     }
 }
@@ -325,6 +334,13 @@ pub struct Engine {
     half_width: bool,
     /// Developer Code mode overlay (docs/adr/0042-code-mode.md).
     code_mode: bool,
+    /// Game mode overlay (docs/adr/0048-game-mode-minecraft.md).
+    game_mode: bool,
+    /// The application has no text field taking typing now, as the frontend reports it.
+    no_text_field: bool,
+    /// The last key pressed in the game, kept only in memory: it decides the mode of the next
+    /// text field (decision 3).
+    game_last_key: Option<KeyEvent>,
     dictionary: Option<Arc<Dictionary>>,
     user_dictionary: Option<Arc<UserDictionary>>,
     word_list: Option<Arc<WordList>>,
@@ -615,6 +631,59 @@ impl Engine {
 
     pub fn set_code_vim_mode(&mut self, on: bool) {
         self.behavior.code_vim_mode = on;
+    }
+
+    pub fn game_mode(&self) -> bool {
+        self.game_mode
+    }
+
+    /// Turns game mode on or off for the focused application; the mode and the composition
+    /// stay.
+    pub fn set_game_mode(&mut self, on: bool) {
+        if self.game_mode != on {
+            self.game_mode = on;
+            self.game_last_key = None;
+            log::debug!(target: log_target::ENGINE, "game_mode={on}");
+        }
+    }
+
+    pub fn set_game_command_keys(&mut self, keys: Vec<KeyTrigger>) {
+        self.behavior.game_command_keys = keys.into();
+    }
+
+    /// The frontend reports whether the focused application has a text field taking typing,
+    /// before each key or when it learns of a change. In game mode, a text field that goes away
+    /// takes the composition with it, and one that comes back starts in English when the last
+    /// key in the game was a command key, otherwise in Smart mode (decision 3). Returns whether
+    /// the mode changed.
+    pub fn set_text_field(&mut self, present: bool) -> bool {
+        let was_in_game = self.in_game();
+        self.no_text_field = !present;
+        if !self.game_mode || was_in_game != present {
+            return false;
+        }
+        if !present {
+            if self.is_composing() {
+                self.reset();
+            }
+            return false;
+        }
+        let command = self.game_last_key.take().is_some_and(|event| {
+            self.behavior
+                .game_command_keys
+                .iter()
+                .any(|key| key.matches(event))
+        });
+        let mode = if command { Mode::English } else { Mode::Smart };
+        log::debug!(target: log_target::ENGINE, "game text field opened mode={mode:?}");
+        let changed = self.mode != mode;
+        self.mode = mode;
+        changed
+    }
+
+    /// In a game outside its text fields: every key belongs to the game.
+    pub fn in_game(&self) -> bool {
+        self.game_mode && self.no_text_field
     }
 
     /// The word Tab would put in place of the English at the cursor, longer than it, shown in
@@ -1091,6 +1160,14 @@ impl Engine {
     /// [`Mode`].
     pub fn process_key(&mut self, event: KeyEvent) -> bool {
         self.commit = None;
+        if self.in_game() {
+            // Shift and Control crouch and sprint: no tap of them runs anything (decision 2).
+            self.pending_tap = None;
+            if !event.released && !event.key.is_modifier() && !matches!(event.key, Key::Shift(_)) {
+                self.game_last_key = Some(event);
+            }
+            return false;
+        }
         let handled = if self.track_taps(event) || event.released {
             false
         } else {
@@ -1271,6 +1348,7 @@ impl Engine {
                 self.code_mode = !self.code_mode;
                 log::debug!(target: log_target::ENGINE, "code_mode={}", self.code_mode);
             }
+            Action::ToggleGameMode => self.set_game_mode(!self.game_mode),
             _ => {}
         }
     }

@@ -452,6 +452,7 @@ pub enum Action {
     ToggleMode,
     TogglePunctuation,
     ToggleCodeMode,
+    ToggleGameMode,
     /// Takes the key only while a phrase is marked; otherwise the key goes on to [`Action::Commit`].
     AddPhrase,
     Commit,
@@ -480,7 +481,7 @@ pub enum Action {
     CandidateForget,
 }
 
-const ACTION_COUNT: usize = 26;
+const ACTION_COUNT: usize = 27;
 
 struct Entry {
     action: Action,
@@ -501,6 +502,7 @@ const ACTIONS: [Entry; ACTION_COUNT] = [
     Entry { action: Action::ToggleMode, name: "key.global.toggle_mode", context: Context::Global, keys: &[], label: "切換中英" },
     Entry { action: Action::TogglePunctuation, name: "key.global.toggle_punctuation", context: Context::Global, keys: &[], label: "切換全形／半形" },
     Entry { action: Action::ToggleCodeMode, name: "key.global.toggle_code_mode", context: Context::Global, keys: &[], label: "切換 Code 模式" },
+    Entry { action: Action::ToggleGameMode, name: "key.global.toggle_game_mode", context: Context::Global, keys: &[], label: "切換遊戲模式" },
     // Before Commit: while a phrase is marked, the same Enter adds it.
     Entry { action: Action::AddPhrase, name: "key.comp.add_phrase", context: Context::Composing, keys: &["enter"], label: "加入自訂詞" },
     Entry { action: Action::Commit, name: "key.comp.commit", context: Context::Composing, keys: &["enter"], label: "送出" },

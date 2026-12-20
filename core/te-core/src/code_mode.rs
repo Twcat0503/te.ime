@@ -289,7 +289,7 @@ fn wildcard_match(text: &str, pattern: &str) -> bool {
     pi == p.len()
 }
 
-fn pattern_matches(candidate: &str, pattern: &str) -> bool {
+pub(crate) fn pattern_matches(candidate: &str, pattern: &str) -> bool {
     let candidate = candidate.trim().to_ascii_lowercase();
     let pattern = pattern.trim().to_ascii_lowercase();
     if candidate.is_empty() || pattern.is_empty() {
@@ -434,7 +434,7 @@ pub fn app_rule_status(
     CodeAppRuleStatus::None
 }
 
-fn canonical_rule(raw_app_id: &str) -> Option<CodeAppRule> {
+pub(crate) fn canonical_rule(raw_app_id: &str) -> Option<CodeAppRule> {
     let normalized = normalize_app_id(raw_app_id)?;
     let trimmed = if normalized.contains(['/', '\\']) {
         normalized

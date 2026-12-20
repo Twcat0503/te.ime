@@ -71,7 +71,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
-use crate::choices::{self, Adding, Check, Command, List, PAGES, PluginCheck, Row, Value};
+use crate::choices::{self, Adding, AppList, Check, Command, List, PAGES, PluginCheck, Row, Value};
 use crate::code_apps;
 use crate::dialogs::{self, MenuItem};
 use crate::{file, record};
@@ -305,6 +305,8 @@ struct App {
     custom_layouts: Vec<String>,
     code_mode_apps: Vec<String>,
     code_mode_exclude_apps: Vec<String>,
+    game_mode_apps: Vec<String>,
+    game_mode_exclude_apps: Vec<String>,
     ids: Ids,
     /// The keys actions have of their own, as the window shows them.
     keys: Bindings,
@@ -585,6 +587,8 @@ impl App {
             custom_layouts,
             code_mode_apps: Vec::new(),
             code_mode_exclude_apps: Vec::new(),
+            game_mode_apps: Vec::new(),
+            game_mode_exclude_apps: Vec::new(),
             ids,
             keys: Bindings::default(),
             open_file,
@@ -609,6 +613,8 @@ impl App {
         self.keys = settings.keys.clone();
         self.code_mode_apps = settings.code_mode_apps.clone();
         self.code_mode_exclude_apps = settings.code_mode_exclude_apps.clone();
+        self.game_mode_apps = settings.game_mode_apps.clone();
+        self.game_mode_exclude_apps = settings.game_mode_exclude_apps.clone();
         self.rebuild_marks(settings);
         self.rebuild_plugins(settings);
         let custom_layouts = &self.custom_layouts;
@@ -793,6 +799,8 @@ impl App {
         settings.keys = self.keys.clone();
         settings.code_mode_apps = self.code_mode_apps.clone();
         settings.code_mode_exclude_apps = self.code_mode_exclude_apps.clone();
+        settings.game_mode_apps = self.game_mode_apps.clone();
+        settings.game_mode_exclude_apps = self.game_mode_exclude_apps.clone();
         settings
     }
 
@@ -1413,12 +1421,19 @@ impl App {
             }
             Command::OpenPlugins => self.open_subfolder(PLUGINS_DIR, "外掛資料夾"),
             Command::OpenKeymaps => self.open_subfolder(KEYMAPS_DIR, "鍵位資料夾"),
-            Command::ManageCodeApps => {
+            Command::ManageCodeApps | Command::ManageGameApps => {
+                let kind = if command == Command::ManageGameApps {
+                    AppList::Game
+                } else {
+                    AppList::Code
+                };
                 let mut settings = self.read();
                 let font = self.fonts.as_ref().map(|f| f.text);
-                if code_apps::show(self.window, font, &mut settings) {
+                if code_apps::show(self.window, font, &mut settings, kind) {
                     self.code_mode_apps = settings.code_mode_apps;
                     self.code_mode_exclude_apps = settings.code_mode_exclude_apps;
+                    self.game_mode_apps = settings.game_mode_apps;
+                    self.game_mode_exclude_apps = settings.game_mode_exclude_apps;
                     self.set_dirty(true);
                 }
                 Ok(())

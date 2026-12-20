@@ -37,8 +37,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use log::{Level, LevelFilter, Log, Metadata, Record};
 use te_core::code_mode::{
     BUILTIN_IDE_APPS, CodeAppRuleAction, CodeAppRuleStatus, CodeModeEntry, CodeModeTracker,
-    app_rule_status, apply_app_rule, is_generic_client, matches_builtin_ide, normalize_app_id,
-    parse_app_rule,
+    app_rule_status, is_generic_client, matches_builtin_ide, normalize_app_id, parse_app_rule,
 };
 use te_core::keycheck::{self, Finding, Issue};
 use te_core::keymap::{self, Action, Context, Preset};
@@ -2508,12 +2507,7 @@ pub unsafe extern "C" fn te_settings_editor_set_code_app_rule(
     }
     // SAFETY: non-NULL `app` is NUL-terminated per the contract above.
     let raw = unsafe { CStr::from_ptr(app) }.to_string_lossy();
-    let changed = apply_app_rule(
-        &mut editor.settings.code_mode_apps,
-        &mut editor.settings.code_mode_exclude_apps,
-        &raw,
-        rule_action,
-    );
+    let changed = editor.settings.apply_code_app_rule(&raw, rule_action);
     if changed {
         editor.sync_derived();
     }

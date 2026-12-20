@@ -133,8 +133,10 @@
   - [x] 查證 Minecraft 各版本、GLFW／LWJGL／SDL3、mod 與其他輸入法的做法，提議 ADR-0048（2026-12-20；`client.jar` 字串與 SDL 原始碼本機核對已驗證，遊戲內未驗證）
   - [x] 維護者接受 ADR-0048：五項都選建議的選項，並加上使用者自己加入的應用程式（第 6 項）（2026-12-20）
   - [ ] 在有 Minecraft 的 Windows 上跑 ISSUE-0021 的檢查清單（26.4.1、26.2、1.21.11＋IMBlocker、基岩版），確認 TSF 的回報與推論相同
-  - [ ] Windows 階段：golden 測試、核心、Windows 前端、設定檔、`docs/settings.md`（含舊版請裝 IMBlocker）
-  - [ ] 使用者自己加入的應用程式（第 6 項）：`game_mode_apps`／`game_mode_exclude_apps`、輸入法選單的就地加入與排除、設定視窗的應用程式清單與選擇器（先 Windows）
+  - [x] Windows 階段：golden 測試、核心、Windows 前端、設定檔、`docs/settings.md`（含舊版請裝 IMBlocker）（2026-12-20；核心測試、Windows clippy／test／`build.ps1` 與設定視窗截圖已驗證，安裝與遊戲內未驗證）
+  - [x] 使用者自己加入的應用程式（第 6 項）：`game_mode_apps`／`game_mode_exclude_apps`、輸入法選單的就地加入與排除、設定視窗的應用程式清單與選擇器（Windows，2026-12-20；同上）
+  - [x] 評估做成外掛：機制與內建規則留在本體，以後清單可以由資料包提供（ADR-0048「放在本體還是外掛」，2026-12-20）
+  - [ ] 安裝後在 Windows 實測：記事本裡手動開遊戲模式（選單、`key.global.toggle_game_mode`）、選單的就地加入與排除、設定視窗存檔（ISSUE-0010），以及 ISSUE-0021 的遊戲內檢查清單
   - [ ] macOS、Linux：記下遊戲的 bundle ID／app ID 後接上起始模式，設定視窗的應用程式清單
 - [ ] 下一字建議（灰框，→／Tab 接受）（M3）；英文的自動完成與選詞照 ADR-0038（客製化第四期）
 - [ ] 聯想詞：送出後列出以該字開頭的詞，從內建詞庫推導（不需新資料來源）、預設關閉，與下一字建議／英文補全一起設計（M3；[研究 12](docs/research/12-advanced-features-reference.md)、[研究 17](docs/research/17-project-review-and-ime-landscape.md)）

@@ -49,6 +49,10 @@ use te_core::code_mode::{
     CodeAppRuleAction, CodeAppRuleStatus, CodeModeEntry, CodeModeTracker, app_rule_status,
     match_app_entry,
 };
+use te_core::game_mode::{
+    self, GameAppRuleAction, GameAppRuleStatus, GameModeTracker, code_mode_beside,
+    game_app_rule_status,
+};
 use te_core::{CandidatePage, Engine, Key, KeyEvent, Mode, ModeScope, Settings};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
@@ -95,6 +99,24 @@ static PROCESS_MODE: AtomicI32 = AtomicI32::new(-1);
 static HOST_EXE: OnceLock<Option<String>> = OnceLock::new();
 /// In-process Code mode tracker for manual overrides and `code_mode_entry = english`.
 static CODE_TRACKER: Mutex<CodeModeTracker> = Mutex::new(CodeModeTracker::new());
+/// Whether the host is Minecraft Java Edition by its command line.
+static HOST_JAVA_GAME: OnceLock<bool> = OnceLock::new();
+/// In-process game mode overrides (docs/adr/0048-game-mode-minecraft.md).
+static GAME_TRACKER: Mutex<GameModeTracker> = Mutex::new(GameModeTracker::new());
+
+/// Minecraft Java Edition runs in a Java runtime like any Java program; its command line tells
+/// it apart. The line holds the player's sign-in token, so it is only searched here, argument
+/// by argument, and never kept or logged (decision 5).
+fn host_is_java_game() -> bool {
+    *HOST_JAVA_GAME.get_or_init(|| {
+        host_exe_name().is_some_and(game_mode::is_java_launcher)
+            && std::env::args_os().any(|argument| {
+                argument
+                    .to_str()
+                    .is_some_and(game_mode::is_minecraft_command_line)
+            })
+    })
+}
 
 fn host_exe_name() -> Option<&'static str> {
     HOST_EXE
@@ -415,16 +437,58 @@ fn code_app_pin_info(
     Some(pair)
 }
 
+/// The menu item that puts the host in game mode, takes it out or clears its rule
+/// (docs/adr/0048-game-mode-minecraft.md decision 6).
+fn game_app_pin_info(
+    exe: Option<&str>,
+    settings: &Settings,
+) -> Option<(String, GameAppRuleAction)> {
+    let exe = exe.filter(|s| !s.is_empty())?;
+    let pair = match game_app_rule_status(
+        Some(exe),
+        host_is_java_game(),
+        settings.game_mode_auto,
+        &settings.game_mode_apps,
+        &settings.game_mode_exclude_apps,
+    ) {
+        GameAppRuleStatus::Included => (
+            format!("清除「{exe}」的遊戲模式規則"),
+            GameAppRuleAction::Clear,
+        ),
+        GameAppRuleStatus::BuiltIn => (
+            format!("在「{exe}」不使用遊戲模式"),
+            GameAppRuleAction::Exclude,
+        ),
+        GameAppRuleStatus::None | GameAppRuleStatus::Excluded => (
+            format!("在「{exe}」使用遊戲模式"),
+            GameAppRuleAction::Include,
+        ),
+    };
+    Some(pair)
+}
+
 fn app_scope_should_publish(scope: ModeScope, forced: Option<Mode>) -> bool {
     scope == ModeScope::App && forced.is_some()
 }
 
+/// Game mode and Code mode for the host. Game mode wins where both match, and then Code mode
+/// sets no mode either.
 fn apply_code_focus_decision(
     state: &RefCell<State>,
     settings: &Settings,
     prev_mode: Option<Mode>,
     app_mode_uninitialized: bool,
 ) -> Option<Mode> {
+    let game = GAME_TRACKER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .focus_app(
+            host_exe_name(),
+            host_is_java_game(),
+            settings.game_mode_auto,
+            &settings.game_mode_apps,
+            &settings.game_mode_exclude_apps,
+        );
     let (current_mode, app_scope) = {
         let s = state.borrow();
         (s.engine.mode(), s.mode_scope == ModeScope::App)
@@ -451,42 +515,51 @@ fn apply_code_focus_decision(
         &settings.code_mode_exclude_apps,
         settings.code_mode_entry,
     );
+    let forced = if game { None } else { decision.force_mode };
     {
         let mut s = state.borrow_mut();
-        s.engine.set_code_mode(decision.code_mode);
-        if let Some(mode) = decision.force_mode {
+        s.engine.set_game_mode(game);
+        s.engine
+            .set_code_mode(code_mode_beside(game, decision.code_mode));
+        if let Some(mode) = forced {
             s.engine.set_mode(mode);
-        } else if !app_scope
+        } else if !game
+            && !app_scope
             && decision.code_mode
             && effective_entry == Some(CodeModeEntry::English)
         {
             s.engine.set_mode(prev_mode.unwrap_or(Mode::English));
         }
     }
-    decision.force_mode
+    forced
 }
 
 fn sync_code_app_pin_button(state: &RefCell<State>, settings: &Settings) {
-    let (button, code_mode, mode, closed) = {
+    let (button, code_mode, game_mode, mode, closed) = {
         let s = state.borrow();
         let closed = s.open_compartment.as_ref().and_then(compartment::read) == Some(0);
         (
             s.button.clone(),
             s.engine.code_mode(),
+            s.engine.game_mode(),
             s.engine.mode(),
             closed,
         )
     };
     if let Some(button) = button {
+        let writable = !launch::in_app_container();
         button.set_code_mode(code_mode);
+        button.set_game_mode(game_mode);
         button.set_indicator(if closed {
             Indicator::Closed
         } else {
             mode_indicator(mode)
         });
         button.set_code_app_pin(
-            code_app_pin_info(host_exe_name(), settings)
-                .map(|(label, _)| (label, !launch::in_app_container())),
+            code_app_pin_info(host_exe_name(), settings).map(|(label, _)| (label, writable)),
+        );
+        button.set_game_app_pin(
+            game_app_pin_info(host_exe_name(), settings).map(|(label, _)| (label, writable)),
         );
     }
 }
@@ -497,6 +570,7 @@ struct Changes {
     mode: bool,
     punctuation: bool,
     code_mode: bool,
+    game_mode: bool,
 }
 
 /// What one key leaves to show in the document.
@@ -620,21 +694,48 @@ fn run_command(state: &Weak<RefCell<State>>, command: Command) {
         }
         return;
     }
-    if let Command::PinCodeApp = command {
+    if let Command::ToggleGameMode = command {
+        let on = {
+            let mut state = state.borrow_mut();
+            let on = !state.engine.game_mode();
+            log::debug!(target: APP, "command game mode -> {on}");
+            state.engine.set_game_mode(on);
+            on
+        };
+        GAME_TRACKER
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .record_manual_toggle(host_exe_name(), on);
+        let button = state.borrow().button.clone();
+        if let Some(button) = button {
+            button.set_game_mode(on);
+        }
+        return;
+    }
+    if matches!(command, Command::PinCodeApp | Command::PinGameApp) {
         let Some(exe) = host_exe_name() else {
             return;
         };
         let current = settings::current();
-        let Some((_, action)) = code_app_pin_info(Some(exe), &current) else {
-            return;
+        let saved = if let Command::PinGameApp = command {
+            game_app_pin_info(Some(exe), &current)
+                .is_some_and(|(_, action)| settings::save_game_app_rule(exe, action))
+        } else {
+            code_app_pin_info(Some(exe), &current)
+                .is_some_and(|(_, action)| settings::save_code_app_rule(exe, action))
         };
-        if !settings::save_code_app_rule(exe, action) {
+        if !saved {
             return;
         }
+        // A rule saved for either mode may change both: one application is not in both lists.
         CODE_TRACKER
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clear_manual_override(Some(exe), false);
+        GAME_TRACKER
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear_manual_override(Some(exe));
         let updated = settings::current();
         let (shared, client_id, scope) = {
             let mut s = state.borrow_mut();
@@ -670,7 +771,9 @@ fn run_command(state: &Weak<RefCell<State>>, command: Command) {
         Command::OpenSettings
         | Command::TogglePunctuation
         | Command::ToggleCodeMode
-        | Command::PinCodeApp => return,
+        | Command::PinCodeApp
+        | Command::ToggleGameMode
+        | Command::PinGameApp => return,
     };
     log::debug!(target: APP, "command {command:?} closed={closed} mode={mode:?} -> {target:?}");
     // The engine first, so the notifications the writes below trigger already show `target`.
@@ -702,11 +805,13 @@ impl TextService_Impl {
         let mode = state.engine.mode();
         let full_width = state.engine.full_width_punctuation();
         let code_mode = state.engine.code_mode();
+        let game_mode = state.engine.game_mode();
         let result = body(&mut state.engine);
         let changes = Changes {
             mode: state.engine.mode() != mode,
             punctuation: state.engine.full_width_punctuation() != full_width,
             code_mode: state.engine.code_mode() != code_mode,
+            game_mode: state.engine.game_mode() != game_mode,
         };
         (result, changes)
     }
@@ -902,6 +1007,49 @@ impl TextService_Impl {
             .flash(code_notice(code_mode), anchor, Placement::Above, NOTICE_MS);
     }
 
+    /// A key toggled game mode: remembered for this application, like Code mode, and checked in
+    /// the menu. No notice: the switch notices are 中／英, 全／半 and Code mode's.
+    fn game_mode_changed(&self) {
+        let (game_mode, button) = {
+            let state = self.state.borrow();
+            (state.engine.game_mode(), state.button.clone())
+        };
+        log::debug!(target: APP, "game mode changed by a key -> {game_mode}");
+        GAME_TRACKER
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .record_manual_toggle(host_exe_name(), game_mode);
+        if let Some(button) = button {
+            button.set_game_mode(game_mode);
+        }
+    }
+
+    /// Tells the engine whether the application takes typing now (`gate`). In game mode a text
+    /// field that opens may switch the mode, shown on the button only, and one that goes away
+    /// ends the composition (docs/adr/0048-game-mode-minecraft.md).
+    fn follow_text_field(&self, gate: Gate) {
+        let (changed, game_mode, composing) = {
+            let mut state = self.state.borrow_mut();
+            let changed = state.engine.set_text_field(gate == Gate::Open);
+            (
+                changed,
+                state.engine.game_mode(),
+                state.composition.is_some(),
+            )
+        };
+        if !game_mode {
+            return;
+        }
+        if gate != Gate::Open && composing {
+            self.finish_composition();
+        }
+        if changed {
+            log::debug!(target: APP, "game text field opened");
+            self.publish_mode();
+            self.refresh_button();
+        }
+    }
+
     fn app_mode_uninitialized(&self) -> bool {
         self.state.borrow().mode_scope == ModeScope::App && PROCESS_MODE.load(Ordering::Relaxed) < 0
     }
@@ -957,10 +1105,11 @@ impl TextService_Impl {
 
     /// Outside an editable context, or while the keyboard is closed, only Shift and Control
     /// reach the engine, for their lone taps; another key press cancels a pending tap, as it
-    /// would while typing.
+    /// would while typing. In a game every key reaches it, which keeps them all and only notes
+    /// the last one.
     fn track_shift_only(&self, event: KeyEvent, context: Option<&ITfContext>, gate: Gate) {
         let (_, changed) = self.with_engine(|engine| {
-            if matches!(event.key, Key::Shift(_) | Key::Control(_)) {
+            if engine.in_game() || matches!(event.key, Key::Shift(_) | Key::Control(_)) {
                 engine.process_key(event);
             } else if !event.released {
                 // Seen as a modifier, the key disarms Shift without touching a composition.
@@ -975,6 +1124,9 @@ impl TextService_Impl {
         }
         if changed.code_mode {
             self.code_mode_changed(context);
+        }
+        if changed.game_mode {
+            self.game_mode_changed();
         }
         if !changed.mode {
             return;
@@ -1015,6 +1167,7 @@ impl TextService_Impl {
         let event = read_key(wparam, lparam, true);
         let gate = self.gate(context);
         log_key(stage, event, gate, context.is_some());
+        self.follow_text_field(gate);
         if gate == Gate::Open {
             let (_, changed) = self.with_engine(|engine| engine.process_key(event));
             if changed.mode {
@@ -1032,6 +1185,9 @@ impl TextService_Impl {
             }
             if changed.code_mode {
                 self.code_mode_changed(context);
+            }
+            if changed.game_mode {
+                self.game_mode_changed();
             }
         } else {
             self.track_shift_only(event, context, gate);
@@ -1289,7 +1445,8 @@ impl TextService_Impl {
     /// On a thread that starts without focus (each Notepad tab), something outside this
     /// service closes the keyboard before the first document focus, so every new tab would
     /// start closed (ISSUE-0011). Only that first focus is corrected: later closes, such as
-    /// Ctrl+Space, are the user's.
+    /// Ctrl+Space, are the user's. A game closes it on purpose and stays closed
+    /// (docs/adr/0048-game-mode-minecraft.md).
     fn reopen_after_start(&self) {
         let (open, client_id) = {
             let mut state = self.state.borrow_mut();
@@ -1297,6 +1454,9 @@ impl TextService_Impl {
                 return;
             }
             state.reopen_on_focus = false;
+            if state.engine.game_mode() {
+                return;
+            }
             (state.open_compartment.clone(), state.client_id)
         };
         let Some(open) = open else {
@@ -1554,6 +1714,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             let event = read_key(wparam, lparam, false);
             let gate = self.gate(context.as_ref());
             log_key("test down", event, gate, context.is_some());
+            self.follow_text_field(gate);
             if gate != Gate::Open {
                 self.track_shift_only(event, context.as_ref(), gate);
                 return Ok(BOOL::from(false));
@@ -1574,6 +1735,9 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             if changed.code_mode {
                 self.code_mode_changed(context.as_ref());
             }
+            if changed.game_mode {
+                self.game_mode_changed();
+            }
             Ok(BOOL::from(wanted))
         })
     }
@@ -1584,6 +1748,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             let event = read_key(wparam, lparam, false);
             let gate = self.gate(context.as_ref());
             log_key("down", event, gate, context.is_some());
+            self.follow_text_field(gate);
             if gate != Gate::Open {
                 self.track_shift_only(event, context.as_ref(), gate);
                 return Ok(BOOL::from(false));
@@ -1604,6 +1769,9 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             }
             if changed.code_mode {
                 self.code_mode_changed(context.as_ref());
+            }
+            if changed.game_mode {
+                self.game_mode_changed();
             }
             Ok(BOOL::from(handled))
         })

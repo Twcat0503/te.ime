@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use te_core::code_mode::CodeAppRuleAction;
+use te_core::game_mode::GameAppRuleAction;
 use te_core::settings::{self, DIR_NAME, FILE_NAME};
 use te_core::user_dict::LEARNED_DIR;
 use te_core::{Platform, Settings, SettingsFile, UserDictionary};
@@ -76,13 +77,29 @@ pub fn save_punctuation(full_width: bool) -> bool {
 /// Saves a mutually-exclusive Code mode rule for `app_id` in `settings.ini` and reloads the
 /// cached settings file so focus changes see it immediately.
 pub fn save_code_app_rule(app_id: &str, action: CodeAppRuleAction) -> bool {
+    save_app_rule("code", |path, before_replace| {
+        settings::save_code_app_rule(path, app_id, action, Platform::Windows, before_replace)
+    })
+}
+
+/// Like `save_code_app_rule`, for game mode (docs/adr/0048-game-mode-minecraft.md decision 6).
+pub fn save_game_app_rule(app_id: &str, action: GameAppRuleAction) -> bool {
+    save_app_rule("game", |path, before_replace| {
+        settings::save_game_app_rule(path, app_id, action, Platform::Windows, before_replace)
+    })
+}
+
+fn save_app_rule(
+    kind: &str,
+    save: impl FnOnce(&Path, fn(&Path)) -> std::io::Result<Settings>,
+) -> bool {
     if in_app_container() {
         return false;
     }
     let Some(path) = with_file(|file| file.path().map(Path::to_path_buf)) else {
         return false;
     };
-    let saved = settings::save_code_app_rule(&path, app_id, action, Platform::Windows, |new| {
+    let saved = save(&path, |new| {
         let _ = allow_app_containers(new, false);
     });
     match saved {
@@ -93,7 +110,7 @@ pub fn save_code_app_rule(app_id: &str, action: CodeAppRuleAction) -> bool {
             true
         }
         Err(error) => {
-            log::warn!(target: APP, "code app rule not saved: {}", error.kind());
+            log::warn!(target: APP, "{kind} app rule not saved: {}", error.kind());
             false
         }
     }

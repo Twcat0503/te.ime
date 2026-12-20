@@ -47,6 +47,8 @@ const ID_SETTINGS: u32 = 3;
 const ID_FULL_WIDTH: u32 = 4;
 const ID_CODE_MODE: u32 = 5;
 const ID_CODE_APP_PIN: u32 = 6;
+const ID_GAME_MODE: u32 = 7;
+const ID_GAME_APP_PIN: u32 = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Indicator {
@@ -90,6 +92,9 @@ pub enum Command {
     TogglePunctuation,
     ToggleCodeMode,
     PinCodeApp,
+    /// docs/adr/0048-game-mode-minecraft.md
+    ToggleGameMode,
+    PinGameApp,
     OpenSettings,
 }
 
@@ -104,57 +109,13 @@ enum Entry {
     Separator,
 }
 
-/// The one menu both paths show. A closed keyboard types English, so it checks 英文.
-fn entries(
-    indicator: Indicator,
-    full_width: bool,
-    code_mode: bool,
-    code_app_pin: Option<&(String, bool)>,
-    settings: bool,
-) -> Vec<Entry> {
-    let mut items = vec![
-        Entry::Item {
-            id: ID_SMART,
-            label: Cow::Borrowed("智慧注音"),
-            checked: indicator == Indicator::Smart,
-            enabled: true,
-        },
-        Entry::Item {
-            id: ID_ENGLISH,
-            label: Cow::Borrowed("英文"),
-            checked: matches!(indicator, Indicator::English | Indicator::Closed),
-            enabled: true,
-        },
-        Entry::Separator,
-        Entry::Item {
-            id: ID_FULL_WIDTH,
-            label: Cow::Borrowed("全形標點"),
-            checked: full_width,
-            enabled: true,
-        },
-        Entry::Item {
-            id: ID_CODE_MODE,
-            label: Cow::Borrowed("Code 模式"),
-            checked: code_mode,
-            enabled: true,
-        },
-    ];
-    if let Some((label, enabled)) = code_app_pin {
-        items.push(Entry::Item {
-            id: ID_CODE_APP_PIN,
-            label: Cow::Owned(label.clone()),
-            checked: false,
-            enabled: *enabled,
-        });
-    }
-    items.push(Entry::Separator);
-    items.push(Entry::Item {
-        id: ID_SETTINGS,
-        label: Cow::Borrowed("設定…"),
+fn pin_entry(id: u32, pin: Option<&(String, bool)>) -> Option<Entry> {
+    pin.map(|(label, enabled)| Entry::Item {
+        id,
+        label: Cow::Owned(label.clone()),
         checked: false,
-        enabled: settings,
-    });
-    items
+        enabled: *enabled,
+    })
 }
 
 fn command_for(id: u32) -> Option<Command> {
@@ -164,6 +125,8 @@ fn command_for(id: u32) -> Option<Command> {
         ID_FULL_WIDTH => Some(Command::TogglePunctuation),
         ID_CODE_MODE => Some(Command::ToggleCodeMode),
         ID_CODE_APP_PIN => Some(Command::PinCodeApp),
+        ID_GAME_MODE => Some(Command::ToggleGameMode),
+        ID_GAME_APP_PIN => Some(Command::PinGameApp),
         ID_SETTINGS => Some(Command::OpenSettings),
         _ => None,
     }
@@ -177,12 +140,60 @@ struct Inner {
     code_mode: Cell<bool>,
     /// Dynamic label and enabled flag for pinning the current host app.
     code_app_pin: RefCell<Option<(String, bool)>>,
+    game_mode: Cell<bool>,
+    /// Like `code_app_pin`, for game mode.
+    game_app_pin: RefCell<Option<(String, bool)>>,
     /// TSF and the taskbar may each advise a sink, and again after the taskbar restarts.
     sinks: RefCell<Vec<(u32, ITfLangBarItemSink)>>,
     next_cookie: Cell<u32>,
     on_command: Box<dyn Fn(Command)>,
     /// Whether the menu offers te-settings.exe; looked up once per button.
     settings: bool,
+}
+
+impl Inner {
+    /// The one menu both paths show. A closed keyboard types English, so it checks 英文.
+    fn entries(&self) -> Vec<Entry> {
+        let indicator = self.indicator.get();
+        let item = |id, label, checked| Entry::Item {
+            id,
+            label: Cow::Borrowed(label),
+            checked,
+            enabled: true,
+        };
+        let mut items = vec![
+            item(ID_SMART, "智慧注音", indicator == Indicator::Smart),
+            item(
+                ID_ENGLISH,
+                "英文",
+                matches!(indicator, Indicator::English | Indicator::Closed),
+            ),
+            Entry::Separator,
+            item(ID_FULL_WIDTH, "全形標點", self.full_width.get()),
+            item(ID_CODE_MODE, "Code 模式", self.code_mode.get()),
+        ];
+        items.extend(pin_entry(
+            ID_CODE_APP_PIN,
+            self.code_app_pin.borrow().as_ref(),
+        ));
+        items.push(item(ID_GAME_MODE, "遊戲模式", self.game_mode.get()));
+        items.extend(pin_entry(
+            ID_GAME_APP_PIN,
+            self.game_app_pin.borrow().as_ref(),
+        ));
+        items.push(Entry::Separator);
+        items.push(Entry::Item {
+            id: ID_SETTINGS,
+            label: Cow::Borrowed("設定…"),
+            checked: false,
+            enabled: self.settings,
+        });
+        items
+    }
+
+    fn pin_enabled(pin: &RefCell<Option<(String, bool)>>) -> bool {
+        pin.borrow().as_ref().is_some_and(|(_, enabled)| *enabled)
+    }
 }
 
 #[implement(ITfLangBarItem, ITfLangBarItemButton, ITfSource, Agile = false)]
@@ -199,6 +210,8 @@ impl ModeButton {
                 full_width: Cell::new(true),
                 code_mode: Cell::new(false),
                 code_app_pin: RefCell::new(None),
+                game_mode: Cell::new(false),
+                game_app_pin: RefCell::new(None),
                 sinks: RefCell::new(Vec::new()),
                 next_cookie: Cell::new(1),
                 on_command: Box::new(on_command),
@@ -234,6 +247,16 @@ impl ModeButton {
         *self.inner.code_app_pin.borrow_mut() = pin;
     }
 
+    /// Updates whether game mode is checked in the button menu.
+    pub fn set_game_mode(&self, on: bool) {
+        self.inner.game_mode.set(on);
+    }
+
+    /// Updates the menu item that puts the current host in game mode or takes it out.
+    pub fn set_game_app_pin(&self, pin: Option<(String, bool)>) {
+        *self.inner.game_app_pin.borrow_mut() = pin;
+    }
+
     /// Asks the taskbar to fetch the icon, text and status again even if nothing changed,
     /// e.g. after focus returns to this thread.
     pub fn resend(&self) {
@@ -261,13 +284,8 @@ impl ModeButton {
     fn run(&self, id: u32) {
         match command_for(id) {
             Some(Command::OpenSettings) if !self.inner.settings => {}
-            Some(Command::PinCodeApp)
-                if !self
-                    .inner
-                    .code_app_pin
-                    .borrow()
-                    .as_ref()
-                    .is_some_and(|(_, enabled)| *enabled) => {}
+            Some(Command::PinCodeApp) if !Inner::pin_enabled(&self.inner.code_app_pin) => {}
+            Some(Command::PinGameApp) if !Inner::pin_enabled(&self.inner.game_app_pin) => {}
             Some(command) => (self.inner.on_command)(command),
             None => {}
         }
@@ -278,14 +296,7 @@ impl ModeButton {
             log::warn!(target: APP, "no window to own the menu");
             return;
         };
-        let pin = self.inner.code_app_pin.borrow().clone();
-        let built = build_menu(
-            self.inner.indicator.get(),
-            self.inner.full_width.get(),
-            self.inner.code_mode.get(),
-            pin.as_ref(),
-            self.inner.settings,
-        );
+        let built = build_menu(self.inner.entries());
         let menu = match built {
             Ok(menu) => menu,
             Err(error) => {
@@ -333,16 +344,10 @@ impl Drop for PopupMenu {
     }
 }
 
-fn build_menu(
-    indicator: Indicator,
-    full_width: bool,
-    code_mode: bool,
-    code_app_pin: Option<&(String, bool)>,
-    settings: bool,
-) -> Result<PopupMenu> {
+fn build_menu(entries: Vec<Entry>) -> Result<PopupMenu> {
     // SAFETY: the menu is owned by the returned guard from here on.
     let menu = PopupMenu(unsafe { CreatePopupMenu() }?);
-    for entry in entries(indicator, full_width, code_mode, code_app_pin, settings) {
+    for entry in entries {
         let (flags, id, label) = match entry {
             Entry::Separator => (MF_SEPARATOR, 0, HSTRING::new()),
             Entry::Item {
@@ -537,15 +542,7 @@ impl ITfLangBarItemButton_Impl for ModeButton_Impl {
         guard(|| {
             let menu = menu.ok()?;
             log::debug!(target: APP, "button menu requested by the host");
-            let inner = &self.inner;
-            let pin = inner.code_app_pin.borrow().clone();
-            for entry in entries(
-                inner.indicator.get(),
-                inner.full_width.get(),
-                inner.code_mode.get(),
-                pin.as_ref(),
-                inner.settings,
-            ) {
+            for entry in self.inner.entries() {
                 let (id, flags, label): (u32, u32, Cow<'static, str>) = match entry {
                     Entry::Separator => (0, TF_LBMENUF_SEPARATOR, Cow::Borrowed("")),
                     Entry::Item {
@@ -745,15 +742,24 @@ mod tests {
 
     #[test]
     fn host_menu_lists_the_shared_items() {
-        for (indicator, smart, english, full_width, code_mode) in [
-            (Indicator::Smart, TF_LBMENUF_CHECKED, 0, true, false),
-            (Indicator::English, 0, TF_LBMENUF_CHECKED, false, true),
-            (Indicator::Closed, 0, TF_LBMENUF_CHECKED, true, false),
+        for (indicator, smart, english, full_width, code_mode, game_mode) in [
+            (Indicator::Smart, TF_LBMENUF_CHECKED, 0, true, false, true),
+            (
+                Indicator::English,
+                0,
+                TF_LBMENUF_CHECKED,
+                false,
+                true,
+                false,
+            ),
+            (Indicator::Closed, 0, TF_LBMENUF_CHECKED, true, false, false),
         ] {
             let button = button(indicator);
             button.set_full_width_punctuation(full_width);
             button.set_code_mode(code_mode);
             button.set_code_app_pin(Some(("在「code.exe」一律開啟 Code 模式".to_owned(), true)));
+            button.set_game_mode(game_mode);
+            button.set_game_app_pin(Some(("在「javaw.exe」不使用遊戲模式".to_owned(), false)));
             let item: ITfLangBarItemButton = button.to_interface();
             let menu = ComObject::new(RecordingMenu(Mutex::default()));
             let interface: ITfMenu = menu.to_interface();
@@ -787,6 +793,16 @@ mod tests {
                         0,
                         "在「code.exe」一律開啟 Code 模式".to_string()
                     ),
+                    (
+                        ID_GAME_MODE,
+                        if game_mode { TF_LBMENUF_CHECKED } else { 0 },
+                        "遊戲模式".to_string()
+                    ),
+                    (
+                        ID_GAME_APP_PIN,
+                        TF_LBMENUF_GRAYED,
+                        "在「javaw.exe」不使用遊戲模式".to_string()
+                    ),
                     (0, TF_LBMENUF_SEPARATOR, String::new()),
                     (ID_SETTINGS, settings, "設定…".to_string()),
                 ],
@@ -803,6 +819,7 @@ mod tests {
             record.lock().unwrap().push(format!("{command:?}"));
         }));
         button.set_code_app_pin(Some(("pin".to_owned(), true)));
+        button.set_game_app_pin(Some(("pin".to_owned(), true)));
         let item: ITfLangBarItemButton = button.to_interface();
         for id in [
             ID_ENGLISH,
@@ -811,6 +828,8 @@ mod tests {
             ID_FULL_WIDTH,
             ID_CODE_MODE,
             ID_CODE_APP_PIN,
+            ID_GAME_MODE,
+            ID_GAME_APP_PIN,
             99,
         ] {
             // SAFETY: live object.
@@ -824,6 +843,8 @@ mod tests {
                 "TogglePunctuation",
                 "ToggleCodeMode",
                 "PinCodeApp",
+                "ToggleGameMode",
+                "PinGameApp",
             ]
         } else {
             &[
@@ -832,9 +853,31 @@ mod tests {
                 "TogglePunctuation",
                 "ToggleCodeMode",
                 "PinCodeApp",
+                "ToggleGameMode",
+                "PinGameApp",
             ]
         };
         assert_eq!(*seen.lock().unwrap(), expected);
+    }
+
+    #[test]
+    fn grayed_pins_run_nothing() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let record = Arc::clone(&seen);
+        let button = ComObject::new(ModeButton::new(Indicator::Smart, move |command| {
+            record.lock().unwrap().push(format!("{command:?}"));
+        }));
+        button.set_code_app_pin(Some(("pin".to_owned(), false)));
+        button.set_game_app_pin(Some(("pin".to_owned(), false)));
+        let item: ITfLangBarItemButton = button.to_interface();
+        for id in [ID_CODE_APP_PIN, ID_GAME_APP_PIN] {
+            // SAFETY: live object.
+            unsafe { item.OnMenuSelect(id) }.unwrap();
+        }
+        button.set_game_app_pin(None);
+        // SAFETY: live object.
+        unsafe { item.OnMenuSelect(ID_GAME_APP_PIN) }.unwrap();
+        assert!(seen.lock().unwrap().is_empty());
     }
 
     #[test]

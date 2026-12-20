@@ -64,6 +64,10 @@ Windows、macOS、Linux 的設定視窗與全形／半形切換鍵存檔時，�
 | `code_vim_mode` | `on`、`off` | `on` | Code 模式的智慧注音沒有組字時按 `Esc`（或 `Ctrl+[`）透傳給編輯器並切回英文 |
 | `code_mode_apps` | 逗號分隔（支援 `*` 與 `:smart`／`:english`） | 空白 | 額外自動開啟 Code 模式的應用程式（如 `com.example.Editor, *Code*:smart`） |
 | `code_mode_exclude_apps` | 逗號分隔（支援 `*` 萬用字元） | 空白 | 不要自動開啟 Code 模式的應用程式例外清單 |
+| `game_mode_auto` | `on`、`off` | `on` | 切換到內建清單的遊戲（Minecraft）時自動開啟遊戲模式（見下方「遊戲模式」；目前只有 Windows） |
+| `game_mode_apps` | 逗號分隔（支援 `*` 萬用字元） | 空白 | 額外使用遊戲模式的應用程式 |
+| `game_mode_exclude_apps` | 逗號分隔（支援 `*` 萬用字元） | 空白 | 不使用遊戲模式的應用程式，優先於內建清單與 `game_mode_apps` |
+| `game_command_keys` | 按鍵，以逗號分隔；`none` 是沒有 | `slash` | 遊戲中按了哪些鍵打開的文字欄位用英文，其他用智慧注音 |
 | `english_candidates` | `on`、`off` | `on` | 在組字中的英文按 ↓ 列出英文單字（見下方「英文候選」）。`off` 時不列出，英文照樣保留 |
 | `english_autocomplete` | `on`、`off` | `on` | 打英文時在讀音提示的位置顯示一個補全，按 Tab 或在組字結尾按 → 接受（見下方「英文補全」） |
 | `english_popup_auto` | `on`、`off` | `off` | 智慧注音打英文達 `english_min_chars` 個字母時自動跳出英文候選（Space 不翻頁，按 ↓ 後選字鍵與 Enter 才選字，Code 模式下停用） |
@@ -94,6 +98,8 @@ Windows、macOS、Linux 的設定視窗與全形／半形切換鍵存檔時，�
 | 一般 | 起始模式 | `code_mode_entry`：智慧注音（`smart`）、英文（`english`，離開後還原）（「Code 模式」區塊） |
 | 一般 | Esc 切回英文 | `code_vim_mode`（「Code 模式」區塊） |
 | 一般 | 應用程式清單… | `code_mode_apps`、`code_mode_exclude_apps`（「Code 模式」區塊；Windows 是按鈕，macOS 與 Linux 的清單直接在分頁裡） |
+| 一般 | 自動開啟 | `game_mode_auto`（「遊戲模式」區塊，只有 Windows） |
+| 一般 | 應用程式清單… | `game_mode_apps`、`game_mode_exclude_apps`（「遊戲模式」區塊，只有 Windows） |
 | 一般 | 字級 | `font_scale`：75%、90%、100%（預設）、125%、150%、175%、200%（「外觀」區塊，只有 Windows 與 macOS） |
 | 一般 | 全部重設… | 見下方「重設、匯出與匯入」（「設定檔」區塊；Windows 另有「匯出…」「匯入…」） |
 | 按鍵 | 按鍵風格 | `preset`：PC（`pc`）、Mac（`mac`） |
@@ -194,6 +200,7 @@ key.global.toggle_mode = tap:ctrl_l
 | `key.global.toggle_mode` | 依 `shift_toggle`（`tap:shift`） | | 切換中英 | 切換智慧注音／英文 |
 | `key.global.toggle_punctuation` | 依 `punctuation_toggle_key`（沒有） | | 切換全形／半形 | 切換全形／半形標點，只在智慧注音 |
 | `key.global.toggle_code_mode` | `none` | | 切換 Code 模式 | 手動開／關開發者 Code 模式（僅在該應用程式的工作階段覆寫） |
+| `key.global.toggle_game_mode` | `none` | | 切換遊戲模式 | 手動開／關遊戲模式（僅在該應用程式的工作階段覆寫；遊戲中沒有作用，在文字欄位裡按） |
 | `key.comp.add_phrase` | `enter` | | 加入自訂詞 | 把標記的片段加入自訂詞（有標記時才有作用） |
 | `key.comp.commit` ✱ | `enter` | | 送出 | 送出組字 |
 | `key.comp.commit_raw` | `ctrl+shift+enter` | | 送出原始按鍵 | 依原始輸入按鍵送出整個組字，且不寫進記住的詞 |
@@ -321,6 +328,18 @@ Code 模式是疊加在智慧注音與英文兩個模式之外的開發者模式
 - **設定視窗**：三個平台的設定視窗在「一般」分頁的「Code 模式」區塊提供應用程式清單；Windows 是按「應用程式清單…」開啟「Code 模式應用程式」對話框。輸入欄填識別字（macOS 是 Bundle ID，Windows 與 Linux 是執行檔名稱，都可以用 `*`），按「加入」或「排除」。每個項目的規則是「預設」（照 `code_mode_entry`）、「智慧注音」（`:smart`）、「英文」（`:english`）或「排除」（放進 `code_mode_exclude_apps`），內建清單裡的項目標「內建」，可以展開「內建清單」查看。macOS 有「選擇 App…」、「執行中的 App…」與「最近使用的 App」，也可以把 App 拖放到清單，「最近使用的 App」只暫存在記憶體，最多 10 筆；Linux 有「已安裝的應用程式…」與「瀏覽…」；Windows 有「瀏覽…」（選 `.exe` 或 `.lnk`）、「從視窗選擇…」與「內建清單…」。
 - **Code 模式的智慧注音**：一般單鍵／Shift 標點維持半形且括號／引號等非識別字符號先送出英文組字再放行給編輯器（保留 IDE 自動配對括號）；修飾鍵標點（`mod_punct.*`、`ctrl_punctuation`）照常可用。打到識別字中間（如 `user_id`、`std::vec`、`src/main.rs`、`v1.2`、`gpt4`、`getURL`）會鎖定為英文、不誤切注音；在空白或 `//`、`#`、引號、括號後面照常打中文。`Tab`／`→` 英文自動補全在 Code 模式下停用，以免干擾編輯器補全。
 - **Vim 友善切換與 `commit_raw`**：`code_vim_mode = on`（預設；設定視窗的「Esc 切回英文」）時，在 Code 模式的智慧注音沒有組字、沒有候選窗的情況下按 `Esc`（或未被佔用的 `Ctrl+[`）會切回英文並放行按鍵進編輯器；組字誤轉為中文時，可用 `key.comp.commit_raw`（動作「送出原始按鍵」，預設 `ctrl+shift+enter`）一鍵送出原始按鍵，且不寫進記住的詞。
+
+### 遊戲模式
+
+遊戲模式讓你用 te.ime 玩 Minecraft 等遊戲，不必切到其他輸入法或英文鍵盤（[ADR-0048](adr/0048-game-mode-minecraft.md)）。它和 Code 模式一樣疊加在智慧注音與英文之外，目前只有 Windows；macOS 與 Linux 的 Minecraft 在遊戲中不把按鍵交給輸入法，本來就沒有這個問題。
+
+- **什麼時候開啟**：`game_mode_auto = on`（預設）時，切換到 Minecraft 基岩版（`Minecraft.Windows.exe`），或執行 Minecraft Java 版的 `javaw.exe`／`java.exe` 時自動開啟。Java 版是看命令列裡的固定字串認出來的；命令列含登入資料，te.ime 只在記憶體裡比對，不記錄也不存檔。也可以用輸入法選單的「遊戲模式」或 `key.global.toggle_game_mode`（動作「切換遊戲模式」）在目前的應用程式手動開關，到應用程式重新啟動或設定改變為止。
+- **遊戲中**：遊戲表示現在沒有可以打字的文字欄位時（Windows 上是遊戲關閉輸入法或解除輸入法 context），按鍵都交給遊戲：單按 Shift（蹲下）、Ctrl（衝刺）不切換中英、不顯示通知，也不會重新開啟輸入法。
+- **打開文字欄位時**：由 `game_command_keys`（預設 `/`）打開的用英文，其他（`T` 開的聊天、滑鼠點開的告示牌與鐵砧）用智慧注音。te.ime 只記住遊戲中最後按的一個鍵，只在記憶體裡。打字中照常運作，單按 Shift 照常切換。`game_command_keys` 的寫法同 `key.*`，不能用單按修飾鍵；`none` 是一律智慧注音。只能在設定檔改。
+- **舊版 Minecraft**：Java 版 1.21.11 以前（含大部分模組包）在遊戲中不關輸入法，te.ime 分不出遊戲中與打字中，遊戲模式沒有效果，智慧注音會把 WASD 組成注音。安裝 mod IMBlocker（第三方，te.ime 不附）之後，行為和新版相同。26.1 起的 Java 版不需要。
+- **和 Code 模式**：遊戲模式開著時 Code 模式關閉。同一個應用程式不能同時是兩邊的規則：在其中一邊加入時，從另一邊移除。
+- **應用程式清單**：`game_mode_apps` 與 `game_mode_exclude_apps` 的寫法同 `code_mode_apps`（不能加 `:smart`／`:english`），排除優先。輸入法選單一次只列一項：沒有規則或已排除的是「在「X」使用遊戲模式」，內建清單認出的是「在「X」不使用遊戲模式」，已經加入的是「清除「X」的遊戲模式規則」。設定視窗在「一般」分頁的「遊戲模式」區塊按「應用程式清單…」開啟「遊戲模式應用程式」：每個項目是「使用」或「不使用」，也可以「移除」；「瀏覽…」「從視窗選擇…」「內建清單…」和 Code 模式相同。
+- 把 `javaw.exe` 加進 `game_mode_apps`，所有 Java 程式都會用遊戲模式；被誤認的程式只是在沒有文字欄位時單按 Shift 不切換，打字照常。
 
 ### 「每個應用程式分開」的「應用程式」
 

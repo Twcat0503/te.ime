@@ -239,3 +239,7 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
   - 不裝資料包、`user-english.txt` 只有一行 `GPT4`：`gpt4` 加 Space 送出 `gpt4` 與空白，`su3gpt4cl3` 是「你gpt4好」。
   - 裝了資料包、`code_mode_apps = notepad.exe`：`gpt4` 加 Space 送出 `gpt4` 與空白，`su3gpt4cl3` 是「你gpt4cl3」（Code 模式把含數字的識別字整段留成英文）。沒裝資料包的 Code 模式沒有實測。
   - 資料包是把 `plugins/dev-terms` 直接複製到 `%APPDATA%\te.ime\plugins`、停用與 Code 模式是直接改 `settings.ini`，設定視窗的「從資料夾安裝…」與停用的勾選**未驗證**。第一次送鍵時打出的是原始字母：這個登入工作階段作用中的輸入法是英文（美國），記事本沒有載入 te.ime；以 TSF 的 `ActivateProfile`（`TF_IPPMF_FORSESSION`）把工作階段切到 te.ime 後重跑，測完切回英文（美國）。測完 `%APPDATA%\te.ime` 的 28 個檔案和測前的雜湊清單完全相同。其他 app **未驗證**。
+- 2026-12-20（遊戲模式的 Windows 階段，[ADR-0048](../adr/0048-game-mode-minecraft.md)，未安裝）：`tip.rs` 每個按鍵先把 `Gate` 是否 `Open` 交給引擎（`follow_text_field`），遊戲中所有按鍵交給引擎、第一次取得焦點不重新開啟輸入法；Java 版以 `std::env::args_os()` 在行程內比對；`langbar.rs` 加「遊戲模式」與就地加入／排除（`ID_GAME_MODE`、`ID_GAME_APP_PIN`）；設定程式「一般」分頁加「遊戲模式」區塊，應用程式清單沿用 `code_apps.rs`。
+  - Windows（MSVC）的 `cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、`build.ps1`（x64、x86、設定程式）通過（**已驗證**）；新的單元測試 `grayed_pins_run_nothing`、`game_app_rows_and_rules_exclude_code_rules`。
+  - 以建置的 `te-settings.exe` 截圖：「一般」分頁的「遊戲模式」區塊、「遊戲模式應用程式」對話框（使用、不使用、移除）、「內建清單…」的訊息框都正確顯示（**已驗證**）；沒有按確定或套用，設定檔沒有變。
+  - 沒有安裝：維護者的 Minecraft（`javaw.exe`）正在執行並載入 te.ime。待測（**未驗證**）：記事本裡用選單或 `key.global.toggle_game_mode` 手動開遊戲模式後，切到沒有 context 的地方單按 Shift 不切換；選單的「在「X」使用遊戲模式」等三項寫進 `settings.ini`，並把同一個應用程式從 `code_mode_apps` 移除；設定視窗加入與存檔；遊戲內的部分在 [ISSUE-0021](0021-minecraft-shift-toggles-mode.md)。

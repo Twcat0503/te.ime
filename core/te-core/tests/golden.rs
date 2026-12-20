@@ -15,8 +15,12 @@
 //! `x` on the numeric keypad;
 //! `{caps}` toggles Caps Lock for the keys after it; `{blur}` is focus leaving the text field
 //! (another window, an input method switch, a mouse click), where the frontend ends the
-//! composition with `Engine::flush`. "Document" simulates the application: committed text
-//! plus the keys the engine let through.
+//! composition with `Engine::flush`; `{game}` is the application losing its text field (a game
+//! back in play) and `{field}` a text field taking focus again, which the frontend reports with
+//! `Engine::set_text_field`. Without a text field the frontend hands the engine only Shift and
+//! Control, other keys as a bare modifier, unless the engine is in a game, which sees every key;
+//! those keys go to the application, not the document. "Document" simulates the application:
+//! committed text plus the keys the engine let through.
 
 use std::sync::{Arc, OnceLock};
 
@@ -1152,6 +1156,7 @@ const KEY_INTERVAL_MS: u32 = 10;
 enum Step {
     Key(KeyEvent),
     Blur,
+    TextField(bool),
 }
 
 #[derive(Default)]
@@ -1259,6 +1264,8 @@ fn parse(keys: &str) -> Vec<Step> {
             "shift-down" => timeline.push(shift(Side::Left, false, lock)),
             "shift-up" => timeline.push(shift(Side::Left, true, lock)),
             "blur" => timeline.steps.push(Step::Blur),
+            "game" => timeline.steps.push(Step::TextField(false)),
+            "field" => timeline.steps.push(Step::TextField(true)),
             "CS-enter" => {
                 timeline.push(shift(Side::Left, false, lock));
                 timeline.push(
@@ -1349,8 +1356,9 @@ fn run(keys: &str) -> (String, Engine) {
 
 fn run_on(mut engine: Engine, keys: &str) -> (String, Engine) {
     let mut document = String::new();
+    let mut text_field = true;
     for step in parse(keys) {
-        let event = match step {
+        let mut event = match step {
             Step::Key(event) => event,
             Step::Blur => {
                 engine.flush();
@@ -1359,7 +1367,26 @@ fn run_on(mut engine: Engine, keys: &str) -> (String, Engine) {
                 }
                 continue;
             }
+            Step::TextField(present) => {
+                text_field = present;
+                engine.set_text_field(present);
+                continue;
+            }
         };
+        if !text_field {
+            if !engine.in_game() && !matches!(event.key, Key::Shift(_) | Key::Control(_)) {
+                if event.released {
+                    continue;
+                }
+                event.key = Key::Modifier;
+            }
+            assert!(
+                !engine.process_key(event),
+                "a key taken without a text field"
+            );
+            assert_eq!(engine.commit_text(), None);
+            continue;
+        }
         let handled = engine.process_key(event);
         if let Some(text) = engine.commit_text() {
             document.push_str(text);
@@ -3431,4 +3458,208 @@ fn golden_abbreviations_with_digits() {
     assert_eq!(text(make(&ibm), "usm5 "), shown("usm5 ", "", ""));
 
     let _ = std::fs::remove_dir_all(&root);
+}
+
+fn game_engine() -> Engine {
+    let mut engine = dictionary_engine();
+    engine.set_game_mode(true);
+    engine
+}
+
+/// The document, preedit and mode `keys` leave.
+fn game_state(engine: Engine, keys: &str) -> (String, String, Mode) {
+    let (document, engine) = run_on(engine, keys);
+    (document, engine.preedit(), engine.mode())
+}
+
+fn shown_mode(document: &str, preedit: &str, mode: Mode) -> (String, String, Mode) {
+    (document.to_owned(), preedit.to_owned(), mode)
+}
+
+/// docs/adr/0048-game-mode-minecraft.md: outside a text field every key is the game's, and the
+/// text field a command key opened starts in English.
+#[test]
+fn golden_game_mode() {
+    use Mode::{English, Smart};
+    let in_english = |mut engine: Engine| {
+        engine.set_mode(English);
+        engine
+    };
+
+    // Decision 2: in the game a lone Shift or Control tap (crouching, sprinting) does nothing,
+    // and no key composes or reaches the document.
+    assert_eq!(
+        game_state(game_engine(), "{game}{shift}{rshift}{shift:100}"),
+        shown_mode("", "", Smart)
+    );
+    assert_eq!(
+        game_state(in_english(game_engine()), "{game}{shift}"),
+        shown_mode("", "", English)
+    );
+    let ctrl_tap = "key.global.toggle_mode = tap:ctrl_l";
+    assert_eq!(
+        game_state(with_settings(game_engine(), ctrl_tap), "{game}{lctrl}"),
+        shown_mode("", "", Smart)
+    );
+    assert_eq!(
+        game_state(game_engine(), "{game}wasd1 su3{enter}"),
+        shown_mode("", "", Smart)
+    );
+    let mut engine = game_engine();
+    engine.set_text_field(false);
+    assert!(!engine.wants_key(KeyEvent::press(Key::Char('w'))));
+    assert!(!engine.process_key(KeyEvent::press(Key::Char('s'))));
+    assert_eq!(engine.preedit(), "");
+
+    // Decision 3: a text field the command key opened starts in English, any other in Smart
+    // mode; the last key in the game decides, once.
+    assert_eq!(
+        game_state(game_engine(), "{game}w/{field}tp 100 64 100{enter}"),
+        shown_mode("tp 100 64 100\n", "", English)
+    );
+    assert_eq!(
+        game_state(game_engine(), "{game}wt{field}su3cl3{enter}"),
+        shown_mode("你好", "", Smart)
+    );
+    assert_eq!(
+        game_state(in_english(game_engine()), "{game}t{field}su3cl3{enter}"),
+        shown_mode("你好", "", Smart)
+    );
+    assert_eq!(
+        game_state(in_english(game_engine()), "{game}{field}su3{enter}"),
+        shown_mode("你", "", Smart)
+    );
+    assert_eq!(
+        game_state(game_engine(), "{game}/w{field}su3{enter}"),
+        shown_mode("你", "", Smart)
+    );
+    assert_eq!(
+        game_state(
+            game_engine(),
+            "{game}/{field}tp{enter}{game}{field}su3{enter}"
+        ),
+        shown_mode("tp\n你", "", Smart)
+    );
+    let keys = "game_command_keys = period, t";
+    assert_eq!(
+        game_state(with_settings(game_engine(), keys), "{game}t{field}"),
+        shown_mode("", "", English)
+    );
+    assert_eq!(
+        game_state(with_settings(game_engine(), keys), "{game}/{field}"),
+        shown_mode("", "", Smart)
+    );
+    assert_eq!(
+        game_state(
+            with_settings(in_english(game_engine()), "game_command_keys = none"),
+            "{game}/{field}"
+        ),
+        shown_mode("", "", Smart)
+    );
+
+    // In a text field te.ime works as usual, Shift included; a composition the game takes away
+    // with its text field is dropped.
+    assert_eq!(
+        game_state(game_engine(), "{game}t{field}{shift}ok{shift}su3{enter}"),
+        shown_mode("ok你", "", Smart)
+    );
+    assert_eq!(
+        game_state(game_engine(), "{game}t{field}su3{game}"),
+        shown_mode("", "", Smart)
+    );
+
+    // Decision 4: a game that keeps the input method open never leaves its text field, and game
+    // mode changes nothing there.
+    assert_eq!(
+        game_state(game_engine(), "su3cl3{enter}{shift}ok"),
+        shown_mode("你好ok", "", English)
+    );
+
+    // Without game mode nothing changes: a Shift tap outside a text field switches the mode,
+    // and opening a text field keeps it.
+    assert_eq!(
+        game_state(dictionary_engine(), "{game}{shift}"),
+        shown_mode("", "", English)
+    );
+    assert_eq!(
+        game_state(in_english(dictionary_engine()), "{game}t{field}"),
+        shown_mode("", "", English)
+    );
+    assert_eq!(
+        game_state(
+            with_settings(dictionary_engine(), ctrl_tap),
+            "{game}{lctrl}"
+        ),
+        shown_mode("", "", English)
+    );
+
+    // The toggle key turns game mode on and off in a text field; in the game it is the game's.
+    let toggle = KeyEvent::press(Key::Char('g')).with_modifiers(Modifiers::ALT | Modifiers::SHIFT);
+    let mut engine = with_settings(
+        dictionary_engine(),
+        "key.global.toggle_game_mode = alt+shift+g",
+    );
+    assert!(engine.process_key(toggle));
+    assert!(engine.game_mode());
+    engine.set_text_field(false);
+    assert!(!engine.process_key(toggle));
+    assert!(engine.game_mode());
+    engine.set_text_field(true);
+    assert!(engine.process_key(toggle));
+    assert!(!engine.game_mode());
+}
+
+/// Decisions 5 and 6: which applications are in game mode.
+#[test]
+fn golden_game_apps() {
+    use te_core::game_mode::{code_mode_beside, matches_game_app};
+    let list = |items: &[&str]| {
+        items
+            .iter()
+            .map(|item| (*item).to_owned())
+            .collect::<Vec<_>>()
+    };
+    // Built in: Bedrock by name, Java by its command line, only while `game_mode_auto` is on.
+    assert!(matches_game_app(
+        Some("Minecraft.Windows.exe"),
+        false,
+        true,
+        &[],
+        &[]
+    ));
+    assert!(matches_game_app(Some("javaw.exe"), true, true, &[], &[]));
+    assert!(!matches_game_app(Some("javaw.exe"), false, true, &[], &[]));
+    assert!(!matches_game_app(
+        Some("Minecraft.Windows.exe"),
+        false,
+        false,
+        &[],
+        &[]
+    ));
+    // Users add and exclude applications; exclusions win.
+    let apps = list(&["mygame.exe"]);
+    assert!(matches_game_app(
+        Some(r"D:\Games\MyGame.exe"),
+        false,
+        false,
+        &apps,
+        &[]
+    ));
+    assert!(!matches_game_app(
+        Some("mygame.exe"),
+        false,
+        true,
+        &apps,
+        &apps
+    ));
+    assert!(!matches_game_app(
+        Some("Minecraft.Windows.exe"),
+        false,
+        true,
+        &[],
+        &list(&["minecraft.windows.exe"])
+    ));
+    // Game mode wins where Code mode matched as well.
+    assert!(!code_mode_beside(true, true));
+    assert!(code_mode_beside(false, true));
 }

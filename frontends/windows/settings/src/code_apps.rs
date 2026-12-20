@@ -1,5 +1,6 @@
-//! Modal Win32 dialog for editing Code mode include/exclude rules (`code_mode_apps` /
-//! `code_mode_exclude_apps`), picking `.exe`/`.lnk` programs or visible running windows.
+//! Modal Win32 dialog for editing the include/exclude rules of Code mode (`code_mode_apps` /
+//! `code_mode_exclude_apps`) or game mode (`game_mode_apps` / `game_mode_exclude_apps`),
+//! picking `.exe`/`.lnk` programs or visible running windows.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -29,7 +30,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR, w};
 
-use crate::choices::{self, CodeAppRow};
+use crate::choices::{self, AppList, CodeAppRow};
 use crate::dialogs::{self, MenuItem};
 
 const CLASS: PCWSTR = w!("te.ime.settings.code_apps");
@@ -49,15 +50,13 @@ const ID_PICK_WINDOW: i32 = 110;
 const ID_VIEW_BUILTIN: i32 = 111;
 
 struct DialogState {
+    kind: AppList,
     settings: Settings,
     rows: Vec<CodeAppRow>,
     list: HWND,
     edit: HWND,
-    btn_follow: HWND,
-    btn_smart: HWND,
-    btn_english: HWND,
-    btn_exclude: HWND,
-    btn_remove: HWND,
+    /// The buttons that act on the selected row.
+    row_buttons: Vec<HWND>,
     btn_pick: HWND,
     done: bool,
     accepted: bool,
@@ -124,9 +123,9 @@ impl ControlBuilder {
 fn refresh_rows(state: &mut DialogState) {
     let prev = send(state.list, LB_GETCURSEL, 0, 0);
     send(state.list, LB_RESETCONTENT, 0, 0);
-    state.rows = choices::code_app_rows(&state.settings);
+    state.rows = state.kind.rows(&state.settings);
     for row in &state.rows {
-        let label = HSTRING::from(choices::format_code_app_row(row));
+        let label = HSTRING::from(state.kind.format_row(row));
         send(state.list, LB_ADDSTRING, 0, label.as_ptr() as isize);
     }
     if !state.rows.is_empty() && prev >= 0 {
@@ -138,13 +137,7 @@ fn refresh_rows(state: &mut DialogState) {
 
 fn update_selection_buttons(state: &DialogState) {
     let has_sel = send(state.list, LB_GETCURSEL, 0, 0) != LB_ERR as isize;
-    for btn in [
-        state.btn_follow,
-        state.btn_smart,
-        state.btn_english,
-        state.btn_exclude,
-        state.btn_remove,
-    ] {
+    for &btn in &state.row_buttons {
         // SAFETY: live child button handles.
         let _ = unsafe { EnableWindow(btn, has_sel) };
     }
@@ -255,23 +248,20 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
                 return;
             };
             if let Ok(mut state) = cell.try_borrow_mut()
-                && choices::apply_code_app_rule(
-                    &mut state.settings,
-                    &exe,
-                    CodeAppRuleAction::Include(None),
-                )
+                && include(&mut state, &exe)
             {
                 refresh_rows(&mut state);
             }
         }
         ID_PICK_WINDOW => {
-            let Ok(btn_pick) = cell.try_borrow().map(|state| state.btn_pick) else {
+            let Ok((btn_pick, kind)) = cell.try_borrow().map(|state| (state.btn_pick, state.kind))
+            else {
                 return;
             };
             let windows = visible_window_exes();
             if windows.is_empty() {
                 let text = HSTRING::from("沒有其他開啟的視窗");
-                let title = HSTRING::from(choices::CODE_APPS_TITLE);
+                let title = HSTRING::from(kind.title());
                 // SAFETY: live modal dialog owner.
                 unsafe {
                     MessageBoxW(Some(hwnd), &text, &title, MB_OK | MB_ICONINFORMATION);
@@ -292,19 +282,17 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
             if let Some(chosen) = dialogs::menu(hwnd, btn_pick, &items)
                 && let Some((_, exe)) = windows.get((chosen - 1) as usize)
                 && let Ok(mut state) = cell.try_borrow_mut()
-                && choices::apply_code_app_rule(
-                    &mut state.settings,
-                    exe,
-                    CodeAppRuleAction::Include(None),
-                )
+                && include(&mut state, exe)
             {
                 refresh_rows(&mut state);
             }
         }
         ID_VIEW_BUILTIN => {
-            let list = choices::windows_builtin_ide_apps().join(", ");
-            let text = HSTRING::from(format!("自動開啟 Code 模式：\n\n{list}"));
-            let title = HSTRING::from(choices::CODE_APPS_TITLE);
+            let Ok(kind) = cell.try_borrow().map(|state| state.kind) else {
+                return;
+            };
+            let text = HSTRING::from(kind.builtin_text());
+            let title = HSTRING::from(kind.title());
             // SAFETY: live modal dialog owner.
             unsafe {
                 MessageBoxW(Some(hwnd), &text, &title, MB_OK | MB_ICONINFORMATION);
@@ -334,7 +322,8 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
                         ID_EXCLUDE => CodeAppRuleAction::Exclude,
                         _ => CodeAppRuleAction::Clear,
                     };
-                    if choices::apply_code_app_rule(&mut state.settings, &pattern, action) {
+                    let kind = state.kind;
+                    if kind.apply(&mut state.settings, &pattern, action) {
                         refresh_rows(&mut state);
                     }
                 }
@@ -345,7 +334,8 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
                     } else {
                         CodeAppRuleAction::Include(None)
                     };
-                    if choices::apply_code_app_rule(&mut state.settings, &text, action) {
+                    let kind = state.kind;
+                    if kind.apply(&mut state.settings, &text, action) {
                         // SAFETY: live EDIT child control.
                         let _ = unsafe { SetWindowTextW(state.edit, w!("")) };
                         refresh_rows(&mut state);
@@ -355,6 +345,11 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
             }
         }
     }
+}
+
+fn include(state: &mut DialogState, app: &str) -> bool {
+    let kind = state.kind;
+    kind.apply(&mut state.settings, app, CodeAppRuleAction::Include(None))
 }
 
 unsafe extern "system" fn dialog_proc(
@@ -390,9 +385,10 @@ unsafe extern "system" fn dialog_proc(
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
-/// Shows a modal dialog to manage Code mode application rules (`code_mode_apps` /
-/// `code_mode_exclude_apps`). Returns `true` when the user accepts changes.
-pub fn show(owner: HWND, font: Option<HFONT>, settings: &mut Settings) -> bool {
+/// Shows a modal dialog to manage the application rules of `kind`. Returns `true` when the user
+/// accepts changes; a rule of one mode may have removed one of the other's, so both lists of
+/// both modes are copied back.
+pub fn show(owner: HWND, font: Option<HFONT>, settings: &mut Settings, kind: AppList) -> bool {
     REGISTER.call_once(|| {
         // SAFETY: current process instance and shared system arrow cursor.
         let (instance, cursor) = unsafe {
@@ -420,7 +416,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, settings: &mut Settings) -> bool {
     let width = s(520);
     let height = s(400);
     let (x, y) = dialogs::place_over(owner, width, height);
-    let title = HSTRING::from(choices::CODE_APPS_TITLE);
+    let title = HSTRING::from(kind.title());
     // SAFETY: registered window class and valid owner HWND.
     let Ok(dialog) = (unsafe {
         CreateWindowExW(
@@ -458,41 +454,40 @@ pub fn show(owner: HWND, font: Option<HFONT>, settings: &mut Settings) -> bool {
     let rx = m + list_w + s(8);
     let rw = s(108);
     let rh = s(26);
-    let btn_follow = ui.add(
-        w!("BUTTON"),
-        "預設",
-        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
-        ID_FOLLOW,
-        [rx, m, rw, rh],
-    );
-    let btn_smart = ui.add(
-        w!("BUTTON"),
-        "智慧注音",
-        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
-        ID_SMART,
-        [rx, m + s(32), rw, rh],
-    );
-    let btn_english = ui.add(
-        w!("BUTTON"),
-        "英文",
-        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
-        ID_ENGLISH,
-        [rx, m + s(64), rw, rh],
-    );
-    let btn_exclude = ui.add(
-        w!("BUTTON"),
-        "排除",
-        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
-        ID_EXCLUDE,
-        [rx, m + s(96), rw, rh],
-    );
-    let btn_remove = ui.add(
+    // Game mode has no starting mode to pick: a row is used or not.
+    let (row_actions, exclude_label): (&[(&str, i32)], &str) = match kind {
+        AppList::Code => (
+            &[
+                ("預設", ID_FOLLOW),
+                ("智慧注音", ID_SMART),
+                ("英文", ID_ENGLISH),
+                ("排除", ID_EXCLUDE),
+            ],
+            "排除",
+        ),
+        AppList::Game => (&[("使用", ID_FOLLOW), ("不使用", ID_EXCLUDE)], "不使用"),
+    };
+    let mut row_buttons: Vec<HWND> = row_actions
+        .iter()
+        .zip(0..)
+        .map(|(&(label, id), i)| {
+            ui.add(
+                w!("BUTTON"),
+                label,
+                WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+                id,
+                [rx, m + s(32 * i), rw, rh],
+            )
+        })
+        .collect();
+    let remove_y = m + s(32 * row_actions.len() as i32 + 6);
+    row_buttons.push(ui.add(
         w!("BUTTON"),
         "移除",
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_REMOVE,
-        [rx, m + s(134), rw, rh],
-    );
+        [rx, remove_y, rw, rh],
+    ));
 
     let y_edit = m + list_h + s(10);
     let edit_w = s(310);
@@ -513,7 +508,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, settings: &mut Settings) -> bool {
     );
     ui.add(
         w!("BUTTON"),
-        "排除",
+        exclude_label,
         WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
         ID_ADD_EXCLUDE,
         [m + edit_w + s(96), y_edit, s(80), s(24)],
@@ -559,15 +554,12 @@ pub fn show(owner: HWND, font: Option<HFONT>, settings: &mut Settings) -> bool {
     );
 
     let state = RefCell::new(DialogState {
+        kind,
         settings: settings.clone(),
         rows: Vec::new(),
         list,
         edit,
-        btn_follow,
-        btn_smart,
-        btn_english,
-        btn_exclude,
-        btn_remove,
+        row_buttons,
         btn_pick,
         done: false,
         accepted: false,
@@ -597,6 +589,8 @@ pub fn show(owner: HWND, font: Option<HFONT>, settings: &mut Settings) -> bool {
     if final_state.accepted {
         settings.code_mode_apps = final_state.settings.code_mode_apps;
         settings.code_mode_exclude_apps = final_state.settings.code_mode_exclude_apps;
+        settings.game_mode_apps = final_state.settings.game_mode_apps;
+        settings.game_mode_exclude_apps = final_state.settings.game_mode_exclude_apps;
         return true;
     }
     false
