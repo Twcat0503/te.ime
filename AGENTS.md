@@ -6,7 +6,7 @@
 
 在 Windows、macOS 與 Linux（Ubuntu 等）提供行為一致的中英智慧輸入法：智慧模式不用切換就能中英混打；記住的詞與詞典可經外掛跨裝置同步（`te-sync`，[ADR-0028](docs/adr/0028-sync-plugin.md)，未放進安裝檔）；按鍵、注音鍵盤配置、標點、英文選詞與開發者 Code 模式可自訂（[ADR-0035](docs/adr/0035-keymap-actions-and-presets.md)～[ADR-0042](docs/adr/0042-code-mode.md) 已接受並完成核心／主要介面，其餘進階項目與實機驗證持續進行中）。
 
-- 目前階段：已發佈測試版 v0.1.0-beta.10；M1 實機打字（Windows、Linux、macOS）尚未全部完成，客製化剩 Linux 快捷鍵錄製（[roadmap](docs/planning/roadmap.md)）
+- 目前階段：已發佈測試版 v0.1.0-beta.10；M1 實機打字（Windows、Linux、macOS）尚未全部完成，客製化剩 macOS 與 Linux 的設定匯出匯入與實機驗證（[roadmap](docs/planning/roadmap.md)）
 - 需求：[docs/planning/requirements.md](docs/planning/requirements.md)；模式規格：[ADR-0003](docs/adr/0003-smart-and-english-modes.md)
 - 目標：輕量、維護性佳、原生相容；使用者的詞可以跨裝置同步，行為可以自訂，預設行為不因此改變
 - 授權：Apache-2.0（[LICENSE](LICENSE)、[NOTICE](NOTICE)、[ADR-0007](docs/adr/0007-project-license-apache-2.md)）
@@ -25,7 +25,7 @@ Rust 共用核心 + C ABI + 各平台原生薄殼前端；Windows 前端是 Rust
 | `frontends/macos/` | Swift + InputMethodKit（SwiftPM，`build.sh` 組成 `.app`） |
 | `frontends/ibus/` | IBus engine（C／GObject） |
 | `frontends/fcitx5/` | Fcitx5 addon（C++17） |
-| `frontends/linux/` | IBus 與 Fcitx5 共用：輸入法圖示、GTK 4 設定程式（`settings/`，[ADR-0030](docs/adr/0030-linux-settings-window.md)） |
+| `frontends/linux/` | IBus 與 Fcitx5 共用：輸入法圖示、按鍵轉換（`keys/`）、GTK 4 設定程式（`settings/`，[ADR-0030](docs/adr/0030-linux-settings-window.md)） |
 | `frontends/windows/` | Windows TSF 輸入法（Rust + windows-rs 的行程內 DLL；`build.ps1`、`install.ps1`）與設定程式 `te-settings.exe`（`settings/`，[ADR-0023](docs/adr/0023-user-settings.md)） |
 | `plugins/` | 外掛：資料包範例 `example-pack/`（[ADR-0027](docs/adr/0027-plugin-descriptor-and-data-packs.md)）、開發者縮寫資料包 `dev-terms/`（[ADR-0047](docs/adr/0047-developer-abbreviations-with-digits.md)）、跨裝置同步的 `sync/`（`te-sync`，[ADR-0028](docs/adr/0028-sync-plugin.md)，未放進安裝檔） |
 | `CMakeLists.txt` | Linux 前端建置入口（Corrosion 匯入 Rust） |

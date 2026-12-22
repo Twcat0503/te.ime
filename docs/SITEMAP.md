@@ -99,15 +99,21 @@
 | `frontends/ibus/data/teime.xml.in` | IBus component 描述（安裝到 `share/ibus/component`；含圖示與設定程式 `<setup>` 的路徑） |
 | `frontends/ibus/src/main.c` | 程式進入點：`--ibus`、`--version`、註冊 factory |
 | `frontends/ibus/src/engine.h` | `TeIbusEngine` GObject 宣告 |
-| `frontends/ibus/src/engine.c` | IBus 按鍵轉換、組字顯示、讀音提示與英文補全（auxiliary text）、送出、取得焦點時讀設定、屬性選單（中英模式、「設定…」啟動設定程式）、log 轉接 |
-| `frontends/fcitx5/CMakeLists.txt` | Fcitx5 addon 建置與安裝（隱藏核心符號；含圖示 `fcitx-teime.svg`）、設定描述的測試（`add_test`） |
+| `frontends/ibus/src/engine.c` | IBus 的按鍵送進核心（轉換在 `frontends/linux/keys/`）、組字顯示、讀音提示與英文補全（auxiliary text）、送出、取得焦點時讀設定、屬性選單（中英模式、「設定…」啟動設定程式）、log 轉接 |
+| `frontends/fcitx5/CMakeLists.txt` | Fcitx5 addon 建置與安裝（隱藏核心符號；含圖示 `fcitx-teime.svg`）、設定描述與按鍵轉換的測試（`add_test`） |
 | `frontends/fcitx5/teime-addon.conf.in` | addon 設定範本（`Configurable=True`） |
 | `frontends/fcitx5/teime.conf` | 輸入法項目設定（`Configurable=True`） |
 | `frontends/fcitx5/src/teime.h` | addon 類別宣告；`getConfig` 回傳 `config.h` 的設定 |
 | `frontends/fcitx5/src/config.h` | 給 Fcitx5 設定工具的設定：只有一個 `ExternalOption`，按「設定」執行 te.ime 的設定程式（ADR-0030 決策 4） |
 | `frontends/fcitx5/src/config_test.cpp` | 檢查設定工具經 D-Bus 讀到的描述：只有一個 External 選項、指向設定程式 |
-| `frontends/fcitx5/src/teime.cpp` | Fcitx5 按鍵轉換、每個輸入情境的引擎、組字顯示、讀音提示與英文補全（`setAuxUp`）、啟用時讀設定（以應用程式名稱辨識應用程式）、狀態區的中英模式與「te.ime 設定…」（`fcitx::startProcess` 啟動設定程式）、log 轉接 |
+| `frontends/fcitx5/src/fcitx_key.h` | `fcitx::KeyEvent` 轉成核心的按鍵：用沒有正規化的 `rawKey()`（ISSUE-0025），對照表在 `frontends/linux/keys/` |
+| `frontends/fcitx5/src/key_event_test.cpp` | 以真的 `fcitx::KeyEvent` 經過核心，檢查 Shift＋字母、Caps Lock 與 Shift＋Tab 等的結果 |
+| `frontends/fcitx5/src/teime.cpp` | Fcitx5 每個輸入情境的引擎、組字顯示、讀音提示與英文補全（`setAuxUp`）、啟用時讀設定（以應用程式名稱辨識應用程式）、狀態區的中英模式與「te.ime 設定…」（`fcitx::startProcess` 啟動設定程式）、log 轉接 |
 | `frontends/linux/te-ime.svg` | IBus 與 Fcitx5 的輸入法圖示（深色圓角方塊上的白色「te」，幾何同 Windows 的 `build/icon.rs`）；兩個套件各以不同檔名安裝到 `share/icons/hicolor/scalable/apps` |
+| `frontends/linux/keys/CMakeLists.txt` | 按鍵轉換的靜態函式庫 `teime_key_event` 與測試（`add_test`）；只用 xkbcommon 的標頭檔，不連結它 |
+| `frontends/linux/keys/key_event.h` | `te_linux_key_event`：X keysym、字元與修飾鍵轉成核心的 `TeKeyEvent`，IBus、Fcitx5 與設定視窗共用 |
+| `frontends/linux/keys/key_event.c` | X keysym 對照表（具名鍵、F 鍵、數字鍵盤、左右修飾鍵、`ISO_Left_Tab`） |
+| `frontends/linux/keys/key_event_test.c` | 對照表的測試 |
 | `frontends/linux/settings/CMakeLists.txt` | Linux 設定程式（GTK ≥ 4.10）、選項、同步與外掛目錄模型的靜態函式庫（含 `sync_model.c`、`catalog_model.c`）與測試（`add_test`）；IBus 套件裝成 `libexec/ibus-setup-teime` 加上 `ibus-setup-teime.desktop` 與 `libexec/ibus-teime-plugin`，Fcitx5 套件裝成 `libexec/te-ime-fcitx5-settings` 與 `libexec/te-ime-fcitx5-plugin`（`te-plugin` 改名；ADR-0030、ADR-0043） |
 | `frontends/linux/settings/choices.h` | 選項表的介面：列的種類（分頁、標題、清單、按鍵列、重設等）、選項、`te_settings_rows`、`te_row_entries`、`te_finding_text`、`te_problem_line`、`te_plugin_title` |
 | `frontends/linux/settings/choices.c` | 五個分頁的選項表（同 Windows、macOS，沒有字級；IBus 的「每個輸入框分開」）、自訂的毫秒數插在正確位置、核心產生的按鍵名稱、按鍵風格與選字鍵、檢查結果與設定問題的文字、外掛標題；不依賴 GTK 與 GLib（ADR-0036） |
@@ -120,8 +126,11 @@
 | `frontends/linux/settings/catalog_model.c` | `te-plugin --json` 回應的純 C JSON 解析（固定長度欄位只在字元邊界截斷）、來源／種類／狀態標籤、目錄列與詳細資料的文字 |
 | `frontends/linux/settings/catalog_dialog.h` | Linux 設定視窗「外掛目錄…」Modal 對話框進入點（`te_catalog_dialog_show`） |
 | `frontends/linux/settings/catalog_dialog.c` | GTK 4 外掛目錄對話框：非同步 `GSubprocess`＋`GCancellable` 呼叫 `te-plugin`、官方與自訂目錄、安裝與更新前的確認、第三方來源先檢視再以同一個 SHA-256 安裝；release 建置只執行和設定程式裝在一起的 `te-plugin`（ADR-0043） |
+| `frontends/linux/settings/key_rows.h` | 「按鍵」分頁每個動作一列的介面：建立、掛上視窗、停止錄製、更新顯示 |
+| `frontends/linux/settings/key_rows.c` | 按鍵列（ADR-0036 決策 2～4）：核心的標籤與檢查結果、錄製（視窗 capture 階段的按鍵、按住的鍵等放開才結束）、「其他…」選單、還原、加入前的詢問、被取代的下拉選單不能選 |
 | `frontends/linux/settings/window.h` | 設定視窗的介面：`te_settings_window_present` |
-| `frontends/linux/settings/window.c` | GTK 4 設定視窗：`GtkStack` 與側欄的五個分頁、分組的列、下拉選單與開關（改了就經 `te_settings_editor_*` 存檔）、按鍵列的核心標籤與檢查結果、設定問題的提示列、重設按鍵與全部重設的確認、清除記住的詞的確認、外掛開關與 `sync` 外掛「設定同步…」按鈕、「外掛目錄…」按鈕（兩者關閉後都重讀設定檔）、以預設的應用程式開啟設定檔與外掛資料夾；視窗變成作用中時重讀設定檔、就地更新控制項（ADR-0034、ADR-0036、ADR-0043） |
+| `frontends/linux/settings/window_internal.h` | `window.c` 與 `key_rows.c` 共用的視窗狀態、存檔、訊息與詢問對話框 |
+| `frontends/linux/settings/window.c` | GTK 4 設定視窗：`GtkStack` 與側欄的五個分頁、分組的列、下拉選單與開關（改了就經 `te_settings_editor_*` 存檔）、設定問題的提示列、重設按鍵與全部重設的確認、清除記住的詞的確認、外掛開關與 `sync` 外掛「設定同步…」按鈕、「外掛目錄…」按鈕（兩者關閉後都重讀設定檔）、以預設的應用程式開啟設定檔與外掛資料夾；視窗變成作用中時重讀設定檔、就地更新控制項（ADR-0034、ADR-0036、ADR-0043） |
 | `frontends/linux/settings/main.c` | 進入點：`--version`（不需要畫面）、核心 log 轉到 GLib、單一執行個體的 `GtkApplication`、依程式名稱分辨 IBus 或 Fcitx5 |
 | `frontends/linux/settings/ibus-setup-teime.desktop.in` | GNOME 設定開啟 IBus 輸入來源設定時找的 desktop 檔（`NoDisplay`） |
 | `frontends/macos/Package.swift` | SwiftPM 設定（不使用 `.xcodeproj`）：`CTeIME`、`HintLayout`、`KeyMapping`、`SettingsModel`、`TeIME`、`HintLayoutTests`、`KeyMappingTests`、`SettingsModelTests` |
@@ -193,7 +202,7 @@
 | `frontends/windows/settings/src/sync_dialog.rs` | Windows 設定程式「設定同步…」Modal 對話框：背景執行緒＋`WM_APP + 1`、遮罩密碼輸入、資料夾／自架 hub 精靈、4 項同步開關、6 項快速與進階 `local_settings`、排程設定與停止同步的確認 |
 | `frontends/windows/settings/src/catalog_client.rs` | `te-plugin --json` 的平台中立 JSON 解析、目錄列與安裝確認文字、單元測試，以及 Windows 上以 `CREATE_NO_WINDOW` 呼叫和設定程式放在一起的 `te-plugin.exe`（release 建置不讀 `TE_PLUGIN_BIN`） |
 | `frontends/windows/settings/src/catalog_dialog.rs` | Windows 設定程式「外掛目錄…」Modal 對話框：背景執行緒＋`WM_APP` 訊息（訊息框開著時收到的結果改由計時器稍後處理，不丟掉）、官方與自訂目錄、安裝與更新前的確認、第三方來源先檢視再以同一個 SHA-256 安裝（ADR-0043） |
-| `frontends/windows/settings/src/record.rs` | 錄製按鍵的子視窗（ADR-0036 決策 4）：自己的視窗類別、`WM_GETDLGCODE` 要所有按鍵、沒有輸入內容（te.ime 不組字）、把按鍵交給核心的 `Recorder` |
+| `frontends/windows/settings/src/record.rs` | 錄製按鍵的子視窗（ADR-0036 決策 4）：自己的視窗類別、`WM_GETDLGCODE` 要所有按鍵、沒有輸入內容（te.ime 不組字）、把按鍵交給核心的 `Recorder`、錄到的鍵等放開才交出 |
 | `frontends/windows/settings/src/file.rs` | 存檔：用核心的 `settings::save` 與只寫改過設定的 `settings::save_changes`（保留註解、先寫暫存檔再取代），全部重設與匯入，取代前替設定檔加上 AppContainer 的讀取權限（`src/acl.rs`） |
 | `frontends/windows/settings/src/window.rs` | Win32 設定視窗：標準控制項、系統訊息字型與 DPI、單一執行個體、套用／確定／取消、開啟設定檔、切回視窗時重新載入；tab control 的五個分頁（Ctrl＋Tab 換頁），每頁放在可捲動的子視窗，按鍵列的錄製、「其他…」與還原，設定問題的提示列，全部重設、匯出與匯入，視窗最高到螢幕的工作區，底部按鈕固定、Tab 到的控制項自動捲進畫面；清除記住的詞（先確認）、外掛清單／`sync`「設定同步…」與「外掛目錄…」Modal 入口／開啟外掛資料夾、開啟與存檔時替 te.ime 資料夾加上 AppContainer 的讀取權限（ADR-0026、ADR-0027） |
 
