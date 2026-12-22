@@ -12,7 +12,7 @@ Windows 版的定位：三個平台行為一致、開源、輸入法本體不連
 
 | 項目 | 規格 | 實作狀態 |
 | --- | --- | --- |
-| 模式 | 智慧注音／英文（預設）、純英文。**沒有純注音模式**（智慧模式的自動轉英可以用 `smart_english = off` 關閉，[ADR-0038](../adr/0038-english-word-selection.md) 決策 8，未實作） | 核心實作（含智慧注音／英文判斷、英文接注音切分、中文標點、內建詞庫與詞對程式；Windows 記事本與 macOS 部分驗證，IBus／Fcitx5 未驗證） |
+| 模式 | 智慧注音／英文（預設）、純英文。**沒有純注音模式**（智慧模式的自動轉英可以用 `smart_english = off` 關閉，[ADR-0038](../adr/0038-english-word-selection.md) 決策 8，2026-12-17 已實作） | 核心實作（含智慧注音／英文判斷、英文接注音切分、中文標點、內建詞庫與詞對程式；Windows 記事本與 macOS 部分驗證，IBus／Fcitx5 未驗證） |
 | 切換 | 單按 Shift；Shift 當修飾鍵用時不切換；按住超過 250 ms 不算單按（可設定，0 為不限） | 骨架（核心判定，golden 測試涵蓋） |
 | 切換時的組字 | 保留在組字區，不送出、不丟棄；後續按鍵用新模式處理 | 骨架 |
 | 左右 Shift | 使用者設定：兩側／只左／只右／關閉（設定檔的 `shift_toggle`，[設定說明](../settings.md)） | 三平台設定介面均已實作（Windows `te-settings.exe`、macOS SwiftUI [ADR-0029](../adr/0029-macos-settings-window.md)、Linux GTK 4 [ADR-0030](../adr/0030-linux-settings-window.md)）；Windows 記事本已驗證改為右 Shift（2026-12-10），macOS 實機確認設定視窗，Linux 桌面實機未驗證 |
@@ -28,7 +28,7 @@ Windows 版的定位：三個平台行為一致、開源、輸入法本體不連
 
 ## 平台差異：Windows（[ISSUE-0010](../issues/0010-windows-frontend-hands-on.md)）
 
-Windows 的鍵位與快捷鍵預設照微軟注音等常見的注音輸入法，使用者可以改（[ADR-0035](../adr/0035-keymap-actions-and-presets.md)，未實作）。實作方式的差異（[ADR-0008](../adr/0008-windows-tsf-frontend.md)、[研究 09](../research/09-windows-tsf.md)）：
+Windows 的鍵位與快捷鍵預設照微軟注音等常見的注音輸入法，使用者可以改（[ADR-0035](../adr/0035-keymap-actions-and-presets.md)，2026-12-14 已實作）。實作方式的差異（[ADR-0008](../adr/0008-windows-tsf-frontend.md)、[研究 09](../research/09-windows-tsf.md)）：
 
 | 項目 | 規格／目前做法 | 待確認 |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ Windows 的鍵位與快捷鍵預設照微軟注音等常見的注音輸入法，
 
 | ID | 功能 | 行為 | 優先 | 可信度 | 狀態 |
 | --- | --- | --- | --- | --- | --- |
-| F-01 | 標準（大千）注音鍵盤 | US 鍵位對應 37 個注音符號與 4 個聲調鍵 | P0 | 確認 | 骨架 |
+| F-01 | 標準（大千）注音鍵盤 | US 鍵位對應 37 個注音符號與 4 個聲調鍵 | P0 | 確認 | 核心與四個前端已實作（golden 測試涵蓋）；Windows 與 macOS 實機已驗證，IBus／Fcitx5 只在容器的虛擬螢幕打過（2026-12-22） |
 | F-02 | 注音組字 | 聲母／介音／韻母／聲調各佔一格，依序填入；Space 為一聲。智慧模式不做同格取代：讓按鍵不再是合法讀音開頭的那一鍵，使整段變成英文，Backspace 後重新判斷（維護者 2026-12-08 決定，[ADR-0017](../adr/0017-smart-english-detection.md)；原為「同格新鍵取代舊鍵」） | P0 | 確認 | 核心：依序填入、不做同格取代（golden 測試涵蓋）；Windows 記事本實機已驗證（2026-12-08），其他平台未驗證 |
 | F-03 | 智慧注音／英文判斷 | 不切換模式即可中英混打，自動判斷每段按鍵是注音或英文；判斷前顯示原始按鍵與讀音提示。規則見 [ADR-0017](../adr/0017-smart-english-detection.md)：讀音前綴判斷、碰撞時取注音、只有英文的組字在 Space 時送出；中文後的 Space 是組字區裡的空白（[ADR-0018](../adr/0018-space-after-chinese.md)）；英文或數字後直接接注音時切開（[ADR-0019](../adr/0019-split-english-before-zhuyin.md)）；Shift 開頭的字也能接注音、切開後 Backspace 刪掉切下來的中文字、英文段結尾像音節時提示框顯示讀音（[ADR-0021](../adr/0021-zhuyin-after-english.md)，維護者 2026-12-10 決定） | P0 | 確認 | 核心：讀音前綴判斷（golden 測試與內建詞庫測試涵蓋）；Windows 記事本實機已驗證（2026-12-08，含 ADR-0018 的空白），其他平台未驗證；ADR-0019 的切分以英文詞表（SCOWLv2 size 50）完成核心與 golden 測試；ADR-0021（2026-12-10）改了 Shift+字母、切分後的 Backspace 與英文段的讀音提示；ADR-0019、ADR-0021 已在 macOS 與 Windows 記事本實機驗證（2026-12-10），IBus、Fcitx5 未驗證；英文補全見 F-06 |
 | F-04 | 整句選字 | 依詞庫與語言模型自動選出最可能的字詞，可逐字修正 | P0 | 待確認（微軟有） | 核心：unigram 轉換（ADR-0011）、組字游標與固定選字（[ADR-0014](../adr/0014-candidates-and-correction.md)，golden 測試涵蓋）、詞 bigram 程式與內建詞對（`data/bigram/`，[ADR-0031](../adr/0031-word-bigram.md)，評測 127／140）已完成；Windows 記事本（2026-12-07）與 macOS（2026-12-10）已實機驗證（詞對的前後文轉換在 macOS 已實機驗證（2026-12-14），Windows 與 IBus／Fcitx5 實機未驗證） |

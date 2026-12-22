@@ -28,7 +28,7 @@
 - 2026-12-18：驗證同步外掛時發現並確認原因。
 - 2026-12-18（修正）：依維護者要求，`render_windows_task_xml` 的 `<LogonTrigger>` 加上 `<UserId>`，內容是從行程權杖取得的目前使用者 SID（`current_user_sid`；只多開 `windows` crate 的 `Win32_System_Threading` 功能，沒有新依賴）。用 SID 而不是帳號名稱，不必處理網域，帳號改名也不受影響。新增 2 個單元測試。用實際產生的 XML 在沒有提權的 shell 以工作排程器的 `TASK_VALIDATE_ONLY` 檢查（只驗證、不建立）：格式有效，`UserId` 是目前的使用者；故意寫錯使用者與欄位的兩份對照都被擋下（**已驗證**）。
 - 2026-12-18（實際啟用）：經維護者同意，在沒有提權的 shell 用修正版的 `te-sync`（同步設定與資料指到暫存資料夾）建立排程：`autostart enable` 成功，`status` 顯示已啟用、每 300 秒；手動執行這個排程，結果碼 0，同步時間有更新；`autostart disable` 移除後沒有殘留（**已驗證**）。這次排程沒有需要上傳的變更，上傳只用同一份資料直接執行 `te-sync now` 確認。
-- 還沒做：重新登入後由登入觸發自動執行（**未驗證**）。啟用後是否立即執行一次還沒決定。
+- 還沒做：重新登入後由登入觸發自動執行（**未驗證**）。啟用後是否立即執行一次，當時還沒決定（2026-12-20 決定立即同步，見下方）。
 - 2026-12-18（發佈）：修正隨 v0.1.0-beta.8 的同步外掛 `.zip` 發佈，官方外掛目錄的 `sync` 同日更新為 0.1.0-beta.8；以 `te-plugin` 從目錄安裝到暫存資料夾，`te-sync --version` 是 0.1.0-beta.8（**已驗證**）。已裝 beta.7 外掛的使用者要在「外掛目錄…」更新，發佈說明已寫明。
 - 2026-12-20（啟用時立即同步）：維護者從選項中選定「立刻同步一次」，理由是 macOS（LaunchAgent 的 `RunAtLoad`）與 Linux（timer 啟用時 `OnBootSec=60s` 早已過去）啟用當下就會同步。只在建立後執行一次（`schtasks /Run`）的話，之後的定期同步仍要等到下次登入，所以改成在排程加一個同樣重複的 `RegistrationTrigger`：建立（含改間隔時重建）就執行，之後照間隔重複；`LogonTrigger` 照舊負責重新登入之後。新增單元測試 `windows_task_starts_repeating_when_registered`。
   - 先用暫時的排程探測（從 Mac 經 SSH，以 `RunLevel` 為 `LeastPrivilege` 的工作取得沒有提權的權杖，`whoami /groups` 是 Medium Mandatory Level）：同時有 `RegistrationTrigger`（每 60 秒）與指定使用者的 `LogonTrigger` 的排程建立成功，建立後 0.09 秒執行第一次、60 秒後第二次（**已驗證**；探測的排程與檔案已移除）。

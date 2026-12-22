@@ -8,7 +8,7 @@
 
 ## 現象
 
-IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙霧測試（`scripts/linux-check.sh`），設定視窗只在虛擬螢幕上操作過。已經發佈六個測試版（beta.1–beta.6），還沒有在任何 Linux 桌面上打過字。M1 的完成條件（[roadmap](../planning/roadmap.md)）要 Ubuntu GNOME Wayland＋IBus 與 KDE Plasma＋Fcitx5 實機打字。Windows 的同類檢查在 [ISSUE-0010](0010-windows-frontend-hands-on.md)，macOS 在 [ISSUE-0002](0002-macos-frontend-unverified.md) 與 [ISSUE-0008](0008-macos-keys-shortcuts-mode.md)。
+IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙霧測試（`scripts/linux-check.sh`），打字（2026-12-22 起）與設定視窗只在虛擬螢幕上操作過。已經發佈十個測試版（beta.1–beta.10），還沒有在任何 Linux 桌面上打過字。M1 的完成條件（[roadmap](../planning/roadmap.md)）要 Ubuntu GNOME Wayland＋IBus 與 KDE Plasma＋Fcitx5 實機打字。Windows 的同類檢查在 [ISSUE-0010](0010-windows-frontend-hands-on.md)，macOS 在 [ISSUE-0002](0002-macos-frontend-unverified.md) 與 [ISSUE-0008](0008-macos-keys-shortcuts-mode.md)。
 
 ## 重現／驗證方式
 
@@ -106,3 +106,10 @@ IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙�
   - ASan 與 UBSan 的建置跑同一套步驟沒有回報錯誤；洩漏檢查沒有來自設定程式的項目（**已驗證**）。
   - GTK 4.14 把成組的 `GtkCheckButton` 報成核取方塊，「全部設定」「按鍵與標點」另外指定成選項按鈕；AT-SPI 讀到的角色正確（**已驗證**），Orca 實際怎麼讀**未驗證**。
   - Wayland、GNOME 與 KDE 的桌面和它們的檔案視窗（portal）、用 te.ime 打檔名、實體鍵盤、Orca、GTK 4.10–4.13 的建置**未驗證**。
+- 2026-12-22（虛擬螢幕上的打字，第二批）：在容器的虛擬螢幕（Xvfb、X11、GTK 4 文字欄位、模擬按鍵）以真的 IBus 1.5.29 與 Fcitx5 5.1.7（`c01220c` 的程式）各打 93 個案例，全部正確（**已驗證**）：
+  - 中英混打與切分、標點、數字與數字前後的選字、`Ctrl+Shift+Enter`、單按左右 Shift、按住 400 ms 不切換、組字中切換後組字保留、切到另一個視窗時只送出一次。
+  - 英文候選與補全（↓、選字鍵、Enter、Tab、→）、`english_popup_auto`。
+  - 記住的詞（ISSUE-0024 的句子）、重新啟動框架後仍記得、忘詞、自訂詞、就地加詞、`learning = off`。
+  - 自訂按鍵、Code 模式、`candidate_select_keys`、`mode_switch_composition`、`smart_english`、`bare_initial`、倚天 41、`ctrl_punctuation`、`preset = mac`、`caps_lock`，以及 `dev-terms` 資料包（以複製安裝）；改設定檔後重新取得焦點就生效。
+  - Fcitx5 有兩個輸入法時的左 Shift 見 [ISSUE-0004](0004-fcitx5-shift-trigger-conflict.md)。
+  - 讀音提示、候選窗與標記段的畫面沒有看。Wayland、GNOME 與 KDE 的桌面、其他工具包與實體鍵盤**未驗證**。

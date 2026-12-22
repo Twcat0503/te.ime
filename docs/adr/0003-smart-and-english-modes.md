@@ -36,7 +36,7 @@
 - 「模式」與「組字緩衝區」分開管理：緩衝區由片段組成（注音音節、英文文字），切換模式不影響既有片段。
 - 單按 Shift 的判定在核心：Shift 按下時記錄、期間有其他按鍵按下則取消、同側 Shift 在時間門檻內放開才切換。門檻預設 250 ms（同 Fcitx5），經 `te_engine_set_shift_tap_timeout` 設定，0 為不限（[ISSUE-0009](../issues/0009-lone-shift-hold-threshold.md)）。前端只負責送出左右 Shift 的按下與放開事件（`TE_KEY_SHIFT_LEFT`／`TE_KEY_SHIFT_RIGHT`）及時間 `time_ms`，Shift 事件一律不攔截。
 - 使用者設定 `ShiftToggle::{Both, Left, Right, Off}`（預設 Both），經 `te_engine_set_shift_toggle` 開放給前端。
-- 模式經 `te_engine_mode` 查詢，供各平台顯示模式指示：macOS 選單列輸入來源圖示、IBus 引擎屬性／符號、Fcitx5 `subModeLabel`／`subModeIcon`。
+- 模式經 `te_engine_mode` 查詢，供各平台顯示模式指示：macOS 選單列輸入來源圖示、IBus 引擎屬性／符號、Fcitx5 `subModeLabel`／`subModeIcon`（2026-12-22 核對：Fcitx5 只做了 `subModeLabel`，沒有 `subModeIcon`；macOS 選單列圖示不會跟著模式改變，見 [ISSUE-0008](../issues/0008-macos-keys-shortcuts-mode.md)）。
 - Shift+字母：沒有組字時直接交給應用程式（大寫英文）；有組字時加入組字區的英文片段。（2026-12-10 由 [ADR-0021](0021-zhuyin-after-english.md) 取代：智慧模式的 Shift+字母一律加入組字區的英文段，沒有組字時也是，由它開始組字；大小寫規則不變，Enter 只送出組字。這樣大寫開頭的字後面才能直接接注音。）
 - CapsLock 的行為由 `te_engine_set_caps_lock_case` 設定，模式本身都不變，也不影響單按 Shift 的判斷：
   - `TE_CAPS_LOCK_UPPERCASE`（預設，照華碩；Linux）：只改變大小寫。智慧模式照樣組注音，未完成讀音的原始按鍵以大寫顯示（`5K`，因為當英文送出時就是大寫），讀音提示不變；Shift+字母為英文小寫（兩種模式皆同），由核心決定大小寫，因為 macOS 的 app 在 CapsLock 下按 Shift 仍打大寫，不能交給 app。注音鍵不分大小寫查表，因為 Linux 前端在 CapsLock 下收到的是大寫字元。

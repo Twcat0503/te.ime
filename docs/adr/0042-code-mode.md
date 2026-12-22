@@ -24,7 +24,7 @@
 - `code_mode: bool` 作為**環境疊加層**獨立存在於 `Mode::{Smart, English}` 之外：
   - 單按 Shift（`Action::ToggleMode`）仍只在「智慧 ↔ 純英文」之間切換，完全保留 [ADR-0003](0003-smart-and-english-modes.md) 的肌肉記憶，不增加第三種模式循環。
   - Code 模式僅在 `Mode::Smart` 下啟用開發者輔助規則（半形標點、識別字鎖定、關閉英文 Tab 自動補全、Vim `Esc` 自動切英）；處於 `Mode::English` 時維持純英文透傳，但仍記住 `code_mode = true`，單按 Shift 切回智慧時即為 Code 智慧模式。
-  - 新增全域可綁定動作 `key.global.toggle_code_mode`（`Action::ToggleCodeMode`，預設無快捷鍵，可於設定檔自訂）與四平台選單切換項目；切換通知啟用時（`switch_notice = on`）顯示單字徽章「碼」（開啟）／「常」（關閉）。
+  - 新增全域可綁定動作 `key.global.toggle_code_mode`（`Action::ToggleCodeMode`，預設無快捷鍵，可於設定檔自訂）與四平台選單切換項目；切換通知啟用時（`switch_notice = on`）顯示單字徽章「碼」（開啟）／「常」（關閉）（IBus、Fcitx5 沒有徽章：IBus 在讀音提示的位置顯示「Code 模式」或「一般模式」，Fcitx5 在輸入法名稱後面加上「[Code]」）。
 
 ### 2. 進入 IDE 或自訂 App 自動開啟與還原
 

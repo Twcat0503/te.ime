@@ -269,7 +269,17 @@ key.global.toggle_mode = tap:ctrl_l
 | macOS | `ctrl+super+space` | 表情與符號 |
 | Linux | `super+space` | GNOME 與 IBus 切換輸入法，Fcitx5 切換輸入法群組 |
 | Linux（Fcitx5） | `ctrl+space` | 開關輸入法 |
-| Linux（Fcitx5） | `tap:shift_l`，`tap:shift` 的左 Shift | 有兩個以上的輸入法時暫時切換輸入法（[ISSUE-0004](issues/0004-fcitx5-shift-trigger-conflict.md)） |
+| Linux（Fcitx5） | `tap:shift_l`，`tap:shift` 的左 Shift | 有兩個以上的輸入法時暫時切換輸入法（見下方「Fcitx5 的左 Shift」） |
+
+#### Fcitx5 的左 Shift
+
+Fcitx5 的輸入法群組有兩個以上的輸入法時（例如英文鍵盤與 te.ime），單按左 Shift 會切到群組的第一個輸入法，再按一次切回來，不會切換 te.ime 的智慧注音／英文。這是 Fcitx5 的預設快捷鍵，te.ime 收不到這個鍵，也不會去改 Fcitx5 的設定（[ISSUE-0004](issues/0004-fcitx5-shift-trigger-conflict.md)）。可以選一種做法：
+
+- 用右 Shift 切換，不用改設定（`shift_toggle` 是 `both` 或 `right` 時）。
+- 讓左 Shift 也切換 te.ime：開啟「Fcitx 5 設定」（`fcitx5-configtool`），在「全域選項」清掉「臨時在第一個與當前輸入法中切換」的左 Shift，再套用。
+- 改用別的鍵：在「按鍵」分頁設定「切換中英」，或寫 `key.global.toggle_mode`。
+
+群組裡只有 te.ime 時沒有這個衝突。
 
 #### 在設定視窗設定按鍵
 
