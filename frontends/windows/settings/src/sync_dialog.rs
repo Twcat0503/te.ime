@@ -1,28 +1,34 @@
 //! Modal Win32 dialog for configuring and running `te-sync` from the Windows settings window.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::Once;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, GetSysColorBrush, HBRUSH, HFONT};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::{SS_LEFTNOWORDWRAP, SS_NOPREFIX, SS_PATHELLIPSIS};
+use windows::Win32::UI::Accessibility::{CAccPropServices, IAccPropServices, Name_Property_GUID};
 use windows::Win32::UI::Controls::{BST_CHECKED, BST_UNCHECKED};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetActiveWindow};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    EnableWindow, GetFocus, IsWindowEnabled, SetActiveWindow, SetFocus,
+};
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_DEFPUSHBUTTON, BS_PUSHBUTTON,
-    CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBS_DROPDOWNLIST, CreateWindowExW, DefWindowProcW,
-    DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL, ES_PASSWORD, GWLP_USERDATA, GetDlgCtrlID,
-    GetMessageW, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, HMENU, IDC_ARROW,
-    IDCANCEL, IDYES, IsDialogMessageW, LoadCursorW, MB_DEFBUTTON2, MB_ICONERROR,
-    MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_YESNO, MSG, MessageBoxW, PostMessageW,
-    RegisterClassExW, SW_HIDE, SW_SHOW, SendMessageW, SetWindowLongPtrW, SetWindowTextW,
-    ShowWindow, TranslateMessage, WM_APP, WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC, WM_SETFONT,
-    WNDCLASSEXW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME, WS_GROUP, WS_POPUP,
-    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBS_DROPDOWNLIST, CHILDID_SELF, CreateWindowExW,
+    DefWindowProcW, DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL, ES_PASSWORD, GWLP_USERDATA,
+    GetDlgCtrlID, GetMessageW, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, HMENU,
+    IDC_ARROW, IDCANCEL, IDOK, IDYES, IsChild, IsDialogMessageW, IsWindowVisible, LoadCursorW,
+    MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_YESNO, MSG,
+    MessageBoxW, OBJID_CLIENT, PostMessageW, RegisterClassExW, SW_HIDE, SW_SHOW, SW_SHOWNORMAL,
+    SendMessageW, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage, WM_ACTIVATE,
+    WM_APP, WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC, WM_SETFOCUS, WM_SETFONT, WNDCLASSEXW,
+    WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME, WS_GROUP, WS_POPUP, WS_SYSMENU,
+    WS_TABSTOP, WS_VISIBLE,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -31,9 +37,20 @@ use crate::sync_client::{self, INTERVAL_CHOICES, QUICK_LOCAL_KEYS, SyncOptions, 
 
 const CLASS: PCWSTR = w!("te.ime.settings.sync");
 const TITLE: &str = "跨裝置同步";
+/// How to run a hub, in the repository: te-settings only hands the address to the browser.
+const HUB_GUIDE_URL: &str = "https://github.com/Twcat0503/te.ime/blob/main/docs/sync-hub.md";
+const HUB_GUIDE_NAME: &str = "hub 架設說明";
+const STILL_BUSY: &str = "處理中，請稍候…";
 const WM_SYNC_RESULT: u32 = WM_APP + 1;
 
 static REGISTER: Once = Once::new();
+
+thread_local! {
+    /// The control the keyboard was on. Windows forgets it when a job disables that control or
+    /// a message box takes the focus, and the keyboard would do nothing from then on. Kept
+    /// outside `DialogState`, which is borrowed while a message box is up.
+    static LAST_FOCUS: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
+}
 
 const ID_RADIO_FOLDER: i32 = 200;
 const ID_RADIO_HUB: i32 = 201;
@@ -42,6 +59,7 @@ const ID_SETUP_SUBMIT: i32 = 203;
 const ID_DISABLED_RELOAD: i32 = 204;
 const ID_SECRET_EDIT: i32 = 205;
 const ID_FAILED_RELOAD: i32 = 206;
+const ID_HUB_GUIDE: i32 = 207;
 
 const ID_SYNC_NOW: i32 = 210;
 const ID_REFRESH: i32 = 211;
@@ -108,6 +126,7 @@ struct Controls {
     folder_only_controls: Vec<HWND>,
     dash_controls: Vec<HWND>,
 
+    radio_folder: HWND,
     radio_hub: HWND,
     target_label: HWND,
     target_edit: HWND,
@@ -225,6 +244,110 @@ fn ask_forget(owner: HWND) -> bool {
         )
     };
     answer == IDYES
+}
+
+fn remember_focus(dialog: HWND) {
+    // SAFETY: reads this thread's focus and compares it with a live window.
+    let focus = unsafe { GetFocus() };
+    // SAFETY: `dialog` is live; `IsChild` accepts any handle.
+    if !focus.is_invalid() && unsafe { IsChild(dialog, focus) }.as_bool() {
+        LAST_FOCUS.set(focus);
+    }
+}
+
+fn focus_on(ctrl: HWND) {
+    LAST_FOCUS.set(ctrl);
+    // SAFETY: `ctrl` is a live child control of this thread's dialog.
+    let _ = unsafe { SetFocus(Some(ctrl)) };
+}
+
+fn can_focus(ctrl: HWND) -> bool {
+    // SAFETY: both only query a handle, and answer false for one that is gone.
+    !ctrl.is_invalid()
+        && unsafe { IsWindowVisible(ctrl).as_bool() && IsWindowEnabled(ctrl).as_bool() }
+}
+
+/// Puts the keyboard back where it was, or on the first control of what is shown now.
+fn restore_focus(c: &Controls) {
+    let last = LAST_FOCUS.get();
+    if can_focus(last) {
+        focus_on(last);
+        return;
+    }
+    let checked_radio = if get_check(c.radio_hub) {
+        c.radio_hub
+    } else {
+        c.radio_folder
+    };
+    let first = [
+        c.failed_reload_btn,
+        c.disabled_reload_btn,
+        checked_radio,
+        c.btn_sync_now,
+    ];
+    if let Some(ctrl) = first.into_iter().find(|&ctrl| can_focus(ctrl)) {
+        focus_on(ctrl);
+    }
+}
+
+fn open_hub_guide(owner: HWND) {
+    let url = HSTRING::from(HUB_GUIDE_URL);
+    // SAFETY: a live owner and strings that outlive the call; the address is a constant.
+    let result = unsafe {
+        ShellExecuteW(
+            Some(owner),
+            w!("open"),
+            &url,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // Up to 32 is an error code.
+    if result.0 as isize <= 32 {
+        show_box(
+            owner,
+            &format!("無法開啟瀏覽器\n\n{HUB_GUIDE_URL}"),
+            MB_ICONWARNING.0,
+        );
+    }
+}
+
+/// Screen readers would read the button as a question mark. The name stays with the window
+/// until [`clear_accessible_name`].
+fn set_accessible_name(ctrl: HWND, name: &str) {
+    let name = HSTRING::from(name);
+    // SAFETY: COM is initialized on this thread; the control is live and the name outlives the
+    // call. Without the service the button still works.
+    unsafe {
+        if let Ok(service) =
+            CoCreateInstance::<_, IAccPropServices>(&CAccPropServices, None, CLSCTX_INPROC_SERVER)
+        {
+            let _ = service.SetHwndPropStr(
+                ctrl,
+                OBJID_CLIENT.0 as u32,
+                CHILDID_SELF,
+                Name_Property_GUID,
+                &name,
+            );
+        }
+    }
+}
+
+fn clear_accessible_name(ctrl: HWND) {
+    // SAFETY: as in `set_accessible_name`; the array lives for the call.
+    unsafe {
+        if let Ok(service) =
+            CoCreateInstance::<_, IAccPropServices>(&CAccPropServices, None, CLSCTX_INPROC_SERVER)
+        {
+            let _ = service.ClearHwndProps(
+                ctrl,
+                OBJID_CLIENT.0 as u32,
+                CHILDID_SELF,
+                &[Name_Property_GUID],
+            );
+        }
+    }
 }
 
 struct UiBuilder {
@@ -378,20 +501,26 @@ fn apply_view_state(state: &DialogState) {
             sync_client::last_sync_text(status.last_sync, now_secs())
         ),
     );
+}
 
-    set_check(c.chk_settings, status.options.settings);
-    set_check(c.chk_keymaps, status.options.keymaps);
-    set_check(c.chk_custom_words, status.options.custom_words);
-    set_check(c.chk_learned, status.options.learned);
+/// Fills in what the user can change from what te-sync keeps. Only when that was just read or
+/// saved: another action must not undo choices that are not applied yet.
+fn fill_options(c: &Controls, options: &SyncOptions) {
+    set_check(c.chk_settings, options.settings);
+    set_check(c.chk_keymaps, options.keymaps);
+    set_check(c.chk_custom_words, options.custom_words);
+    set_check(c.chk_learned, options.learned);
 
-    let (quick_checks, extra) = sync_client::split_local_settings(&status.options.local_settings);
+    let (quick_checks, extra) = sync_client::split_local_settings(&options.local_settings);
     for (i, &checked) in quick_checks.iter().enumerate() {
         set_check(c.chk_local[i], checked);
     }
     set_text(c.local_extra_edit, &extra);
+}
 
-    set_check(c.chk_autostart, status.autostart.enabled);
-    let target_every = status.autostart.every.unwrap_or(300);
+fn fill_autostart(c: &Controls, autostart: &sync_client::AutostartStatus) {
+    set_check(c.chk_autostart, autostart.enabled);
+    let target_every = autostart.every.unwrap_or(300);
     let idx = INTERVAL_CHOICES
         .iter()
         .position(|(secs, _)| *secs == target_every)
@@ -399,10 +528,17 @@ fn apply_view_state(state: &DialogState) {
     send(c.combo_interval, CB_SETCURSEL, idx, 0);
 }
 
+fn load_status(state: &mut DialogState, status: SyncStatus) {
+    fill_options(&state.controls, &status.options);
+    fill_autostart(&state.controls, &status.autostart);
+    state.status = Some(status);
+}
+
 fn spawn_job(hwnd: HWND, state: &mut DialogState, kind: JobKind, busy_msg: &str) {
     if state.busy {
         return;
     }
+    remember_focus(hwnd);
     state.busy = true;
     // Until a status is loaded the status line says that it is loading.
     set_text(
@@ -410,6 +546,13 @@ fn spawn_job(hwnd: HWND, state: &mut DialogState, kind: JobKind, busy_msg: &str)
         if state.status.is_some() { busy_msg } else { "" },
     );
     apply_view_state(state);
+    // SAFETY: this thread's focus and its live dialog. The button just pressed is disabled now,
+    // and without any focus not even Esc would arrive.
+    unsafe {
+        if GetFocus().is_invalid() {
+            let _ = SetFocus(Some(hwnd));
+        }
+    }
 
     let hwnd_raw = hwnd.0 as usize;
     let exe = state.exe.clone();
@@ -497,14 +640,10 @@ fn execute_job(exe: &Path, ime_dir: &Path, kind: JobKind) -> JobOutput {
             }
             .and_then(|raw| sync_client::parse_setup_json(&raw));
 
-            let status = if setup_res.is_ok() {
-                fetch_status(exe, ime_dir).ok()
-            } else {
-                None
-            };
+            // Also after a failure: the device has joined when only its first sync failed.
             JobOutput::Setup {
                 result: setup_res,
-                status,
+                status: fetch_status(exe, ime_dir).ok(),
             }
         }
         JobKind::SyncNow => {
@@ -573,10 +712,17 @@ fn execute_job(exe: &Path, ime_dir: &Path, kind: JobKind) -> JobOutput {
 }
 
 fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) {
+    show_output(hwnd, state, output);
+    if !state.busy {
+        restore_focus(&state.controls);
+    }
+}
+
+fn show_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) {
     state.busy = false;
     match output {
         JobOutput::Status(Ok(status)) => {
-            state.status = Some(status);
+            load_status(state, status);
             apply_view_state(state);
             set_text(state.controls.feedback_label, "");
         }
@@ -613,6 +759,7 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
                 apply_view_state(state);
                 set_text(state.controls.feedback_label, problem);
                 show_box(hwnd, problem, MB_ICONWARNING.0);
+                LAST_FOCUS.set(state.controls.pw_confirm_edit);
             } else {
                 spawn_job(hwnd, state, JobKind::Setup(request), "設定中…");
             }
@@ -624,8 +771,8 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
             set_text(state.controls.secret_edit, "");
             set_text(state.controls.pw_edit, "");
             set_text(state.controls.pw_confirm_edit, "");
-            if let Some(st) = status {
-                state.status = Some(st);
+            if let Some(status) = status {
+                load_status(state, status);
             }
             apply_view_state(state);
             let group_msg = if res.made {
@@ -639,8 +786,11 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
         }
         JobOutput::Setup {
             result: Err(err),
-            status: _,
+            status,
         } => {
+            if let Some(status) = status.filter(|status| status.configured) {
+                load_status(state, status);
+            }
             apply_view_state(state);
             set_text(state.controls.feedback_label, &err);
             show_box(hwnd, &format!("無法設定同步：\n\n{err}"), MB_ICONERROR.0);
@@ -665,6 +815,7 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
             show_box(hwnd, &format!("無法同步：\n\n{err}"), MB_ICONERROR.0);
         }
         JobOutput::SaveConfig(Ok(options)) => {
+            fill_options(&state.controls, &options);
             if let Some(st) = &mut state.status {
                 st.options = options;
             }
@@ -677,10 +828,11 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
             show_box(hwnd, &format!("無法儲存：\n\n{err}"), MB_ICONERROR.0);
         }
         JobOutput::ApplyAutostart(Ok((message, autostart))) => {
-            if let Some(st) = &mut state.status
-                && let Some(auto) = autostart
-            {
-                st.autostart = auto;
+            if let Some(auto) = autostart {
+                fill_autostart(&state.controls, &auto);
+                if let Some(st) = &mut state.status {
+                    st.autostart = auto;
+                }
             }
             apply_view_state(state);
             set_text(state.controls.feedback_label, &message);
@@ -718,13 +870,56 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
     }
 }
 
-fn handle_command(hwnd: HWND, id: i32, _notify: u16, cell: &RefCell<DialogState>) {
+/// What Enter does where the keyboard is, when that is not a button.
+fn enter_command(state: &DialogState) -> Option<i32> {
+    let c = &state.controls;
+    let status = state.status.as_ref()?;
+    if status.disabled {
+        return None;
+    }
+    if !status.configured {
+        return Some(ID_SETUP_SUBMIT);
+    }
+    // SAFETY: reads this thread's focus.
+    let focus = unsafe { GetFocus() };
+    if focus == c.chk_autostart || focus == c.combo_interval {
+        Some(ID_APPLY_AUTOSTART)
+    } else if focus == c.local_extra_edit
+        || c.chk_local.contains(&focus)
+        || [
+            c.chk_settings,
+            c.chk_keymaps,
+            c.chk_custom_words,
+            c.chk_learned,
+        ]
+        .contains(&focus)
+    {
+        Some(ID_APPLY_CONFIG)
+    } else {
+        None
+    }
+}
+
+fn handle_command(hwnd: HWND, id: i32, cell: &RefCell<DialogState>) {
+    if id == IDOK.0 {
+        let command = cell.try_borrow().ok().and_then(|s| enter_command(&s));
+        if let Some(id) = command {
+            handle_command(hwnd, id, cell);
+        }
+        return;
+    }
+
+    if id == ID_HUB_GUIDE {
+        open_hub_guide(hwnd);
+        return;
+    }
+
     if id == IDCANCEL.0 {
         if let Ok(mut state) = cell.try_borrow_mut() {
             if !state.busy {
                 state.done = true;
             } else {
-                set_text(state.controls.feedback_label, "同步中，請稍候…");
+                set_text(state.controls.feedback_label, STILL_BUSY);
             }
         }
         return;
@@ -784,22 +979,24 @@ fn handle_command(hwnd: HWND, id: i32, _notify: u16, cell: &RefCell<DialogState>
             let passphrase = get_text(state.controls.pw_edit);
             let confirm_passphrase = get_text(state.controls.pw_confirm_edit);
 
+            let c = &state.controls;
             let missing = if target.is_empty() {
                 Some(if is_hub {
-                    "請輸入 hub 網址"
+                    ("請輸入 hub 網址", c.target_edit)
                 } else {
-                    "請選擇資料夾"
+                    ("請選擇資料夾", c.target_edit)
                 })
-            } else if is_hub && secret.is_empty() {
-                Some("請輸入 hub 密鑰")
+            } else if is_hub && secret.trim().is_empty() {
+                Some(("請輸入 hub 密鑰", c.secret_edit))
             } else if passphrase.is_empty() {
-                Some("請輸入同步密碼")
+                Some(("請輸入同步密碼", c.pw_edit))
             } else {
                 None
             };
-            if let Some(text) = missing {
+            if let Some((text, field)) = missing {
                 drop(state);
                 show_box(hwnd, text, MB_ICONWARNING.0);
+                focus_on(field);
                 return;
             }
             spawn_job(
@@ -828,12 +1025,14 @@ fn handle_command(hwnd: HWND, id: i32, _notify: u16, cell: &RefCell<DialogState>
             for (i, slot) in quick.iter_mut().enumerate() {
                 *slot = get_check(c.chk_local[i]);
             }
-            let extra = get_text(c.local_extra_edit);
+            let extra_edit = c.local_extra_edit;
+            let extra = get_text(extra_edit);
             let local_spec = match sync_client::merge_local_settings(quick, &extra) {
                 Ok(spec) => spec,
                 Err(err) => {
                     drop(state);
                     show_box(hwnd, &err, MB_ICONWARNING.0);
+                    focus_on(extra_edit);
                     return;
                 }
             };
@@ -908,19 +1107,36 @@ unsafe extern "system" fn dialog_proc(
             if !st.busy {
                 st.done = true;
             } else {
-                set_text(st.controls.feedback_label, "同步中，請稍候…");
+                set_text(st.controls.feedback_label, STILL_BUSY);
             }
         }
         return LRESULT(0);
     }
-    if msg == WM_COMMAND {
-        let id = (wparam.0 & 0xffff) as u16 as i32;
-        let notify = ((wparam.0 >> 16) & 0xffff) as u16;
+    if msg == WM_ACTIVATE && wparam.0 & 0xffff == 0 {
+        remember_focus(hwnd);
+    }
+    // The dialog itself gets the focus when it opens, and again after a message box or another
+    // window: it belongs on a control.
+    if msg == WM_SETFOCUS {
         // SAFETY: `GWLP_USERDATA` holds `&RefCell<DialogState>` while `show` is active.
         let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const RefCell<DialogState>;
         // SAFETY: `ptr` is null or points to the live `RefCell<DialogState>` on `show`'s stack.
         if let Some(cell) = unsafe { ptr.as_ref() } {
-            handle_command(hwnd, id, notify, cell);
+            if let Ok(state) = cell.try_borrow()
+                && !state.busy
+            {
+                restore_focus(&state.controls);
+            }
+            return LRESULT(0);
+        }
+    }
+    if msg == WM_COMMAND {
+        let id = (wparam.0 & 0xffff) as u16 as i32;
+        // SAFETY: `GWLP_USERDATA` holds `&RefCell<DialogState>` while `show` is active.
+        let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const RefCell<DialogState>;
+        // SAFETY: `ptr` is null or points to the live `RefCell<DialogState>` on `show`'s stack.
+        if let Some(cell) = unsafe { ptr.as_ref() } {
+            handle_command(hwnd, id, cell);
             return LRESULT(0);
         }
     }
@@ -1039,8 +1255,16 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
         "自架 hub",
         WS_TABSTOP.0 | BS_AUTORADIOBUTTON as u32,
         ID_RADIO_HUB,
-        [m + 160, 64, 150, 22],
+        [m + 160, 64, 88, 22],
     );
+    let hub_guide_btn = ui.add(
+        w!("BUTTON"),
+        "?",
+        WS_TABSTOP.0 | WS_GROUP.0 | BS_PUSHBUTTON as u32,
+        ID_HUB_GUIDE,
+        [m + 250, 63, 26, 24],
+    );
+    set_accessible_name(hub_guide_btn, HUB_GUIDE_NAME);
     let target_lbl = ui.add(w!("STATIC"), "資料夾", SS_NOPREFIX.0, 1011, [m, 94, cw, 18]);
     let target_edit = ui.add(
         w!("EDIT"),
@@ -1250,6 +1474,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
             setup_mode_lbl,
             radio_folder,
             radio_hub,
+            hub_guide_btn,
             target_lbl,
             target_edit,
             browse_btn,
@@ -1288,6 +1513,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
             combo_interval,
             btn_apply_autostart,
         ],
+        radio_folder,
         radio_hub,
         target_label: target_lbl,
         target_edit,
@@ -1325,6 +1551,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
     });
     apply_view_state(&state.borrow());
 
+    LAST_FOCUS.set(HWND::default());
     // SAFETY: `state` outlives the modal loop below and is cleared before returning.
     unsafe {
         SetWindowLongPtrW(dialog, GWLP_USERDATA, &raw const state as isize);
@@ -1345,6 +1572,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
             }
         }
         SetWindowLongPtrW(dialog, GWLP_USERDATA, 0);
+        clear_accessible_name(hub_guide_btn);
         let _ = EnableWindow(owner, true);
         let _ = SetActiveWindow(owner);
         let _ = DestroyWindow(dialog);

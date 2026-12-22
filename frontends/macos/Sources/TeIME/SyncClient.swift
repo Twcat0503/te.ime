@@ -148,6 +148,9 @@ final class SyncClient: @unchecked Sendable {
         }
 
         if let stdinPipe, let stdinText {
+            // te-sync may stop at a mistyped address before it reads the secrets. The write then
+            // has to fail, not end the input method with SIGPIPE.
+            _ = fcntl(stdinPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
             if let data = stdinText.data(using: .utf8) {
                 try? stdinPipe.fileHandleForWriting.write(contentsOf: data)
             }

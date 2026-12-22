@@ -304,9 +304,14 @@ pub fn run_te_sync(
     if let Some(secret_text) = stdin_lines
         && let Some(mut stdin) = child.stdin.take()
     {
-        stdin
-            .write_all(secret_text.as_bytes())
-            .map_err(|e| format!("無法執行 te-sync：{e}"))?;
+        // te-sync that stops before it reads them, at a mistyped address for one, says why in
+        // its reply: that is what the user has to see.
+        match stdin.write_all(secret_text.as_bytes()) {
+            Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => {
+                return Err(format!("無法執行 te-sync：{e}"));
+            }
+            _ => {}
+        }
     }
     let output = child
         .wait_with_output()

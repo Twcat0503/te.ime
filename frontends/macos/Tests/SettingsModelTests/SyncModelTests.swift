@@ -73,6 +73,12 @@ final class SyncModelTests: XCTestCase {
         }
     }
 
+    func testHubGuideIsAPageOfTheRepository() {
+        XCTAssertEqual(
+            SyncModel.hubGuideURL.absoluteString,
+            "https://github.com/Twcat0503/te.ime/blob/main/docs/sync-hub.md")
+    }
+
     func testNamesOneMessageForEveryOutputItCannotRead() {
         func message(_ text: String) -> String? {
             do {

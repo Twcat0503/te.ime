@@ -172,6 +172,10 @@ private struct OptionsEnvelope: Decodable {
 }
 
 public enum SyncModel {
+    /// How to run a hub, in the repository: the window only hands the address to the browser.
+    public static let hubGuideURL = URL(
+        string: "https://github.com/Twcat0503/te.ime/blob/main/docs/sync-hub.md")!
+
     public static let quickLocalKeys: [SyncQuickLocalKey] = [
         SyncQuickLocalKey(key: "font_scale", label: "字級"),
         SyncQuickLocalKey(key: "preset", label: "按鍵風格"),

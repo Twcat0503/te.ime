@@ -1,7 +1,12 @@
+/* memfd_create() */
+#define _GNU_SOURCE
+
 #include "sync_dialog.h"
 
 #include <stdio.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 #include "sync_model.h"
 
@@ -63,6 +68,8 @@ typedef struct {
     /* Reading the status again clears the feedback line, so what a sync or a stop reports waits
      * here until the read is done. */
     char *notice;
+    /* The read under way follows a sync: choices that are not applied yet stay as they are. */
+    bool keep_choices;
 
     /* Pending setup state while chaining group-exists -> setup. */
     bool setup_is_hub;
@@ -71,6 +78,10 @@ typedef struct {
     char *setup_pw;
     char *setup_confirm_pw;
 } SyncDialog;
+
+/* How to run a hub, in the repository: the window only hands the address to the browser. */
+#define HUB_GUIDE_URL "https://github.com/Twcat0503/te.ime/blob/main/docs/sync-hub.md"
+#define HUB_GUIDE_NAME "hub 架設說明"
 
 static SyncDialog *dlg_ref(SyncDialog *dlg) {
     dlg->refcount++;
@@ -171,6 +182,36 @@ static void update_sensitivity(SyncDialog *dlg) {
     gtk_widget_set_sensitive(dlg->btn_apply_autostart, idle);
 }
 
+/* What the user can change is filled in only when it was just read or saved, so that another
+ * action does not undo choices that are not applied yet. */
+static void fill_options(SyncDialog *dlg) {
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(dlg->chk_settings), dlg->status.options.settings);
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(dlg->chk_keymaps), dlg->status.options.keymaps);
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(dlg->chk_custom_words),
+                                dlg->status.options.custom_words);
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(dlg->chk_learned), dlg->status.options.learned);
+
+    bool quick[TE_SYNC_QUICK_LOCAL_COUNT];
+    char extra[1024];
+    te_sync_split_local_settings(dlg->status.options.local_settings, quick, extra, sizeof(extra));
+    for (size_t i = 0; i < TE_SYNC_QUICK_LOCAL_COUNT; i++)
+        gtk_check_button_set_active(GTK_CHECK_BUTTON(dlg->chk_local[i]), quick[i]);
+    gtk_editable_set_text(GTK_EDITABLE(dlg->local_extra_entry), extra);
+}
+
+static void fill_autostart(SyncDialog *dlg) {
+    gtk_switch_set_active(GTK_SWITCH(dlg->switch_autostart), dlg->status.autostart.enabled);
+    uint64_t every = dlg->status.autostart.has_every ? dlg->status.autostart.every : 300;
+    guint sel = 1;
+    for (guint i = 0; i < TE_SYNC_INTERVAL_COUNT; i++) {
+        if (te_sync_intervals[i] == every) {
+            sel = i;
+            break;
+        }
+    }
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(dlg->drop_interval), sel);
+}
+
 static void apply_status_to_ui(SyncDialog *dlg) {
     if (dlg->destroyed)
         return;
@@ -206,30 +247,6 @@ static void apply_status_to_ui(SyncDialog *dlg) {
     char *last = g_strdup_printf("上次同步：%s", when);
     gtk_label_set_text(GTK_LABEL(dlg->last_sync_label), last);
     g_free(last);
-
-    gtk_check_button_set_active(GTK_CHECK_BUTTON(dlg->chk_settings), dlg->status.options.settings);
-    gtk_check_button_set_active(GTK_CHECK_BUTTON(dlg->chk_keymaps), dlg->status.options.keymaps);
-    gtk_check_button_set_active(GTK_CHECK_BUTTON(dlg->chk_custom_words),
-                                dlg->status.options.custom_words);
-    gtk_check_button_set_active(GTK_CHECK_BUTTON(dlg->chk_learned), dlg->status.options.learned);
-
-    bool quick[TE_SYNC_QUICK_LOCAL_COUNT];
-    char extra[1024];
-    te_sync_split_local_settings(dlg->status.options.local_settings, quick, extra, sizeof(extra));
-    for (size_t i = 0; i < TE_SYNC_QUICK_LOCAL_COUNT; i++)
-        gtk_check_button_set_active(GTK_CHECK_BUTTON(dlg->chk_local[i]), quick[i]);
-    gtk_editable_set_text(GTK_EDITABLE(dlg->local_extra_entry), extra);
-
-    gtk_switch_set_active(GTK_SWITCH(dlg->switch_autostart), dlg->status.autostart.enabled);
-    uint64_t every = dlg->status.autostart.has_every ? dlg->status.autostart.every : 300;
-    guint sel = 1;
-    for (guint i = 0; i < TE_SYNC_INTERVAL_COUNT; i++) {
-        if (te_sync_intervals[i] == every) {
-            sel = i;
-            break;
-        }
-    }
-    gtk_drop_down_set_selected(GTK_DROP_DOWN(dlg->drop_interval), sel);
 }
 
 typedef void (*SyncCmdCallback)(SyncDialog *dlg, const char *stdout_str, const char *error_str);
@@ -293,6 +310,29 @@ static void on_subprocess_done(GObject *source, GAsyncResult *res, gpointer user
     dlg_unref(dlg);
 }
 
+/* The secrets for te-sync's standard input, in memory only. With a pipe, a te-sync that ends before
+ * it reads them would leave "Broken pipe" in place of its own message. */
+static int secrets_fd(const char *text) {
+    int fd = memfd_create("te-sync-stdin", MFD_CLOEXEC);
+    if (fd < 0)
+        return -1;
+    size_t left = strlen(text);
+    while (left > 0) {
+        ssize_t written = write(fd, text, left);
+        if (written <= 0) {
+            close(fd);
+            return -1;
+        }
+        text += written;
+        left -= (size_t)written;
+    }
+    if (lseek(fd, 0, SEEK_SET) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
 static void run_sync_cmd(SyncDialog *dlg, const char *const *sub_args, const char *stdin_text,
                          const char *busy_msg, SyncCmdCallback cb) {
     if (dlg->destroyed || dlg->busy)
@@ -307,9 +347,18 @@ static void run_sync_cmd(SyncDialog *dlg, const char *const *sub_args, const cha
         argv[argc++] = sub_args[i];
     argv[argc] = NULL;
 
-    GSubprocessLauncher *launcher = g_subprocess_launcher_new(
-        G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE |
-        G_SUBPROCESS_FLAGS_STDERR_PIPE);
+    int stdin_fd = -1;
+    if (stdin_text != NULL) {
+        stdin_fd = secrets_fd(stdin_text);
+        if (stdin_fd < 0) {
+            cb(dlg, NULL, "無法把密碼交給 te-sync");
+            return;
+        }
+    }
+    GSubprocessLauncher *launcher =
+        g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE);
+    if (stdin_fd >= 0)
+        g_subprocess_launcher_take_stdin_fd(launcher, stdin_fd);
     GError *gerr = NULL;
     GSubprocess *proc = g_subprocess_launcher_spawnv(launcher, argv, &gerr);
     g_object_unref(launcher);
@@ -330,8 +379,7 @@ static void run_sync_cmd(SyncDialog *dlg, const char *const *sub_args, const cha
     CmdCall *call = g_new0(CmdCall, 1);
     call->dlg = dlg_ref(dlg);
     call->cb = cb;
-    g_subprocess_communicate_utf8_async(proc, stdin_text, dlg->cancellable, on_subprocess_done,
-                                        call);
+    g_subprocess_communicate_utf8_async(proc, NULL, dlg->cancellable, on_subprocess_done, call);
     g_object_unref(proc);
 }
 
@@ -346,6 +394,8 @@ static void show_status_error(SyncDialog *dlg, const char *detail) {
 
 static void on_status_loaded(SyncDialog *dlg, const char *stdout_str, const char *error_str) {
     char *notice = g_steal_pointer(&dlg->notice);
+    bool keep_choices = dlg->keep_choices;
+    dlg->keep_choices = false;
     if (error_str != NULL) {
         show_status_error(dlg, error_str);
         g_free(notice);
@@ -360,6 +410,15 @@ static void on_status_loaded(SyncDialog *dlg, const char *stdout_str, const char
     }
     dlg->status = st;
     dlg->has_status = true;
+    if (st.configured) {
+        gtk_editable_set_text(GTK_EDITABLE(dlg->secret_entry), "");
+        gtk_editable_set_text(GTK_EDITABLE(dlg->pw_entry), "");
+        gtk_editable_set_text(GTK_EDITABLE(dlg->pw_confirm_entry), "");
+    }
+    if (!keep_choices) {
+        fill_options(dlg);
+        fill_autostart(dlg);
+    }
     apply_status_to_ui(dlg);
     gtk_label_set_text(GTK_LABEL(dlg->feedback_label), notice != NULL ? notice : "");
     g_free(notice);
@@ -374,23 +433,25 @@ static void load_status(SyncDialog *dlg) {
     run_sync_cmd(dlg, args, NULL, "讀取中…", on_status_loaded);
 }
 
+/* The device has joined when only its first sync failed: the status tells. */
+static void setup_failed(SyncDialog *dlg, const char *detail) {
+    show_error(dlg, "無法設定同步", detail);
+    g_free(dlg->notice);
+    dlg->notice = g_strdup(detail);
+    load_status(dlg);
+}
+
 static void on_setup_finished(SyncDialog *dlg, const char *stdout_str, const char *error_str) {
     if (error_str != NULL) {
-        gtk_label_set_text(GTK_LABEL(dlg->feedback_label), error_str);
-        show_error(dlg, "無法設定同步", error_str);
+        setup_failed(dlg, error_str);
         return;
     }
     char err[512] = "";
     TeSyncSetupResult res;
     if (!te_sync_parse_setup_json(stdout_str, &res, err, sizeof(err))) {
-        gtk_label_set_text(GTK_LABEL(dlg->feedback_label), err);
-        show_error(dlg, "無法設定同步", err);
+        setup_failed(dlg, err);
         return;
     }
-    gtk_editable_set_text(GTK_EDITABLE(dlg->secret_entry), "");
-    gtk_editable_set_text(GTK_EDITABLE(dlg->pw_entry), "");
-    gtk_editable_set_text(GTK_EDITABLE(dlg->pw_confirm_entry), "");
-
     char report[512];
     te_sync_describe_report(&res.report, report, sizeof(report));
     show_info(dlg, res.made ? "已建立同步群組" : "已加入同步群組", report);
@@ -414,12 +475,14 @@ static void on_group_exists_checked(SyncDialog *dlg, const char *stdout_str, con
         if (dlg->setup_confirm_pw == NULL || *dlg->setup_confirm_pw == '\0') {
             const char *msg = "第一台裝置請再輸入一次密碼";
             gtk_label_set_text(GTK_LABEL(dlg->feedback_label), msg);
+            gtk_widget_grab_focus(dlg->pw_confirm_entry);
             show_error(dlg, msg, NULL);
             return;
         }
         if (strcmp(dlg->setup_pw, dlg->setup_confirm_pw) != 0) {
             const char *msg = "兩次輸入的密碼不同";
             gtk_label_set_text(GTK_LABEL(dlg->feedback_label), msg);
+            gtk_widget_grab_focus(dlg->pw_confirm_entry);
             show_error(dlg, msg, NULL);
             return;
         }
@@ -427,6 +490,7 @@ static void on_group_exists_checked(SyncDialog *dlg, const char *stdout_str, con
                strcmp(dlg->setup_pw, dlg->setup_confirm_pw) != 0) {
         const char *msg = "兩次輸入的密碼不同";
         gtk_label_set_text(GTK_LABEL(dlg->feedback_label), msg);
+        gtk_widget_grab_focus(dlg->pw_confirm_entry);
         show_error(dlg, msg, NULL);
         return;
     }
@@ -447,6 +511,9 @@ static void on_group_exists_checked(SyncDialog *dlg, const char *stdout_str, con
 static void on_setup_submit_clicked(GtkButton *btn, gpointer user_data) {
     (void)btn;
     SyncDialog *dlg = user_data;
+    /* Enter in a field gets here also while the button is insensitive. */
+    if (dlg->busy)
+        return;
     gboolean is_hub = gtk_check_button_get_active(GTK_CHECK_BUTTON(dlg->radio_hub));
     const char *raw_target = gtk_editable_get_text(GTK_EDITABLE(dlg->target_entry));
     char *target = g_strstrip(g_strdup(raw_target != NULL ? raw_target : ""));
@@ -456,16 +523,22 @@ static void on_setup_submit_clicked(GtkButton *btn, gpointer user_data) {
 
     if (*target == '\0') {
         g_free(target);
+        gtk_widget_grab_focus(dlg->target_entry);
         show_error(dlg, is_hub ? "請輸入 hub 網址" : "請選擇資料夾", NULL);
         return;
     }
-    if (is_hub && (secret == NULL || *secret == '\0')) {
+    char *trimmed = g_strstrip(g_strdup(secret != NULL ? secret : ""));
+    bool no_secret = *trimmed == '\0';
+    g_free(trimmed);
+    if (is_hub && no_secret) {
         g_free(target);
+        gtk_widget_grab_focus(dlg->secret_entry);
         show_error(dlg, "請輸入 hub 密鑰", NULL);
         return;
     }
     if (pw == NULL || *pw == '\0') {
         g_free(target);
+        gtk_widget_grab_focus(dlg->pw_entry);
         show_error(dlg, "請輸入同步密碼", NULL);
         return;
     }
@@ -521,6 +594,24 @@ static void on_browse_clicked(GtkButton *btn, gpointer user_data) {
     g_object_unref(fd);
 }
 
+static void on_hub_guide_launched(GObject *source, GAsyncResult *result, gpointer user_data) {
+    SyncDialog *dlg = user_data;
+    GError *gerr = NULL;
+    if (!gtk_uri_launcher_launch_finish(GTK_URI_LAUNCHER(source), result, &gerr) &&
+        !g_error_matches(gerr, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED))
+        show_error(dlg, "無法開啟瀏覽器", HUB_GUIDE_URL);
+    g_clear_error(&gerr);
+    dlg_unref(dlg);
+}
+
+static void on_hub_guide_clicked(GtkButton *btn, gpointer user_data) {
+    (void)btn;
+    SyncDialog *dlg = user_data;
+    GtkUriLauncher *launcher = gtk_uri_launcher_new(HUB_GUIDE_URL);
+    gtk_uri_launcher_launch(launcher, dlg->window, NULL, on_hub_guide_launched, dlg_ref(dlg));
+    g_object_unref(launcher);
+}
+
 static void on_radio_toggled(GtkCheckButton *btn, gpointer user_data) {
     (void)btn;
     update_setup_backend_visibility(user_data);
@@ -543,6 +634,7 @@ static void on_sync_now_done(SyncDialog *dlg, const char *stdout_str, const char
     te_sync_describe_report(&rep, desc, sizeof(desc));
     g_free(dlg->notice);
     dlg->notice = g_strdup(desc);
+    dlg->keep_choices = true;
     load_status(dlg);
 }
 
@@ -571,7 +663,7 @@ static void on_config_saved(SyncDialog *dlg, const char *stdout_str, const char 
         return;
     }
     dlg->status.options = opts;
-    apply_status_to_ui(dlg);
+    fill_options(dlg);
     gtk_label_set_text(GTK_LABEL(dlg->feedback_label), "已儲存");
 }
 
@@ -621,9 +713,10 @@ static void on_autostart_saved(SyncDialog *dlg, const char *stdout_str, const ch
         show_error(dlg, "無法設定自動同步", err);
         return;
     }
-    if (res.has_autostart)
+    if (res.has_autostart) {
         dlg->status.autostart = res.autostart;
-    apply_status_to_ui(dlg);
+        fill_autostart(dlg);
+    }
     gtk_label_set_text(GTK_LABEL(dlg->feedback_label), res.message);
 }
 
@@ -709,6 +802,17 @@ static void on_window_destroy(GtkWidget *widget, gpointer user_data) {
     dlg_unref(dlg);
 }
 
+/* Enter in a field. */
+static void on_setup_field_activated(GtkWidget *field, gpointer user_data) {
+    (void)field;
+    on_setup_submit_clicked(NULL, user_data);
+}
+
+static void on_extra_activated(GtkWidget *field, gpointer user_data) {
+    (void)field;
+    on_apply_config_clicked(NULL, user_data);
+}
+
 static GtkWidget *build_setup_page(SyncDialog *dlg) {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
 
@@ -723,6 +827,15 @@ static GtkWidget *build_setup_page(SyncDialog *dlg) {
     g_signal_connect(dlg->radio_hub, "toggled", G_CALLBACK(on_radio_toggled), dlg);
     gtk_box_append(GTK_BOX(ways), dlg->radio_folder);
     gtk_box_append(GTK_BOX(ways), dlg->radio_hub);
+    /* gtk_button_new_with_label() would name the button after its label, "?". */
+    GtkWidget *guide = gtk_button_new();
+    gtk_button_set_child(GTK_BUTTON(guide), gtk_label_new("?"));
+    gtk_widget_add_css_class(guide, "circular");
+    gtk_widget_set_tooltip_text(guide, HUB_GUIDE_NAME);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(guide), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                   HUB_GUIDE_NAME, -1);
+    g_signal_connect(guide, "clicked", G_CALLBACK(on_hub_guide_clicked), dlg);
+    gtk_box_append(GTK_BOX(ways), guide);
     gtk_box_append(GTK_BOX(box), ways);
 
     dlg->target_label = heading_label("資料夾");
@@ -759,6 +872,11 @@ static GtkWidget *build_setup_page(SyncDialog *dlg) {
     gtk_widget_set_margin_top(dlg->btn_setup_submit, 8);
     g_signal_connect(dlg->btn_setup_submit, "clicked", G_CALLBACK(on_setup_submit_clicked), dlg);
     gtk_box_append(GTK_BOX(box), dlg->btn_setup_submit);
+
+    GtkWidget *fields[] = {dlg->target_entry, dlg->secret_entry, dlg->pw_entry,
+                           dlg->pw_confirm_entry};
+    for (size_t i = 0; i < G_N_ELEMENTS(fields); i++)
+        g_signal_connect(fields[i], "activate", G_CALLBACK(on_setup_field_activated), dlg);
     return box;
 }
 
@@ -810,6 +928,7 @@ static GtkWidget *build_dashboard_page(SyncDialog *dlg) {
     gtk_widget_set_hexpand(dlg->local_extra_entry, TRUE);
     dlg->btn_apply_config = gtk_button_new_with_label("套用");
     g_signal_connect(dlg->btn_apply_config, "clicked", G_CALLBACK(on_apply_config_clicked), dlg);
+    g_signal_connect(dlg->local_extra_entry, "activate", G_CALLBACK(on_extra_activated), dlg);
     gtk_box_append(GTK_BOX(local_row), local_lbl);
     gtk_box_append(GTK_BOX(local_row), dlg->local_extra_entry);
     gtk_box_append(GTK_BOX(local_row), dlg->btn_apply_config);
@@ -856,7 +975,7 @@ void te_sync_dialog_show(GtkWindow *parent, const char *program_path, const char
         gtk_window_set_transient_for(dlg->window, parent);
     gtk_window_set_modal(dlg->window, TRUE);
     gtk_window_set_destroy_with_parent(dlg->window, TRUE);
-    gtk_window_set_default_size(dlg->window, 560, 520);
+    gtk_window_set_default_size(dlg->window, 560, 620);
 
     GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_widget_set_margin_start(outer, 16);

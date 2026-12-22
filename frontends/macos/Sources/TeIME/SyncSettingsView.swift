@@ -59,7 +59,7 @@ final class SyncSettingsViewModel: ObservableObject {
             warn(isHub ? "請輸入 hub 網址" : "請選擇資料夾")
             return
         }
-        if isHub && serverSecret.isEmpty {
+        if isHub && serverSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             warn("請輸入 hub 密鑰")
             return
         }
@@ -96,6 +96,13 @@ final class SyncSettingsViewModel: ObservableObject {
                 isHub: isHub, target: trimmedTarget, serverSecret: serverSecret,
                 passphrase: passphrase)
         } catch {
+            // The device has joined when only its first sync failed.
+            if let joined = try? await client.status(), joined.configured {
+                apply(status: joined)
+                serverSecret = ""
+                passphrase = ""
+                confirmPassphrase = ""
+            }
             fail("無法設定同步", error)
             return
         }
@@ -118,7 +125,7 @@ final class SyncSettingsViewModel: ObservableObject {
             fail("無法同步", error)
             return
         }
-        await reloadStatus()
+        await reloadStatus(keepingChoices: true)
     }
 
     func saveConfig() async {
@@ -186,11 +193,24 @@ final class SyncSettingsViewModel: ObservableObject {
 
     /// An action changes the last sync or the setup: the status is read again, and the line
     /// keeps what the action reported.
-    private func reloadStatus() async {
+    /// `keepingChoices`: choices not applied yet stay as they are.
+    private func reloadStatus(keepingChoices: Bool = false) async {
         do {
-            apply(status: try await client.status())
+            let latest = try await client.status()
+            if keepingChoices {
+                status = latest
+            } else {
+                apply(status: latest)
+            }
         } catch {
             fail("無法讀取同步狀態", error)
+        }
+    }
+
+    func openHubGuide() {
+        if !NSWorkspace.shared.open(SyncModel.hubGuideURL) {
+            alert = Alert(
+                title: "無法開啟瀏覽器", message: SyncModel.hubGuideURL.absoluteString)
         }
     }
 
@@ -220,6 +240,42 @@ final class SyncSettingsViewModel: ObservableObject {
         let split = SyncModel.splitLocalSettings(options.localSettings)
         quickLocalChecks = split.quick
         extraLocalText = split.extra
+    }
+}
+
+/// The system's round question mark. SwiftUI's own `HelpLink` needs macOS 14.
+private struct HelpButton: NSViewRepresentable {
+    let label: String
+    let action: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(action: action)
+    }
+
+    func makeNSView(context: Context) -> NSButton {
+        let button = NSButton(
+            title: "", target: context.coordinator, action: #selector(Coordinator.pressed))
+        button.bezelStyle = .helpButton
+        button.toolTip = label
+        button.setAccessibilityLabel(label)
+        return button
+    }
+
+    func updateNSView(_ button: NSButton, context: Context) {
+        context.coordinator.action = action
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var action: () -> Void
+
+        init(action: @escaping () -> Void) {
+            self.action = action
+        }
+
+        @objc func pressed() {
+            action()
+        }
     }
 }
 
@@ -395,6 +451,9 @@ struct SyncSettingsView: View {
                         } label: {
                             Text(verbatim: "瀏覽…")
                         }
+                    } else {
+                        HelpButton(label: "hub 架設說明") { vm.openHubGuide() }
+                            .fixedSize()
                     }
                 }
                 if vm.isHub {
@@ -412,6 +471,7 @@ struct SyncSettingsView: View {
                 } label: {
                     Text(verbatim: "開始同步")
                 }
+                .keyboardShortcut(.defaultAction)
                 .disabled(vm.busy)
             }
         }
@@ -457,6 +517,11 @@ struct SyncSettingsView: View {
                     Toggle(item.label, isOn: $vm.quickLocalChecks[index])
                 }
                 TextField("其他", text: $vm.extraLocalText)
+                    .onSubmit {
+                        if !vm.busy {
+                            Task { await vm.saveConfig() }
+                        }
+                    }
                 Button {
                     Task { await vm.saveConfig() }
                 } label: {
