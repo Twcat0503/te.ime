@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.1.0-beta.11] - 2026-12-22
+
+第十一個測試版，還不建議日常使用（[發佈說明](docs/releases/v0.1.0-beta.11.md)）。
+
 ### Added
 
 - macOS 的設定視窗可以直接改按鍵：「按鍵」分頁的每個動作可以錄製新的鍵、移除其中一個或全部清除、還原成按鍵風格的鍵，全域的動作還可以加入單按 Shift 或 Control。別的動作已經用了的鍵會先問，不能用的鍵會說明原因。改過「切換中英」或「切換全形／半形」的按鍵後，被取代的「單按 Shift」與「全形／半形切換鍵」選單變成不能選（[設定說明](docs/settings.md)、[ADR-0036](docs/adr/0036-settings-tabs-and-shortcut-recording.md)）。
@@ -346,7 +350,8 @@
 - 專案授權：Apache-2.0（`LICENSE`、`NOTICE`）。
 - 社群文件：行為準則（Contributor Covenant 2.1 正體中文版）、安全政策（GitHub 私下回報）、issue 表單與 PR 範本；README 加上 CI 與授權徽章、英文簡介，以及與華碩無關的聲明。
 
-[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.10...HEAD
+[Unreleased]: https://github.com/Twcat0503/te.ime/compare/v0.1.0-beta.11...HEAD
+[0.1.0-beta.11]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.11
 [0.1.0-beta.10]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.10
 [0.1.0-beta.9]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.9
 [0.1.0-beta.8]: https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.8

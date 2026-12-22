@@ -27,10 +27,10 @@
 ## M1 實機打字（Windows、Linux、macOS）
 
 - [ ] Windows TSF 前端骨架：x64＋x86 建置、鍵位對應測試、`regsvr32` 註冊（[ADR-0008](docs/adr/0008-windows-tsf-frontend.md)；記事本核心打字已驗證，32 位元、非記事本 app 與完整清單見 [ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)）
-- [ ] Windows 實機打字與檢查清單（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)），含 32 位元 app（2026-12-07 記事本：組字、轉換、候選窗、單按 Shift、工作列左鍵、失焦送出通過；右鍵選單、輸入法關閉、32 位元、第二個 app、縮放與高對比未測）
+- [ ] Windows 實機打字與檢查清單（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)），含 32 位元 app（2026-12-07 記事本：組字、轉換、候選窗、單按 Shift、工作列左鍵、失焦送出通過；之後另外測過右鍵選單的內容（2026-12-10）與「全形標點」（2026-12-14）、Edge 的組字中快捷鍵與 Word 的自動更正（2026-12-22）、32 位元 WinForms 文字框的組字中快捷鍵（2026-12-22，開發版 DLL）；其他 app 與 32 位元 app 的完整清單、輸入法關閉、縮放與高對比未測）
 - [x] 記事本開新分頁時 te.ime 變成關閉（[ISSUE-0011](docs/issues/0011-shift-tap-lost-after-ctrl-n.md)；新執行緒啟動後鍵盤被關閉，改為第一次取得焦點時重新開啟，2026-12-07 記事本實機確認）
 - [x] 組字中 Ctrl+A 後 Backspace 刪不掉選取的文字（[ISSUE-0012](docs/issues/0012-ctrl-a-backspace-in-composition.md)；Windows 在快捷鍵前先送出組字，2026-12-08 記事本實機確認）
-- [ ] Windows 讀音提示框、模式指示（`GUID_LBI_INPUTMODE`）、組字底線、圖示、按鍵過濾、自動加入鍵盤清單、輸入法關閉時的切換（[ADR-0009](docs/adr/0009-windows-closed-keyboard.md)）（2026-12-05、12-06 實測失敗；12-07 記事本重測：讀音提示框、模式指示的左鍵與單按 Shift、中／英圖示通過；右鍵選單、輸入法關閉、按鍵過濾未測）
+- [ ] Windows 讀音提示框、模式指示（`GUID_LBI_INPUTMODE`）、組字底線、圖示、按鍵過濾、自動加入鍵盤清單、輸入法關閉時的切換（[ADR-0009](docs/adr/0009-windows-closed-keyboard.md)）（2026-12-05、12-06 實測失敗；12-07 記事本重測：讀音提示框、模式指示的左鍵與單按 Shift、中／英圖示通過；右鍵選單的內容（12-10）與「全形標點」（12-14）通過；輸入法關閉、按鍵過濾未測）
 - [ ] Windows 設定裡的 profile 圖示（建置時內嵌的圖示資源，不用 `.rc`）（程式已完成；2026-12-07 工作列的鍵盤清單顯示內嵌圖示，設定畫面未看）
 - [x] CI 的 Windows 前端 job 第一次執行（2026-12-06，run 47665499756，7 個 job 全部通過）
 - [ ] 選用：和其他注音輸入法並排對照智慧判斷規則、候選窗細節（[ISSUE-0003](docs/issues/0003-asus-ux-hands-on-check.md)），不是 M1 的完成條件
@@ -45,7 +45,7 @@
 - [ ] 失焦、切換輸入法時的送出規則實機確認（[ISSUE-0005](docs/issues/0005-focus-out-commit-policy.md)；核心與 Linux 前端已在容器驗證）
 - [x] 加入 cargo-deny（依賴授權）與 REUSE（逐檔 SPDX）檢查（[ADR-0022](docs/adr/0022-license-compliance-checks.md) 已接受；2026-12-10 加上 `REUSE.toml`、`LICENSES/`、`deny.toml` 與 CI 的兩個 job，本機 `reuse lint` 與 `cargo deny check` 通過；CI 的兩個 job 從 2026-12-11 起都通過）
 - [ ] 單按 Shift 門檻與 Mac CapsLock 實機確認（[ISSUE-0009](docs/issues/0009-lone-shift-hold-threshold.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)）
-- [ ] Fcitx5 預設左 Shift 衝突處理定案並實機驗證（[ISSUE-0004](docs/issues/0004-fcitx5-shift-trigger-conflict.md)；研究 08 已從原始碼確認群組有兩個以上輸入法時左 Shift 會被框架攔走，處理方式待維護者決定）
+- [x] Fcitx5 預設左 Shift 衝突處理定案（[ISSUE-0004](docs/issues/0004-fcitx5-shift-trigger-conflict.md)；研究 08 已從原始碼確認群組有兩個以上輸入法時左 Shift 會被框架攔走，2026-12-22 在容器的虛擬螢幕證實，右 Shift 正常，清掉 `AltTriggerKeys` 後左 Shift 也正常；維護者決定只寫進[設定說明](docs/settings.md)；桌面實機留在 ISSUE-0015）
 - [ ] 模式指示：macOS 選單列或游標旁提示、IBus 屬性、Fcitx5 subMode（IBus `InputMode` 屬性、Fcitx5 subMode 與狀態區按鈕已寫，容器建置通過，實機未驗證；macOS 2026-12-10 寫了切換時的「中／英」徽章（游標下方，照系統的輸入來源指示器），實機未驗證，選單列圖示未做）
 - [ ] Ubuntu GNOME Wayland + IBus 實機打字（檢查清單：[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)）
 - [ ] IBus、Fcitx5 的輸入法圖示（2026-12-12：`frontends/linux/te-ime.svg`，容器的安裝與描述檔檢查通過；桌面上的顯示未確認）
@@ -108,12 +108,12 @@
   - [ ] 選用：對照 ISSUE-0003 第 4 項的按鍵
   - [x] golden 測試與核心實作（讀音前綴判斷、英文段、Backspace 重新判斷；2026-12-08，實機未驗證）
   - [x] 實機打字：Windows 記事本（ISSUE-0010 的「中英混打」，2026-12-08）
-  - [ ] 實機打字：IBus、Fcitx5、macOS（macOS 2026-12-10 確認了 `hello` 加 Space 與 `Hi` 加 Enter，ISSUE-0008）
+  - [ ] 實機打字：IBus、Fcitx5、macOS（macOS 2026-12-10 確認了 `hello` 加 Space 與 `Hi` 加 Enter，ISSUE-0008；IBus、Fcitx5 在容器的虛擬螢幕已驗證（2026-12-22，ISSUE-0015），桌面未驗證）
   - [x] 中英混打評測集（英文句子、中英夾雜、數字與年份），併入 ADR-0015 的評測（2026-12-08，`eval/mixed.tsv`）
   - [x] 中文後按 Space 被吃掉（[ISSUE-0013](docs/issues/0013-space-after-chinese.md)）：維護者選選項 1（[ADR-0018](docs/adr/0018-space-after-chinese.md)），golden 測試、核心、評測門檻（2026-12-08）
   - [x] 實機打字：中文後的 Space（Windows 記事本，ISSUE-0010 的「中英混打」，2026-12-08）
   - [x] 英文或數字後面沒有空白就接注音時切開（`iPhone拍照`、`2026年`；[ADR-0019](docs/adr/0019-split-english-before-zhuyin.md)，[研究 14](docs/research/14-english-zhuyin-split.md)）：golden 測試、嵌入詞表、改核心、評測集加上沒有空白的句子與容易誤切的字（2026-12-08，實機未驗證）
-  - [ ] 實機打字：ADR-0019 的切分，以及 ADR-0021（2026-12-10）的 Shift 開頭的字接注音、切分後 Backspace 刪掉中文字、英文段的讀音提示（IBus、Fcitx5 未驗證。macOS 已確認：2026-12-10，ISSUE-0008；Windows 記事本已確認：2026-12-10，ISSUE-0010 的「中英混打」與「英文後接注音」）
+  - [ ] 實機打字：ADR-0019 的切分，以及 ADR-0021（2026-12-10）的 Shift 開頭的字接注音、切分後 Backspace 刪掉中文字、英文段的讀音提示（IBus、Fcitx5 只在容器的虛擬螢幕驗證了切分（2026-12-22，ISSUE-0015），其餘與桌面未驗證。macOS 已確認：2026-12-10，ISSUE-0008；Windows 記事本已確認：2026-12-10，ISSUE-0010 的「中英混打」與「英文後接注音」）
   - [x] 維護者決定：ADR-0019 決策 7 採 V7、決策 8 等華碩實測（2026-12-08）
   - [x] 單一字母加 Space 是英文還是注音符號（ADR-0019 決策 8）：維護者 2026-12-15 決定英文，保留之後做成設定的空間（核心的 `BareInitial::Zhuyin`）；golden 測試與核心，混打評測的英文從 24／28 到 26／28（實機未驗證，ISSUE-0002／0010／0015 的「中英混打」）
 - [ ] 數字／時間／版號混打保護（`1945`、`3:30`、`v1.2`）、bigram `<NUM>`／`<ENG>` 虛擬前詞，與猜錯時一鍵強制轉英反悔機制（[ISSUE-0017](docs/issues/0017-mixed-number-misconversion-and-escape.md)；一鍵原始按鍵送出 `key.comp.commit_raw` 已隨 [ADR-0042](docs/adr/0042-code-mode.md) 實作）
@@ -122,9 +122,9 @@
   - [x] 英文後面選的詞，前一個詞記成 `<ENG>`，只記前後文（`再 push`；[ADR-0046](docs/adr/0046-learned-words-after-english.md)，維護者 2026-12-19 接受）：golden 測試、核心（2026-12-19；Windows 記事本已驗證（用 ㄗㄨㄛˋ：`excel` 後選「做」後英文後是「做」、句首仍是「作」）；2026-12-20 macOS 已驗證（用 ㄌㄧˋ：`excel` 後選「利」）；IBus、Fcitx5 未驗證）
   - [ ] 詞對加上 `<ENG>`：2026-12-13 的語料做不出效果（「再」後面接英文 0 次），等有含口語或開發者混打、授權乾淨的語料（ISSUE-0017）
   - [x] 開發者縮寫資料包（`gpt4`、`k8s` 等，避免誤切；[ADR-0047](docs/adr/0047-developer-abbreviations-with-digits.md)，維護者 2026-12-20 接受）：`user-english.txt` 與資料包收字母加數字的字並當保護詞、golden 測試（含倚天 41、IBM）、核心、`plugins/dev-terms`（36 個字）與它的評測測試、release workflow 打包（2026-12-20；Windows 記事本已驗證，macOS、IBus、Fcitx5 實機未驗證）
-  - [ ] 實機打字：含數字的縮寫（裝 `dev-terms` 後打 `gpt4`、`用gpt4寫`；沒裝時照舊是「gp赤」）：Windows 記事本已驗證（2026-12-20，資料包以複製安裝；設定視窗的「從資料夾安裝…」未驗證），macOS、IBus、Fcitx5 未驗證（ISSUE-0002／0010／0015）
+  - [ ] 實機打字：含數字的縮寫（裝 `dev-terms` 後打 `gpt4`、`用gpt4寫`；沒裝時照舊是「gp赤」）：Windows 記事本已驗證（2026-12-20，資料包以複製安裝；設定視窗的「從資料夾安裝…」未驗證），macOS 未驗證，IBus、Fcitx5 在容器的虛擬螢幕已驗證（2026-12-22，ISSUE-0015），桌面未驗證（ISSUE-0002／0010）
   - [x] 官方外掛目錄（`te.ime-plugins`）收錄 `dev-terms`：用 v0.1.0-beta.10 的 `te-plugin-dev-terms-1.0.0.zip`（2026-12-22，目錄 repo `506f2fb`；目錄的檢查同時改成接受含數字的英文詞）
-  - [ ] 實機確認數字規則與數字前後的詞對：Windows 記事本已確認（2026-12-19）；macOS 已確認（2026-12-20，ISSUE-0002）；IBus、Fcitx5 未確認
+  - [ ] 實機確認數字規則與數字前後的詞對：Windows 記事本已確認（2026-12-19）；macOS 已確認（2026-12-20，ISSUE-0002）；IBus、Fcitx5 在容器的虛擬螢幕已驗證（2026-12-22，ISSUE-0015），桌面未驗證
   - [x] 維護者決定：記住的詞仍然優先於數字前後的詞對（記住 ㄉㄧˋ 是「地」時 `第2名` 打成「地2名」，按 ↓ 改；ISSUE-0017，2026-12-19）
 - [ ] Code 模式（開發者友善輸入與 App 自動切換，[ADR-0042](docs/adr/0042-code-mode.md)）
   - [x] 研究 21、`te-core`（`code_mode.rs`、`engine.rs`、`keymap.rs`、`settings.rs`、`golden.rs`）、C ABI（`te_engine_code_mode` 與 App 規則／選單就地釘選／內建清單 API）、macOS／IBus／Fcitx5／Windows 前端選單（含就地鎖定／排除 App）與 App／Terminal 偵測、三平台設定介面與原生 App 選擇器（2026-12-17；核心、C ABI、macOS 建置與 `swift test`、Linux 容器完整驗證與 Windows CI MSVC 建置／註冊已驗證，見 devlog）
@@ -151,7 +151,7 @@
   - [x] 維護者決定決策 8：各行程各寫一份紀錄（A）、Store app 只留在記憶體（2026-12-11）
   - [x] 存檔（紀錄、檔案鎖、整理）、`learning` 設定與 Windows 設定程式的勾選框、C ABI（`te_engine_new` 自動掛上、`te_settings_refresh` 重讀）、Windows 前端（2026-12-11，單元測試與 C ABI 測試；`build.ps1` 通過）
   - [x] 維護者接受 ADR-0025（2026-12-11）
-  - [ ] 實機：Windows、macOS、IBus、Fcitx5 選字後重開 app 仍記得、兩個 app 之間互相讀到、自訂詞生效、`learning = off`（ISSUE-0010、ISSUE-0002；macOS 2026-12-11 確認選字後記得與自訂詞，2026-12-12 確認結束 TeIME 再開後仍記得、在設定視窗關掉「記住選過的詞」後選字不再被記住（維護者回報），兩個 app 未測；Windows 2026-12-12 在記事本確認選字後記得（`learned\journal-<PID>.txt` 對得上），重開記事本、兩個 app、自訂詞、`learning = off` 未測）
+  - [ ] 實機：Windows、macOS、IBus、Fcitx5 選字後重開 app 仍記得、兩個 app 之間互相讀到、自訂詞生效、`learning = off`（ISSUE-0010、ISSUE-0002；macOS 2026-12-11 確認選字後記得與自訂詞，2026-12-12 確認結束 TeIME 再開後仍記得、在設定視窗關掉「記住選過的詞」後選字不再被記住（維護者回報），兩個 app 未測；Windows 2026-12-12 在記事本確認選字後記得（`learned\journal-<PID>.txt` 對得上），重開記事本、兩個 app、自訂詞、`learning = off` 未測；IBus、Fcitx5 在容器的虛擬螢幕確認重新啟動框架後仍記得、自訂詞與 `learning = off`（2026-12-22，ISSUE-0015），兩個 app 與桌面未測）
   - [x] 讀音前綴判斷也看使用者詞庫、`cargo bench` 掛 10,000 個學習詞與 10,000 個資料包詞（[ADR-0026](docs/adr/0026-forgetting-and-the-shared-folder.md) 2026-12-12 已接受；2026-12-11，golden 測試、bench P99 561.8 µs）
   - [ ] 清除記住的詞（核心的重設標記、Windows 設定程式的按鈕）與整個 te.ime 資料夾共用給 Store app（ADR-0026；2026-12-11 單元測試通過、`build.ps1` 通過；設定程式的按鈕與 Store app 讀自訂詞實機未驗證，ISSUE-0010；macOS 設定視窗的按鈕經 `te_user_words_forget`，2026-12-11 C ABI 測試通過、Swift 在 Mac 上編譯通過，2026-12-12 維護者實機確認按鈕，ISSUE-0002）
   - [x] 學習詞的文字依固定順序排列（2026-12-11：原本只依最後使用時間排序，同時間的詞順序隨機，te-sync 偶爾誤判資料變了而重新上傳，容器約一半失敗；改成完整排序、加回歸測試，容器連跑 15 次通過）
@@ -183,7 +183,7 @@
   - [x] 對改過的字按忘詞時，連因此記住的整個詞一起忘掉（2026-12-22，golden、容器驗證與 macOS、Windows 實機通過；IBus、Fcitx5 實機未驗證）
   - [x] 右邊不同時不沿用（[ADR-0050](docs/adr/0050-learned-words-when-the-next-differs.md) 已接受），評測加上「只改一個字」（2026-12-22，測試、容器驗證與 macOS、Windows 實機通過；IBus、Fcitx5 實機未驗證）
   - [x] 維護者接受 ADR-0049，ADR-0025、ADR-0033、ADR-0046 被取代的決策已加註（2026-12-22）
-  - [ ] 實機打字（步驟在 ISSUE-0024）：Windows 已驗證（2026-12-22，安裝後在 WinForms 文字框打 14 句；忘詞與「我在家」等 18 句以開發版 DLL 打）；macOS 已驗證（2026-12-22，安裝後在測試 app 打 29 句，含忘詞與重開）；IBus、Fcitx5 未驗證
+  - [ ] 實機打字（步驟在 ISSUE-0024）：Windows 已驗證（2026-12-22，安裝後在 WinForms 文字框打 14 句；忘詞與「我在家」等 18 句以開發版 DLL 打）；macOS 已驗證（2026-12-22，安裝後在測試 app 打 29 句，含忘詞與重開）；IBus、Fcitx5 在容器的虛擬螢幕已驗證（2026-12-22，ISSUE-0015），桌面未驗證
   - [ ] 選用：送出後馬上刪掉就撤回、區分意義不同的多字同音詞（「權利」與「權力」）
 - [ ] 符號選單、全形標點（Mac 依 Apple 內建注音）、快捷文字與日期／數字金額巨集、倚天 26 鍵、許氏、漢語拼音（M4；倚天 41、IBM 與設定介面的分頁見下方客製化的第二、三期）
 - [ ] 極致客製化與英文單字選詞（2026-12-14 維護者決定，[研究 18](docs/research/18-customization-and-english-word-selection.md)；ADR-0035～0038 已接受）
@@ -216,7 +216,7 @@
     - [ ] Linux：在「一般」分頁匯出與匯入設定（ADR-0036 決策 7，`transfer.c`，2026-12-22 已實作：容器驗證，以及虛擬螢幕上以滑鼠與鍵盤操作真的設定程式已驗證；GNOME（Wayland）與 KDE 的桌面、實體鍵盤、Orca 未驗證，步驟在 [ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md) 的「匯出與匯入設定」）
   - [ ] 第四期：英文段的候選與自動完成、英文學習詞與 `user-english.txt`、`smart_english`（已查證小麥注音與新酷音原始碼）、裸聲母加 Space 改成打注音符號的選項（ADR-0019 決策 8 預留的 `BareInitial`）（ADR-0038，可與第二、三期平行）
     - [ ] 英文段按 ↓ 的英文候選（決策 1、2、5，決策 7 的選詞後定案，`english_candidates`、`english_case_variants`）：`english.rs`、`te-data` 的候選詞表（size 35／50／60，約 1.09 MiB）、C ABI 與 Windows 前端掛上（2026-12-15 已實作；單元、golden、`te-data` 測試、clippy、`build.ps1` 與 `cargo bench -p te-data`（↓ 的 P99 1.39 ms）與容器驗證通過；Mac 的建置、`swift test` 與 ISSUE-0002 的實機步驟 1–9 已驗證（2026-12-15）；Windows、Linux 實機未驗證：ISSUE-0010／0015 的「英文候選」；三個設定視窗 2026-12-17 已加入選項）
-    - [ ] 補全（決策 3，`te_engine_completion`、Tab 與組字結尾的 → 接受、四個前端的提示框顯示，`english_autocomplete`、`english_min_chars`）（2026-12-15 已實作：golden、`te-data` 與 C ABI 測試、clippy、`build.ps1`、`cargo bench -p te-data`（打英文連同補全每鍵 p99 22.1 µs）通過；`te_ime.h` 以 cbindgen 0.29.4 重新產生；容器驗證、IBus／Fcitx5 與 macOS 的編譯 2026-12-17 已驗證；四平台實機未驗證：ISSUE-0002／0010／0015 的「英文補全」；三個設定視窗 2026-12-17 已加入選項）
+    - [ ] 補全（決策 3，`te_engine_completion`、Tab 與組字結尾的 → 接受、四個前端的提示框顯示，`english_autocomplete`、`english_min_chars`）（2026-12-15 已實作：golden、`te-data` 與 C ABI 測試、clippy、`build.ps1`、`cargo bench -p te-data`（打英文連同補全每鍵 p99 22.1 µs）通過；`te_ime.h` 以 cbindgen 0.29.4 重新產生；容器驗證、IBus／Fcitx5 與 macOS 的編譯 2026-12-17 已驗證；四平台實機未驗證：ISSUE-0002／0010／0015 的「英文補全」（IBus、Fcitx5 在容器的虛擬螢幕驗證了 Tab 與 → 的接受，2026-12-22）；三個設定視窗 2026-12-17 已加入選項）
     - [ ] 英文學習詞與 `user-english.txt`（決策 6，候選第 1 層、`Shift+Delete` 忘詞、清除記住的詞、`te-sync` 同步清單）（2026-12-17 已實作：`te-core`、`te-sync` 單元與 golden 測試、容器驗證與 macOS `te-sync` 端對端測試通過；四平台實機打字未驗證：ISSUE-0002／0010／0015）
     - [ ] 自動跳出候選（決策 4）、`english_select_append_space` 與 `english_in_english_mode`（決策 7）、`smart_english`（決策 8，已查證小麥注音與新酷音原始碼）、`bare_initial` 與三個設定視窗的「詞庫與英文」10 項選項（決策 9）（2026-12-17 已實作：核心 golden 與單元測試、`te-windows-settings` 單元測試、macOS 建置與 `swift test`、Linux 容器完整驗證含 GTK `settings-choices` 測試、`cargo bench -p te-data`（127/140、p99 1.21 ms）全通過；Windows MSVC 建置 2026-12-17 起的 `build.ps1` 已通過；四平台實機打字／設定視窗操作未驗證：ISSUE-0002／0010／0015）
     - [ ] 自動跳出英文候選時，Backspace、數字鍵與 Enter 被候選窗接走（[ISSUE-0020](docs/issues/0020-english-popup-auto-backspace-and-digits.md)）：2026-12-18 依維護者決定修正（Backspace 按一次刪一個字母；進入候選窗前數字鍵照常打注音、Enter 送出打的字，不顯示編號與反白），核心、C ABI、四個前端的建置與測試、Windows 記事本實機已驗證；macOS 實機 2026-12-20 已驗證（ISSUE-0002）；Linux 實機未驗證
@@ -239,7 +239,10 @@
 - [x] 測試版 v0.1.0-beta.8：Windows 設定視窗「外掛」分頁與同步對話框的修正、背景同步排程（ISSUE-0019）、自動跳出英文候選的按鍵（ISSUE-0020）、介面文字精簡與用語統一（[ui-terms](docs/ui-terms.md)）。由 release workflow 在 CI 建置、安裝測試後公開為 pre-release（2026-12-18，[發佈說明](docs/releases/v0.1.0-beta.8.md)；CI `50300113098`、`workflow_dispatch` 試跑 `50300585890`、tag release `50301490027`），官方外掛目錄的 `sync` 同日更新為 0.1.0-beta.8
 - [x] 測試版 v0.1.0-beta.9：智慧注音的數字（[ADR-0044](docs/adr/0044-numbers-in-smart-mode.md)、ISSUE-0017）、同步視窗讀不到狀態時的「重新整理」。由 release workflow 在 CI 建置、做安裝測試後公開成 pre-release（2026-12-19，[發佈說明](docs/releases/v0.1.0-beta.9.md)；CI `50338090980`、`workflow_dispatch` 試跑 `50338101648`、tag release `50338978339`）；同步外掛的功能和 beta.8 相同，官方外掛目錄維持 beta.8
 - [x] 測試版 v0.1.0-beta.10：含數字的開發者縮寫（ADR-0047）、Windows 的遊戲模式（ADR-0048）、數字與英文前後的選字（ADR-0045、ADR-0046）、同步的連線訊息與 hub 架設說明（ISSUE-0023）、不支援 TSF 的應用程式少字（ISSUE-0022）。由 release workflow 在 CI 建置、做安裝測試後公開成 pre-release（2026-12-22，[發佈說明](docs/releases/v0.1.0-beta.10.md)；CI `50957031385`、`workflow_dispatch` 試跑 `50956303449`、tag release `50957454844`）；官方外掛目錄的同步外掛更新到 beta.10，並收錄 `dev-terms`
-- [ ] 實際下載安裝最新測試版的安裝檔與同步外掛 `.zip`，在實機打字並跑 [ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md) 的清單（到 beta.7 為止：Windows zip 安裝過 beta.5 與 beta.7；Ubuntu 的兩個 `.deb` 與 macOS 的 `.pkg` 都還沒實際下載安裝過；Ubuntu 一併確認設定視窗從 GNOME 頂列選單、GNOME 設定、Fcitx5 選單開啟，以及輸入法圖示）
+- [ ] 測試版 v0.1.0-beta.11：記住選過的字看左右文（ISSUE-0024）、macOS 與 Linux 設定視窗的錄製按鍵與匯出匯入（ADR-0036）、Fcitx5 的大寫（ISSUE-0025）、Linux 組字中的快捷鍵（[發佈說明](docs/releases/v0.1.0-beta.11.md)）
+- [ ] `te-sync setup` 在這台裝置已經設定過時，不詢問就取代原本的同步設定（2026-12-22 測試時發現）；考慮先拒絕並提示 `te-sync forget`
+- [ ] 實際下載安裝最新測試版的安裝檔與同步外掛 `.zip`，在實機打字並跑 [ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md) 的清單（到 beta.10 為止：Windows zip 安裝過 beta.5、beta.7 與 beta.10；Ubuntu 的兩個 `.deb` 與 macOS 的 `.pkg` 都還沒實際下載安裝過；Ubuntu 一併確認設定視窗從 GNOME 頂列選單、GNOME 設定、Fcitx5 選單開啟，以及輸入法圖示）
+- [ ] `.deb` 沒有宣告 `curl`：「外掛目錄…」由 `te-plugin` 經系統的 `curl` 下載，沒有 `curl` 時只會顯示「找不到 curl，無法下載」（[設定說明](docs/settings.md)已寫要先安裝）；考慮在 `CMakeLists.txt` 列成 `Recommends`，`apt` 預設會一起裝（2026-12-22 檢查時發現）
 - [ ] 發佈：AUR、Windows 安裝程式（出現在「應用程式」清單）、Windows on Arm（ARM64）、macOS Universal Binary、Developer ID 簽章與公證、Windows 程式碼簽章（評估 SignPath.io 等開源方案）、WebAssembly 線上試打 Demo（M5；Windows 安裝程式與簽章的 `.app` 出現時，確認一樣附上 `LICENSE`、`NOTICE` 與資料的授權檔）
 - [ ] 無障礙與 Windows 相容補強：自繪候選窗支援 UIA／VoiceOver 螢幕報讀、Windows `ITfTextLayoutSink`、`VK_PACKET` 與 UI-less 遊戲模式（M6）
 - [ ] 可選外掛進階 N-gram 語法資料包與選配本機輕量 AI（SLM／ONNX）獨立校對行程探索（M6；[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
