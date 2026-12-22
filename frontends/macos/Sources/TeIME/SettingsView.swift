@@ -80,6 +80,13 @@ struct SettingsView: View {
         KeyGroup(id: UInt32(TE_CONTEXT_CANDIDATES), heading: "選字時"),
     ]
 
+    /// The running applications, read when the popover opens. The popover is given the list
+    /// itself: beside a separate flag, its first opening showed the empty one from before.
+    private struct RunningApps: Identifiable {
+        let id = UUID()
+        let apps: [ResolvedAppInfo]
+    }
+
     private enum PluginSheet: Identifiable {
         case sync(programURL: URL, imeDirURL: URL)
         case catalog(imeDirURL: URL)
@@ -99,8 +106,7 @@ struct SettingsView: View {
     @State private var confirming: Confirmation?
     @State private var showingProblems = false
     @State private var newCodeAppPattern = ""
-    @State private var showingRunningApps = false
-    @State private var runningApps: [ResolvedAppInfo] = []
+    @State private var runningApps: RunningApps?
     @State private var showBuiltInApps = false
     @State private var isDropTargeted = false
     @State private var isPluginDropTargeted = false
@@ -502,11 +508,11 @@ struct SettingsView: View {
                     }
                 }
                 Button("執行中的 App…") {
-                    runningApps = runningRegularApps { store.isBuiltInIde($0) }
-                    showingRunningApps = true
+                    runningApps = RunningApps(
+                        apps: runningRegularApps { store.isBuiltInIde($0) })
                 }
-                .popover(isPresented: $showingRunningApps, arrowEdge: .bottom) {
-                    runningAppsPopover
+                .popover(item: $runningApps, arrowEdge: .bottom) { running in
+                    runningAppsPopover(running.apps)
                 }
             }
             HStack(spacing: 8) {
@@ -671,17 +677,17 @@ struct SettingsView: View {
         .padding(.vertical, 2)
     }
 
-    private var runningAppsPopover: some View {
+    private func runningAppsPopover(_ apps: [ResolvedAppInfo]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(verbatim: "執行中的 App")
                 .font(.headline)
-            if runningApps.isEmpty {
+            if apps.isEmpty {
                 Text(verbatim: "沒有其他執行中的 App")
                     .foregroundStyle(.secondary)
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 6) {
-                        ForEach(runningApps) { app in
+                        ForEach(apps) { app in
                             HStack(spacing: 8) {
                                 if let icon = app.icon {
                                     Image(nsImage: icon)
