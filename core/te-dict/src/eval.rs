@@ -348,6 +348,144 @@ pub fn run_english_typing(
     typist.latencies
 }
 
+/// What correcting the conversion once does (docs/adr/0049-learned-words-in-context.md).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LearningReport {
+    /// Sentences that convert wrong before anything is learned.
+    pub wrong: usize,
+    /// Of those, the ones the candidate list cannot put right.
+    pub unfixable: usize,
+    /// Of those put right, the ones that are right when typed again.
+    pub kept: usize,
+    /// Over every correction on its own: sentences that were right and no longer are.
+    pub broken: usize,
+    /// One user typing every sentence in order, correcting each: the sentences still wrong
+    /// before their correction in the third round.
+    pub wrong_in_third_round: usize,
+}
+
+/// Types each sample that converts wrong, corrects it from the candidates the way a user does
+/// and commits, each time with an empty user dictionary; then types all samples three times
+/// with one user dictionary.
+pub fn run_learning(dictionary: &Arc<Dictionary>, samples: &[Sample]) -> LearningReport {
+    let before: Vec<String> = samples
+        .iter()
+        .map(|sample| converted(dictionary, None, sample))
+        .collect();
+    let mut report = LearningReport::default();
+    for (i, sample) in samples.iter().enumerate() {
+        if before[i] == sample.text {
+            continue;
+        }
+        report.wrong += 1;
+        let user = Arc::new(UserDictionary::new());
+        if !correct(dictionary, &user, sample) {
+            report.unfixable += 1;
+            continue;
+        }
+        if converted(dictionary, Some(&user), sample) == sample.text {
+            report.kept += 1;
+        }
+        report.broken += samples
+            .iter()
+            .zip(&before)
+            .enumerate()
+            .filter(|&(j, (other, before))| {
+                j != i
+                    && *before == other.text
+                    && !same_but_pronouns(&converted(dictionary, Some(&user), other), &other.text)
+            })
+            .count();
+    }
+    let user = Arc::new(UserDictionary::new());
+    for round in 1..=3 {
+        for sample in samples {
+            if round == 3 && converted(dictionary, Some(&user), sample) != sample.text {
+                report.wrong_in_third_round += 1;
+            }
+            correct(dictionary, &user, sample);
+        }
+    }
+    report
+}
+
+fn type_reading(typist: &mut Typist, sample: &Sample) {
+    for syllable in &sample.reading {
+        for key in keys(syllable) {
+            typist.engine.process_key(KeyEvent::press(key));
+        }
+    }
+}
+
+/// What typing `sample` shows, learning nothing.
+fn converted(
+    dictionary: &Arc<Dictionary>,
+    user: Option<&Arc<UserDictionary>>,
+    sample: &Sample,
+) -> String {
+    let mut typist = Typist::new(dictionary);
+    typist.engine.set_user_dictionary(user.cloned());
+    typist.engine.set_learning(false);
+    type_reading(&mut typist, sample);
+    typist.engine.preedit()
+}
+
+/// Types `sample`, then from the first wrong character on chooses the first candidate that
+/// matches the text meant, the list going longest first, and commits with Enter. False when
+/// the text cannot be reached, in which case nothing is learned.
+fn correct(dictionary: &Arc<Dictionary>, user: &Arc<UserDictionary>, sample: &Sample) -> bool {
+    let mut typist = Typist::new(dictionary);
+    typist.engine.set_user_dictionary(Some(Arc::clone(user)));
+    type_reading(&mut typist, sample);
+    let meant: Vec<char> = sample.text.chars().collect();
+    for _ in 0..=meant.len() {
+        let shown: Vec<char> = typist.engine.preedit().chars().collect();
+        if shown == meant {
+            typist.press(Key::Enter);
+            return true;
+        }
+        let Some(at) = shown.iter().zip(&meant).position(|(a, b)| a != b) else {
+            return false;
+        };
+        typist.press(Key::Home);
+        for _ in 0..at {
+            typist.press(Key::Right);
+        }
+        typist.press(Key::Down);
+        let pages = typist.engine.candidates().map_or(0, |page| page.page_count);
+        let chosen = (0..pages).any(|_| {
+            let found = typist.engine.candidates().and_then(|page| {
+                page.texts.iter().position(|text| {
+                    let text: Vec<char> = text.chars().collect();
+                    meant[at..].starts_with(&text)
+                })
+            });
+            match found {
+                Some(index) => typist.engine.choose_candidate(index),
+                None => {
+                    typist.press(Key::PageDown);
+                    false
+                }
+            }
+        });
+        if !chosen {
+            return false;
+        }
+    }
+    false
+}
+
+/// Which pronoun or which 你 is meant cannot be told from the reading, so a correction that
+/// swaps them is not held against it.
+fn same_but_pronouns(a: &str, b: &str) -> bool {
+    let plain = |c: char| match c {
+        '她' | '它' | '牠' | '祂' => '他',
+        '妳' => '你',
+        c => c,
+    };
+    a.chars().map(plain).eq(b.chars().map(plain))
+}
+
 struct Typist {
     engine: Engine,
     latencies: Latencies,

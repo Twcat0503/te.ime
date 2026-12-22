@@ -8,7 +8,9 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::dict::{Before, Context, Dictionary, START_TEXT, TextRef, WordId};
-use crate::user_dict::{ENGLISH_CONTEXT, START_CONTEXT, UserDictionary, UserWords};
+use crate::user_dict::{
+    END_OF_RUN, ENGLISH_CONTEXT, NEXT_CONTEXT, START_CONTEXT, UserDictionary, UserWords,
+};
 use crate::zhuyin::Syllable;
 
 /// `len` syllables starting at syllable `start`, shown as `text`. `known` is false for a
@@ -66,12 +68,18 @@ const USER_WORD_BONUS: f64 = 0.5;
 /// The same for a data pack phrase: less, so a word the user chose inside it still wins.
 const PACK_WORD_BONUS: f64 = 0.25;
 
+/// What followed a choice following again, its left context matching too or not
+/// (docs/adr/0049-learned-words-in-context.md).
+const BOTH_SIDES_BONUS: f64 = 4.0;
+const NEXT_WORD_BONUS: f64 = 1.0;
+
 /// Like [`convert_with`], with the user's words first: a stretch of syllables that has user words
 /// is their most recent one, scored a little above the dictionary's best for that stretch, so
 /// it wins wherever the segmentation has a boundary on both of its ends and changes nothing
 /// across them (docs/adr/0025-user-dictionary-and-learning.md). A stretch the dictionary has no
 /// word for may be a data pack phrase, scored the same way with a smaller bonus
-/// (docs/adr/0027-plugin-descriptor-and-data-packs.md).
+/// (docs/adr/0027-plugin-descriptor-and-data-packs.md). With word pairs or remembered context
+/// the words around can argue otherwise (docs/adr/0049-learned-words-in-context.md).
 pub fn convert_with_user<'a>(
     dict: &'a Dictionary,
     user: Option<&'a UserWords>,
@@ -402,6 +410,14 @@ struct Node {
     word: Option<WordId>,
     /// What the next word sees before it; `None` scores it `base`.
     next: Option<Context>,
+    /// Added after the word pair: the user's own syllable competing with the dictionary's.
+    bonus: f64,
+    /// The user's word chosen in no particular context: a context override of the same span
+    /// replaces it.
+    anywhere: bool,
+    /// The bonus of going on to a word that starts with the text, or of ending the reading for
+    /// [`END_OF_RUN`] (docs/adr/0049-learned-words-in-context.md).
+    followers: Vec<(Box<str>, f64)>,
     score: f64,
     pieces: usize,
     back: Option<usize>,
@@ -423,6 +439,9 @@ impl Node {
             only_after: None,
             word,
             next,
+            bonus: 0.0,
+            anywhere: false,
+            followers: Vec::new(),
             score: f64::NEG_INFINITY,
             pieces: usize::MAX,
             back: None,
@@ -432,6 +451,13 @@ impl Node {
     fn with_only_after(mut self, prev: &str) -> Self {
         self.only_after = Some(prev.into());
         self
+    }
+
+    fn follower_bonus(&self, follows: impl Fn(&str) -> bool) -> f64 {
+        self.followers
+            .iter()
+            .filter(|(next, _)| follows(next))
+            .fold(0.0, |best, (_, bonus)| bonus.max(best))
     }
 
     /// `None` for a syllable the dictionary has no word for.
@@ -478,7 +504,9 @@ impl Lattice {
     /// comparison for multi-syllable phrases and context overrides) and are the word before the
     /// next one: as their dictionary word, or as the start when the dictionary lacks them
     /// (docs/adr/0031-word-bigram.md decision 4,
-    /// docs/adr/0033-context-override-and-decay-learning.md).
+    /// docs/adr/0033-context-override-and-decay-learning.md). A single syllable the user chose
+    /// is weighed with the pairs instead, and what came after a choice adds to going on the
+    /// same way (docs/adr/0049-learned-words-in-context.md).
     fn convert(
         &mut self,
         dict: &Dictionary,
@@ -601,6 +629,8 @@ impl Lattice {
                         continue;
                     }
                     let span = &reading[start..end];
+                    let first_of_span = nodes.len();
+                    let mut after: Vec<(&str, &str, f64)> = Vec::new();
                     if let Some(user) = user
                         && let Some(contexts) = user.context_map(span)
                     {
@@ -609,6 +639,11 @@ impl Lattice {
                                 .iter()
                                 .find_map(|w| user.decay_factor(w).map(|f| (w, f)))
                             {
+                                if let Some(next) = prev.strip_prefix(NEXT_CONTEXT) {
+                                    let sure = (1.0 + f64::from(word.count)).log2().min(2.0);
+                                    after.push((next, &word.text, factor * sure));
+                                    continue;
+                                }
                                 let list_by_start = overridden
                                     .get_or_insert_with(|| vec![Vec::new(); end - min_start]);
                                 list_by_start[start - min_start].push(prev.as_ref());
@@ -635,68 +670,110 @@ impl Lattice {
                             }
                         }
                     }
-                    if let Some((word, factor)) = user.and_then(|u| u.active_word(span)) {
-                        let bonus = USER_WORD_BONUS * factor;
-                        let base = if span.len() >= 2 {
-                            dictionary_best_in_context(dict, self.best_ctx_at[start].as_ref(), span)
-                                + bonus
-                        } else {
-                            dictionary_best(dict, span) + bonus
-                        };
-                        nodes.push(Node::new(
-                            start..end,
-                            NodeText::Own(word.text.as_str().into()),
-                            base,
-                            None,
-                            context_of(&word.text),
-                        ));
-                        continue;
-                    }
-                    let before = nodes.len();
-                    for entry in dict.lookup(span).take(WORDS_PER_READING) {
-                        let word = entry.word.map(|word| dict.paired(word));
-                        let next = entry.word.and_then(|word| dict.context(Before::Word(word)));
-                        let base = dict.score(entry.count);
-                        nodes.push(Node::new(
-                            start..end,
-                            NodeText::Entry(entry.at),
-                            base,
-                            word,
-                            next,
-                        ));
-                    }
-                    if nodes.len() > before {
-                        continue;
-                    }
-                    match user.and_then(|u| u.pack_lookup(span).first()) {
-                        Some(text) => {
-                            let base = if span.len() >= 2 {
-                                dictionary_best_in_context(
-                                    dict,
-                                    self.best_ctx_at[start].as_ref(),
-                                    span,
-                                ) + PACK_WORD_BONUS
+                    'words: {
+                        if let Some((word, factor)) = user.and_then(|u| u.active_word(span)) {
+                            let bonus = USER_WORD_BONUS * factor;
+                            // A single syllable is as much a matter of the words around it as
+                            // of taste, so the word pairs may still argue against it; a longer
+                            // word mostly is a preferred spelling, which they must not.
+                            let entry = (span.len() == 1 && !word.custom && dict.has_pairs())
+                                .then(|| dict.lookup(span).find(|e| e.text == word.text))
+                                .flatten();
+                            let mut node = if let Some(entry) = entry {
+                                let mut node = Node::new(
+                                    start..end,
+                                    NodeText::Entry(entry.at),
+                                    dictionary_best(dict, span),
+                                    entry.word.map(|word| dict.paired(word)),
+                                    entry.word.and_then(|word| dict.context(Before::Word(word))),
+                                );
+                                node.bonus = bonus;
+                                node
                             } else {
-                                dictionary_best(dict, span) + PACK_WORD_BONUS
+                                let base = if span.len() >= 2 {
+                                    dictionary_best_in_context(
+                                        dict,
+                                        self.best_ctx_at[start].as_ref(),
+                                        span,
+                                    ) + bonus
+                                } else {
+                                    dictionary_best(dict, span) + bonus
+                                };
+                                Node::new(
+                                    start..end,
+                                    NodeText::Own(word.text.as_str().into()),
+                                    base,
+                                    None,
+                                    context_of(&word.text),
+                                )
                             };
+                            node.anywhere = true;
+                            nodes.push(node);
+                            if entry.is_none() {
+                                break 'words;
+                            }
+                        }
+                        let before = nodes.len();
+                        for entry in dict.lookup(span).take(WORDS_PER_READING) {
+                            let word = entry.word.map(|word| dict.paired(word));
+                            let next = entry.word.and_then(|word| dict.context(Before::Word(word)));
+                            let base = dict.score(entry.count);
                             nodes.push(Node::new(
                                 start..end,
-                                NodeText::Own(text.as_str().into()),
+                                NodeText::Entry(entry.at),
                                 base,
-                                None,
-                                context_of(text),
+                                word,
+                                next,
                             ));
                         }
-                        None if end - start == 1 => {
-                            nodes.push(Node::new(
-                                start..end,
-                                NodeText::Unknown,
-                                dict.unknown_score(),
-                                None,
-                                None,
-                            ));
+                        if nodes.len() > before {
+                            break 'words;
                         }
-                        None => {}
+                        match user.and_then(|u| u.pack_lookup(span).first()) {
+                            Some(text) => {
+                                let base = if span.len() >= 2 {
+                                    dictionary_best_in_context(
+                                        dict,
+                                        self.best_ctx_at[start].as_ref(),
+                                        span,
+                                    ) + PACK_WORD_BONUS
+                                } else {
+                                    dictionary_best(dict, span) + PACK_WORD_BONUS
+                                };
+                                nodes.push(Node::new(
+                                    start..end,
+                                    NodeText::Own(text.as_str().into()),
+                                    base,
+                                    None,
+                                    context_of(text),
+                                ));
+                            }
+                            None if end - start == 1 => {
+                                nodes.push(Node::new(
+                                    start..end,
+                                    NodeText::Unknown,
+                                    dict.unknown_score(),
+                                    None,
+                                    None,
+                                ));
+                            }
+                            None => {}
+                        }
+                    }
+                    for (next, text, strength) in after {
+                        for node in &mut nodes[first_of_span..] {
+                            // Both sides remembered count for more; the end of the reading
+                            // alone says too little to count at all.
+                            let both = node.only_after.is_some();
+                            if node.text(dict) == Some(text) && (both || next != END_OF_RUN) {
+                                let size = if both {
+                                    BOTH_SIDES_BONUS
+                                } else {
+                                    NEXT_WORD_BONUS
+                                };
+                                node.followers.push((next.into(), size * strength));
+                            }
+                        }
                     }
                 }
             }
@@ -706,16 +783,21 @@ impl Lattice {
             for i in first..nodes.len() {
                 let (start, base, word) = (nodes[i].start, nodes[i].base, nodes[i].word);
                 let only_after = nodes[i].only_after.as_deref();
-                let blocked: &[&str] = if only_after.is_none() {
+                let bonus = nodes[i].bonus;
+                let text = nodes[i].text(dict);
+                let blocked: &[&str] = if nodes[i].anywhere {
                     overridden
                         .as_ref()
                         .map_or(&[], |list| list[start - min_start].as_slice())
                 } else {
                     &[]
                 };
-                let after = |context: Option<&Context>| match (context, word) {
-                    (Some(context), Some(word)) => dict.pair_score(context, word, base),
-                    _ => base,
+                let after = |context: Option<&Context>| {
+                    bonus
+                        + match (context, word) {
+                            (Some(context), Some(word)) => dict.pair_score(context, word, base),
+                            _ => base,
+                        }
                 };
                 let mut best: (f64, usize, Option<usize>) = (f64::NEG_INFINITY, usize::MAX, None);
                 if start == 0 {
@@ -743,7 +825,11 @@ impl Lattice {
                         {
                             continue;
                         }
-                        let score = before.score + after(before.next.as_ref());
+                        let score = before.score
+                            + after(before.next.as_ref())
+                            + before.follower_bonus(|next| {
+                                text.is_some_and(|text| text.starts_with(next))
+                            });
                         if best.2.is_none() || beats(score, before.pieces + 1, (best.0, best.1)) {
                             best = (score, before.pieces + 1, Some(j));
                         }
@@ -767,10 +853,11 @@ impl Lattice {
     fn phrases(&self, dict: &Dictionary, reading: &[u16], neighbours: Neighbours) -> Vec<Phrase> {
         let nodes = &self.nodes;
         let finish = |node: &Node| {
+            let score = node.score + node.follower_bonus(|next| next == END_OF_RUN);
             if neighbours.number_after {
-                node.score + dict.number_after(node.next.as_ref())
+                score + dict.number_after(node.next.as_ref())
             } else {
-                node.score
+                score
             }
         };
         let mut last: Option<(usize, f64)> = None;
@@ -1332,7 +1419,13 @@ mod tests {
         let user = crate::UserDictionary::new();
         user.learn(&codes("ㄩˇ ㄙㄢˇ"), "語散");
         user.learn_in_context(Some("帶"), &codes("ㄙㄢˇ"), "散");
-        user.learn_context_only(ENGLISH_CONTEXT, &codes("ㄉㄞˋ"), "待");
+        user.learn_choice(
+            Some(ENGLISH_CONTEXT),
+            Some("傘"),
+            &codes("ㄉㄞˋ"),
+            "待",
+            true,
+        );
         user.load_pack("散雨\tㄙㄢˇ ㄩˇ\n").unwrap();
         let words = user.words();
         assert!(words.has_context_overrides());

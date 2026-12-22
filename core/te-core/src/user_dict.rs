@@ -66,6 +66,14 @@ pub const START_CONTEXT: &str = crate::dict::START_TEXT;
 /// start (docs/adr/0046-learned-words-after-english.md).
 pub const ENGLISH_CONTEXT: &str = "<ENG>";
 
+/// Starts the context of a record of what came after a choice: the first character of the next
+/// word, or [`END_OF_RUN`]. Stored in the left context's column, so older versions read it as a
+/// word before that never comes (docs/adr/0049-learned-words-in-context.md).
+pub const NEXT_CONTEXT: &str = "<NEXT>";
+
+/// What came after a choice that no Chinese followed.
+pub const END_OF_RUN: &str = "</s>";
+
 /// Minimum quadratic decay factor for a non-custom learned word to keep winning over the
 /// built-in dictionary in conversion (docs/adr/0033-context-override-and-decay-learning.md).
 pub const DECAY_THRESHOLD: f64 = 0.25;
@@ -288,7 +296,20 @@ impl UserWords {
     }
 
     /// Number of words the user has chosen at least once (unigram plus context overrides).
+    /// The records of what came after a choice are not words and are left out.
     pub fn learned_count(&self) -> usize {
+        let after: usize = self
+            .by_context
+            .values()
+            .flatten()
+            .filter(|(context, _)| context.starts_with(NEXT_CONTEXT))
+            .map(|(_, words)| words.len())
+            .sum();
+        self.record_count() - after
+    }
+
+    /// Every learned record, which [`MAX_LEARNED`] bounds.
+    fn record_count(&self) -> usize {
         self.learned + self.context_learned
     }
 
@@ -641,60 +662,58 @@ impl UserWords {
     /// Records a unigram choice; returns the word as it now stands.
     #[cfg(test)]
     fn learn(&mut self, reading: &[u16], text: &str) -> UserWord {
-        self.learn_in_context(None, reading, text).0
+        self.learn_in_context(None, reading, text)
     }
 
     /// Records a choice, updating unigram `reading -> text` and, when `prev` is given, the
     /// context override `(prev, reading) -> text` at the same logical clock tick.
     #[cfg(test)]
-    fn learn_in_context(
-        &mut self,
-        prev: Option<&str>,
-        reading: &[u16],
-        text: &str,
-    ) -> (UserWord, Option<UserWord>) {
-        let (unigram, contextual) = self.learn_choice(prev, reading, text, false);
-        (unigram.expect("a unigram is learned"), contextual)
+    fn learn_in_context(&mut self, prev: Option<&str>, reading: &[u16], text: &str) -> UserWord {
+        self.learn_choice([prev, None], reading, text, false)
+            .swap_remove(0)
+            .1
     }
 
-    /// [`Self::learn_in_context`], without the unigram when `context_only`.
-    fn learn_choice(
+    /// Records one choice on one clock tick: the unigram unless `context_only`, and the word
+    /// under each of `contexts`. Returns each record with its context.
+    fn learn_choice<'c>(
         &mut self,
-        prev: Option<&str>,
+        contexts: [Option<&'c str>; 2],
         reading: &[u16],
         text: &str,
         context_only: bool,
-    ) -> (Option<UserWord>, Option<UserWord>) {
+    ) -> Vec<(Option<&'c str>, UserWord)> {
         self.clock += 1;
         let clock = self.clock;
-        let unigram = (!context_only).then(|| {
+        let mut records = Vec::new();
+        if !context_only {
             let words = self.by_reading.entry(reading.into()).or_default();
             let (unigram, added) = bump_word(words, text, clock);
             if added {
                 self.learned += 1;
             }
-            unigram
-        });
-        let contextual = prev.map(|prev| {
-            let by_prev = self.by_context.entry(reading.into()).or_default();
-            let list = by_prev.entry(prev.into()).or_default();
+            records.push((None, unigram));
+        }
+        for context in contexts.into_iter().flatten() {
+            let by_context = self.by_context.entry(reading.into()).or_default();
+            let list = by_context.entry(context.into()).or_default();
             let (entry, added) = bump_word(list, text, clock);
             if added {
                 self.context_learned += 1;
             }
-            entry
-        });
+            records.push((Some(context), entry));
+        }
         self.syllables.extend(reading.iter().copied());
         self.max_syllables = self.max_syllables.max(reading.len());
-        while self.learned_count() > MAX_LEARNED {
+        while self.record_count() > MAX_LEARNED {
             self.forget_oldest();
         }
         self.revision += 1;
-        (unigram, contextual)
+        records
     }
 
-    /// Deletes a learned word (and its context override when `prev` matches), returning the
-    /// tombstone lines to journal. Leaves custom words untouched.
+    /// Deletes a learned word (its context override when `prev` matches, and what it remembers
+    /// came after it), returning the tombstone lines to journal. Leaves custom words untouched.
     fn forget_word(&mut self, prev: Option<&str>, reading: &[u16], text: &str) -> Vec<String> {
         let is_custom = self
             .by_reading
@@ -714,7 +733,17 @@ impl UserWords {
             .by_reading
             .get(reading)
             .is_some_and(|list| list.iter().any(|w| w.text == text && w.last_used > 0));
-        if !has_context && !has_unigram {
+        let mut after: Vec<Box<str>> = self.by_context.get(reading).map_or_else(Vec::new, |m| {
+            m.iter()
+                .filter(|(context, list)| {
+                    context.starts_with(NEXT_CONTEXT)
+                        && list.iter().any(|w| w.text == text && w.last_used > 0)
+                })
+                .map(|(context, _)| context.clone())
+                .collect()
+        });
+        after.sort_unstable();
+        if !has_context && !has_unigram && after.is_empty() {
             return Vec::new();
         }
         self.clock += 1;
@@ -728,6 +757,10 @@ impl UserWords {
             self.apply_tombstone(None, reading, text, deleted_at);
             lines.push(tombstone_line(None, reading, text, deleted_at));
         }
+        for context in &after {
+            self.apply_tombstone(Some(context), reading, text, deleted_at);
+            lines.push(tombstone_line(Some(context), reading, text, deleted_at));
+        }
         self.trim_tombstones();
         self.revision += 1;
         lines
@@ -735,7 +768,7 @@ impl UserWords {
 
     /// Forgets the least recently chosen words past [`MAX_LEARNED`], all in one pass.
     fn trim(&mut self) {
-        let excess = self.learned_count().saturating_sub(MAX_LEARNED);
+        let excess = self.record_count().saturating_sub(MAX_LEARNED);
         if excess > 0 {
             let mut entries: Vec<(u64, TombstoneKey)> = self
                 .by_reading
@@ -1186,6 +1219,13 @@ impl LearnedRecord {
         }
     }
 
+    /// Whether this records what came after a choice.
+    fn is_after(&self) -> bool {
+        let (LearnedRecord::Live { prev, .. } | LearnedRecord::Tombstone { prev, .. }) = self;
+        prev.as_deref()
+            .is_some_and(|prev| prev.starts_with(NEXT_CONTEXT))
+    }
+
     fn to_line(&self) -> String {
         match self {
             LearnedRecord::Live {
@@ -1461,39 +1501,43 @@ impl UserDictionary {
     /// Records that the user chose `text` for `reading`, and when `prev` is given, also records
     /// a context override `(prev, reading) -> text` at the same logical clock tick.
     pub fn learn_in_context(&self, prev: Option<&str>, reading: &[u16], text: &str) {
-        self.learn_choice(prev, reading, text, false);
+        self.learn_choice(prev, None, reading, text, false);
     }
 
     /// Records only the context override `(prev, reading) -> text`, so the choice does not
     /// reach other places the reading is typed (docs/adr/0046-learned-words-after-english.md).
     pub fn learn_context_only(&self, prev: &str, reading: &[u16], text: &str) {
-        self.learn_choice(Some(prev), reading, text, true);
+        self.learn_choice(Some(prev), None, reading, text, true);
     }
 
-    fn learn_choice(&self, prev: Option<&str>, reading: &[u16], text: &str, context_only: bool) {
+    /// Records one choice with what was around it, all at the same logical clock tick:
+    /// `reading -> text` unless `context_only`, the override after `prev`, and with `next` (the
+    /// first character of the word after it, or [`END_OF_RUN`]) what came after it
+    /// (docs/adr/0049-learned-words-in-context.md).
+    pub fn learn_choice(
+        &self,
+        prev: Option<&str>,
+        next: Option<&str>,
+        reading: &[u16],
+        text: &str,
+        context_only: bool,
+    ) {
+        let next = next.map(|next| format!("{NEXT_CONTEXT}{next}"));
+        let contexts = [prev, next.as_deref()];
         if reading.is_empty()
             || reading.len() > MAX_SYLLABLES
             || !valid_text(text)
-            || prev.is_some_and(|p| !valid_text(p))
+            || contexts.iter().flatten().any(|c| !valid_text(c))
         {
             return;
         }
-        let (unigram, contextual) =
-            self.words_mut()
-                .learn_choice(prev, reading, text, context_only);
+        let records = self
+            .words_mut()
+            .learn_choice(contexts, reading, text, context_only);
         if let Some(store) = self.store().as_mut() {
-            if let Some(unigram) = unigram {
+            for (context, word) in records {
                 store.files.record(record_line(
-                    None,
-                    reading,
-                    &unigram.text,
-                    unigram.count,
-                    unigram.last_used,
-                ));
-            }
-            if let (Some(prev), Some(word)) = (prev, contextual) {
-                store.files.record(record_line(
-                    Some(prev),
+                    context,
                     reading,
                     &word.text,
                     word.count,
@@ -1532,9 +1576,10 @@ impl UserDictionary {
         added
     }
 
-    /// Deletes a learned word (and its context override when `prev` matches), recording a
-    /// `count = 0` tombstone so other processes and synced devices forget it too. Custom words
-    /// are left untouched; returns whether anything learned was forgotten.
+    /// Deletes a learned word (its context override when `prev` matches, and what it remembers
+    /// came after it), recording `count = 0` tombstones so other processes and synced devices
+    /// forget it too. Custom words are left untouched; returns whether anything learned was
+    /// forgotten.
     pub fn forget_word(&self, prev: Option<&str>, reading: &[u16], text: &str) -> bool {
         if reading.is_empty() || reading.len() > MAX_SYLLABLES || !valid_text(text) {
             return false;
@@ -1765,7 +1810,7 @@ pub fn forget_learned(dir: &Path, through: Option<u64>) -> io::Result<Forgotten>
     let through = through.unwrap_or(words.clock).max(previous);
     let kept = words.learned_after(through);
     let kept_en = words.learned_english_after(through);
-    if kept.learned_count() > 0 || !kept.tombstones.is_empty() {
+    if kept.record_count() > 0 || !kept.tombstones.is_empty() {
         files.replace_base(&kept.learned_text())?;
         merged.retain(|path| *path != base);
     }
@@ -1883,7 +1928,7 @@ pub fn import_learned(dir: &Path, text: &str) -> io::Result<usize> {
     if let Ok((records, _)) = parse_learned_text(&state.text) {
         local.apply_records(&records);
     }
-    let lines: Vec<String> = remote
+    let newer: Vec<&LearnedRecord> = remote
         .iter()
         .filter(|record| record.time() > state.forgotten_through)
         .filter(|record| match record {
@@ -1904,12 +1949,12 @@ pub fn import_learned(dir: &Path, text: &str) -> io::Result<usize> {
                 deleted_at,
             } => *deleted_at > local.tombstone_at(prev.as_deref(), reading, text),
         })
-        .map(LearnedRecord::to_line)
         .collect();
-    if lines.is_empty() {
+    if newer.is_empty() {
         return Ok(0);
     }
-    let added = lines.len();
+    let added = newer.iter().filter(|record| !record.is_after()).count();
+    let lines = newer.into_iter().map(LearnedRecord::to_line).collect();
     Files::with_journal(dir, true, SYNC_JOURNAL).append_now(lines)?;
     Ok(added)
 }
@@ -2853,6 +2898,62 @@ mod tests {
         let again = UserDictionary::open(&dir, true);
         assert!(again.words().lookup_in_context("<s>", &ta).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn what_came_after_a_choice_is_saved_synced_and_forgotten() {
+        let dir = temp_dir("next-context");
+        let other = temp_dir("next-context-other");
+        let a = UserDictionary::open(&dir, true);
+        let b = UserDictionary::open(&dir, true);
+        let zai = codes("ㄗㄞˋ");
+        a.learn_choice(Some("我"), Some("看"), &zai, "再", false);
+        a.learn_choice(None, Some(END_OF_RUN), &zai, "再", true);
+        let text = a.learned_text();
+        // One choice is one tick: the records of the first share it
+        assert!(text.contains("再\tㄗㄞˋ\t1\t1\n"), "{text}");
+        assert!(text.contains("再\tㄗㄞˋ\t1\t1\t我\n"), "{text}");
+        assert!(text.contains("再\tㄗㄞˋ\t1\t1\t<NEXT>看\n"), "{text}");
+        assert!(text.contains("再\tㄗㄞˋ\t1\t2\t<NEXT></s>\n"), "{text}");
+        assert!(b.refresh());
+        assert_eq!(b.learned_text(), text);
+        assert_eq!(import_learned(&other, &text).unwrap(), 2);
+        assert_eq!(read_learned_state(&other).text, text);
+        assert_eq!(read_learned_state(&other).words, 2);
+        let loaded = UserDictionary::new();
+        assert_eq!(loaded.load_learned(&text).unwrap().skipped, []);
+        assert_eq!(loaded.learned_text(), text);
+
+        assert!(a.forget_word(Some("我"), &zai, "再"));
+        let after = a.learned_text();
+        assert!(
+            after.lines().skip(1).all(|line| line.contains("\t0\t3")),
+            "{after}"
+        );
+        assert_eq!(after.lines().count(), 5);
+        assert!(b.refresh());
+        assert_eq!(b.words().learned_count(), 0);
+        assert_eq!(import_learned(&other, &after).unwrap(), 2);
+        assert_eq!(read_learned_state(&other).words, 0);
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&other).unwrap();
+    }
+
+    #[test]
+    fn a_word_remembered_only_by_what_came_after_it_is_forgotten() {
+        let user = UserDictionary::new();
+        let zai = codes("ㄗㄞˋ");
+        user.learn_choice(None, Some("看"), &zai, "再", true);
+        assert!(user.forget_word(None, &zai, "再"));
+        assert_eq!(user.words().learned_count(), 0);
+    }
+
+    #[test]
+    fn a_file_without_what_came_after_still_loads() {
+        let user = UserDictionary::new();
+        let file = format!("{LEARNED_HEADER}\n她\tㄊㄚ\t1\t1\n她\tㄊㄚ\t1\t1\t<s>\n");
+        assert_eq!(user.load_learned(&file).unwrap().skipped, []);
+        assert_eq!(user.learned_text(), file);
     }
 
     #[test]

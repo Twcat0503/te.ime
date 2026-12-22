@@ -177,6 +177,12 @@
   - [x] 維護者接受 ADR-0026、ADR-0027、ADR-0029（2026-12-12；三份都已實作，macOS 實機確認了清除、外掛開關與設定視窗）
   - [x] 維護者接受 ADR-0028（2026-12-15；實際的雲端資料夾與部署後的 Worker 還沒跑過，見上面 te-sync 實機的那一項）
 - [ ] 上下文改選記憶、邏輯時鐘衰減權重（UOM／POM）與就地加詞（`Shift+←/→`＋`Enter`）／刪詞（`Shift+Delete`）快捷鍵（[ADR-0033](docs/adr/0033-context-override-and-decay-learning.md) 已接受；核心、golden、單元與同步測試通過；2026-12-14 四個前端畫出標記段（`te_engine_selection`），建置與測試通過；標記段的顯示 macOS 與 Windows 記事本已確認，IBus、Fcitx5 實機未驗證）
+- [ ] 記住的詞看左右文，單字和詞庫競爭（[ADR-0049](docs/adr/0049-learned-words-in-context.md) 已接受、[ISSUE-0024](docs/issues/0024-one-choice-spoils-other-sentences.md)、[研究 23](docs/research/23-learning-in-other-imes.md)）
+  - [x] 核心、golden 與單元測試、學習評測與門檻（2026-12-22，Windows；記得住 22 → 33／34，帶壞 61 → 4，三輪後仍錯 28 → 16）
+  - [ ] `docker compose run --rm linux`（2026-12-22 開發機的 Docker 無法啟動新的容器，未驗證）
+  - [x] 維護者接受 ADR-0049，ADR-0025、ADR-0033、ADR-0046 被取代的決策已加註（2026-12-22）
+  - [ ] 實機打字（步驟在 ISSUE-0024）：Windows 已驗證（2026-12-22，安裝後在 WinForms 文字框打 14 句）；macOS、IBus、Fcitx5 未驗證
+  - [ ] 選用：送出後馬上刪掉就撤回、區分意義不同的多字同音詞（「權利」與「權力」）
 - [ ] 符號選單、全形標點（Mac 依 Apple 內建注音）、快捷文字與日期／數字金額巨集、倚天 26 鍵、許氏、漢語拼音（M4；倚天 41、IBM 與設定介面的分頁見下方客製化的第二、三期）
 - [ ] 極致客製化與英文單字選詞（2026-12-14 維護者決定，[研究 18](docs/research/18-customization-and-english-word-selection.md)；ADR-0035～0038 已接受）
   - [x] 維護者審閱並接受 [ADR-0035](docs/adr/0035-keymap-actions-and-presets.md)～[ADR-0038](docs/adr/0038-english-word-selection.md)（2026-12-14 全部接受；需求規格的 Windows 鍵位、F-05、F-06、F-13、F-15、「沒有純注音模式」已加註）

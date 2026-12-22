@@ -262,3 +262,4 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
   - 以測試程式送真的按鍵：WinForms 文字框 6 個、SDL 3.4.14 14 個、GLFW 3.4 11 個、Java 21 7 個、Code 模式 3 個案例都符合預期，測試前後的模式也正確（**已驗證**）。
   - 以暫存資料夾的設定操作同步視窗 14 項都通過（**已驗證**，同步外掛是同一份原始碼建置的 beta.9）。
   - 外掛目錄視窗改網址後不按「載入」直接安裝、真的 Minecraft 與 IntelliJ **未驗證**。瀏覽器下載時的 SmartScreen 警告沒有測到，這次是用 `gh` 下載。
+- 2026-12-22（安裝版：記住的詞看左右文，[ADR-0049](../adr/0049-learned-words-in-context.md)）：以 `install.ps1` 安裝（四個檔案和建置的 SHA-256 相同），在 WinForms 文字框以 `SendInput` 打 14 句，改過的字都記得住、其他句子沒有被帶壞（**已驗證**，細節在 [ISSUE-0024](0024-one-choice-spoils-other-sentences.md)）。32 位元與 TSF 應用程式**未驗證**。

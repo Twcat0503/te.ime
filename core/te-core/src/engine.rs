@@ -8,7 +8,7 @@ use crate::key::{HOTKEY_MODIFIERS, Hotkey, Key, KeyEvent, Modifiers, us_key};
 use crate::keymap::{Action, Context, KeyTrigger, Keymap, Preset, SelectKeys, TapKey};
 use crate::log_target;
 use crate::punctuation::{MarkSet, PunctuationMap, PunctuationPreset};
-use crate::user_dict::{ENGLISH_CONTEXT, UserDictionary};
+use crate::user_dict::{END_OF_RUN, ENGLISH_CONTEXT, UserDictionary};
 use crate::wordlist::WordList;
 use crate::zhuyin::{Syllable, Symbol, Tone, ZhuyinLayout};
 
@@ -2959,6 +2959,64 @@ impl Engine {
         self.delete_before_cursor();
     }
 
+    /// The dictionary word `choice` corrected a part of: the longer word that converts over it
+    /// without that choice, when what is committed there is a word of the same reading
+    /// (docs/adr/0049-learned-words-in-context.md).
+    fn whole_word(&self, choice: &Choice, committed: &[Piece]) -> Option<Choice> {
+        let dictionary = self.dictionary.as_ref()?;
+        let mut without = self.clone();
+        without.choices.retain(|c| c.start != choice.start);
+        let end = choice.start + choice.len;
+        let word = without.pieces().into_iter().find(|p| {
+            p.known && p.len > choice.len && p.start <= choice.start && end <= p.start + p.len
+        })?;
+        let text = phrase_text_for_span(committed, word.start, word.start + word.len)?;
+        let codes = self.syllable_codes(word.start, word.start + word.len)?;
+        dictionary
+            .lookup(&codes)
+            .any(|entry| entry.text == text)
+            .then_some(Choice {
+                start: word.start,
+                len: word.len,
+                text,
+            })
+    }
+
+    /// The word before the one at unit `start`, as the user's words remember it.
+    fn learned_prev(&self, start: usize, pieces: &[Piece]) -> Option<String> {
+        let (run_start, _) = self.run_bounds(start);
+        if start == run_start {
+            return Some(self.run_start_text(run_start).to_owned());
+        }
+        let before = pieces.iter().find(|p| p.start + p.len == start)?;
+        if before.number {
+            Some(START_TEXT.to_owned())
+        } else {
+            before.known.then(|| before.text.clone())
+        }
+    }
+
+    /// What comes after the word ending before unit `end`: the first character of the next word
+    /// of its run, or the end of the run; `None` before a number or a syllable without a word.
+    fn learned_next(&self, end: usize, pieces: &[Piece]) -> Option<String> {
+        let (_, run_end) = self.run_bounds(end - 1);
+        let Some(next) = pieces
+            .iter()
+            .find(|p| p.start <= end && end < p.start + p.len)
+        else {
+            return Some(END_OF_RUN.to_owned());
+        };
+        if next.number {
+            None
+        } else if end == run_end {
+            Some(END_OF_RUN.to_owned())
+        } else if next.known {
+            next.text.chars().nth(end - next.start).map(String::from)
+        } else {
+            None
+        }
+    }
+
     /// Records every candidate chosen in the composition about to commit.
     fn learn_choices(&self) {
         let Some(user) = self.user_dictionary.as_deref() else {
@@ -2969,31 +3027,37 @@ impl Engine {
         }
         if !self.choices.is_empty() {
             let pieces = self.pieces();
-            for choice in &self.choices {
-                if self.typed_number(choice.start, choice.len).as_deref() == Some(&choice.text) {
-                    continue;
-                }
-                let Some(codes) = self.syllable_codes(choice.start, choice.start + choice.len)
-                else {
+            // All found before any is learned, as learning changes how the composition converts.
+            let chosen: Vec<(Choice, bool)> = self
+                .choices
+                .iter()
+                .filter(|c| self.typed_number(c.start, c.len).as_deref() != Some(&c.text))
+                .map(|choice| {
+                    match self
+                        .whole_word(choice, &pieces)
+                        .filter(|word| self.learned_prev(word.start, &pieces).is_some())
+                    {
+                        Some(word) => (word, true),
+                        None => (choice.clone(), false),
+                    }
+                })
+                .collect();
+            for (choice, whole) in chosen {
+                let end = choice.start + choice.len;
+                let Some(codes) = self.syllable_codes(choice.start, end) else {
                     continue;
                 };
-                let (run_start, _) = self.run_bounds(choice.start);
-                let before = pieces.iter().find(|p| p.start + p.len == choice.start);
-                let prev = if choice.start == run_start {
-                    Some(self.run_start_text(run_start).to_owned())
-                } else if before.is_some_and(|p| p.number) {
-                    Some(START_TEXT.to_owned())
-                } else {
-                    before.filter(|p| p.known).map(|p| p.text.clone())
-                };
+                let prev = self.learned_prev(choice.start, &pieces);
                 // Chosen right after English: kept to there, so the start keeps its own word
                 // (docs/adr/0046-learned-words-after-english.md).
-                match prev.as_deref() {
-                    Some(ENGLISH_CONTEXT) => {
-                        user.learn_context_only(ENGLISH_CONTEXT, &codes, &choice.text);
-                    }
-                    prev => user.learn_in_context(prev, &codes, &choice.text),
-                }
+                let context_only = whole || prev.as_deref() == Some(ENGLISH_CONTEXT);
+                user.learn_choice(
+                    prev.as_deref(),
+                    self.learned_next(end, &pieces).as_deref(),
+                    &codes,
+                    &choice.text,
+                    context_only,
+                );
             }
             log::debug!(target: log_target::ENGINE, "learned count={}", self.choices.len());
         }

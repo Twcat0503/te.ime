@@ -2194,6 +2194,98 @@ fn golden_number_context() {
     check(NUMBER_CONTEXT_CASES, || context_word_list_engine(true));
 }
 
+/// Learned words in context (docs/adr/0049-learned-words-in-context.md) with the context
+/// dictionary and an empty user dictionary of the case's own.
+#[rustfmt::skip]
+const IN_CONTEXT_CASES: &[Case] = &[
+    // One syllable chosen once: where the pairs say nothing it wins, where they favour
+    // another word it yields
+    Case { keys: "w8 y94{down}2{enter}eji4y94", document: "他再", preedit: "過再" },
+    Case { keys: "w8 y94{down}2{enter}y94", document: "他再", preedit: "在" },
+    Case { keys: "w8 y94{down}2{enter}w8 y94", document: "他再", preedit: "他再" },
+    // A choice the next word's pair argues against holds when the same is typed again
+    Case { keys: "294n03{home}{down}2{enter}294n03", document: "代散", preedit: "代散" },
+];
+
+/// The context dictionary with a word that reaches across a choice.
+fn across_engine() -> Engine {
+    static ACROSS: OnceLock<Arc<Dictionary>> = OnceLock::new();
+    let dictionary = ACROSS.get_or_init(|| {
+        let mut builder = Builder::new();
+        for source in [
+            include_str!("fixtures/mini-dict.tsv"),
+            include_str!("fixtures/mini-context-words.tsv"),
+            "他在\tㄊㄚ ㄗㄞˋ\t100\n",
+        ] {
+            builder.add_source(source).expect("fixture parses");
+        }
+        builder
+            .add_pairs(include_str!("fixtures/mini-pairs.txt"))
+            .expect("pairs parse");
+        Arc::new(Dictionary::from_bytes(builder.build().expect("fixture builds")).expect("loads"))
+    });
+    let mut engine = Engine::new();
+    engine.set_dictionary(Some(Arc::clone(dictionary)));
+    engine.set_user_dictionary(Some(Arc::new(UserDictionary::new())));
+    engine
+}
+
+#[test]
+fn golden_learned_in_context() {
+    check(IN_CONTEXT_CASES, context_learning_engine);
+    // A choice that fights a word across it sticks
+    let (_, engine) = run_on(across_engine(), "w8 y94{down}");
+    assert_eq!(shown_candidates(&engine), "[他在] 在 再");
+    let (document, engine) = run_on(across_engine(), "w8 y94{down}3{enter}w8 y94");
+    assert_eq!(
+        (document.as_str(), engine.preedit().as_str()),
+        ("他再", "他再")
+    );
+}
+
+/// A choice inside a word teaches the word, not the syllable
+/// (docs/adr/0049-learned-words-in-context.md).
+#[test]
+fn golden_learned_whole_word() {
+    let keys = "w8 ap7{left}{left}{down}4{enter}";
+    let (document, engine) = run_on(learning_engine(), &[keys, "w8 "].concat());
+    assert_eq!(
+        (document.as_str(), engine.preedit().as_str()),
+        ("她們", "他")
+    );
+    let (document, engine) = run_on(learning_engine(), &[keys, "w8 ap7"].concat());
+    assert_eq!(
+        (document.as_str(), engine.preedit().as_str()),
+        ("她們", "她們")
+    );
+}
+
+#[test]
+fn golden_learned_next_is_forgotten_and_never_probed() {
+    let user = Arc::new(UserDictionary::new());
+    let with_user = || {
+        let mut engine = context_engine();
+        engine.set_user_dictionary(Some(Arc::clone(&user)));
+        engine
+    };
+    let (_, mut engine) = run_on(with_user(), "w8 y94{down}2");
+    assert!(engine.wants_key(KeyEvent::press(Key::Enter)));
+    engine.reset();
+    assert_eq!(user.learned_text().lines().count(), 1);
+
+    run_on(with_user(), "w8 y94{down}2{enter}");
+    assert!(user.learned_text().contains("\t<NEXT></s>\n"));
+    run_on(with_user(), "w8 y94{down}{S-del}");
+    let left: Vec<String> = user
+        .learned_text()
+        .lines()
+        .skip(1)
+        .filter(|line| line.split('\t').nth(2) != Some("0"))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(left, Vec::<String>::new());
+}
+
 /// A word chosen right after English is remembered for right after English only, so the
 /// start of a composition keeps its own (docs/adr/0046-learned-words-after-english.md).
 #[test]
