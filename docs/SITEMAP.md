@@ -137,7 +137,7 @@
 | `frontends/macos/Sources/TeIME/HintPanel.swift` | 讀音提示框、候選窗、模式切換徽章的浮動面板，樣式照 macOS 的注音輸入法（系統毛玻璃材質、淡入淡出；不搶焦點、系統動態色、限制在螢幕可見範圍） |
 | `frontends/macos/Sources/KeyMapping/AnsiKeyMap.swift` | 47 個 `kVK_ANSI_*` 實體鍵碼對 US ANSI 字元的直接對照，修正非 ANSI（如 JIS）Mac 鍵盤上的符號錯位（ADR-0041） |
 | `frontends/macos/Tests/KeyMappingTests/AnsiKeyMapTests.swift` | `AnsiKeyMap` 與 `Carbon.HIToolbox` 常數的 XCTest（`swift test`） |
-| `frontends/macos/Sources/TeIME/KeyRecorder.swift` | 設定視窗的錄製框（ADR-0036 決策 4）：不是文字欄位的 `NSView` 與「取消」、錄製期間的本機事件監聽、`InputController` 用來停止處理按鍵的狀態 |
+| `frontends/macos/Sources/TeIME/KeyRecorder.swift` | 設定視窗的錄製框（ADR-0036 決策 4）：不是文字欄位的 `NSView` 與「取消」、錄製期間的本機事件監聽（按鍵放開後才算錄完）、`InputController` 用來停止處理按鍵的狀態 |
 | `frontends/macos/Sources/TeIME/KeyMapper.swift` | `NSEvent` → `TeKeyEvent`（經 `AnsiKeyMap` 對齊實體鍵位、含所有修飾鍵與左右邊的 `flagsChanged`、F1–F20、Help 鍵當 Insert） |
 | `frontends/macos/Sources/TeIME/CoreEngine.swift` | 核心引擎的 Swift 包裝（組字與 UTF-16 游標、讀音、英文補全、候選頁、模式、讀設定） |
 | `frontends/macos/Sources/TeIME/Log.swift` | os_log 轉接 |

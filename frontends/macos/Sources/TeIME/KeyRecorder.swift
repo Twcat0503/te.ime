@@ -38,6 +38,9 @@ final class KeyRecorderView: NSStackView {
     private let action: String
     private let box: KeyRecorderBox
     private var monitor: Any?
+    /// The key read and the physical key still down. Asking before its release would let its
+    /// auto-repeat press the default button of the question.
+    private var held: (key: String, code: UInt16)?
     private var observers: [NSObjectProtocol] = []
 
     init(store: SettingsStore, action: String, actionLabel: String) {
@@ -83,7 +86,14 @@ final class KeyRecorderView: NSStackView {
         observers = [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification].map { name in
             NotificationCenter.default.addObserver(forName: name, object: window, queue: nil) {
                 [weak self] _ in
-                MainActor.assumeIsolated { self?.cancel() }
+                MainActor.assumeIsolated {
+                    // The release may go elsewhere from now on.
+                    if name == NSWindow.didResignKeyNotification, let held = self?.held {
+                        self?.finish(held.key)
+                    } else {
+                        self?.cancel()
+                    }
+                }
             }
         }
         // After SwiftUI has placed the row, or it may take the focus back.
@@ -106,6 +116,11 @@ final class KeyRecorderView: NSStackView {
                 cancel()
             }
             return event
+        case _ where held != nil:
+            if let held, event.type == .keyUp, event.keyCode == held.code {
+                finish(held.key)
+            }
+            return nil
         case .keyDown where event.isARepeat:
             return nil
         // Fn alone would flash 不能用這個鍵 before Fn+↑ arrives as Page Up.
@@ -113,25 +128,34 @@ final class KeyRecorderView: NSStackView {
             return nil
         default:
             if let key = KeyMapper.map(event) {
-                record(key)
+                record(key, from: event)
             }
             return nil
         }
     }
 
-    private func record(_ event: TeKeyEvent) {
-        switch store.recordKey(event) {
+    private func record(_ key: TeKeyEvent, from event: NSEvent) {
+        switch store.recordKey(key) {
         case .waiting:
             break
         case .unnamed:
             box.text = SettingsText.unnamedKey
             box.announce(box.text)
         case .key(let key):
-            stop()
-            // The answer may open an alert, which must not happen inside the event monitor.
-            DispatchQueue.main.async { [store, action] in
-                store.finishRecording(action, key: key)
+            if event.type == .keyDown {
+                held = (key, event.keyCode)
+            } else {
+                // A lone tap is read at its release.
+                finish(key)
             }
+        }
+    }
+
+    private func finish(_ key: String) {
+        stop()
+        // The answer may open an alert, which must not happen inside the event monitor.
+        DispatchQueue.main.async { [store, action] in
+            store.finishRecording(action, key: key)
         }
     }
 
@@ -153,6 +177,7 @@ final class KeyRecorderView: NSStackView {
             NSEvent.removeMonitor(monitor)
         }
         monitor = nil
+        held = nil
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers = []
         if Self.current === self {
