@@ -9,6 +9,7 @@
 - 含數字的開發者縮寫在智慧注音裡保持英文：`user-english.txt` 或資料包的英文詞可以同時有字母與數字（`GPT4`、`k8s`），列了的詞打 `gpt4` 不再變成「gp赤」，按 Space 也不會切開，後面直接打注音會切成中文（`用gpt4寫`）。這些詞也會出現在英文候選與補全裡，但不會被記住；Code 模式不受影響（[ADR-0047](docs/adr/0047-developer-abbreviations-with-digits.md)）。
 - 「開發者縮寫」資料包 `dev-terms`（原始碼的 `plugins/dev-terms/`，36 個詞），Release 附上 `te-plugin-dev-terms-1.0.0.zip`。收錄的詞在標準、倚天 41 與 IBM 配置都不會吃掉能打的讀音。
 - Windows 的遊戲模式：在 Minecraft 裡不必切到其他輸入法。遊戲中單按 Shift（蹲下）、Ctrl 不再切換中英或重新開啟輸入法；按 `/` 打開的聊天是英文（蹲下時、`/` 還沒放開就打下一個字也一樣，26.1 起的 Java 版都適用），其他文字欄位是智慧注音。自動認出基岩版與 Java 版，也可以在輸入法選單、設定視窗的「遊戲模式」與設定檔（`game_mode_auto`、`game_mode_apps`、`game_mode_exclude_apps`、`game_command_keys`、`key.global.toggle_game_mode`）加入或排除應用程式。Java 版 1.21.11 以前要另外安裝 IMBlocker 才有效果（[ADR-0048](docs/adr/0048-game-mode-minecraft.md)）。
+- 架設 hub 的教程 [docs/sync-hub.md](docs/sync-hub.md)：Windows、macOS、Linux 與 Docker 的啟動方式、密鑰、防火牆、開機自動啟動與連不上時的處理。「跨裝置同步」視窗在自架 hub 旁邊加上「?」，用瀏覽器開啟這一頁（[ISSUE-0023](docs/issues/0023-sync-connection-and-window.md)）。
 
 ### Changed
 
@@ -23,6 +24,8 @@
 - 同步外掛在 Windows 上啟用背景同步後，要到下次登入才開始同步：改成啟用時就同步一次，之後每隔設定的間隔同步，和 macOS、Linux 一致（[ISSUE-0019](docs/issues/0019-windows-background-sync-schedule-denied.md)）。
 - Windows 上不支援 TSF 的應用程式會少字：智慧注音打 `hello world` 變成 `helloworld`，`你好=` 少掉 `=`；`english_in_english_mode = on` 時 `tp 100` 變成 `tp100`。結束組字的空白、數字與符號改成和前面的文字一起送出，不再交還給應用程式；其他應用程式打出的文字不變（[ISSUE-0022](docs/issues/0022-english-commit-key-lost-in-imm-apps.md)）。
 - Windows 上不支援 TSF 的應用程式裡，打字到一半按 Ctrl+A、Ctrl+C 等快捷鍵沒有反應，Code 模式的括號也會不見。現在文字先送出，快捷鍵或括號接著生效（[ISSUE-0022](docs/issues/0022-english-commit-key-lost-in-imm-apps.md)）。
+- 同步外掛連不上 hub 時說明要檢查什麼（hub 有沒有啟動、網址、埠號、防火牆、HTTPS 憑證），不再顯示系統的原文；網址不是 hub 時馬上指出來，也不會把密鑰送出去。`http://localhost` 可以用了，連不到的位址 10 秒就放棄；密鑰前後的空白會略過，重新設定時保留原本選的同步內容。`te-sync hub serve` 啟動時顯示其他裝置要填的網址（[ISSUE-0023](docs/issues/0023-sync-connection-and-window.md)）。
+- 「跨裝置同步」視窗：按「立即同步」不再還原還沒套用的勾選；只有第一次同步失敗時，會顯示這台裝置已經設定好。Windows 與 Linux 上可以在欄位按 Enter 送出；Windows 上做完一個動作後鍵盤操作不會中斷（[ISSUE-0023](docs/issues/0023-sync-connection-and-window.md)）。
 
 ## [0.1.0-beta.9] - 2026-12-19
 

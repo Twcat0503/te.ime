@@ -33,4 +33,5 @@
 | [ISSUE-0020](0020-english-popup-auto-backspace-and-digits.md) | 自動跳出英文候選時，Backspace、數字鍵與 Enter 被候選窗接走 | 處理中 | core | 中 | 2026-12-18 |
 | [ISSUE-0021](0021-minecraft-shift-toggles-mode.md) | 在 Minecraft 遊戲中單按 Shift（蹲下）會切換或重新開啟 te.ime | 處理中 | windows, core | 中 | 2026-12-20 |
 | [ISSUE-0022](0022-english-commit-key-lost-in-imm-apps.md) | 英文組字送出後交還的鍵，在 IMM32 應用程式裡不見 | 處理中 | windows, core | 中 | 2026-12-20 |
+| [ISSUE-0023](0023-sync-connection-and-window.md) | 同步的連線錯誤看不出怎麼修，同步視窗的鍵盤操作會卡住 | 處理中 | windows、macos、ibus、fcitx5 | 中 | 2026-12-22 |
 <!-- logtool:index:end -->

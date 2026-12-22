@@ -1,6 +1,6 @@
 # te-sync hub：Cloudflare Worker
 
-和 `te-sync hub serve` 相同 API 的 hub，部署到你自己的 Cloudflare 帳號，有公開的 HTTPS 網址，不需要一台常開的電腦。它只保存各裝置加密後的快照，看不到內容（[ADR-0028](../../../docs/adr/0028-sync-plugin.md)）。
+和 `te-sync hub serve` 相同 API 的 hub，部署到你自己的 Cloudflare 帳號，有公開的 HTTPS 網址，不需要一台常開的電腦。它只保存各裝置加密後的快照，看不到內容（[ADR-0028](../../../docs/adr/0028-sync-plugin.md)）。不確定要不要用 Worker，先看[架設同步用的 hub](../../../docs/sync-hub.md)。
 
 > 狀態：以 `node --test` 與記憶體裡的假 KV 測試過，還沒有實際部署過。
 

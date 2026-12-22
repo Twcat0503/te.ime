@@ -83,6 +83,8 @@ te-sync autostart disable
 
 ## 用自己架設的 hub 同步
 
+一步一步的教程（防火牆、開機自動啟動、Docker、從外面連線、連不上時）見[架設同步用的 hub](../../docs/sync-hub.md)；這裡只列指令。
+
 **在一台常開的電腦或 NAS 上**：
 
 ```sh
