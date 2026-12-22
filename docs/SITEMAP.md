@@ -148,7 +148,7 @@
 | `frontends/macos/Sources/TeIME/PluginCatalogView.swift` | SwiftUI「外掛目錄…」sheet：官方與自訂目錄、外掛清單與詳細資料、安裝與更新前的確認、第三方來源先檢視再以同一個 SHA-256 安裝（ADR-0043） |
 | `frontends/macos/Sources/TeIME/AppPickerSupport.swift` | macOS Code 模式 `.app` 選擇器與執行中 App 讀取工具（ADR-0042） |
 | `frontends/macos/Sources/TeIME/SettingsView.swift` | SwiftUI 的設定畫面：`TabView` 的分頁，每頁是分組表單（項目同 Windows 設定程式）、按鍵列、設定問題的提示列、清除記住的詞與兩種重設的確認、錯誤訊息、`sync` 外掛「設定同步…」與「外掛目錄…」按鈕和 `.sheet` 重載（ADR-0036、ADR-0043） |
-| `frontends/macos/Sources/TeIME/SettingsWindowController.swift` | 輸入法行程裡唯一的設定視窗：每次開啟、取得焦點時，以及按鍵或選單切換全形／半形時重讀設定檔，移到最前面 |
+| `frontends/macos/Sources/TeIME/SettingsWindowController.swift` | 輸入法行程裡唯一的設定視窗：每次開啟、取得焦點時，以及按鍵或選單切換全形／半形時重讀設定檔，移到最前面；建立「編輯」選單，欄位才能用 Cmd+V 等快捷鍵 |
 | `frontends/macos/Tests/SettingsModelTests/SettingsChoicesTests.swift` | `SettingsModel` 的 XCTest（`swift test`） |
 | `frontends/macos/Tests/SettingsModelTests/SyncModelTests.swift` | `SyncModel` 的 JSON 解析與 `local_settings` helpers XCTest（`swift test`） |
 | `frontends/macos/Tests/SettingsModelTests/CatalogModelTests.swift` | `CatalogModel` 的 JSON 解析、標籤與確認文字 XCTest（`swift test`） |

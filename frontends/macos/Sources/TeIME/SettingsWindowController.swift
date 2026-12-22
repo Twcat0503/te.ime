@@ -15,6 +15,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         store.reload()
         let window = self.window ?? makeWindow()
         self.window = window
+        if NSApp.mainMenu == nil {
+            NSApp.mainMenu = Self.makeEditMenu()
+        }
         if !window.isVisible {
             window.center()
         }
@@ -37,6 +40,25 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     /// edited by hand while another window had the focus.
     func windowDidBecomeKey(_ notification: Notification) {
         store.reload()
+    }
+
+    /// AppKit turns Cmd+V and the other editing shortcuts into actions by looking them up in the
+    /// main menu, and an input method starts without one. The menu bar never shows it, as the
+    /// process has no Dock icon.
+    private static func makeEditMenu() -> NSMenu {
+        let edit = NSMenu(title: "編輯")
+        edit.addItem(withTitle: "復原", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "剪下", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "拷貝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "貼上", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "全選", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let item = NSMenuItem()
+        item.submenu = edit
+        let menu = NSMenu()
+        menu.addItem(item)
+        return menu
     }
 
     private func makeWindow() -> NSWindow {
