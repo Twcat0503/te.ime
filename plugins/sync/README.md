@@ -9,7 +9,7 @@
 - 每台裝置的 `disabled_plugins` 不會被同步（外掛是每台各自安裝的）。
 - 預設亦保留各自裝置的顯示與按鍵風格欄位（`font_scale`、`preset`、`punctuation_preset`），並可在設定視窗或 `te-sync config set` 選擇同步內容與不同步的設定欄位。
 
-> 狀態：命令列版已透過標準外掛 `.zip` 封裝腳本納入發佈流程（與主程式安裝檔分離，[ADR-0043](../../docs/adr/0043-plugin-distribution-and-management.md) Phase 1），並已在 Windows Win32、Linux GTK 4 與 macOS SwiftUI 設定視窗「外掛」分頁整合「設定同步…」對話框。已在 Windows／Linux 容器通過單元／整合測試與解壓 CLI 端對端驗證；macOS Keychain／SwiftUI 建置、Linux Secret Service、OS 登入排程實機運作、實際雲端硬碟同步、部署後的 Cloudflare Worker 與三平台桌面 GUI 實機操作仍待實機驗證。
+> 狀態：命令列版已透過標準外掛 `.zip` 封裝腳本納入發佈流程（與主程式安裝檔分離，[ADR-0043](../../docs/adr/0043-plugin-distribution-and-management.md) Phase 1），並已在 Windows Win32、Linux GTK 4 與 macOS SwiftUI 設定視窗「外掛」分頁整合「設定同步…」對話框。已在 Windows／Linux 容器通過單元／整合測試與解壓 CLI 端對端驗證；2026-12-22 在 Windows 與 macOS 的設定視窗實際操作過，兩台裝置經自架 hub（VPN 連線）互傳過自訂詞，兩邊的背景同步都自動執行。Linux Secret Service 與 Linux 桌面的操作、重新登入後的背景同步、實際雲端硬碟、部署後的 Cloudflare Worker 仍待實機驗證。
 
 ## 安裝
 
@@ -107,7 +107,7 @@ te-sync setup hub http://192.168.1.10:7651
 
 - 暫時停止：在 te.ime 設定視窗的「外掛」分頁停用「跨裝置同步」，或在設定檔寫 `disabled_plugins = sync`。`now` 會拒絕執行，`watch` 會暫停。
 - 停用背景排程：`te-sync autostart disable`。
-- 這台裝置退出：在設定視窗按「停止同步…」，或執行 `te-sync forget`，刪除這台裝置的同步設定並清理作業系統憑證庫中的金鑰。te.ime 資料夾裡的資料不受影響。
+- 這台裝置退出：在設定視窗按「停止同步…」，或執行 `te-sync forget`，刪除這台裝置的同步設定並清理作業系統憑證庫中的金鑰。te.ime 資料夾裡的資料不受影響。這台裝置上傳過的檔案會留在共用資料夾或 hub 上，重新設定時會換新的裝置 ID，舊檔案的清法見[清掉不用的裝置](../../docs/sync-hub.md#清掉不用的裝置)。
 - 忘了同步密碼：無法找回。在每台裝置執行 `te-sync forget`，刪除同步資料夾或 hub 上的資料，再重新 `setup`。
 
 ## 檔案
