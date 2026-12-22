@@ -263,3 +263,4 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
   - 以暫存資料夾的設定操作同步視窗 14 項都通過（**已驗證**，同步外掛是同一份原始碼建置的 beta.9）。
   - 外掛目錄視窗改網址後不按「載入」直接安裝、真的 Minecraft 與 IntelliJ **未驗證**。瀏覽器下載時的 SmartScreen 警告沒有測到，這次是用 `gh` 下載。
 - 2026-12-22（安裝版：記住的詞看左右文，[ADR-0049](../adr/0049-learned-words-in-context.md)）：以 `install.ps1` 安裝（四個檔案和建置的 SHA-256 相同），在 WinForms 文字框以 `SendInput` 打 14 句，改過的字都記得住、其他句子沒有被帶壞（**已驗證**，細節在 [ISSUE-0024](0024-one-choice-spoils-other-sentences.md)）。32 位元與 TSF 應用程式**未驗證**。
+- 2026-12-22（忘詞與右邊不同的句子，[ADR-0050](../adr/0050-learned-words-when-the-next-differs.md)）：以 manifest 載入開發版 DLL，在 WinForms 文字框（x64）以 `SendInput` 打 18 句，全部和核心模擬相同；之後以 `install.ps1` 安裝 `50d7647`，四個檔案和建置的 SHA-256 相同（**已驗證**，細節在 [ISSUE-0024](0024-one-choice-spoils-other-sentences.md)）。安裝後的 DLL 沒有再打一次；32 位元與 TSF 應用程式**未驗證**。

@@ -180,10 +180,10 @@
 - [ ] 記住的詞看左右文，單字和詞庫競爭（[ADR-0049](docs/adr/0049-learned-words-in-context.md) 已接受、[ISSUE-0024](docs/issues/0024-one-choice-spoils-other-sentences.md)、[研究 23](docs/research/23-learning-in-other-imes.md)）
   - [x] 核心、golden 與單元測試、學習評測與門檻（2026-12-22，Windows；記得住 22 → 33／34，帶壞 61 → 4，三輪後仍錯 28 → 16）
   - [x] `docker compose run --rm linux`（2026-12-22 在 Mac 上通過）
-  - [x] 對改過的字按忘詞時，連因此記住的整個詞一起忘掉（2026-12-22，golden、容器驗證與 macOS 實機通過；Windows、IBus、Fcitx5 實機未驗證）
-  - [x] 右邊不同時不沿用（[ADR-0050](docs/adr/0050-learned-words-when-the-next-differs.md) 已接受），評測加上「只改一個字」（2026-12-22，測試、容器驗證與 macOS 實機通過；Windows、IBus、Fcitx5 實機未驗證）
+  - [x] 對改過的字按忘詞時，連因此記住的整個詞一起忘掉（2026-12-22，golden、容器驗證與 macOS、Windows 實機通過；IBus、Fcitx5 實機未驗證）
+  - [x] 右邊不同時不沿用（[ADR-0050](docs/adr/0050-learned-words-when-the-next-differs.md) 已接受），評測加上「只改一個字」（2026-12-22，測試、容器驗證與 macOS、Windows 實機通過；IBus、Fcitx5 實機未驗證）
   - [x] 維護者接受 ADR-0049，ADR-0025、ADR-0033、ADR-0046 被取代的決策已加註（2026-12-22）
-  - [ ] 實機打字（步驟在 ISSUE-0024）：Windows 已驗證（2026-12-22，安裝後在 WinForms 文字框打 14 句）；macOS 已驗證（2026-12-22，安裝後在測試 app 打 29 句，含忘詞與重開）；IBus、Fcitx5 未驗證
+  - [ ] 實機打字（步驟在 ISSUE-0024）：Windows 已驗證（2026-12-22，安裝後在 WinForms 文字框打 14 句；忘詞與「我在家」等 18 句以開發版 DLL 打）；macOS 已驗證（2026-12-22，安裝後在測試 app 打 29 句，含忘詞與重開）；IBus、Fcitx5 未驗證
   - [ ] 選用：送出後馬上刪掉就撤回、區分意義不同的多字同音詞（「權利」與「權力」）
 - [ ] 符號選單、全形標點（Mac 依 Apple 內建注音）、快捷文字與日期／數字金額巨集、倚天 26 鍵、許氏、漢語拼音（M4；倚天 41、IBM 與設定介面的分頁見下方客製化的第二、三期）
 - [ ] 極致客製化與英文單字選詞（2026-12-14 維護者決定，[研究 18](docs/research/18-customization-and-english-word-selection.md)；ADR-0035～0038 已接受）
