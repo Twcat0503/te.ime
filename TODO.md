@@ -179,9 +179,10 @@
 - [ ] 上下文改選記憶、邏輯時鐘衰減權重（UOM／POM）與就地加詞（`Shift+←/→`＋`Enter`）／刪詞（`Shift+Delete`）快捷鍵（[ADR-0033](docs/adr/0033-context-override-and-decay-learning.md) 已接受；核心、golden、單元與同步測試通過；2026-12-14 四個前端畫出標記段（`te_engine_selection`），建置與測試通過；標記段的顯示 macOS 與 Windows 記事本已確認，IBus、Fcitx5 實機未驗證）
 - [ ] 記住的詞看左右文，單字和詞庫競爭（[ADR-0049](docs/adr/0049-learned-words-in-context.md) 已接受、[ISSUE-0024](docs/issues/0024-one-choice-spoils-other-sentences.md)、[研究 23](docs/research/23-learning-in-other-imes.md)）
   - [x] 核心、golden 與單元測試、學習評測與門檻（2026-12-22，Windows；記得住 22 → 33／34，帶壞 61 → 4，三輪後仍錯 28 → 16）
-  - [ ] `docker compose run --rm linux`（2026-12-22 開發機的 Docker 無法啟動新的容器，未驗證）
+  - [x] `docker compose run --rm linux`（2026-12-22 在 Mac 上通過）
+  - [x] 對改過的字按忘詞時，連因此記住的整個詞一起忘掉（2026-12-22，golden、容器驗證與 macOS 實機通過；Windows、IBus、Fcitx5 實機未驗證）
   - [x] 維護者接受 ADR-0049，ADR-0025、ADR-0033、ADR-0046 被取代的決策已加註（2026-12-22）
-  - [ ] 實機打字（步驟在 ISSUE-0024）：Windows 已驗證（2026-12-22，安裝後在 WinForms 文字框打 14 句）；macOS、IBus、Fcitx5 未驗證
+  - [ ] 實機打字（步驟在 ISSUE-0024）：Windows 已驗證（2026-12-22，安裝後在 WinForms 文字框打 14 句）；macOS 已驗證（2026-12-22，安裝後在測試 app 打 22 句，含忘詞與重開）；IBus、Fcitx5 未驗證
   - [ ] 選用：送出後馬上刪掉就撤回、區分意義不同的多字同音詞（「權利」與「權力」）
 - [ ] 符號選單、全形標點（Mac 依 Apple 內建注音）、快捷文字與日期／數字金額巨集、倚天 26 鍵、許氏、漢語拼音（M4；倚天 41、IBM 與設定介面的分頁見下方客製化的第二、三期）
 - [ ] 極致客製化與英文單字選詞（2026-12-14 維護者決定，[研究 18](docs/research/18-customization-and-english-word-selection.md)；ADR-0035～0038 已接受）

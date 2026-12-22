@@ -2260,6 +2260,42 @@ fn golden_learned_whole_word() {
     );
 }
 
+/// Forgetting the character a correction chose also forgets the word it taught
+/// (docs/issues/0024-one-choice-spoils-other-sentences.md).
+#[test]
+fn golden_forgetting_a_character_forgets_its_whole_word() {
+    let user = Arc::new(UserDictionary::new());
+    let with_user = || {
+        let mut engine = learning_engine();
+        engine.set_user_dictionary(Some(Arc::clone(&user)));
+        engine
+    };
+    let known = || {
+        user.learned_text()
+            .lines()
+            .skip(1)
+            .filter(|line| line.split('\t').nth(2) != Some("0"))
+            .count()
+    };
+    run_on(with_user(), "w8 ap7{left}{left}{down}4{enter}");
+    assert_eq!(known(), 2);
+
+    // Another character of the reading was not what the word taught: nothing is forgotten
+    let (_, engine) = run_on(with_user(), "w8 ap7{left}{left}{down}{down}{down}");
+    assert_eq!(shown_candidates(&engine), "她們 他們 [他] 她 它");
+    let (_, engine) = run_on(with_user(), "w8 ap7{left}{left}{down}{down}{down}{S-del}");
+    assert_eq!(engine.preedit(), "她們");
+    assert_eq!(known(), 2);
+
+    let forget = "w8 ap7{left}{left}{down}{down}{down}{down}{S-del}";
+    let (_, engine) = run_on(with_user(), forget);
+    assert_eq!(engine.preedit(), "他們");
+    assert_eq!(shown_candidates(&engine), "[他們] 她們 他 她 它");
+    assert_eq!(known(), 0);
+    let (_, engine) = run_on(with_user(), "w8 ap7");
+    assert_eq!(engine.preedit(), "他們");
+}
+
 #[test]
 fn golden_learned_next_is_forgotten_and_never_probed() {
     let user = Arc::new(UserDictionary::new());

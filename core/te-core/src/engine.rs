@@ -2077,10 +2077,16 @@ impl Engine {
             self.candidates = Some(list);
             return;
         };
-        let forgotten = self
-            .user_dictionary
-            .as_deref()
-            .is_some_and(|user| user.forget_word(candidate.prev.as_deref(), &codes, &choice.text));
+        // Both found before either is forgotten, as forgetting changes how the composition
+        // converts.
+        let taught = self.taught_word(choice);
+        let forgotten = self.user_dictionary.as_deref().is_some_and(|user| {
+            let word = taught.as_ref().is_some_and(|(word, prev)| {
+                self.syllable_codes(word.start, word.start + word.len)
+                    .is_some_and(|codes| user.forget_word(prev.as_deref(), &codes, &word.text))
+            });
+            user.forget_word(candidate.prev.as_deref(), &codes, &choice.text) || word
+        });
         if forgotten {
             self.choices.retain(|c| {
                 !(c.start == choice.start && c.len == choice.len && c.text == choice.text)
@@ -2980,6 +2986,31 @@ impl Engine {
                 len: word.len,
                 text,
             })
+    }
+
+    /// The longer word that puts `choice` where it is without being chosen here, and the word
+    /// before it: what [`Self::whole_word`] taught when the character was corrected, so
+    /// forgetting the character has to forget it too.
+    fn taught_word(&self, choice: &Choice) -> Option<(Choice, Option<String>)> {
+        let end = choice.start + choice.len;
+        let mut without = self.clone();
+        without
+            .choices
+            .retain(|c| c.start + c.len <= choice.start || end <= c.start);
+        let pieces = without.pieces();
+        let word = pieces.iter().find(|p| {
+            p.known && p.len > choice.len && p.start <= choice.start && end <= p.start + p.len
+        })?;
+        let same = phrase_text_for_span(&pieces, choice.start, end)? == choice.text;
+        same.then(|| {
+            let prev = without.learned_prev(word.start, &pieces);
+            let word = Choice {
+                start: word.start,
+                len: word.len,
+                text: word.text.clone(),
+            };
+            (word, prev)
+        })
     }
 
     /// The word before the one at unit `start`, as the user's words remember it.
