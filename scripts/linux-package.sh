@@ -18,6 +18,6 @@ rm -rf "$OUT/_CPack_Packages"
 
 for deb in "$OUT"/*.deb; do
     printf '\n==> %s\n' "$deb"
-    dpkg-deb --field "$deb" Package Version Architecture Depends
+    dpkg-deb --field "$deb" Package Version Architecture Depends Recommends
     dpkg-deb --contents "$deb"
 done

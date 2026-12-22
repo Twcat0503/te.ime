@@ -103,6 +103,8 @@ set(CPACK_DEBIAN_PACKAGE_SECTION utils)
 set(CPACK_DEBIAN_PACKAGE_PRIORITY optional)
 set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE ${TEIME_DEB_ARCH})
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+# The plugin catalog downloads with curl; typing works without it.
+set(CPACK_DEBIAN_PACKAGE_RECOMMENDS curl)
 
 set(CPACK_COMPONENT_IBUS_DESCRIPTION "te.ime Zhuyin and English input method for IBus\n The IBus engine of te.ime, with its built-in dictionary.")
 set(CPACK_DEBIAN_IBUS_PACKAGE_NAME te-ime-ibus)
