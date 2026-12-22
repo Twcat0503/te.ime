@@ -39,9 +39,9 @@ const DEFAULT_LISTEN: &str = "127.0.0.1:7651";
 const USAGE: &str = "te-sync：在多台裝置之間同步 te.ime 的設定、自訂鍵位、自訂詞與記住的詞（端對端加密）
 
 用法：
-  te-sync setup folder <資料夾> [--stdin-secrets] [--json]
+  te-sync setup folder <資料夾> [--replace] [--stdin-secrets] [--json]
                                   用雲端硬碟等會自動同步的資料夾
-  te-sync setup hub <網址> [--stdin-secrets] [--json]
+  te-sync setup hub <網址> [--replace] [--stdin-secrets] [--json]
                                   用自架的 hub（te-sync hub serve）或 Cloudflare Worker
   te-sync group-exists folder <資料夾> [--json]
   te-sync group-exists hub <網址> [--stdin-secrets] [--json]
@@ -67,6 +67,7 @@ const USAGE: &str = "te-sync：在多台裝置之間同步 te.ime 的設定、�
 選項：
   --ime-dir <資料夾>    te.ime 的資料夾（預設是設定檔所在的資料夾）
   --state-dir <資料夾>  這台裝置的同步設定資料夾
+  --replace             這台裝置已經設定同步時，改用新的設定（保留裝置 ID 與同步選項）
   --stdin-secrets       非互動從標準輸入逐行讀取密碼／hub 密鑰（供設定視窗子行程使用）
   --json                以 JSON 格式輸出
   -V, --version         顯示版本號
@@ -97,6 +98,7 @@ struct Args {
     data: Option<PathBuf>,
     json: bool,
     stdin_secrets: bool,
+    replace: bool,
     opt_settings: Option<bool>,
     opt_keymaps: Option<bool>,
     opt_custom_words: Option<bool>,
@@ -125,6 +127,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         data: None,
         json: false,
         stdin_secrets: false,
+        replace: false,
         opt_settings: None,
         opt_keymaps: None,
         opt_custom_words: None,
@@ -150,6 +153,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--data" => parsed.data = Some(PathBuf::from(value()?)),
             "--json" => parsed.json = true,
             "--stdin-secrets" => parsed.stdin_secrets = true,
+            "--replace" => parsed.replace = true,
             "--settings" => {
                 let raw = value()?;
                 parsed.opt_settings = Some(parse_on_off_flag("--settings", &raw)?);
@@ -247,6 +251,7 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         ["setup", "folder", folder] => {
+            refuse_to_replace(&args)?;
             let folder = PathBuf::from(folder);
             if !folder.is_dir() {
                 return Err(format!("資料夾不存在：{}", folder.display()));
@@ -254,6 +259,7 @@ fn run(args: &[String]) -> Result<(), String> {
             setup(&args, Backend::Folder(folder))
         }
         ["setup", "hub", url] => {
+            refuse_to_replace(&args)?;
             let (url, secret) = hub_address(&args, url)?;
             setup(&args, Backend::Hub { url, secret })
         }
@@ -500,6 +506,25 @@ fn load(args: &Args) -> Result<(Paths, State), String> {
         return Err("同步外掛已停用（disabled_plugins）".to_owned());
     }
     Ok((paths, state))
+}
+
+/// Setting up a device that already syncs throws away its keys, so it has to be asked for.
+fn refuse_to_replace(args: &Args) -> Result<(), String> {
+    let dir = state_dir(args)?;
+    if args.replace {
+        return Ok(());
+    }
+    let current = match State::load(&dir) {
+        Ok(None) => return Ok(()),
+        Ok(Some(state)) => match state.backend {
+            Backend::Folder(folder) => format!("同步資料夾：{}", folder.display()),
+            Backend::Hub { url, .. } => format!("hub：{url}"),
+        },
+        Err(error) => format!("目前的設定無法讀取：{error}"),
+    };
+    Err(format!(
+        "這台裝置已經設定同步（{current}），沒有做任何變更。要改用新的設定，請加上 --replace；要停止同步，請執行 te-sync forget"
+    ))
 }
 
 fn setup(args: &Args, backend: Backend) -> Result<(), String> {
@@ -780,6 +805,60 @@ mod tests {
         assert!(hint("0.0.0.0:7651", Some("192.168.1.10")).ends_with("http://192.168.1.10:7651"));
         assert!(hint("0.0.0.0:7651", Some("8.8.8.8")).contains("<這台裝置的 IP 位址>"));
         assert!(hint("10.0.0.2:80", None).ends_with("http://10.0.0.2:80"));
+    }
+
+    #[test]
+    fn setting_up_again_needs_replace() {
+        let root = std::env::temp_dir().join(format!("te-sync-replace-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let [ime, state, old, new] = ["ime", "state", "old", "new"].map(|name| root.join(name));
+        for dir in [&ime, &old, &new] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let paths = Paths {
+            ime: ime.clone(),
+            state: state.clone(),
+        };
+        let command = |words: &[&str]| -> Vec<String> {
+            let dirs = [&ime, &state].map(|dir| dir.to_str().unwrap());
+            [
+                "--ime-dir",
+                dirs[0],
+                "--state-dir",
+                dirs[1],
+                "--stdin-secrets",
+            ]
+            .iter()
+            .chain(words)
+            .map(|word| (*word).to_owned())
+            .collect()
+        };
+        let new_folder = new.to_str().unwrap();
+        let allowed = |words: &[&str]| refuse_to_replace(&parse(&command(words)).unwrap());
+        assert_eq!(allowed(&["setup", "folder", new_folder]), Ok(()));
+
+        sync::setup(&paths, Backend::Folder(old.clone()), "a password", TEST_KDF).unwrap();
+        let file = State::path(&state);
+        let configured = std::fs::read(&file).unwrap();
+        // Refused before a secret is read, and before the new folder or hub is touched.
+        for target in [["folder", new_folder], ["hub", "http://127.0.0.1:9"]] {
+            let error = run(&command(&["setup", target[0], target[1]])).unwrap_err();
+            assert!(error.contains(old.to_str().unwrap()), "{error}");
+            assert!(error.contains("--replace"), "{error}");
+        }
+        assert_eq!(std::fs::read(&file).unwrap(), configured);
+        assert_eq!(std::fs::read_dir(&new).unwrap().count(), 0);
+        assert_eq!(
+            allowed(&["setup", "folder", new_folder, "--replace"]),
+            Ok(())
+        );
+
+        // A setup that cannot be read is still the user's.
+        std::fs::write(&file, "format = 9\n").unwrap();
+        assert!(run(&command(&["setup", "folder", new_folder])).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), b"format = 9\n");
+
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

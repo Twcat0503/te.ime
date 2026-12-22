@@ -20,7 +20,7 @@
 ## 決策
 
 1. **程式**：`plugins/sync/` 的 Rust crate，產生 `te-sync` 執行檔，外掛 id 是 `sync`（`plugins/sync/plugin.ini`）。te.ime 本體從不啟動它。指令：
-   - `te-sync setup folder <資料夾>`、`te-sync setup hub <網址>`：加入或建立同步群組，之後立即同步一次。
+   - `te-sync setup folder <資料夾>`、`te-sync setup hub <網址>`：加入或建立同步群組，之後立即同步一次。這台裝置已經設定過時拒絕執行，加上 `--replace` 才取代（2026-12-22 補上，見「後果」）。
    - `te-sync now`：同步一次；`te-sync watch [--every 秒]`：每 300 秒同步一次（最少 30 秒）。
    - `te-sync status`、`te-sync forget`（刪除這台裝置的同步設定）。
    - `te-sync hub serve [--listen 位址:埠] [--data 資料夾]`、`te-sync hub secret`：自建 hub。
@@ -78,3 +78,4 @@
 - 經區網的 `http://` hub，密鑰在區網上是明文：拿到密鑰的人可以覆寫或塞滿 hub 上的項目（讓同步失敗），但讀不到內容，也偽造不了能通過驗證的快照。公開位址一律 HTTPS。
 - 同步密碼忘了無法找回：在每台裝置執行 `te-sync forget`、刪掉同步資料夾或 hub 上的資料，重新建立群組；te.ime 資料夾裡的資料不受影響。
 - 連線的調整（2026-12-22，[ISSUE-0023](../issues/0023-sync-connection-and-window.md)）：檢查群組與設定時先不帶密鑰問 `/v1/health`，不是 hub 就不送密鑰；`http://` 的名稱有多個位址時只嘗試其中的私有位址。協定不變，舊的 hub 與 Worker 照樣能用。
+- 重新設定（2026-12-22）：原本 `setup` 會直接取代這台裝置的同步設定，金鑰與 hub 密鑰沒有備份，誤執行一次就要重新加入群組。改成先拒絕，讀不出來的設定（例如鑰匙圈鎖住）也不取代；`--replace` 照舊保留裝置 ID 與同步選項。設定視窗只在「尚未設定」時才執行 `setup`，不受影響，舊的設定視窗搭配新的外掛也一樣。
