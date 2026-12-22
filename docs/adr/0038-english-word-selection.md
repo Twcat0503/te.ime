@@ -65,7 +65,7 @@
    - 定案後按 Backspace 照 ADR-0021 刪掉最後一個字元，剩下的回到英文段。
    - 組字只有英文時按 Space，照 ADR-0017 決策 8 連同空白送出，並學習選過的詞。
    - `english_select_append_space`：選詞後自動加空白。`off`（預設）不加；`on` 一律加；`smart` 在下一個鍵是英文字母時才補。
-   - 英文模式預設照舊直接交給 app、不組字；`english_in_english_mode = on` 時英文模式也組字並提供候選與補全（終端機、密碼欄等場合會變得不同，設定視窗提示）。
+   - 英文模式預設照舊直接交給 app、不組字；`english_in_english_mode = on` 時英文模式也組字並提供候選與補全（終端機、密碼欄等場合會變得不同，設定視窗提示）。結束組字的空白、數字與標點接在英文後面一起送出（2026-12-22 補充，原本送出英文後把鍵交還給應用程式，見 [ISSUE-0022](../issues/0022-english-commit-key-lost-in-imm-apps.md)）。
 
 8. **關閉智慧轉英**（`smart_english`，預設 `on`）：
    - `off` 時智慧模式不再自動把按鍵判斷成英文（ADR-0017 決策 3 不作用），也不做「英文接注音」的切分；Shift＋字母照舊是大寫英文（ADR-0021），單按 Shift 照舊切到英文模式。模式仍只有智慧注音與英文兩種（[ADR-0003](0003-smart-and-english-modes.md)）。

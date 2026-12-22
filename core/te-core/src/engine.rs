@@ -1492,13 +1492,7 @@ impl Engine {
             Key::Char(c) if english_mode_composing => {
                 self.input_english_mode_char(c, event.modifiers)
             }
-            Key::Space if english_mode_composing => {
-                if self.is_composing() {
-                    self.commit_and_pass_through()
-                } else {
-                    false
-                }
-            }
+            Key::Space if english_mode_composing => self.commit_with(' '),
             Key::Char(c) if literal => self.input_english(c, event.modifiers),
             Key::Char(c) if event.modifiers.contains(Modifiers::SHIFT) => {
                 self.input_shifted(c, event.modifiers)
@@ -1563,8 +1557,9 @@ impl Engine {
                         self.become_english();
                         true
                     }
-                    // The key's own character is the application's, as in English mode.
-                    (None, _) => self.commit_and_pass_through(),
+                    // An IDE may act on the key itself (docs/adr/0042-code-mode.md).
+                    (None, _) if self.code_mode => self.commit_and_pass_through(),
+                    (None, _) => self.commit_with(c),
                 }
             }
             Key::Space if literal => self.input_latin(' '),
@@ -2455,8 +2450,8 @@ impl Engine {
     }
 
     /// Space completes a first-tone reading, unless it is a bare initial that is English.
-    /// Otherwise it is a space: with no Chinese in the composition, everything is committed and
-    /// the application types the space; otherwise the space joins the composition at the cursor.
+    /// Otherwise it is a space: with no Chinese in the composition, everything is committed with
+    /// the space; otherwise the space joins the composition at the cursor.
     fn input_space(&mut self) -> bool {
         self.pending_space_at = None;
         if !self.keys.is_empty() && !self.english {
@@ -2487,7 +2482,7 @@ impl Engine {
             return true;
         }
         if !self.has_chinese_text() {
-            return self.commit_and_pass_through();
+            return self.commit_with(' ');
         }
         self.close_reading();
         self.push_latin(" ");
@@ -2640,10 +2635,7 @@ impl Engine {
             self.keys.push('\'');
             return true;
         }
-        if self.is_composing() {
-            return self.commit_and_pass_through();
-        }
-        false
+        self.commit_with(c)
     }
 
     /// Whether a syllable is one the dictionary or one of the user's words has
@@ -3017,6 +3009,22 @@ impl Engine {
         }
     }
 
+    /// Commits the composition with `c`, the key that ended it, as its last character; with
+    /// nothing composed the application types the key itself. Handing the key back after a
+    /// commit loses it in IMM32 applications: Windows has already replaced the key by the time
+    /// the engine declines it (docs/issues/0022-english-commit-key-lost-in-imm-apps.md).
+    fn commit_with(&mut self, c: char) -> bool {
+        // Not left to `flush`, which forgets the text before the composition even without one.
+        if !self.is_composing() {
+            return false;
+        }
+        self.flush();
+        self.commit.get_or_insert_default().push(c);
+        true
+    }
+
+    /// Commits the composition and hands the key back, for keys the application acts on
+    /// itself, such as the brackets an IDE closes (docs/adr/0042-code-mode.md).
     fn commit_and_pass_through(&mut self) -> bool {
         self.flush();
         false
@@ -3413,8 +3421,8 @@ mod tests {
     fn flush_does_not_repeat_previous_commit() {
         let mut engine = Engine::new();
         press(&mut engine, "su3");
-        assert!(!engine.process_key(KeyEvent::press(Key::Char('='))));
-        assert_eq!(engine.commit_text(), Some("ㄋㄧˇ"));
+        assert!(engine.process_key(KeyEvent::press(Key::Char('='))));
+        assert_eq!(engine.commit_text(), Some("ㄋㄧˇ="));
         assert!(!engine.flush());
         assert_eq!(engine.commit_text(), None);
     }

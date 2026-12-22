@@ -227,3 +227,8 @@
   - 英文候選：`S`、`Wi`、`TH`、`194` 按 ↓ 的候選窗以 `screencapture` 截圖，和模擬逐字相同，反白在目前打的字上；`app` 按 ↓ 選 2 是 `apple`（**已驗證**）。
   - ISSUE-0020（`english_popup_auto = on`）：`hello` 按兩次 Backspace 送出 `hel`、`hel` 按 Enter 送出 `hel`、`session1u/4` 是「session並」、`win10` 照原樣送出、`Str` 按 ↓ 再 Enter 選 `Strap`、`Struct` 按 Enter 送出 `Struct`（**已驗證**）。
   - ADR-0046：選字前 `excel 力`、`excel力`、句首「力」、「你力」；在 `excel` 後面按 ↓ 選「利」之後，`excel利`、`excel 利`、`win利`，句首仍是「力」、「你」後面仍是「力」，學習詞只多了 `<ENG>` 前後文的一行（**已驗證**）。
+- 2026-12-22（確認已安裝的版本，由 Mac 端的 session 檢查並回報）：
+  - 已安裝的 `TeIME` 是 2026-12-20 01:13 的建置，SHA-256 和 Mac 上的 `dist/macos` 相同，時間和當天紀錄的 `f01b073` 相符；沒有 ADR-0047、ADR-0048 與 ISSUE-0022 的修正。`codesign --verify --deep --strict` 通過，行程從 12-20 執行到現在、沒有當機報告，「te.ime 注音」已啟用而且是目前的輸入方式（**已驗證**）。
+  - `d8605ab` 加上 ISSUE-0022 的修改：fmt、clippy、`cargo test`、`build.sh`、`swift test` 通過，沒有警告；以 `build.sh --install` 安裝，取代 12-20 的建置，安裝檔和建置的 SHA-256 相同，`codesign` 通過，行程已重新啟動（**已驗證**）。這個建置也有 ADR-0047 與 ADR-0048 的核心，macOS 前端還沒有接上遊戲模式。
+  - 實機打字（**已驗證**）：測試 app（一個 `NSTextView`）以 CGEvent 逐鍵送出 31 個案例，經過已安裝的 `TeIME`，新舊版的文字都和模擬相同；新版把結尾的字元併進送出的文字（`hello `、`你好=`、`tp `、`su3`、`hel!`）。涵蓋智慧注音的混打、`=`、`\`、`` ` ``、`english_in_english_mode = on` 與沒有組字時的空白與數字。「你好」後按 `\` 是「、」，照 macOS 的標點對應。測完設定與使用者資料都和測試前相同。
+  - **未驗證**：測試視窗以外的 app（文字編輯、瀏覽器、Office、終端機）、Code 模式的實機打字、實體鍵盤、自動更正與文字替代（測試視窗的新舊版都沒有觸發替代，看不出差別）。

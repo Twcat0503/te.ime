@@ -139,7 +139,8 @@
   - [x] 安裝後在 Windows 以替身程式實測：設定視窗存檔、`key.global.toggle_game_mode`、26.1–26.2 的路徑都和設計相同（2026-12-20，`8beaee7`；ISSUE-0010、ISSUE-0021）
   - [x] 26.3 起（SDL3 解除輸入法 context）te.ime 在遊戲中收不到任何按鍵，`/` 打開的聊天不會切到英文：焦點文件消失時回報沒有文字欄位，欄位打開時看觸發的放開與還按著的鍵，比對指令鍵不看 Shift（2026-12-20；golden 測試、Windows 建置與替身程式已驗證，真的遊戲未驗證）
   - [ ] Windows 剩輸入法選單的「遊戲模式」與就地加入／排除、記事本裡手動開遊戲模式後切到沒有 context 的地方單按 Shift（ISSUE-0010）
-  - [ ] 英文組字送出後交還的鍵在 IMM32 應用程式裡不見（`english_in_english_mode = on`，[ISSUE-0022](docs/issues/0022-english-commit-key-lost-in-imm-apps.md)）
+  - [x] 組字送出後交還的字元在 IMM32 應用程式裡不見（[ISSUE-0022](docs/issues/0022-english-commit-key-lost-in-imm-apps.md)；2026-12-22 改成接在送出的文字後面一起送出，Windows 的 WinForms 文字框與記事本、macOS 實機已驗證，Minecraft、IBus、Fcitx5 未驗證）
+  - [ ] 組字中的 Ctrl+C 等快捷鍵在 IMM32 應用程式裡第一次沒有作用（ISSUE-0022 剩下的限制，要在 Windows 前端處理）
   - [ ] macOS、Linux：記下遊戲的 bundle ID／app ID 後接上起始模式，設定視窗的應用程式清單
 - [ ] 下一字建議（灰框，→／Tab 接受）（M3）；英文的自動完成與選詞照 ADR-0038（客製化第四期）
 - [ ] 聯想詞：送出後列出以該字開頭的詞，從內建詞庫推導（不需新資料來源）、預設關閉，與下一字建議／英文補全一起設計（M3；[研究 12](docs/research/12-advanced-features-reference.md)、[研究 17](docs/research/17-project-review-and-ime-landscape.md)）

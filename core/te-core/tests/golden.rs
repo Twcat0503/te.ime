@@ -3200,7 +3200,7 @@ fn golden_english_in_english_mode() {
     let (doc, _) = run_on(make(), "app{down}2{enter}");
     assert_eq!(doc, "apple");
 
-    // Non-letter passes through after committing the composed English.
+    // A non-letter ends the composed English and is committed with it.
     let (doc, engine) = run_on(make(), "hel!");
     assert_eq!(doc, "hel!");
     assert_eq!(engine.preedit(), "");
@@ -3211,6 +3211,114 @@ fn golden_english_in_english_mode() {
     let (doc, engine) = run_on(code, "hel");
     assert_eq!(doc, "hel");
     assert_eq!(engine.preedit(), "");
+}
+
+/// ISSUE-0022: the character that ends a composition is committed as its last one
+/// instead of being handed back, because IMM32 applications never get a key back that the input
+/// method had asked for. Without a composition the application still types the key itself.
+#[test]
+fn golden_key_ending_a_composition_is_committed_with_it() {
+    /// Types `keys`, then `last` alone: whether the engine took it, and what it committed.
+    fn ending(engine: Engine, keys: &str, last: KeyEvent) -> (bool, Option<String>) {
+        let (_, mut engine) = run_on(engine, keys);
+        assert_eq!(engine.wants_key(last), engine.is_composing(), "{keys}");
+        let handled = engine.process_key(last);
+        assert_eq!(engine.preedit(), "", "{keys}");
+        (handled, engine.commit_text().map(str::to_owned))
+    }
+    let press = KeyEvent::press;
+    let shifted = |c| press(Key::Char(c)).with_modifiers(Modifiers::SHIFT);
+    let committed = |text: &str| (true, Some(text.to_owned()));
+    let passed = (false, None);
+
+    // English mode with `english_in_english_mode = on`, with and without the popup.
+    for settings in [
+        "english_in_english_mode = on",
+        "english_in_english_mode = on\nenglish_popup_auto = on",
+    ] {
+        let make = || {
+            let mut engine = with_settings(english_engine(), settings);
+            engine.set_mode(Mode::English);
+            engine
+        };
+        assert_eq!(ending(make(), "tp", press(Key::Space)), committed("tp "));
+        assert_eq!(
+            ending(make(), "su", press(Key::Char('3'))),
+            committed("su3")
+        );
+        assert_eq!(ending(make(), "hel", shifted('!')), committed("hel!"));
+        assert_eq!(
+            ending(make(), "don't", press(Key::Char(','))),
+            committed("don't,")
+        );
+        assert_eq!(ending(make(), "", press(Key::Space)), passed);
+        assert_eq!(ending(make(), "", press(Key::Char('3'))), passed);
+
+        let (doc, _) = run_on(make(), "su3cl3 tp 100 64 100{enter}");
+        assert_eq!(doc, "su3cl3 tp 100 64 100\n");
+    }
+
+    // What is typed with nothing composed still counts as the text before the next
+    // composition: `win10` is English, `1999` a number (ADR-0045).
+    for (keys, preedit) in [("win10{shift}m06", "員"), ("1999{shift}m06", "元")] {
+        let mut engine = with_settings(
+            context_word_list_engine(true),
+            "english_in_english_mode = on",
+        );
+        engine.set_mode(Mode::English);
+        assert_eq!(run_on(engine, keys).1.preedit(), preedit, "{keys}");
+    }
+
+    // Space after English in Smart mode, also in Code mode.
+    let code = || {
+        let mut engine = english_engine();
+        engine.set_code_mode(true);
+        engine
+    };
+    assert_eq!(
+        ending(english_engine(), "hello", press(Key::Space)),
+        committed("hello ")
+    );
+    assert_eq!(ending(english_engine(), "", press(Key::Space)), passed);
+    assert_eq!(ending(code(), "git", press(Key::Space)), committed("git "));
+
+    // Keys that are neither Zhuyin nor Chinese punctuation, after Chinese or an unfinished reading.
+    for c in ['=', '\\', '`'] {
+        let last = press(Key::Char(c));
+        assert_eq!(
+            ending(english_engine(), "su3cl3", last),
+            committed(&format!("你好{c}"))
+        );
+        assert_eq!(
+            ending(english_engine(), "5k", last),
+            committed(&format!("5k{c}"))
+        );
+        assert_eq!(ending(english_engine(), "", last), passed);
+    }
+    for c in ['\'', '[', ']'] {
+        let plain = with_settings(english_engine(), "chinese_punctuation = off");
+        assert_eq!(
+            ending(plain, "su3", press(Key::Char(c))),
+            committed(&format!("你{c}"))
+        );
+    }
+
+    // An IDE closes the brackets it receives as keys itself (ADR-0042), so they are handed back.
+    assert_eq!(
+        ending(code(), "foo", shifted('(')),
+        (false, Some("foo".to_owned()))
+    );
+    assert_eq!(
+        ending(code(), "su3", press(Key::Char('['))),
+        (false, Some("你".to_owned()))
+    );
+
+    // So are shortcuts: they type nothing.
+    let mut english = with_settings(english_engine(), "english_in_english_mode = on");
+    english.set_mode(Mode::English);
+    let (_, mut english) = run_on(english, "hel");
+    let copy = press(Key::Char('c')).with_modifiers(Modifiers::CONTROL);
+    assert!(!english.process_key(copy));
 }
 
 /// ADR-0038 decision 8: `smart_english = off` disables automatic English detection and
