@@ -23,7 +23,7 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 安裝後到「系統設定 → 鍵盤 → 輸入方式 → 編輯 → ＋」加入 te.ime（可能需要先登出再登入）。逐項操作以下清單，結果寫回本檔與需求規格：
 
 - [ ] 鍵盤硬體：台灣販售的 Mac 鍵盤是哪種配置（ANSI／ISO／JIS）；ISO／JIS 硬體在 `overrideKeyboard` 指定 US 後，`` ` `` 與 `§` 的字元與 keyCode
-- [ ] 大千鍵位：37 個注音符號與 4 個聲調鍵逐一打出，確認與 golden 測試一致
+- [x] 大千鍵位：37 個注音符號與 4 個聲調鍵逐一打出，確認與 golden 測試一致（2026-12-22 在 beta.11 的 `.pkg` 以模擬按鍵打 5 個句子，涵蓋全部的鍵；實體鍵盤未驗證）
 - [ ] 單按 Shift：左、右各自切換；⌘⇧3／4／5 截圖、⌘⇧Z、⇧+滑鼠點擊延伸選取、⇧+觸控板捲動、按住 ⇧ 數秒再放開，是否誤切
 - [ ] 左右 Shift 同時按住再依序放開
 - [ ] Caps Lock：「使用大寫鎖定鍵切換 ABC」關閉時，開啟 Caps Lock 後打字是否一律英文、小寫，⇧+字母為大寫；與 Apple 內建注音比對；開啟該設定時短按是否直接切到 ABC（te.ime 收不到）
@@ -54,8 +54,8 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 - [ ] 輸入方式的名稱與圖示：系統設定的清單、選單列、輸入方式選單、⌃Space 切換浮層都是「te.ime 注音」與「te」徽章，深色模式也看得清楚（2026-12-10 維護者確認選單列與系統設定；⌃Space 浮層與深色模式沒有回報）
 - [ ] 選單列圖示與 Sonoma 起的游標旁指示器，是否反映 te.ime 的內部模式
 - [ ] 同時加入 ABC 與 te.ime，或移除 ABC 時的體驗
-- [ ] Apple 內建注音的全形標點與切換（[ADR-0041](../adr/0041-mac-punctuation-preset-and-letter-tone-protection.md)，`macOS` 預設 `punctuation_preset = mac`）：`\` 打 `、`、`'` 與 `"` 保留給英文／app、`⌥;` 打 `；`、`⌥-` 打 `—`、`⌥⇧,`／`⌥⇧.` 打 `《》`；在 JIS／ISO 實體鍵盤上確認 `[ ] \ ' ; - =` 與上述標點不因 `overrideKeyboard` 錯位；設定視窗切換 `zhuyin_layout`、`punctuation_preset` 與 `alt+shift+h` 快捷鍵；切回 `punctuation_preset = standard` 時恢復 `'`→`、`、`"`→`；`
-- [ ] 41 鍵注音配置與 IBM 字母聲調鍵保護（[ADR-0037](../adr/0037-zhuyin-layouts-and-punctuation-maps.md)、[ADR-0041](../adr/0041-mac-punctuation-preset-and-letter-tone-protection.md)）：倚天 41 鍵（`ne3hz3`→「你好」、`'`→`ㄘ`）、IBM（`am`/`small`/`smart`/`optimism` 維持英文、`usm` 先顯 `ㄖㄨˊ` 再於 Space/Enter 成「如」）與 `custom:<名稱>`（`keymaps/` 資料夾按鈕與載入）
+- [ ] Apple 內建注音的全形標點與切換（[ADR-0041](../adr/0041-mac-punctuation-preset-and-letter-tone-protection.md)，`macOS` 預設 `punctuation_preset = mac`）：`\` 打 `、`、`'` 與 `"` 保留給英文／app、`⌥;` 打 `；`、`⌥-` 打 `—`、`⌥⇧,`／`⌥⇧.` 打 `《》`；在 JIS／ISO 實體鍵盤上確認 `[ ] \ ' ; - =` 與上述標點不因 `overrideKeyboard` 錯位；設定視窗切換 `zhuyin_layout`、`punctuation_preset` 與 `alt+shift+h` 快捷鍵；切回 `punctuation_preset = standard` 時恢復 `'`→`、`、`"`→`；`（2026-12-22 在 beta.11 的 `.pkg` 以模擬按鍵確認 `\`、`'`、`"`、四個 ⌥ 標點與 `alt+shift+h`；JIS／ISO 鍵盤、設定視窗的切換與切回 `standard` 未驗證）
+- [ ] 41 鍵注音配置與 IBM 字母聲調鍵保護（[ADR-0037](../adr/0037-zhuyin-layouts-and-punctuation-maps.md)、[ADR-0041](../adr/0041-mac-punctuation-preset-and-letter-tone-protection.md)）：倚天 41 鍵（`ne3hz3`→「你好」、`'`→`ㄘ`）、IBM（`am`/`small`/`smart`/`optimism` 維持英文、`usm` 先顯 `ㄖㄨˊ` 再於 Space/Enter 成「如」）與 `custom:<名稱>`（`keymaps/` 資料夾按鈕與載入）（2026-12-22 在 beta.11 的 `.pkg` 以模擬按鍵確認倚天 41 與 IBM 的「你好」、IBM 的 `smart`；其他未驗證）
 - [ ] 參考比較：Apple 內建注音、McBopomofo、vChewing 對上述項目的行為
 
 ## 分析
