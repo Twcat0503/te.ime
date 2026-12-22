@@ -274,7 +274,7 @@
 | `docs/architecture/logging.md` | runtime log 規格與各平台查看方式 |
 | `docs/data-sources.md` | 詞庫資料來源登記表 |
 | `docs/settings.md` | 給使用者的設定說明：開啟方式、設定檔位置、格式、每個選項的值與預設（設定檔開頭連到這裡）、設定視窗每個標籤對應的設定、按鍵的 `key.*` 寫法與規則、記住選過的詞與自訂詞的檔案、清除、外掛、跨裝置同步、重設與匯出匯入 |
-| `docs/sync-hub.md` | 給使用者的 hub 教程：選哪一種、在三個平台與 Docker 啟動、密鑰、防火牆、清掉不用的裝置、開機自動啟動、從外面連線、錯誤訊息對照、測試到哪裡；Windows 與 macOS 同步視窗的「?」連到這裡 |
+| `docs/sync-hub.md` | 給使用者的 hub 架設說明：選哪一種、在三個平台與 Docker 啟動、密鑰、防火牆、清掉不用的裝置、開機自動啟動、從外面連線、錯誤訊息對照、測試到哪裡；Windows 與 macOS 同步視窗的「?」連到這裡 |
 | `docs/ui-terms.md` | 介面用語：視窗只放標籤的原則、用與不用的詞、標點與各平台的寫法；視窗的說明寫在 `docs/settings.md` |
 | `docs/adr/` | 架構決策紀錄（索引在 `docs/adr/README.md`） |
 | `docs/adr/0010-m2-dictionary-sources.md` | ADR-0010：M2 詞庫來源，採小麥注音三個資料檔（MIT）與 CNS11643 屬性資料（OGDL），不採用的來源與殘留風險 |
