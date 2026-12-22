@@ -459,6 +459,8 @@ static void catalog_model_parses_json_and_formats_labels(void) {
     char err[256] = "";
     CHECK(te_catalog_parse_response_json(cat_json, &resp, err, sizeof(err)), "catalog: %s", err);
     CHECK(resp.official && resp.count == 1, "catalog header");
+    CHECK(strcmp(resp.catalog_url, "https://example.com/catalog.ini") == 0, "catalog address: %s",
+          resp.catalog_url);
     CHECK(strcmp(resp.plugins[0].id, "sync") == 0 && resp.plugins[0].has_size &&
               resp.plugins[0].size == 2048u,
           "catalog entry");

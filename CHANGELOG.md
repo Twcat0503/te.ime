@@ -26,6 +26,7 @@
 - Windows 上不支援 TSF 的應用程式裡，打字到一半按 Ctrl+A、Ctrl+C 等快捷鍵沒有反應，Code 模式的括號也會不見。現在文字先送出，快捷鍵或括號接著生效（[ISSUE-0022](docs/issues/0022-english-commit-key-lost-in-imm-apps.md)）。
 - 同步外掛連不上 hub 時說明要檢查什麼（hub 有沒有啟動、網址、埠號、防火牆、HTTPS 憑證），不再顯示系統的原文；網址不是 hub 時馬上指出來，也不會把密鑰送出去。`http://localhost` 可以用了，連不到的位址 10 秒就放棄；密鑰前後的空白會略過，重新設定時保留原本選的同步內容。`te-sync hub serve` 啟動時顯示其他裝置要填的網址（[ISSUE-0023](docs/issues/0023-sync-connection-and-window.md)）。
 - 「跨裝置同步」視窗：按「立即同步」不再還原還沒套用的勾選；只有第一次同步失敗時，會顯示這台裝置已經設定好。Windows 與 Linux 上可以在欄位按 Enter 送出；Windows 上做完一個動作後鍵盤操作不會中斷（[ISSUE-0023](docs/issues/0023-sync-connection-and-window.md)）。
+- 外掛目錄的「安裝」一律從清單的來源安裝。以前改了目錄網址但沒有按「載入」、或新網址載入失敗時，會改從欄位裡的網址安裝，確認視窗卻仍寫「官方」（Windows、macOS、Linux）。
 
 ## [0.1.0-beta.9] - 2026-12-19
 

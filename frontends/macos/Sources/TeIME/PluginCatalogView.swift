@@ -74,25 +74,32 @@ final class PluginCatalogViewModel: ObservableObject {
         return trimmed.isEmpty ? CatalogModel.officialCatalogURL : trimmed
     }
 
+    /// The address the rows came from. The field may have been edited since, or its address may
+    /// have failed to load, and the rows and their trust labels belong only to this one.
+    private var shownURL: String {
+        catalog?.catalogUrl ?? targetURL
+    }
+
     func loadCatalog() {
-        catalogURLInput = targetURL
+        let url = targetURL
+        catalogURLInput = url
         isBusy = true
         errorMessage = nil
         notice = "載入中…"
 
         Task {
             defer { isBusy = false }
-            await fetchCatalog()
+            await fetchCatalog(from: url)
             notice = nil
         }
     }
 
     /// Shows the catalog, or why it cannot be read.
-    private func fetchCatalog() async {
+    private func fetchCatalog(from url: String) async {
         do {
             let response = try await PluginCatalogClient.fetchCatalog(
                 imeDirURL: imeDirURL,
-                catalogURL: targetURL
+                catalogURL: url
             )
             catalog = response
             catalogStatus = CatalogModel.statusLine(
@@ -166,7 +173,7 @@ final class PluginCatalogViewModel: ObservableObject {
                     result = try await PluginCatalogClient.installFromCatalog(
                         imeDirURL: imeDirURL,
                         id: plugin.id,
-                        catalogURL: targetURL,
+                        catalogURL: shownURL,
                         overwrite: plugin.installed || plugin.updateAvailable
                     )
                 case .thirdParty(let info, let spec, let sha):
@@ -185,7 +192,7 @@ final class PluginCatalogViewModel: ObservableObject {
             }
             notice = "已安裝「\(result.name)」"
             // The rows show what is installed now; the line keeps the result.
-            await fetchCatalog()
+            await fetchCatalog(from: shownURL)
         }
     }
 }

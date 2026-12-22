@@ -128,15 +128,27 @@ static const char *install_verb(const TeCatalogPlugin *p) {
     return p->installed ? "重新安裝" : "安裝";
 }
 
+/* The address to pass as --catalog: NULL for an empty one or the official catalog, which
+ * te-plugin reads by default. */
+static const char *catalog_argument(const char *url) {
+    if (url == NULL)
+        return NULL;
+    while (*url == ' ' || *url == '\t')
+        url++;
+    if (*url == '\0' || strcmp(url, TE_OFFICIAL_CATALOG_URL) == 0)
+        return NULL;
+    return url;
+}
+
 static const char *effective_catalog_url(CatalogDialog *dlg) {
-    const char *raw = gtk_editable_get_text(GTK_EDITABLE(dlg->url_entry));
-    if (raw == NULL)
-        return NULL;
-    while (*raw == ' ' || *raw == '\t')
-        raw++;
-    if (*raw == '\0' || strcmp(raw, TE_OFFICIAL_CATALOG_URL) == 0)
-        return NULL;
-    return raw;
+    return catalog_argument(gtk_editable_get_text(GTK_EDITABLE(dlg->url_entry)));
+}
+
+/* The catalog the rows came from. The address in the field may have been edited since or have
+ * failed to load, and the rows and their trust labels belong only to this one. */
+static const char *shown_catalog_url(CatalogDialog *dlg) {
+    return dlg->has_catalog ? catalog_argument(dlg->catalog.catalog_url)
+                            : effective_catalog_url(dlg);
 }
 
 static void update_selection_ui(CatalogDialog *dlg) {
@@ -300,7 +312,7 @@ static void run_plugin_cmd(CatalogDialog *dlg, const char *const *sub_args, cons
     g_object_unref(proc);
 }
 
-static void load_catalog(CatalogDialog *dlg);
+static void load_catalog(CatalogDialog *dlg, const char *custom);
 
 static void on_catalog_loaded(CatalogDialog *dlg, const char *stdout_str, const char *err_str) {
     if (err_str != NULL) {
@@ -328,8 +340,8 @@ static void on_catalog_loaded(CatalogDialog *dlg, const char *stdout_str, const 
     gtk_label_set_text(GTK_LABEL(dlg->feedback_label), "");
 }
 
-static void load_catalog(CatalogDialog *dlg) {
-    const char *custom = effective_catalog_url(dlg);
+/* `custom` is the --catalog address, NULL for the official catalog. */
+static void load_catalog(CatalogDialog *dlg, const char *custom) {
     if (custom != NULL) {
         const char *args[] = {"catalog", "--catalog", custom, "--json", NULL};
         run_plugin_cmd(dlg, args, "載入中…", on_catalog_loaded);
@@ -356,7 +368,7 @@ static void on_install_done(CatalogDialog *dlg, const char *stdout_str, const ch
     gtk_label_set_text(GTK_LABEL(dlg->feedback_label), msg);
     show_alert(dlg, msg, NULL);
     g_free(msg);
-    load_catalog(dlg);
+    load_catalog(dlg, shown_catalog_url(dlg));
 }
 
 static void on_install_confirmed(GObject *source, GAsyncResult *res, gpointer user_data) {
@@ -365,7 +377,7 @@ static void on_install_confirmed(GObject *source, GAsyncResult *res, gpointer us
     if (!dlg->destroyed && choice == 1 && dlg->has_catalog && dlg->selected_index >= 0 &&
         (size_t)dlg->selected_index < dlg->catalog.count) {
         const TeCatalogPlugin *p = &dlg->catalog.plugins[dlg->selected_index];
-        const char *custom = effective_catalog_url(dlg);
+        const char *custom = shown_catalog_url(dlg);
         const char *args[10];
         size_t argc = 0;
         args[argc++] = "install";
@@ -511,14 +523,15 @@ static void on_row_selected(GtkListBox *box, GtkListBoxRow *row, gpointer user_d
 
 static void on_reload_clicked(GtkButton *btn, gpointer user_data) {
     (void)btn;
-    load_catalog(user_data);
+    CatalogDialog *dlg = user_data;
+    load_catalog(dlg, effective_catalog_url(dlg));
 }
 
 static void on_reset_url_clicked(GtkButton *btn, gpointer user_data) {
     (void)btn;
     CatalogDialog *dlg = user_data;
     gtk_editable_set_text(GTK_EDITABLE(dlg->url_entry), TE_OFFICIAL_CATALOG_URL);
-    load_catalog(dlg);
+    load_catalog(dlg, NULL);
 }
 
 static void on_close_clicked(GtkButton *btn, gpointer user_data) {
@@ -643,5 +656,5 @@ void te_catalog_dialog_show(GtkWindow *parent, const char *ime_dir,
     gtk_window_set_child(dlg->window, outer);
     update_selection_ui(dlg);
     gtk_window_present(dlg->window);
-    load_catalog(dlg);
+    load_catalog(dlg, NULL);
 }

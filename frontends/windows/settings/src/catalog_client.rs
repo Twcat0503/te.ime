@@ -35,6 +35,13 @@ pub struct CatalogResponse {
     pub plugins: Vec<CatalogPlugin>,
 }
 
+/// The address to pass as `--catalog`: `None` for an empty one or the official catalog, which
+/// te-plugin reads by default.
+pub fn catalog_argument(url: &str) -> Option<String> {
+    let url = url.trim();
+    (!url.is_empty() && url != OFFICIAL_CATALOG_URL).then(|| url.to_owned())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallResult {
     pub name: String,
@@ -544,6 +551,12 @@ mod tests {
         let cat_json = r#"{"ok":true,"official":true,"catalog_url":"https://example.com/catalog.ini","target":"windows-x64","updated":"2026-12-17","plugins":[{"id":"sync","name":"跨裝置同步","version":"0.1.0-beta.6","kind":"program","trust":"official","license":"Apache-2.0","supported":true,"installed":false,"update_available":false,"sha256":"abcd","installed_version":null,"author":"Authors","homepage":"https://github.com/Twcat0503/te.ime","description":"Sync","size":1024}]}"#;
         let cat = parse_catalog_json(cat_json).unwrap();
         assert!(cat.official);
+        assert_eq!(
+            catalog_argument(&cat.catalog_url).as_deref(),
+            Some("https://example.com/catalog.ini")
+        );
+        assert_eq!(catalog_argument(&format!(" {OFFICIAL_CATALOG_URL} ")), None);
+        assert_eq!(catalog_argument(" "), None);
         assert_eq!(cat.plugins.len(), 1);
         assert_eq!(cat.plugins[0].id, "sync");
         assert_eq!(

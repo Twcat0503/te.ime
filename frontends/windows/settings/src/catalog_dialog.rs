@@ -101,6 +101,10 @@ struct DialogState {
     ime_dir: PathBuf,
     controls: Controls,
     plugins: Vec<CatalogPlugin>,
+    /// The `--catalog` of the catalog `plugins` came from. The address in the field may have
+    /// been edited since or have failed to load, and the rows and their trust labels belong
+    /// only to this one.
+    shown_catalog: Option<String>,
     official_catalog: bool,
     /// Whether a catalog was read, so that an empty list can say it is empty rather than ask
     /// for a choice.
@@ -213,12 +217,7 @@ impl UiBuilder {
 }
 
 fn effective_catalog_url(controls: &Controls) -> Option<String> {
-    let text = get_text(controls.url_edit).trim().to_owned();
-    if text.is_empty() || text == OFFICIAL_CATALOG_URL {
-        None
-    } else {
-        Some(text)
-    }
+    catalog_client::catalog_argument(&get_text(controls.url_edit))
 }
 
 fn selected_plugin(state: &DialogState) -> Option<&CatalogPlugin> {
@@ -371,6 +370,7 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
     state.busy = false;
     match output {
         JobOutput::Catalog(Ok(cat)) => {
+            state.shown_catalog = catalog_client::catalog_argument(&cat.catalog_url);
             state.official_catalog = cat.official;
             state.loaded = true;
             state.plugins = cat.plugins;
@@ -395,7 +395,11 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
             let msg = format!("已安裝「{}」", res.name);
             set_text(state.controls.feedback, &msg);
             show_box(hwnd, &msg, MB_ICONINFORMATION.0);
-            let catalog_url = effective_catalog_url(&state.controls);
+            let catalog_url = if state.loaded {
+                state.shown_catalog.clone()
+            } else {
+                effective_catalog_url(&state.controls)
+            };
             spawn_job(hwnd, state, JobKind::LoadCatalog { catalog_url }, "載入中…");
         }
         JobOutput::Install(Err(err)) => {
@@ -466,7 +470,7 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
                     p.installed,
                     p.kind == "program" || p.trust == "third-party",
                     catalog_client::confirm_install_message(p),
-                    effective_catalog_url(&state.controls),
+                    state.shown_catalog.clone(),
                 )
             })
         });
@@ -789,6 +793,7 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
         ime_dir: ime_dir.to_path_buf(),
         controls,
         plugins: Vec::new(),
+        shown_catalog: None,
         official_catalog: true,
         loaded: false,
         busy: false,

@@ -19,6 +19,7 @@ final class CatalogModelTests: XCTestCase {
 
         let catalog = try CatalogModel.parseCatalog(catalogJson)
         XCTAssertTrue(catalog.official)
+        XCTAssertEqual(catalog.catalogUrl, "https://example.test/catalog.ini")
         XCTAssertEqual(catalog.plugins.count, 2)
         XCTAssertEqual(catalog.plugins[0].id, "te-sync")
         XCTAssertEqual(catalog.plugins[0].size, 2048)
