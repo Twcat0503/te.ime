@@ -22,6 +22,26 @@ final class SettingsChoicesTests: XCTestCase {
         XCTAssertEqual(SettingsChoices.cursorsAfterChoose.first?.value, "stay")
     }
 
+    func testKeysOfItsOwnReplaceTheMenuOfAnAction() {
+        let custom: Set = ["key.global.toggle_mode"]
+        XCTAssertTrue(SettingsChoices.isReplaced(SettingKey.shiftToggle, by: custom))
+        XCTAssertFalse(SettingsChoices.isReplaced(SettingKey.punctuationToggleKey, by: custom))
+        XCTAssertTrue(
+            SettingsChoices.isReplaced(
+                SettingKey.punctuationToggleKey, by: ["key.global.toggle_punctuation"]))
+        XCTAssertFalse(SettingsChoices.isReplaced(SettingKey.capsLock, by: custom))
+        XCTAssertFalse(SettingsChoices.isReplaced(SettingKey.shiftToggle, by: []))
+    }
+
+    func testKeyRowTexts() {
+        XCTAssertEqual(SettingsText.removeKey("⌃G"), "移除「⌃G」")
+        XCTAssertEqual(SettingsText.addKey("單按左 Shift"), "加入「單按左 Shift」")
+        XCTAssertEqual(SettingsText.recordName("送出"), "錄製「送出」")
+        XCTAssertEqual(SettingsText.cancelRecordingName("送出"), "取消錄製「送出」")
+        XCTAssertEqual(SettingsText.moreName("送出"), "「送出」的其他操作")
+        XCTAssertEqual(SettingsText.restoreName("送出"), "還原「送出」")
+    }
+
     func testEntriesAreNamedAsOnTheOtherPlatforms() {
         XCTAssertEqual(SettingsChoices.shiftToggles.map(\.label), ["左右皆可", "左 Shift", "右 Shift", "關閉"])
         XCTAssertEqual(SettingsChoices.capsLock.map(\.label), ["打英文", "鎖定大寫"])

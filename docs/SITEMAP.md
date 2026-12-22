@@ -41,8 +41,8 @@
 | `core/te-core/src/lib.rs` | 模組宣告與公開型別 |
 | `core/te-core/src/key.rs` | 平台中立按鍵：`Key`（含 `Delete`、`Home`、`End`、`PageUp`、`PageDown`（ADR-0032）、`Insert`、`Function`、左右 `Shift`／`Control`／`Alt`／`Super`、`CapsLock`、`Modifier`（ADR-0035））、`Modifiers`、`KeyEvent`；使用者設定的按鍵 `Hotkey`（解析、寫回、不分平台回報字元的比對；ADR-0034） |
 | `core/te-core/src/keymap.rs` | 按鍵動作對照（ADR-0035、ADR-0039、ADR-0040）：`KeyTrigger`（按鍵寫法的解析、寫回與比對，含 F 鍵、具名鍵與 `tap:`）、各情境能用的鍵、`Action` 的表格與預設按鍵、`Keymap`（內建風格 `Preset::Pc`、`Preset::Mac` 加上設定的按鍵；`mac` 另加的 Control 鍵與 ⇧⌫）、`find`（具名鍵加 Shift 的退回與動作的順序）與 `find_tap`、設定檔一行按鍵的讀寫（`parse_list`、`list_to_text`）、設定視窗顯示的標籤（`KeyTrigger::label`、`list_label`，Windows「Ctrl＋Shift＋.」、macOS「⌃⇧.」；`Preset::label`）、候選窗的選字鍵 `SelectKeys`（ADR-0035 決策 9）、設定視窗錄製按鍵的 `Recorder`（第一個組合鍵，或單獨按下放開的修飾鍵；ADR-0036 決策 3） |
-| `core/te-core/src/keycheck.rs` | 按鍵設定的檢查（ADR-0035 決策 6、ADR-0041），給設定視窗與錄製用、不阻擋設定檔：四個等級（禁止、衝突、系統保留、遮蔽，含全域動作遮蔽 `mod_punct` 的提示）、各平台的系統保留鍵清單與來源、常見的應用程式快捷鍵、`Settings::key_findings`（全部動作）與 `check_keys`（換掉一個動作的按鍵後的結果）、說明文字 |
 | `core/te-core/src/keyedit.rs` | 設定視窗替動作加入與移除按鍵的判斷（ADR-0036 決策 3）：`Settings::adding_key`（已有、拒絕、要先詢問的警告與問句、從哪些動作改過來）、`add_key`（只拿走一邊的單按 Shift 時留下另一邊）、`remove_key`（必要動作至少留一個按鍵） |
+| `core/te-core/src/keycheck.rs` | 按鍵設定的檢查（ADR-0035 決策 6、ADR-0041），給設定視窗與錄製用、不阻擋設定檔：四個等級（禁止、衝突、系統保留、遮蔽，含全域動作遮蔽 `mod_punct` 的提示）、各平台的系統保留鍵清單與來源、常見的應用程式快捷鍵、`Settings::key_findings`（全部動作）與 `check_keys`（換掉一個動作的按鍵後的結果）、說明文字 |
 | `core/te-core/src/punctuation.rs` | 智慧注音的標點表與覆蓋（ADR-0034、ADR-0037、ADR-0041）：`PunctuationPreset`（`standard`、`mac`）、`PunctOverride`／`ModPunctOverride`、`PunctuationMap`（依 `ZhuyinLayout` 保護注音鍵與解析自訂標點）、設定檔用的符號集合 `MarkSet`（含擴充至 32 個 ASCII 標點按鍵位元） |
 | `core/te-core/src/engine.rs` | 輸入狀態機：模式、Code 模式疊加層與識別字／Vim `Esc`／`CommitRaw` 規則（ADR-0042）、單按 Shift 與 Ctrl 判斷、依 `Keymap` 分派按鍵（全域、候選窗、組字；ADR-0035）、CapsLock、組字單位與游標／編輯（ADR-0014、ADR-0032）、固定選字與就地加刪詞（`selection`、`Shift+←/→+Enter`、`Shift+Delete`；ADR-0033）、左文脈候選重排、掛上詞庫時的轉換顯示、`preedit_with_cursor`（ISSUE-0018）、智慧注音的注音／英文判斷與切分（ADR-0017、ADR-0019、ADR-0021；IBM 等字母聲調鍵的前瞻暫存保護，ADR-0041）、中文標點與動態標點表（ADR-0020、ADR-0023、ADR-0037、ADR-0041）、掛上使用者詞庫的轉換與學習（ADR-0025、ADR-0026、ADR-0027、ADR-0033；英文後面選的詞記在 `<ENG>`，ADR-0046；後面的字記在 `<NEXT>`、改詞裡的字時記整個詞，ADR-0049） |
 | `core/te-core/src/code_mode.rs` | 開發者 Code 模式（ADR-0042）：內建常見 IDE／編輯器／終端機清單 `BUILTIN_IDE_APPS`、`CodeModeEntry`、ID 正規化與字尾 `*` 比對、`CodeModeTracker`（工作階段手動覆寫、`code_mode_entry = english` 離場還原，以及純記憶體最多 10 筆最近使用過的 App） |
@@ -137,6 +137,7 @@
 | `frontends/macos/Sources/TeIME/HintPanel.swift` | 讀音提示框、候選窗、模式切換徽章的浮動面板，樣式照 macOS 的注音輸入法（系統毛玻璃材質、淡入淡出；不搶焦點、系統動態色、限制在螢幕可見範圍） |
 | `frontends/macos/Sources/KeyMapping/AnsiKeyMap.swift` | 47 個 `kVK_ANSI_*` 實體鍵碼對 US ANSI 字元的直接對照，修正非 ANSI（如 JIS）Mac 鍵盤上的符號錯位（ADR-0041） |
 | `frontends/macos/Tests/KeyMappingTests/AnsiKeyMapTests.swift` | `AnsiKeyMap` 與 `Carbon.HIToolbox` 常數的 XCTest（`swift test`） |
+| `frontends/macos/Sources/TeIME/KeyRecorder.swift` | 設定視窗的錄製框（ADR-0036 決策 4）：不是文字欄位的 `NSView` 與「取消」、錄製期間的本機事件監聽、`InputController` 用來停止處理按鍵的狀態 |
 | `frontends/macos/Sources/TeIME/KeyMapper.swift` | `NSEvent` → `TeKeyEvent`（經 `AnsiKeyMap` 對齊實體鍵位、含所有修飾鍵與左右邊的 `flagsChanged`、F1–F20、Help 鍵當 Insert） |
 | `frontends/macos/Sources/TeIME/CoreEngine.swift` | 核心引擎的 Swift 包裝（組字與 UTF-16 游標、讀音、英文補全、候選頁、模式、讀設定） |
 | `frontends/macos/Sources/TeIME/Log.swift` | os_log 轉接 |
@@ -144,13 +145,13 @@
 | `frontends/macos/Sources/SettingsModel/SettingsChoices.swift` | 不依賴 AppKit 的設定視窗選項：設定檔的名稱、五個分頁、每個清單的文字與值、設定檔寫了不在清單裡的數字或選字鍵時插入清單、檢查結果與設定問題的文字（ADR-0029、ADR-0036） |
 | `frontends/macos/Sources/SettingsModel/SyncModel.swift` | 不依賴 AppKit 的 `te-sync --json` `Codable` 模型、快速本機欄位／排程選項清單與 `local_settings` 拆分／驗證合併及摘要文字 |
 | `frontends/macos/Sources/SettingsModel/CatalogModel.swift` | 不依賴 AppKit 的 `te-plugin --json` `Codable` 模型、來源／種類／狀態標籤、大小文字與安裝確認文字 |
-| `frontends/macos/Sources/TeIME/SettingsStore.swift` | 設定視窗的資料：經 C ABI 的 `te_settings_editor_*` 讀寫設定（改了就存）、各動作的鍵（核心的標籤）與檢查結果、設定問題、重設按鍵與全部重設、外掛清單／執行檔路徑與開關、清除記住的詞、用「文字編輯」開啟設定檔、開啟外掛資料夾 |
+| `frontends/macos/Sources/TeIME/SettingsStore.swift` | 設定視窗的資料：經 C ABI 的 `te_settings_editor_*` 讀寫設定（改了就存）、各動作的鍵（核心的標籤）與檢查結果、錄製與加入、移除、還原按鍵、設定問題、重設按鍵與全部重設、外掛清單／執行檔路徑與開關、清除記住的詞、用「文字編輯」開啟設定檔、開啟外掛資料夾 |
 | `frontends/macos/Sources/TeIME/SyncClient.swift` | 以背景 `Task.detached` 與 `Process` 非同步呼叫 `te-sync`（經 stdin 傳遞秘密、同時抽空 stdout/stderr 避免 deadlock） |
 | `frontends/macos/Sources/TeIME/SyncSettingsView.swift` | SwiftUI「設定同步…」Modal sheet：停用提示、共用資料夾（`NSOpenPanel`）／自架 hub 設定精靈、同步開關、6 項快速與進階 `local_settings` 開關、`autostart` 排程與停止同步的確認 |
 | `frontends/macos/Sources/TeIME/PluginCatalogClient.swift` | 在背景以 `Process` 呼叫 `.app` 內的 `Contents/Helpers/te-plugin`（同時抽空 stdout／stderr；release 建置不讀 `TE_PLUGIN_BIN`） |
 | `frontends/macos/Sources/TeIME/PluginCatalogView.swift` | SwiftUI「外掛目錄…」sheet：官方與自訂目錄、外掛清單與詳細資料、安裝與更新前的確認、第三方來源先檢視再以同一個 SHA-256 安裝（ADR-0043） |
 | `frontends/macos/Sources/TeIME/AppPickerSupport.swift` | macOS Code 模式 `.app` 選擇器與執行中 App 讀取工具（ADR-0042） |
-| `frontends/macos/Sources/TeIME/SettingsView.swift` | SwiftUI 的設定畫面：`TabView` 的分頁，每頁是分組表單（項目同 Windows 設定程式）、按鍵列、設定問題的提示列、清除記住的詞與兩種重設的確認、錯誤訊息、`sync` 外掛「設定同步…」與「外掛目錄…」按鈕和 `.sheet` 重載（ADR-0036、ADR-0043） |
+| `frontends/macos/Sources/TeIME/SettingsView.swift` | SwiftUI 的設定畫面：`TabView` 的分頁，每頁是分組表單（項目同 Windows 設定程式）、按鍵列（錄製、「其他…」、還原）與加入前的詢問、設定問題的提示列、清除記住的詞與兩種重設的確認、錯誤訊息、`sync` 外掛「設定同步…」與「外掛目錄…」按鈕和 `.sheet` 重載（ADR-0036、ADR-0043） |
 | `frontends/macos/Sources/TeIME/SettingsWindowController.swift` | 輸入法行程裡唯一的設定視窗：每次開啟、取得焦點時，以及按鍵或選單切換全形／半形時重讀設定檔，移到最前面；建立「編輯」選單，欄位才能用 Cmd+V 等快捷鍵 |
 | `frontends/macos/Tests/SettingsModelTests/SettingsChoicesTests.swift` | `SettingsModel` 的 XCTest（`swift test`） |
 | `frontends/macos/Tests/SettingsModelTests/SyncModelTests.swift` | `SyncModel` 的 JSON 解析與 `local_settings` helpers XCTest（`swift test`） |

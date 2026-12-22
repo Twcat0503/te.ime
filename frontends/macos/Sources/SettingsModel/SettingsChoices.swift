@@ -74,6 +74,17 @@ public enum SettingsPage: String, CaseIterable, Sendable {
 }
 
 public enum SettingsChoices {
+    /// Menus whose setting is not used once its action has keys of its own, by setting name.
+    static let replacingActions = [
+        SettingKey.shiftToggle: "key.global.toggle_mode",
+        SettingKey.punctuationToggleKey: "key.global.toggle_punctuation",
+    ]
+
+    /// Whether one of `customActions`, settings names of actions, took over `setting`.
+    public static func isReplaced(_ setting: String, by customActions: Set<String>) -> Bool {
+        replacingActions[setting].map(customActions.contains) ?? false
+    }
+
     public static let shiftToggles = [
         Choice("both", "左右皆可"),
         Choice("left", "左 Shift"),
@@ -271,6 +282,34 @@ public enum SettingsText {
             return description
         }
         return key.isEmpty ? "第 \(line) 行：\(description)" : "第 \(line) 行 \(key)：\(description)"
+    }
+
+    public static let recording = "按下按鍵…"
+    public static let unnamedKey = "不能用這個鍵"
+
+    public static func removeKey(_ label: String) -> String {
+        "移除「\(label)」"
+    }
+
+    public static func addKey(_ label: String) -> String {
+        "加入「\(label)」"
+    }
+
+    // Accessibility names of a key row's controls, which repeat on every row.
+    public static func recordName(_ action: String) -> String {
+        "錄製「\(action)」"
+    }
+
+    public static func cancelRecordingName(_ action: String) -> String {
+        "取消錄製「\(action)」"
+    }
+
+    public static func moreName(_ action: String) -> String {
+        "「\(action)」的其他操作"
+    }
+
+    public static func restoreName(_ action: String) -> String {
+        "還原「\(action)」"
     }
 
     public static func problemsSummary(count: Int) -> String {

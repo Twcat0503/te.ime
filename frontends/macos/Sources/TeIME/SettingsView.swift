@@ -128,6 +128,7 @@ struct SettingsView: View {
                 }
             }
             .padding([.horizontal, .top], 12)
+            .onChange(of: page) { _ in store.cancelRecording() }
             Divider()
             footer
         }
@@ -191,6 +192,7 @@ struct SettingsView: View {
         Form {
             Section {
                 picker("單按 Shift", SettingKey.shiftToggle, SettingsChoices.shiftToggles)
+                    .disabled(replaced(SettingKey.shiftToggle))
                 picker(
                     "單按時限", SettingKey.shiftTapTimeout,
                     SettingsChoices.shiftTapTimeouts(current: value(SettingKey.shiftTapTimeout)))
@@ -261,6 +263,24 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .alert(
+            Text(verbatim: store.keyQuestion?.title ?? ""), isPresented: keyQuestionShown,
+            presenting: store.keyQuestion
+        ) { question in
+            Button {
+                store.addKey(question.action, question.key)
+            } label: {
+                Text(verbatim: "加入")
+            }
+            Button(role: .cancel) {
+            } label: {
+                Text(verbatim: "取消")
+            }
+        } message: { question in
+            if let detail = question.detail {
+                Text(verbatim: detail)
+            }
+        }
     }
 
     private var punctuation: some View {
@@ -284,6 +304,7 @@ struct SettingsView: View {
                     "全形／半形切換鍵", SettingKey.punctuationToggleKey,
                     SettingsChoices.punctuationToggleKeys(
                         current: value(SettingKey.punctuationToggleKey), label: store.keyLabel))
+                .disabled(replaced(SettingKey.punctuationToggleKey))
                 toggle("Control＋符號鍵打全形標點", SettingKey.ctrlPunctuation)
             }
         }
@@ -431,12 +452,50 @@ struct SettingsView: View {
                         .foregroundStyle(finding.serious ? Color.primary : Color.secondary)
                 }
             }
+            .accessibilityElement(children: .combine)
             Spacer()
-            Text(verbatim: action.keys)
-                .multilineTextAlignment(.trailing)
-                .textSelection(.enabled)
+            if store.recording == action.id {
+                KeyRecorderField(store: store, action: action.id, actionLabel: action.label)
+                    .fixedSize()
+            } else {
+                Text(verbatim: action.keys)
+                    .multilineTextAlignment(.trailing)
+                    .textSelection(.enabled)
+                keyControls(action)
+            }
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func keyControls(_ action: SettingsStore.KeyAction) -> some View {
+        button("錄製") { store.record(action.id) }
+            .controlSize(.small)
+            .accessibilityLabel(Text(verbatim: SettingsText.recordName(action.label)))
+        Menu {
+            ForEach(action.bound, id: \.self) { key in
+                button(SettingsText.removeKey(key.label)) { store.removeKey(action.id, key.text) }
+            }
+            button("全部清除") { store.removeKey(action.id, nil) }
+                .disabled(action.bound.isEmpty)
+            if !action.taps.isEmpty {
+                Divider()
+                ForEach(action.taps, id: \.self) { tap in
+                    button(SettingsText.addKey(tap.key.label)) {
+                        store.proposeKey(action.id, tap.key.text)
+                    }
+                    .disabled(!tap.addable)
+                }
+            }
+        } label: {
+            Text(verbatim: "其他…")
+        }
+        .controlSize(.small)
+        .fixedSize()
+        .accessibilityLabel(Text(verbatim: SettingsText.moreName(action.label)))
+        button("還原") { store.restoreKeys(action.id) }
+            .controlSize(.small)
+            .disabled(!action.isCustom)
+            .accessibilityLabel(Text(verbatim: SettingsText.restoreName(action.label)))
     }
 
     private var problemBar: some View {
@@ -479,6 +538,14 @@ struct SettingsView: View {
 
     private var confirmingShown: Binding<Bool> {
         Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } })
+    }
+
+    private var keyQuestionShown: Binding<Bool> {
+        Binding(get: { store.keyQuestion != nil }, set: { if !$0 { store.keyQuestion = nil } })
+    }
+
+    private func replaced(_ setting: String) -> Bool {
+        SettingsChoices.isReplaced(setting, by: Set(store.actions.filter(\.isCustom).map(\.id)))
     }
 
     private var messageShown: Binding<Bool> {

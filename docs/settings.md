@@ -254,10 +254,10 @@ key.global.toggle_mode = tap:ctrl_l
 - 同一個範圍裡一個鍵設給好幾個動作時，上表排在前面、當下能用的動作優先：例如 Enter 有標記時加入自訂詞，沒有標記時送出。
 - 按 Shift＋具名鍵而這個範圍沒有設定這個組合、或設定的動作當下不能用時，當成沒按 Shift：例如把 `key.comp.mark_left` 改成 `f3` 之後，組字時的 Shift＋← 就是 ←；`key.comp.add_phrase = shift+enter` 時，沒有標記的 Shift＋Enter 送出組字。
 - 一行裡有任何一個鍵讀不懂、或不能用在這個範圍，整行略過，這個動作照舊用 `preset` 的按鍵；必要的動作寫 `none` 也一樣。被略過的行會記在 runtime log。
-- 寫了 `key.global.toggle_mode` 就取代 `shift_toggle`，寫了 `key.global.toggle_punctuation` 就取代 `punctuation_toggle_key`，和行的先後無關。這時 Windows 的設定視窗把「單按 Shift」與「全形／半形切換鍵」的下拉選單變成不能選；macOS 與 Linux 的設定視窗改的是舊的設定，不會生效。
+- 寫了 `key.global.toggle_mode` 就取代 `shift_toggle`，寫了 `key.global.toggle_punctuation` 就取代 `punctuation_toggle_key`，和行的先後無關。這時 Windows 與 macOS 的設定視窗把「單按 Shift」與「全形／半形切換鍵」的下拉選單變成不能選；Linux 的設定視窗改的是舊的設定，不會生效。
 - 舊版 te.ime 不認得 `preset` 與 `key.*`，會略過這些行。
 
-作業系統或輸入法框架通常會先拿走下面這些鍵，設給 te.ime 的動作多半沒有反應。Windows 的設定視窗錄製這些鍵時會先確認；三個設定視窗的「按鍵」分頁都會標出來（[ADR-0036](adr/0036-settings-tabs-and-shortcut-recording.md)）。清單照各平台的預設快捷鍵（2026-12-14 查閱），系統設定改過時不一定準。
+作業系統或輸入法框架通常會先拿走下面這些鍵，設給 te.ime 的動作多半沒有反應。Windows 與 macOS 的設定視窗錄製這些鍵時會先確認；三個設定視窗的「按鍵」分頁都會標出來（[ADR-0036](adr/0036-settings-tabs-and-shortcut-recording.md)）。清單照各平台的預設快捷鍵（2026-12-14 查閱），系統設定改過時不一定準。
 
 | 平台 | 鍵 | 系統拿來 |
 | --- | --- | --- |
@@ -273,14 +273,15 @@ key.global.toggle_mode = tap:ctrl_l
 
 #### 在設定視窗設定按鍵
 
-Windows 的設定視窗「按鍵」分頁，每個動作一列，列出它的按鍵（[ADR-0036](adr/0036-settings-tabs-and-shortcut-recording.md)）。macOS 與 Linux 的設定視窗也有這個分頁，列出每個動作的按鍵與檢查到的問題，可以「重設按鍵…」；錄製、移除與還原單一動作之後加上，在那之前用文字編輯器改設定檔。
+Windows 與 macOS 的設定視窗「按鍵」分頁，每個動作一列，列出它的按鍵（[ADR-0036](adr/0036-settings-tabs-and-shortcut-recording.md)）。Linux 的設定視窗也有這個分頁，列出每個動作的按鍵與檢查到的問題，可以「重設按鍵…」；錄製、移除與還原單一動作之後加上，在那之前用文字編輯器改設定檔。
 
 - 「錄製」：按下後欄位顯示「按下按鍵…」，再按下要用的鍵，加在這個動作原有的鍵後面。記下的是第一個按下的組合鍵；只按一下左右 Shift 或 Ctrl 就放開，記成單按。Esc、Enter、Tab、Backspace 也會被記下，要停止就按「取消」或點其他地方。按到沒有名稱、無法寫進設定檔的鍵，會顯示「不能用這個鍵」。錄製時 te.ime 不會組字。
-- 按了沒有反應的鍵，可能是作業系統或其他應用程式先拿走了（例如 Windows 鍵的組合）。
+- 按了沒有反應的鍵，可能是作業系統或其他應用程式先拿走了（例如 Windows 鍵的組合，或 macOS 的 ⌘Space）。
 - 「其他…」：移除其中一個鍵或全部清除；全域的動作還可以從這裡加入單按 Shift 或 Ctrl。
+- 別的動作已經用了的鍵會先問要不要改過來。「單按 Shift」是左右都算：只把單按左 Shift 改給別的動作時，原來的動作留下單按右 Shift，反過來也一樣。
 - 「還原」：回到 `preset` 的鍵，存檔時設定檔的那一行改成註解。「重設按鍵」還原所有動作與選字鍵。
 - 不能用在這個範圍的鍵直接拒絕；別的動作已經用了的鍵，問要不要改給這個動作（必要的動作會因此沒有鍵時拒絕）；系統保留或會擋住其他用法的鍵，先確認。每一列下面列出檢查到的問題：「不能用」「衝突」「系統保留」「注意」。
-- 改完按「確定」或「套用」才寫入。
+- Windows 改完按「確定」或「套用」才寫入；macOS 改了就寫入。
 
 ### 候選窗與切換
 

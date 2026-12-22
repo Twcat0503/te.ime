@@ -61,6 +61,40 @@ final class SettingsStore: ObservableObject {
         let context: UInt32
         let keys: String
         let findings: [Finding]
+        /// Each of `keys` on its own.
+        let bound: [Key]
+        /// The lone modifier taps the menu offers, for global actions only.
+        let taps: [Tap]
+        /// It has keys of its own rather than the preset's.
+        let isCustom: Bool
+    }
+
+    struct Key: Hashable {
+        /// As written in the settings file.
+        let text: String
+        /// As the core shows it on the Mac.
+        let label: String
+    }
+
+    struct Tap: Hashable {
+        let key: Key
+        /// The action does not have it yet.
+        let addable: Bool
+    }
+
+    /// Asked before adding a key; only strings, as the editor may be replaced meanwhile.
+    struct KeyQuestion: Identifiable {
+        let id = UUID()
+        let action: String
+        let key: String
+        let title: String
+        /// The core's warnings, if any.
+        let detail: String?
+    }
+
+    enum Recorded {
+        case waiting, unnamed
+        case key(String)
     }
 
     struct Finding: Hashable {
@@ -108,7 +142,12 @@ final class SettingsStore: ObservableObject {
     @Published private(set) var marks: [Mark] = []
     /// Shown in an alert, then cleared.
     @Published var message: Message?
+    /// The action whose row shows the recording box.
+    @Published private(set) var recording: String?
+    @Published var keyQuestion: KeyQuestion?
     private var editor = SettingsEditor()
+    /// The editor that recording started on, so that a reload does not lose the keys pressed.
+    private var recorder: SettingsEditor?
 
     var settingsURL: URL? {
         te_settings_path().map { URL(fileURLWithPath: String(cString: $0)) }
@@ -153,9 +192,94 @@ final class SettingsStore: ObservableObject {
             KeyAction(
                 id: action.name, label: action.label, context: action.context,
                 keys: editor.value(action.name).flatMap { editor.keyLabel($0) } ?? "",
-                findings: findings[action.name]?.map { $0.finding } ?? [])
+                findings: findings[action.name]?.map { $0.finding } ?? [],
+                bound: editor.actionKeys(action.name).map(key),
+                taps: editor.actionTaps(action.name).map { tap in
+                    let adding = editor.addingKey(action.name, tap)
+                    return Tap(
+                        key: key(tap),
+                        addable: adding.map { $0.result != UInt32(TE_ADDING_NOTHING) } ?? false)
+                },
+                isCustom: editor.isCustom(action.name))
         }
         problems = editor.problems()
+    }
+
+    private func key(_ text: String) -> Key {
+        Key(text: text, label: keyLabel(text))
+    }
+
+    func record(_ action: String) {
+        recording = action
+    }
+
+    func cancelRecording() {
+        recording = nil
+    }
+
+    func startRecording() {
+        recorder = editor
+        editor.recordStart()
+    }
+
+    func recordKey(_ event: TeKeyEvent) -> Recorded {
+        (recorder ?? editor).recordKey(event)
+    }
+
+    /// The box of `action` stopped, with the key it got unless it was cancelled.
+    func finishRecording(_ action: String, key: String?) {
+        // Another row may be recording by now.
+        if recording == action {
+            recording = nil
+        }
+        if let key {
+            proposeKey(action, key)
+        }
+    }
+
+    /// Gives `action` the key after the core's checks and, where they ask, the user agree.
+    func proposeKey(_ action: String, _ key: String) {
+        guard let adding = editor.addingKey(action, key) else { return }
+        switch Int(adding.result) {
+        case Int(TE_ADDING_ADD):
+            addKey(action, key)
+        case Int(TE_ADDING_ASK):
+            keyQuestion = KeyQuestion(
+                action: action, key: key, title: adding.message ?? "", detail: adding.detail)
+        case Int(TE_ADDING_REFUSED):
+            message = Message(title: adding.message ?? "")
+        default:
+            break
+        }
+    }
+
+    /// The user has been asked, if the core wanted it.
+    func addKey(_ action: String, _ key: String) {
+        finishKeyChange(editor.addKey(action, key))
+    }
+
+    /// `key` nil removes every key of the action.
+    func removeKey(_ action: String, _ key: String?) {
+        finishKeyChange(editor.removeKey(action, key))
+    }
+
+    private func finishKeyChange(_ changed: Bool) {
+        if changed {
+            save()
+            readAll()
+        } else {
+            let reason = editor.keyError()
+            if !reason.isEmpty {
+                message = Message(title: reason)
+            }
+        }
+    }
+
+    /// The action's keys back to the preset's.
+    func restoreKeys(_ action: String) {
+        guard editor.reset(action) else { return }
+        save()
+        readAll()
     }
 
     /// `keys` as written in the settings file, as the core shows them on the Mac: "⌃⇧.".
@@ -398,6 +522,67 @@ private final class SettingsEditor {
 
     func resetAll() -> Bool {
         te_settings_editor_reset_all(handle)
+    }
+
+    func reset(_ key: String) -> Bool {
+        te_settings_editor_reset(handle, key)
+    }
+
+    func recordStart() {
+        te_settings_editor_record_start(handle)
+    }
+
+    func recordKey(_ event: TeKeyEvent) -> SettingsStore.Recorded {
+        switch Int(te_settings_editor_record_key(handle, event)) {
+        case Int(TE_RECORDED_KEY):
+            return te_settings_editor_recorded(handle).map { .key(String(cString: $0)) } ?? .waiting
+        case Int(TE_RECORDED_UNNAMED):
+            return .unnamed
+        default:
+            return .waiting
+        }
+    }
+
+    func addingKey(_ action: String, _ key: String) -> (result: UInt32, message: String?, detail: String?)? {
+        var adding = TeKeyAdding()
+        guard te_settings_editor_adding_key(handle, action, key, &adding) else { return nil }
+        return (
+            adding.result, adding.message.map { String(cString: $0) },
+            adding.detail.map { String(cString: $0) }
+        )
+    }
+
+    func addKey(_ action: String, _ key: String) -> Bool {
+        te_settings_editor_add_key(handle, action, key)
+    }
+
+    func removeKey(_ action: String, _ key: String?) -> Bool {
+        te_settings_editor_remove_key(handle, action, key)
+    }
+
+    func keyError() -> String {
+        te_settings_editor_key_error(handle).map { String(cString: $0) } ?? ""
+    }
+
+    /// Entries from index 0 until the core has no more.
+    private func strings(_ entry: (Int) -> UnsafePointer<CChar>?) -> [String] {
+        var list: [String] = []
+        while let pointer = entry(list.count) {
+            list.append(String(cString: pointer))
+        }
+        return list
+    }
+
+    func actionKeys(_ action: String) -> [String] {
+        strings { te_settings_editor_action_key(handle, action, $0) }
+    }
+
+    func actionTaps(_ action: String) -> [String] {
+        strings { te_settings_editor_action_tap(handle, action, $0) }
+    }
+
+    func isCustom(_ action: String) -> Bool {
+        te_settings_editor_action_is_custom(handle, action)
     }
 
     func actions() -> [(name: String, label: String, context: UInt32)] {

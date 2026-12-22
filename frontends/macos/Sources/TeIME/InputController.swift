@@ -188,6 +188,12 @@ final class InputController: IMKInputController {
     }
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
+        // The settings window is recording a key, which must not act as typing
+        // (docs/adr/0036-settings-tabs-and-shortcut-recording.md decision 4). IMK calls on the
+        // main thread.
+        if Thread.isMainThread, MainActor.assumeIsolated({ KeyRecorderView.isCapturing }) {
+            return false
+        }
         guard let event, let client = sender as? IMKTextInput, let key = KeyMapper.map(event) else {
             return false
         }

@@ -40,7 +40,8 @@ use te_core::code_mode::{
     app_rule_status, is_generic_client, matches_builtin_ide, normalize_app_id, parse_app_rule,
 };
 use te_core::keycheck::{self, Finding, Issue};
-use te_core::keymap::{self, Action, Context, Preset};
+use te_core::keyedit::Adding;
+use te_core::keymap::{self, Action, Context, KeyTrigger, Preset, Recorded, Recorder};
 use te_core::plugins::{self, InstallError, Kind, Listed, Plugin};
 use te_core::punctuation::MARKS;
 use te_core::settings::{Problem, ProblemKind};
@@ -149,6 +150,19 @@ pub const TE_FINDING_FORBIDDEN: u32 = 0;
 pub const TE_FINDING_CONFLICT: u32 = 1;
 pub const TE_FINDING_RESERVED: u32 = 2;
 pub const TE_FINDING_SHADOWED: u32 = 3;
+
+/// Results of `te_settings_editor_record_key`: no key yet, a key that can be bound, or a key
+/// no binding can name.
+pub const TE_RECORDED_WAITING: u32 = 0;
+pub const TE_RECORDED_KEY: u32 = 1;
+pub const TE_RECORDED_UNNAMED: u32 = 2;
+
+/// Results of `te_settings_editor_adding_key`: the action already has the key, it can be added,
+/// the user must be asked first, or it cannot be added.
+pub const TE_ADDING_NOTHING: u32 = 0;
+pub const TE_ADDING_ADD: u32 = 1;
+pub const TE_ADDING_ASK: u32 = 2;
+pub const TE_ADDING_REFUSED: u32 = 3;
 
 /// `TeSettingsProblem::kind`: a line without `=`, an unknown name, a value the setting does
 /// not take, a required action left without a usable key, a file too large to read, a file that
@@ -1345,6 +1359,14 @@ pub struct TeSettingsEditor {
     inspected_plugin: Option<EditorPlugin>,
     /// Traditional Chinese error from the last failed plugin inspect/install/remove call.
     plugin_error: CString,
+    /// The recording of a shortcut, and the key it last read.
+    recorder: Recorder,
+    recorded: Option<CString>,
+    /// The strings of the last `te_settings_editor_adding_key`.
+    adding_message: Option<CString>,
+    adding_detail: Option<CString>,
+    /// Why the last key was not added or removed, if there is a reason.
+    key_error: CString,
     value: CString,
 }
 
@@ -1657,6 +1679,11 @@ pub extern "C" fn te_settings_editor_new() -> *mut TeSettingsEditor {
         code_apps,
         inspected_plugin: None,
         plugin_error: CString::default(),
+        recorder: Recorder::default(),
+        recorded: None,
+        adding_message: None,
+        adding_detail: None,
+        key_error: CString::default(),
         value: CString::default(),
     }))
 }
@@ -2563,6 +2590,18 @@ pub struct TeKeyFinding {
     pub description: *const c_char,
 }
 
+/// What adding a key to an action would do.
+#[repr(C)]
+#[derive(Debug)]
+pub struct TeKeyAdding {
+    /// A `TE_ADDING_*` value.
+    pub result: u32,
+    /// `TE_ADDING_ASK`: the question to ask; `TE_ADDING_REFUSED`: the reason; else NULL.
+    pub message: *const c_char,
+    /// `TE_ADDING_ASK`: the warnings, one per line, or NULL when there are none; else NULL.
+    pub detail: *const c_char,
+}
+
 /// One line of the settings file that was not used, as `te_settings_editor_problem` reports
 /// it. The strings are UTF-8 and valid until the next `te_settings_editor_save` or
 /// `te_settings_editor_reset_all`, or until the editor is freed; they never hold the line's
@@ -2689,6 +2728,291 @@ pub unsafe extern "C" fn te_settings_editor_key_label(
     };
     editor.value = to_c_string(&keymap::list_label(&keys, editor.platform));
     editor.value.as_ptr()
+}
+
+/// Starts recording a shortcut: forgets the key last recorded and any modifier key held.
+/// NULL is ignored.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_record_start(editor: *mut TeSettingsEditor) {
+    // SAFETY: guaranteed by the caller contract above.
+    if let Some(editor) = unsafe { editor.as_mut() } {
+        editor.recorder = Recorder::default();
+        editor.recorded = None;
+    }
+}
+
+/// Feeds one key event to the recording, presses and releases alike, and returns a
+/// `TE_RECORDED_*` value (docs/adr/0036-settings-tabs-and-shortcut-recording.md decision 3).
+/// After `TE_RECORDED_KEY`, `te_settings_editor_recorded` gives the key. Returns
+/// `TE_RECORDED_WAITING` for NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_record_key(
+    editor: *mut TeSettingsEditor,
+    event: TeKeyEvent,
+) -> u32 {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(editor) = (unsafe { editor.as_mut() }) else {
+        return TE_RECORDED_WAITING;
+    };
+    editor.recorded = None;
+    match editor.recorder.feed(event.to_core()) {
+        Recorded::Waiting => TE_RECORDED_WAITING,
+        Recorded::Key(key) => {
+            editor.recorded = Some(to_c_string(&key.to_text()));
+            TE_RECORDED_KEY
+        }
+        Recorded::Unnamed => TE_RECORDED_UNNAMED,
+    }
+}
+
+/// The key of the last `te_settings_editor_record_key` when it returned `TE_RECORDED_KEY`, as
+/// the settings file writes it ("ctrl+shift+period", "tap:shift_l"); else NULL. Valid until the
+/// next `te_settings_editor_record_start` or `te_settings_editor_record_key` with this editor,
+/// or until it is freed.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_recorded(
+    editor: *const TeSettingsEditor,
+) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { editor.as_ref() }
+        .and_then(|editor| editor.recorded.as_deref())
+        .map_or(std::ptr::null(), CStr::as_ptr)
+}
+
+/// The action and the single key that `name` and `key` stand for.
+///
+/// # Safety
+/// `name` and `key` must be NULL or NUL-terminated strings.
+unsafe fn action_and_key(name: *const c_char, key: *const c_char) -> Option<(Action, KeyTrigger)> {
+    // SAFETY: guaranteed by the caller contract above.
+    let (name, key) = unsafe { (c_text(name)?, c_text(key)?) };
+    Some((Action::named(name)?, KeyTrigger::parse(key)?))
+}
+
+/// Fills `adding` with what adding `key`, one key as the settings file writes it, to action
+/// `name` would do, changing no setting. Returns false, leaving `adding` as it was, for an
+/// unknown action, a key that cannot be read, text that is not UTF-8, or NULL. The strings of
+/// `adding` are valid until the next `te_settings_editor_adding_key` with this editor, or until
+/// it is freed.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` and `key` NULL
+/// or NUL-terminated strings; `adding` NULL or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_adding_key(
+    editor: *mut TeSettingsEditor,
+    name: *const c_char,
+    key: *const c_char,
+    adding: *mut TeKeyAdding,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(editor), Some(out), Some((action, key))) = (
+        unsafe { editor.as_mut() },
+        unsafe { adding.as_mut() },
+        unsafe { action_and_key(name, key) },
+    ) else {
+        return false;
+    };
+    let (result, message, detail) = match editor.settings.adding_key(action, key, editor.platform) {
+        Adding::Nothing => (TE_ADDING_NOTHING, None, None),
+        Adding::Add => (TE_ADDING_ADD, None, None),
+        Adding::Ask {
+            warnings, question, ..
+        } => (
+            TE_ADDING_ASK,
+            Some(question),
+            (!warnings.is_empty()).then(|| warnings.join("\n")),
+        ),
+        Adding::Refused(reason) => (TE_ADDING_REFUSED, Some(reason), None),
+    };
+    editor.adding_message = message.map(|text| to_c_string(&text));
+    editor.adding_detail = detail.map(|text| to_c_string(&text));
+    let pointer = |text: &Option<CString>| text.as_deref().map_or(std::ptr::null(), CStr::as_ptr);
+    *out = TeKeyAdding {
+        result,
+        message: pointer(&editor.adding_message),
+        detail: pointer(&editor.adding_detail),
+    };
+    true
+}
+
+/// Adds `key` to action `name` in the edited settings, taking it from the actions it has to
+/// leave; the caller has asked the user when `te_settings_editor_adding_key` returned
+/// `TE_ADDING_ASK`. Returns false, changing nothing, when the action already has the key, when
+/// it cannot be added (`te_settings_editor_key_error` says why), for an unknown action or a key
+/// that cannot be read, text that is not UTF-8, or NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` and `key` NULL
+/// or NUL-terminated strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_add_key(
+    editor: *mut TeSettingsEditor,
+    name: *const c_char,
+    key: *const c_char,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(editor) = (unsafe { editor.as_mut() }) else {
+        return false;
+    };
+    editor.key_error = CString::default();
+    // SAFETY: guaranteed by the caller contract above.
+    let Some((action, key)) = (unsafe { action_and_key(name, key) }) else {
+        return false;
+    };
+    let take_from = match editor.settings.adding_key(action, key, editor.platform) {
+        Adding::Add => Vec::new(),
+        Adding::Ask { take_from, .. } => take_from,
+        Adding::Nothing => return false,
+        Adding::Refused(reason) => {
+            editor.key_error = to_c_string(&reason);
+            return false;
+        }
+    };
+    editor.settings.add_key(action, key, &take_from);
+    editor.sync_derived();
+    true
+}
+
+/// Removes `key` from action `name` in the edited settings, or every key of it when `key` is
+/// NULL. Returns false, changing nothing, when the action does not have the key, when it may
+/// not be removed (`te_settings_editor_key_error` says why), for an unknown action or a key
+/// that cannot be read, text that is not UTF-8, or a NULL `editor` or `name`.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` and `key` NULL
+/// or NUL-terminated strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_remove_key(
+    editor: *mut TeSettingsEditor,
+    name: *const c_char,
+    key: *const c_char,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(editor) = (unsafe { editor.as_mut() }) else {
+        return false;
+    };
+    editor.key_error = CString::default();
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(action) = (unsafe { c_text(name) }).and_then(Action::named) else {
+        return false;
+    };
+    let key = if key.is_null() {
+        None
+    } else {
+        // SAFETY: guaranteed by the caller contract above.
+        let Some(key) = (unsafe { c_text(key) }).and_then(KeyTrigger::parse) else {
+            return false;
+        };
+        // Removing a key the action lacks would write the preset's keys as the user's own.
+        if !editor.settings.keymap().keys(action).contains(&key) {
+            return false;
+        }
+        Some(key)
+    };
+    match editor.settings.remove_key(action, key) {
+        Ok(()) => {
+            editor.sync_derived();
+            true
+        }
+        Err(reason) => {
+            editor.key_error = to_c_string(&reason);
+            false
+        }
+    }
+}
+
+/// Why the last `te_settings_editor_add_key` or `te_settings_editor_remove_key` returned false
+/// (Traditional Chinese UTF-8), or `""` when there is no reason to show; NULL for NULL editor.
+/// Valid until the next of those two calls, or until the editor is freed.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_key_error(
+    editor: *const TeSettingsEditor,
+) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    unsafe { editor.as_ref() }.map_or(std::ptr::null(), |editor| editor.key_error.as_ptr())
+}
+
+/// Key `index` (from 0) of action `name` in the edited settings, as the settings file writes
+/// it; NULL past the last one, for an unknown action, text that is not UTF-8, or NULL. Valid
+/// until the next call with this editor.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` NULL or a
+/// NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_action_key(
+    editor: *mut TeSettingsEditor,
+    name: *const c_char,
+    index: usize,
+) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(editor), Some(name)) = (unsafe { editor.as_mut() }, unsafe { c_text(name) }) else {
+        return std::ptr::null();
+    };
+    let Some(key) = Action::named(name)
+        .and_then(|action| editor.settings.keymap().keys(action).get(index).copied())
+    else {
+        return std::ptr::null();
+    };
+    editor.value = to_c_string(&key.to_text());
+    editor.value.as_ptr()
+}
+
+/// Modifier tap `index` (from 0) that action `name` can be given, as the settings file writes
+/// it, for a settings window to offer beside recording; NULL past the last one, for an action
+/// that takes none or is unknown, text that is not UTF-8, or NULL. Valid until the next call
+/// with this editor.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` NULL or a
+/// NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_action_tap(
+    editor: *mut TeSettingsEditor,
+    name: *const c_char,
+    index: usize,
+) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(editor), Some(name)) = (unsafe { editor.as_mut() }, unsafe { c_text(name) }) else {
+        return std::ptr::null();
+    };
+    let Some(key) = Action::named(name).and_then(|action| action.taps().get(index).copied()) else {
+        return std::ptr::null();
+    };
+    editor.value = to_c_string(&key.to_text());
+    editor.value.as_ptr()
+}
+
+/// Whether the edited settings give action `name` keys of its own in place of the preset's,
+/// so that `te_settings_editor_reset` would change them. False for an unknown action, text
+/// that is not UTF-8, or NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` NULL or a
+/// NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_action_is_custom(
+    editor: *const TeSettingsEditor,
+    name: *const c_char,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(editor), Some(name)) = (unsafe { editor.as_ref() }, unsafe { c_text(name) }) else {
+        return false;
+    };
+    Action::named(name).is_some_and(|action| editor.settings.keys.get(action).is_some())
 }
 
 /// Number of lines the settings file had that were not used, as the editor read it, last
@@ -3253,6 +3577,11 @@ mod tests {
             findings: Vec::new(),
             inspected_plugin: None,
             plugin_error: CString::default(),
+            recorder: Recorder::default(),
+            recorded: None,
+            adding_message: None,
+            adding_detail: None,
+            key_error: CString::default(),
             value: CString::default(),
         };
         let editor: *mut TeSettingsEditor = &mut editor;
@@ -3676,6 +4005,271 @@ mod tests {
         }
         *SETTINGS.lock().unwrap() = None;
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_settings_editor_records_adds_and_removes_keys() {
+        let _mode = exclusive_smart_mode();
+        let dir = std::env::temp_dir().join(format!("te-capi-keyedit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(settings::FILE_NAME);
+        *SETTINGS.lock().unwrap() = Some(SettingsFile::new(Some(path.clone()), Platform::Windows));
+        let held = |kind: u32, modifiers: u32, released: bool| TeKeyEvent {
+            modifiers,
+            released,
+            ..special(kind)
+        };
+        // SAFETY: the editor is live until te_settings_editor_free; names are C strings and
+        // `adding` is writable.
+        unsafe {
+            let editor = te_settings_editor_new();
+            let recorded = || read(te_settings_editor_recorded(editor));
+            let record = |event| te_settings_editor_record_key(editor, event);
+
+            te_settings_editor_record_start(editor);
+            assert_eq!(recorded(), None);
+            let control = TE_MOD_CONTROL | TE_MOD_SHIFT;
+            assert_eq!(
+                record(held(TE_KEY_CONTROL_LEFT, TE_MOD_CONTROL, false)),
+                TE_RECORDED_WAITING
+            );
+            assert_eq!(
+                record(TeKeyEvent {
+                    modifiers: control,
+                    ..key('.')
+                }),
+                TE_RECORDED_KEY
+            );
+            let kept = te_settings_editor_recorded(editor);
+            assert!(!te_settings_editor_get(editor, c"font_scale".as_ptr()).is_null());
+            assert_eq!(read(kept).as_deref(), Some("ctrl+shift+period"));
+
+            te_settings_editor_record_start(editor);
+            assert_eq!(recorded(), None);
+            assert_eq!(
+                record(held(TE_KEY_SHIFT_LEFT, TE_MOD_SHIFT, false)),
+                TE_RECORDED_WAITING
+            );
+            assert_eq!(record(held(TE_KEY_SHIFT_LEFT, 0, true)), TE_RECORDED_KEY);
+            assert_eq!(recorded().as_deref(), Some("tap:shift_l"));
+
+            te_settings_editor_record_start(editor);
+            assert_eq!(record(special(TE_KEY_CAPS_LOCK)), TE_RECORDED_UNNAMED);
+            assert_eq!(recorded(), None);
+
+            let keys = |name: &CStr| {
+                (0..)
+                    .map_while(|index| {
+                        read(te_settings_editor_action_key(editor, name.as_ptr(), index))
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let custom = |name: &CStr| te_settings_editor_action_is_custom(editor, name.as_ptr());
+            let adding = |name: &CStr, key: &CStr| {
+                let mut adding = TeKeyAdding {
+                    result: 99,
+                    message: std::ptr::null(),
+                    detail: std::ptr::null(),
+                };
+                assert!(te_settings_editor_adding_key(
+                    editor,
+                    name.as_ptr(),
+                    key.as_ptr(),
+                    &mut adding
+                ));
+                (adding.result, read(adding.message), read(adding.detail))
+            };
+            let add = |name: &CStr, key: &CStr| {
+                te_settings_editor_add_key(editor, name.as_ptr(), key.as_ptr())
+            };
+            let remove = |name: &CStr, key: Option<&CStr>| {
+                te_settings_editor_remove_key(
+                    editor,
+                    name.as_ptr(),
+                    key.map_or(std::ptr::null(), CStr::as_ptr),
+                )
+            };
+            let error = || read(te_settings_editor_key_error(editor)).unwrap();
+
+            // Added at once
+            assert_eq!(keys(c"key.comp.commit"), ["enter"]);
+            assert!(!custom(c"key.comp.commit"));
+            assert_eq!(
+                adding(c"key.comp.commit", c"ctrl+m"),
+                (TE_ADDING_ADD, None, None)
+            );
+            assert!(!custom(c"key.comp.commit"));
+            assert!(add(c"key.comp.commit", c"ctrl+m"));
+            assert_eq!(keys(c"key.comp.commit"), ["enter", "ctrl+m"]);
+            assert!(custom(c"key.comp.commit"));
+            assert!(te_settings_editor_reset(
+                editor,
+                c"key.comp.commit".as_ptr()
+            ));
+            assert!(!custom(c"key.comp.commit"));
+            assert_eq!(keys(c"key.comp.commit"), ["enter"]);
+
+            // Already there
+            assert_eq!(
+                adding(c"key.comp.commit", c"enter"),
+                (TE_ADDING_NOTHING, None, None)
+            );
+            assert!(!add(c"key.comp.commit", c"enter"));
+            assert_eq!(error(), "");
+            assert!(!custom(c"key.comp.commit"));
+
+            // Refused: a letter types while composing
+            let (result, message, detail) = adding(c"key.comp.commit", c"a");
+            assert_eq!(result, TE_ADDING_REFUSED);
+            let reason = message.unwrap();
+            assert!(!reason.is_empty());
+            assert_eq!(detail, None);
+            assert!(!add(c"key.comp.commit", c"a"));
+            assert_eq!(error(), reason);
+            assert!(!custom(c"key.comp.commit"));
+
+            // Another action has the key: asked first, then taken from it
+            let (result, message, _) = adding(c"key.cand.next", c"pagedown");
+            assert_eq!(result, TE_ADDING_ASK);
+            assert!(!message.unwrap().is_empty());
+            assert_eq!(keys(c"key.cand.page_next"), ["space", "pagedown"]);
+            assert!(add(c"key.cand.next", c"pagedown"));
+            assert_eq!(error(), "");
+            assert_eq!(keys(c"key.cand.next"), ["down", "right", "pagedown"]);
+            assert_eq!(keys(c"key.cand.page_next"), ["space"]);
+
+            // One key, then every key
+            assert!(remove(c"key.cand.next", Some(c"right")));
+            assert_eq!(keys(c"key.cand.next"), ["down", "pagedown"]);
+            assert!(remove(c"key.comp.home", None));
+            assert!(keys(c"key.comp.home").is_empty());
+            assert!(custom(c"key.comp.home"));
+
+            // A required action keeps a key
+            assert!(!remove(c"key.comp.commit", Some(c"enter")));
+            assert!(!error().is_empty());
+            assert!(!remove(c"key.comp.commit", None));
+            assert!(!error().is_empty());
+            assert_eq!(keys(c"key.comp.commit"), ["enter"]);
+            assert!(!custom(c"key.comp.commit"));
+
+            // A key the action does not have
+            assert!(!remove(c"key.comp.end", Some(c"f9")));
+            assert_eq!(error(), "");
+            assert!(!custom(c"key.comp.end"));
+
+            let tap = |name: &CStr, index| {
+                read(te_settings_editor_action_tap(editor, name.as_ptr(), index))
+            };
+            assert!(
+                tap(c"key.global.toggle_mode", 0)
+                    .unwrap()
+                    .starts_with("tap:")
+            );
+            assert_eq!(tap(c"key.global.toggle_mode", usize::MAX), None);
+            assert_eq!(tap(c"key.comp.commit", 0), None);
+
+            // Names and keys nobody knows
+            let mut untouched = TeKeyAdding {
+                result: 99,
+                message: std::ptr::null(),
+                detail: std::ptr::null(),
+            };
+            for (name, key) in [
+                (c"nope", c"f2"),
+                (c"key.comp.commit", c"ctrl+nope"),
+                (c"key.comp.commit", c"f2, f3"),
+                (c"key.comp.commit", c"\xff"),
+            ] {
+                assert!(!te_settings_editor_adding_key(
+                    editor,
+                    name.as_ptr(),
+                    key.as_ptr(),
+                    &mut untouched
+                ));
+                assert!(!add(name, key));
+                assert_eq!(error(), "");
+                assert!(!remove(name, Some(key)));
+                assert_eq!(error(), "");
+            }
+            assert_eq!(untouched.result, 99);
+            assert!(!custom(c"nope"));
+            assert!(keys(c"nope").is_empty());
+            assert_eq!(tap(c"nope", 0), None);
+            let null = std::ptr::null();
+            assert!(!te_settings_editor_adding_key(
+                editor,
+                null,
+                null,
+                &mut untouched
+            ));
+            assert!(!te_settings_editor_adding_key(
+                editor,
+                c"key.comp.commit".as_ptr(),
+                c"f2".as_ptr(),
+                std::ptr::null_mut()
+            ));
+            assert!(!te_settings_editor_add_key(editor, null, null));
+            assert!(!te_settings_editor_remove_key(editor, null, null));
+            assert!(te_settings_editor_action_key(editor, null, 0).is_null());
+            assert!(te_settings_editor_action_tap(editor, null, 0).is_null());
+            assert!(!te_settings_editor_action_is_custom(editor, null));
+
+            // The added key stays in the file
+            assert!(add(c"key.comp.commit", c"ctrl+m"));
+            assert!(te_settings_editor_save(editor));
+            te_settings_editor_free(editor);
+            let editor = te_settings_editor_new();
+            assert_eq!(
+                read(te_settings_editor_action_key(
+                    editor,
+                    c"key.comp.commit".as_ptr(),
+                    1
+                ))
+                .as_deref(),
+                Some("ctrl+m")
+            );
+            assert!(te_settings_editor_action_is_custom(
+                editor,
+                c"key.comp.commit".as_ptr()
+            ));
+            te_settings_editor_free(editor);
+        }
+
+        // SAFETY: NULL is allowed everywhere.
+        unsafe {
+            let editor = std::ptr::null_mut();
+            let name = c"key.comp.commit".as_ptr();
+            let mut adding = TeKeyAdding {
+                result: 99,
+                message: std::ptr::null(),
+                detail: std::ptr::null(),
+            };
+            te_settings_editor_record_start(editor);
+            assert_eq!(
+                te_settings_editor_record_key(editor, key('a')),
+                TE_RECORDED_WAITING
+            );
+            assert!(te_settings_editor_recorded(editor).is_null());
+            assert!(!te_settings_editor_adding_key(
+                editor,
+                name,
+                c"f2".as_ptr(),
+                &mut adding
+            ));
+            assert!(!te_settings_editor_add_key(editor, name, c"f2".as_ptr()));
+            assert!(!te_settings_editor_remove_key(
+                editor,
+                name,
+                std::ptr::null()
+            ));
+            assert!(te_settings_editor_key_error(editor).is_null());
+            assert!(te_settings_editor_action_key(editor, name, 0).is_null());
+            assert!(te_settings_editor_action_tap(editor, name, 0).is_null());
+            assert!(!te_settings_editor_action_is_custom(editor, name));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

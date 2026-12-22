@@ -160,6 +160,24 @@
 
 #define TE_FINDING_SHADOWED 3
 
+// Results of `te_settings_editor_record_key`: no key yet, a key that can be bound, or a key
+// no binding can name.
+#define TE_RECORDED_WAITING 0
+
+#define TE_RECORDED_KEY 1
+
+#define TE_RECORDED_UNNAMED 2
+
+// Results of `te_settings_editor_adding_key`: the action already has the key, it can be added,
+// the user must be asked first, or it cannot be added.
+#define TE_ADDING_NOTHING 0
+
+#define TE_ADDING_ADD 1
+
+#define TE_ADDING_ASK 2
+
+#define TE_ADDING_REFUSED 3
+
 // `TeSettingsProblem::kind`: a line without `=`, an unknown name, a value the setting does
 // not take, a required action left without a usable key, a file too large to read, a file that
 // could not be read.
@@ -318,6 +336,16 @@ typedef struct TeKeyFinding {
   // What to show beside the key (Traditional Chinese).
   const char *description;
 } TeKeyFinding;
+
+// What adding a key to an action would do.
+typedef struct TeKeyAdding {
+  // A `TE_ADDING_*` value.
+  uint32_t result;
+  // `TE_ADDING_ASK`: the question to ask; `TE_ADDING_REFUSED`: the reason; else NULL.
+  const char *message;
+  // `TE_ADDING_ASK`: the warnings, one per line, or NULL when there are none; else NULL.
+  const char *detail;
+} TeKeyAdding;
 
 // One line of the settings file that was not used, as `te_settings_editor_problem` reports
 // it. The strings are UTF-8 and valid until the next `te_settings_editor_save` or
@@ -990,6 +1018,108 @@ bool te_settings_editor_finding(const struct TeSettingsEditor *editor,
 // `editor` must be NULL or a live pointer from `te_settings_editor_new`; `keys` NULL or a
 // NUL-terminated string.
 const char *te_settings_editor_key_label(struct TeSettingsEditor *editor, const char *keys);
+
+// Starts recording a shortcut: forgets the key last recorded and any modifier key held.
+// NULL is ignored.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+void te_settings_editor_record_start(struct TeSettingsEditor *editor);
+
+// Feeds one key event to the recording, presses and releases alike, and returns a
+// `TE_RECORDED_*` value (docs/adr/0036-settings-tabs-and-shortcut-recording.md decision 3).
+// After `TE_RECORDED_KEY`, `te_settings_editor_recorded` gives the key. Returns
+// `TE_RECORDED_WAITING` for NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+uint32_t te_settings_editor_record_key(struct TeSettingsEditor *editor, struct TeKeyEvent event);
+
+// The key of the last `te_settings_editor_record_key` when it returned `TE_RECORDED_KEY`, as
+// the settings file writes it ("ctrl+shift+period", "tap:shift_l"); else NULL. Valid until the
+// next `te_settings_editor_record_start` or `te_settings_editor_record_key` with this editor,
+// or until it is freed.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+const char *te_settings_editor_recorded(const struct TeSettingsEditor *editor);
+
+// Fills `adding` with what adding `key`, one key as the settings file writes it, to action
+// `name` would do, changing no setting. Returns false, leaving `adding` as it was, for an
+// unknown action, a key that cannot be read, text that is not UTF-8, or NULL. The strings of
+// `adding` are valid until the next `te_settings_editor_adding_key` with this editor, or until
+// it is freed.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` and `key` NULL
+// or NUL-terminated strings; `adding` NULL or writable.
+bool te_settings_editor_adding_key(struct TeSettingsEditor *editor,
+                                   const char *name,
+                                   const char *key,
+                                   struct TeKeyAdding *adding);
+
+// Adds `key` to action `name` in the edited settings, taking it from the actions it has to
+// leave; the caller has asked the user when `te_settings_editor_adding_key` returned
+// `TE_ADDING_ASK`. Returns false, changing nothing, when the action already has the key, when
+// it cannot be added (`te_settings_editor_key_error` says why), for an unknown action or a key
+// that cannot be read, text that is not UTF-8, or NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` and `key` NULL
+// or NUL-terminated strings.
+bool te_settings_editor_add_key(struct TeSettingsEditor *editor, const char *name, const char *key);
+
+// Removes `key` from action `name` in the edited settings, or every key of it when `key` is
+// NULL. Returns false, changing nothing, when the action does not have the key, when it may
+// not be removed (`te_settings_editor_key_error` says why), for an unknown action or a key
+// that cannot be read, text that is not UTF-8, or a NULL `editor` or `name`.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` and `key` NULL
+// or NUL-terminated strings.
+bool te_settings_editor_remove_key(struct TeSettingsEditor *editor,
+                                   const char *name,
+                                   const char *key);
+
+// Why the last `te_settings_editor_add_key` or `te_settings_editor_remove_key` returned false
+// (Traditional Chinese UTF-8), or `""` when there is no reason to show; NULL for NULL editor.
+// Valid until the next of those two calls, or until the editor is freed.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+const char *te_settings_editor_key_error(const struct TeSettingsEditor *editor);
+
+// Key `index` (from 0) of action `name` in the edited settings, as the settings file writes
+// it; NULL past the last one, for an unknown action, text that is not UTF-8, or NULL. Valid
+// until the next call with this editor.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` NULL or a
+// NUL-terminated string.
+const char *te_settings_editor_action_key(struct TeSettingsEditor *editor,
+                                          const char *name,
+                                          size_t index);
+
+// Modifier tap `index` (from 0) that action `name` can be given, as the settings file writes
+// it, for a settings window to offer beside recording; NULL past the last one, for an action
+// that takes none or is unknown, text that is not UTF-8, or NULL. Valid until the next call
+// with this editor.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` NULL or a
+// NUL-terminated string.
+const char *te_settings_editor_action_tap(struct TeSettingsEditor *editor,
+                                          const char *name,
+                                          size_t index);
+
+// Whether the edited settings give action `name` keys of its own in place of the preset's,
+// so that `te_settings_editor_reset` would change them. False for an unknown action, text
+// that is not UTF-8, or NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` NULL or a
+// NUL-terminated string.
+bool te_settings_editor_action_is_custom(const struct TeSettingsEditor *editor, const char *name);
 
 // Number of lines the settings file had that were not used, as the editor read it, last
 // saved it or reset it all; 0 for NULL.

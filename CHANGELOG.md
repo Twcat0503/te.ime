@@ -4,8 +4,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- macOS 的設定視窗可以直接改按鍵：「按鍵」分頁的每個動作可以錄製新的鍵、移除其中一個或全部清除、還原成按鍵風格的鍵，全域的動作還可以加入單按 Shift 或 Control。別的動作已經用了的鍵會先問，不能用的鍵會說明原因。改過「切換中英」或「切換全形／半形」的按鍵後，被取代的「單按 Shift」與「全形／半形切換鍵」選單變成不能選（[設定說明](docs/settings.md)、[ADR-0036](docs/adr/0036-settings-tabs-and-shortcut-recording.md)）。
+- C ABI 加上錄製、加入與移除按鍵的函式（`te_settings_editor_record_key`、`te_settings_editor_adding_key`、`te_settings_editor_add_key`、`te_settings_editor_remove_key` 等）。
+
 ### Changed
 
+- 在設定視窗把單按左 Shift（或右 Shift）改給別的動作時，原來用「單按 Shift」的動作留下另一邊。例如把單按左 Shift 給「切換全形／半形」，單按右 Shift 仍然切換中英；以前兩邊都會被拿走（Windows 與 macOS）。
 - 記住選過的字時，除了前面的詞，也記後面接的第一個字，兩邊都相同時最優先，後面接的字不同時和詞庫一起比較（改過「我再看一次」，「我在家」不受影響）；改詞裡的一個字（把「計劃」的「劃」改成「畫」）會記住整個詞，用在同樣的前後文；從候選窗選整個「計畫」則照舊到處都用。在候選窗對那個字（「畫」）按忘掉反白的詞，也會忘掉因此記住的整個詞。以前記住的詞照樣能用（[ADR-0049](docs/adr/0049-learned-words-in-context.md)、[ADR-0050](docs/adr/0050-learned-words-when-the-next-differs.md)）。
 
 ### Fixed
