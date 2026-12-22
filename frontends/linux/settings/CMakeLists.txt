@@ -5,8 +5,9 @@ add_library(teime_settings_choices STATIC choices.c sync_model.c catalog_model.c
 target_link_libraries(teime_settings_choices PUBLIC teime_core)
 target_compile_options(teime_settings_choices PRIVATE -Wall -Wextra)
 
-add_executable(te-ime-settings main.c window.c sync_dialog.c catalog_dialog.c)
-target_link_libraries(te-ime-settings PRIVATE teime_settings_choices PkgConfig::GTK4)
+add_executable(te-ime-settings main.c window.c key_rows.c sync_dialog.c catalog_dialog.c)
+target_link_libraries(te-ime-settings PRIVATE teime_settings_choices teime_key_event
+    PkgConfig::GTK4)
 target_compile_definitions(te-ime-settings PRIVATE G_LOG_DOMAIN="teime-settings")
 target_compile_options(te-ime-settings PRIVATE -Wall -Wextra)
 # The program only edits settings, so the linker may drop the core's dictionary it never reads.

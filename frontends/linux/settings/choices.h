@@ -102,3 +102,40 @@ void te_plugin_title(const char *id, const char *name, const char *version, bool
 
 /* "license・author", description and homepage (or the problem text) under a plugin row. */
 void te_plugin_subtitle(const TePluginInfo *info, char *out, size_t size);
+
+/* The texts of an action's row (docs/adr/0036-settings-tabs-and-shortcut-recording.md). */
+#define TE_TEXT_RECORDING "按下按鍵…"
+#define TE_TEXT_UNNAMED_KEY "不能用這個鍵"
+
+/* The menu items that remove a key or add a modifier tap, by the key's label. */
+void te_remove_key_text(const char *key, char *out, size_t size);
+void te_add_key_text(const char *key, char *out, size_t size);
+
+/* Accessible names of a row's controls, which repeat on every row, by the action's label. */
+void te_record_name(const char *action, char *out, size_t size);
+void te_cancel_recording_name(const char *action, char *out, size_t size);
+void te_more_name(const char *action, char *out, size_t size);
+void te_restore_name(const char *action, char *out, size_t size);
+
+/* The action whose own keys leave `setting` unused, or NULL. */
+const char *te_replacing_action(const char *setting);
+
+#define TE_HELD_MAX 32
+
+/* The keys down now, by key code. Toolkits do not mark repeats, so a key that was down when a
+ * recording started or stopped is ignored until it is released. */
+typedef struct {
+    uint32_t codes[TE_HELD_MAX];
+    bool ignored[TE_HELD_MAX];
+    size_t count;
+} TeHeldKeys;
+
+/* A press or a repeat of `code`; true when it is ignored. */
+bool te_held_press(TeHeldKeys *held, uint32_t code);
+
+/* The release of `code`; true when it was ignored. */
+bool te_held_release(TeHeldKeys *held, uint32_t code);
+
+void te_held_ignore_all(TeHeldKeys *held);
+
+void te_held_clear(TeHeldKeys *held);
