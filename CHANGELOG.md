@@ -22,7 +22,7 @@
 
 - 同步外掛在 Windows 上啟用背景同步後，要到下次登入才開始同步：改成啟用時就同步一次，之後每隔設定的間隔同步，和 macOS、Linux 一致（[ISSUE-0019](docs/issues/0019-windows-background-sync-schedule-denied.md)）。
 - Windows 上不支援 TSF 的應用程式會少字：智慧注音打 `hello world` 變成 `helloworld`，`你好=` 少掉 `=`；`english_in_english_mode = on` 時 `tp 100` 變成 `tp100`。結束組字的空白、數字與符號改成和前面的文字一起送出，不再交還給應用程式；其他應用程式打出的文字不變（[ISSUE-0022](docs/issues/0022-english-commit-key-lost-in-imm-apps.md)）。
-- Windows 上不支援 TSF 的應用程式裡，打字到一半按 Ctrl+A、Ctrl+C 等快捷鍵沒有反應，Code 模式的括號也會不見。現在文字先送出，快捷鍵或括號接著生效；使用 SDL 的遊戲（例如 Minecraft 26.3 以後）照舊（[ISSUE-0022](docs/issues/0022-english-commit-key-lost-in-imm-apps.md)）。
+- Windows 上不支援 TSF 的應用程式裡，打字到一半按 Ctrl+A、Ctrl+C 等快捷鍵沒有反應，Code 模式的括號也會不見。現在文字先送出，快捷鍵或括號接著生效（[ISSUE-0022](docs/issues/0022-english-commit-key-lost-in-imm-apps.md)）。
 
 ## [0.1.0-beta.9] - 2026-12-19
 

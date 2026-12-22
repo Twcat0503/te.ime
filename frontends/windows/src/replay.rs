@@ -18,9 +18,9 @@ use windows::Win32::Foundation::{
 use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 use windows::Win32::UI::TextServices::{ITfContext, TF_SS_TRANSITORY, TS_SS_NOHIDDENTEXT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClassNameW,
-    GetWindowLongPtrW, HWND_MESSAGE, PostMessageW, RegisterClassExW, SetWindowLongPtrW,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_KEYDOWN, WM_SYSKEYDOWN, WNDCLASSEXW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, HWND_MESSAGE,
+    PostMessageW, RegisterClassExW, SetWindowLongPtrW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP,
+    WM_KEYDOWN, WM_SYSKEYDOWN, WNDCLASSEXW,
 };
 use windows::core::{PCWSTR, w};
 
@@ -39,10 +39,6 @@ const LAST: u32 = WM_APP + 2;
 /// Bit 29 of a keystroke's `LPARAM`: Alt is held.
 const ALT_HELD: isize = 1 << 29;
 
-/// SDL reads the scan code and ignores `VK_PROCESSKEY`, so its windows have the key already and
-/// would act on it twice.
-const SDL_CLASS: &str = "SDL_app";
-
 /// Whether the static flags of a context say that Windows made it for an IMM32 application.
 /// Applications with a text store of their own set neither flag or, as Chromium does, both; one
 /// taken for IMM32 by mistake still gets the key once, since the service keeps the original.
@@ -60,6 +56,8 @@ fn key_message(lparam: isize) -> u32 {
 }
 
 /// The focused window, if it does not get a key declined in `OnKeyDown`.
+/// SDL windows count as well: SDL 3, and SDL 2 since 2.0.22, drop `VK_PROCESSKEY` although they
+/// read scan codes.
 pub fn window_without_key(context: &ITfContext) -> Option<HWND> {
     // SAFETY: the context is live.
     let status = unsafe { context.GetStatus() }.ok()?;
@@ -68,14 +66,7 @@ pub fn window_without_key(context: &ITfContext) -> Option<HWND> {
     }
     // SAFETY: no preconditions.
     let focus = unsafe { GetFocus() };
-    if focus.is_invalid() {
-        return None;
-    }
-    let mut class = [0u16; 32];
-    // SAFETY: writes at most the length of the buffer.
-    let len = unsafe { GetClassNameW(focus, &mut class) };
-    let name = String::from_utf16_lossy(&class[..usize::try_from(len).unwrap_or(0)]);
-    (name != SDL_CLASS).then_some(focus)
+    (!focus.is_invalid()).then_some(focus)
 }
 
 fn post(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {

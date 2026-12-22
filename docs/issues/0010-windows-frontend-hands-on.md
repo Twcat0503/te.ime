@@ -257,4 +257,4 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
 - 2026-12-22（結束組字的空白、數字、符號，ISSUE-0022）：核心改成和前面的文字一起送出，Windows 前端沒有改，檢查清單加上一列。
   - clippy、`cargo test --workspace`（487 個）、`build.ps1` 通過；以 `install.ps1` 安裝（UAC 由維護者同意），四個檔案和 `dist/windows` 的 SHA-256 相同（**已驗證**）。
   - WinForms 文字框（IMM32）與記事本（TSF）各打 12 個案例，都沒有少字；安裝前的舊版在 WinForms 文字框 12 個案例有 11 個少字（**已驗證**）。`english_popup_auto = off`、Minecraft 的聊天、32 位元應用程式**未驗證**。
-- 2026-12-22（組字中的快捷鍵，ISSUE-0022）：新增 `replay.rs`，IMM32 應用程式裡結束組字的快捷鍵與 Code 模式的括號排在文字後面補送。以測試程式載入開發版 DLL 實測，x64 與 x86 的 WinForms 文字框都正確，WPF 不受影響；以 `install.ps1` 安裝後（UAC 由維護者同意，四個檔案和建置的 SHA-256 相同），記事本、Edge、RichEdit 與 WinForms 文字框的組字中快捷鍵都正確（**已驗證**）。Java 應用程式與 Minecraft **未驗證**。
+- 2026-12-22（組字中的快捷鍵，ISSUE-0022）：新增 `replay.rs`，IMM32 應用程式裡結束組字的快捷鍵與 Code 模式的括號排在文字後面補送。以測試程式載入開發版 DLL 實測，x64 與 x86 的 WinForms 文字框都正確，WPF 不受影響；以 `install.ps1` 安裝後（UAC 由維護者同意，四個檔案和建置的 SHA-256 相同），記事本、Edge、RichEdit 與 WinForms 文字框的組字中快捷鍵都正確（**已驗證**）。之後以遊戲附的 GLFW 與 Java 的 `JTextArea` 測過也正確，Word 的自動更正照樣觸發（**已驗證**）；SDL 3 的視窗原本誤排除，修正並安裝後也正確（**已驗證**）。真的 Minecraft 與 IntelliJ **未驗證**。
