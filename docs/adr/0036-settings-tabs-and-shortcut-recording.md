@@ -64,9 +64,10 @@
    - 第三期完成前，macOS 與 Linux 的設定視窗照舊用清單與設定檔；第二期先把它們改成分頁，按鍵頁先顯示核心給的標籤與「用文字編輯器打開設定檔」。
    - （2026-12-15 macOS、Linux 第二期實作時補充：按鍵頁也列出每個動作的檢查結果，並加上決策 5 的提示列、決策 6 的「只重設按鍵…」與「全部重設…」，因為這些只是呼叫核心、不需要錄製；每一列的「還原」、錄製與匯出匯入留在第三期。寫了 `key.global.*` 時，兩個視窗還不會把被取代的選單變成不能選。GTK 的「查看…」和 Windows 一樣列出前 15 處；macOS 以 alert 列出。）
    - （2026-12-22 macOS 第三期實作時補充，`KeyRecorder.swift`：加入與移除按鍵的判斷從 Windows 的 `choices.rs` 移到核心的 `keyedit.rs`，兩個平台共用。「錄製中」不是另外存的旗標，而是由事件監聽還在、設定視窗是 key window、app 在作用中推算，避免旗標沒清掉時所有應用程式都打不了字。單獨按 Fn 不算按鍵，錄 Fn＋↑ 時才不會先顯示「不能用這個鍵」。錄製框和「取消」在同一個 view，按這個 view 以外的地方就停止。匯出匯入見下面的補充。同日安裝後以模擬鍵盤確認：錄製時不會組字，也不會切換中英。）
-   - （2026-12-22 Linux 第三期實作時補充，`key_rows.c`：按鍵在設定視窗的 capture 階段先收下，錄製框是按鈕，不是文字欄位，輸入法不會組字。按鍵轉換和 IBus、Fcitx5 前端共用（`frontends/linux/keys/`），錄到的鍵和打字時一致。只攔送到視窗的鍵，不用 `gdk_toplevel_inhibit_system_shortcuts` 擋下桌面的快捷鍵：那些鍵打字時也到不了 te.ime。匯出匯入還沒做。在容器的虛擬螢幕（X11）與真的 IBus、Fcitx5 下確認，桌面實機未驗證。）
+   - （2026-12-22 Linux 第三期實作時補充，`key_rows.c`：按鍵在設定視窗的 capture 階段先收下，錄製框是按鈕，不是文字欄位，輸入法不會組字。按鍵轉換和 IBus、Fcitx5 前端共用（`frontends/linux/keys/`），錄到的鍵和打字時一致。只攔送到視窗的鍵，不用 `gdk_toplevel_inhibit_system_shortcuts` 擋下桌面的快捷鍵：那些鍵打字時也到不了 te.ime。匯出匯入見下面的補充。在容器的虛擬螢幕（X11）與真的 IBus、Fcitx5 下確認，桌面實機未驗證。）
    - （同日補充，按住的鍵：Windows 錄製時按住 Enter，自動重複會按到接著出現的訊息框或視窗按鈕，把設定視窗關掉；macOS 按住 Return 時，自動重複會按下詢問的「加入」，等於替使用者同意。三個平台都改成錄到的鍵等放開才加入或詢問，錄製前就按著的鍵到放開前都不算；等待時失去鍵盤焦點就當成放開。）
-   - （2026-12-22 macOS 匯出匯入實作時補充，`SettingsFilePanels.swift`：匯出的部分（`export_sections`）與匯入前詢問的文字（`import_question`、`ImportPreview::summary`）從 Windows 的設定程式移到核心，兩個平台共用。匯出的內容與「含外掛開關」放在 `NSSavePanel` 的 accessory view，不另開對話框。檔案面板以 sheet 開啟，不用 `runModal()`：設定視窗在輸入法的行程裡，使用者可能正用 te.ime 打檔名，不能停在巢狀的 modal loop。匯入的是詢問當時讀到的內容，之後檔案再變也不影響；macOS 改了就存，不需要「捨棄沒套用的改動」。Linux 的匯出匯入還沒做。）
+   - （2026-12-22 macOS 匯出匯入實作時補充，`SettingsFilePanels.swift`：匯出的部分（`export_sections`）與匯入前詢問的文字（`import_question`、`ImportPreview::summary`）從 Windows 的設定程式移到核心，兩個平台共用。匯出的內容與「含外掛開關」放在 `NSSavePanel` 的 accessory view，不另開對話框。檔案面板以 sheet 開啟，不用 `runModal()`：設定視窗在輸入法的行程裡，使用者可能正用 te.ime 打檔名，不能停在巢狀的 modal loop。匯入的是詢問當時讀到的內容，之後檔案再變也不影響；macOS 改了就存，不需要「捨棄沒套用的改動」。Linux 見下一則。）
+   - （2026-12-22 Linux 匯出匯入實作時補充，`transfer.c`：`GtkFileDialog` 不能加選項，所以先開「匯出設定」視窗選內容，再選位置。匯入前的詢問用自己的視窗，內容可以捲動、需要捲動時一直顯示捲軸，不用 `GtkAlertDialog`：摘要最多約 40 行，GTK 4.14 的 `GtkAlertDialog` 會高到 921 px，按鈕落在 800 px 高的螢幕外。視窗每次變成作用中就換掉編輯器，所以檢查過檔案的編輯器跟著詢問視窗另外留著。改了就存，也不需要「捨棄沒套用的改動」。在容器的虛擬螢幕（X11）確認，桌面實機未驗證。）
 
 ## 考慮過的選項
 

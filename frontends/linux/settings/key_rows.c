@@ -42,11 +42,6 @@ static Recorder *recorder_of(GtkWindow *window) {
     return g_object_get_data(G_OBJECT(window), RECORDER_KEY);
 }
 
-/* NULL once the window is closed, though a dialog of it may still answer. */
-static State *open_state(GtkWindow *window) {
-    return gtk_window_get_child(window) != NULL ? state_of(window) : NULL;
-}
-
 /* A button names itself after its label unless that relation is dropped. */
 static void set_accessible_name(GtkWidget *widget, const char *name) {
     gtk_accessible_reset_relation(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_RELATION_LABELLED_BY);

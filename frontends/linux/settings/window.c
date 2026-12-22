@@ -2,6 +2,7 @@
 #include "catalog_dialog.h"
 #include "key_rows.h"
 #include "sync_dialog.h"
+#include "transfer.h"
 #include "window_internal.h"
 
 #include <string.h>
@@ -23,6 +24,10 @@ static GtkWindow *window_of(GtkWidget *widget) {
 
 State *state_of(GtkWindow *window) {
     return g_object_get_data(G_OBJECT(window), STATE_KEY);
+}
+
+State *open_state(GtkWindow *window) {
+    return gtk_window_get_child(window) != NULL ? state_of(window) : NULL;
 }
 
 /* The state whose editor a change of `widget` goes into; NULL while the controls are being set
@@ -279,6 +284,16 @@ static void on_reset_all_clicked(GtkButton *button, gpointer user_data) {
      * text changes, check that the dialog still logs nothing. */
     ask(window_of(GTK_WIDGET(button)), "重設所有設定？", "會先備份成 settings.ini.bak。", "取消",
         "全部重設", on_reset_all_chosen);
+}
+
+static void on_export_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    te_export_settings(window_of(GTK_WIDGET(button)));
+}
+
+static void on_import_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    te_import_settings(window_of(GTK_WIDGET(button)));
 }
 
 static void on_problems_chosen(GObject *source, GAsyncResult *result, gpointer user_data) {
@@ -1195,6 +1210,12 @@ static void add_pages(State *state) {
         case TE_ROW_RESET_KEYS:
             add_button(section, row->label, G_CALLBACK(on_reset_keys_clicked));
             break;
+        case TE_ROW_EXPORT:
+            add_button(section, row->label, G_CALLBACK(on_export_clicked));
+            break;
+        case TE_ROW_IMPORT:
+            add_button(section, row->label, G_CALLBACK(on_import_clicked));
+            break;
         case TE_ROW_RESET_ALL:
             add_button(section, row->label, G_CALLBACK(on_reset_all_clicked));
             break;
@@ -1311,6 +1332,13 @@ static void show_values(GtkWidget *widget, TeSettingsEditor *editor) {
     }
 }
 
+void reload(GtkWindow *window) {
+    State *state = state_of(window);
+    te_settings_editor_free(state->editor);
+    state->editor = te_settings_editor_new();
+    show_all(window);
+}
+
 /* Every change is saved at once, so reading the file again loses nothing: the input method's
  * toggle key or menu may have saved the width of punctuation, or the file been edited by hand,
  * while another window had the focus (docs/adr/0034-punctuation-width.md). */
@@ -1321,9 +1349,7 @@ static void on_active_changed(GObject *object, GParamSpec *pspec, gpointer user_
     State *state = state_of(window);
     if (state == NULL || gtk_window_get_child(window) == NULL || !gtk_window_is_active(window))
         return;
-    te_settings_editor_free(state->editor);
-    state->editor = te_settings_editor_new();
-    show_all(window);
+    reload(window);
 }
 
 void te_settings_window_present(GtkApplication *app, TeFramework framework) {

@@ -231,6 +231,36 @@ static void pages_follow_the_sections(TeFramework framework) {
           "a context has no keys");
 }
 
+static void the_settings_file_rows_are_in_order(TeFramework framework) {
+    static const struct {
+        TeRowKind kind;
+        const char *label;
+    } EXPECTED[] = {
+        {TE_ROW_EXPORT, "匯出…"},
+        {TE_ROW_IMPORT, "匯入…"},
+        {TE_ROW_RESET_ALL, "全部重設…"},
+    };
+    size_t count = 0;
+    const TeRow *rows = te_settings_rows(framework, &count);
+    const char *page = "";
+    size_t heading = 0;
+    for (; heading < count; heading++) {
+        const TeRow *row = &rows[heading];
+        if (row->kind == TE_ROW_PAGE)
+            page = row->name;
+        if (row->kind == TE_ROW_HEADING && row->label != NULL && strcmp(row->label, "設定檔") == 0)
+            break;
+    }
+    CHECK(heading < count, "no heading for the settings file");
+    CHECK(strcmp(page, "general") == 0, "the settings file is on page %s", page);
+    for (size_t i = 0; i < sizeof(EXPECTED) / sizeof(EXPECTED[0]); i++) {
+        size_t r = heading + 1 + i;
+        CHECK(r < count && rows[r].kind == EXPECTED[i].kind &&
+                  strcmp(rows[r].label, EXPECTED[i].label) == 0,
+              "row %zu after the heading is not %s", i + 1, EXPECTED[i].label);
+    }
+}
+
 static void findings_are_shown_with_their_level(void) {
     TeSettingsEditor *editor = te_settings_editor_new();
     CHECK(te_settings_editor_set(editor, "key.comp.cancel", "enter"), "cancel = enter");
@@ -638,6 +668,8 @@ int main(void) {
     typed_select_keys_are_kept();
     pages_follow_the_sections(TE_FRAMEWORK_IBUS);
     pages_follow_the_sections(TE_FRAMEWORK_FCITX5);
+    the_settings_file_rows_are_in_order(TE_FRAMEWORK_IBUS);
+    the_settings_file_rows_are_in_order(TE_FRAMEWORK_FCITX5);
     findings_are_shown_with_their_level();
     problems_are_listed_by_line();
     marks_are_kept_half_width();

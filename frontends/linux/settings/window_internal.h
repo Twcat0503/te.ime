@@ -23,6 +23,12 @@ typedef struct {
 
 State *state_of(GtkWindow *window);
 
+/* NULL once the window is closed, though a dialog of it may still answer. */
+State *open_state(GtkWindow *window);
+
+/* Reads the file into a new editor and shows its values. */
+void reload(GtkWindow *window);
+
 /* Writes the file and shows what the change may have altered besides the control itself. */
 gboolean save(GtkWindow *window);
 
