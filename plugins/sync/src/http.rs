@@ -575,11 +575,8 @@ mod tests {
 
     #[test]
     fn failures_say_what_to_check() {
-        let unused = {
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            listener.local_addr().unwrap()
-        };
-        let error = client(&format!("http://{unused}")).check_hub().unwrap_err();
+        // Port 1 rather than a freed ephemeral one, which a test running alongside may take.
+        let error = client("http://127.0.0.1:1").check_hub().unwrap_err();
         assert_eq!(error.to_string(), REFUSED);
         let error = client("http://8.8.8.8:7651").check_hub().unwrap_err();
         assert!(error.to_string().contains("https://"), "{error}");
