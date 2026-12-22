@@ -264,3 +264,8 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
   - 外掛目錄視窗改網址後不按「載入」直接安裝、真的 Minecraft 與 IntelliJ **未驗證**。瀏覽器下載時的 SmartScreen 警告沒有測到，這次是用 `gh` 下載。
 - 2026-12-22（安裝版：記住的詞看左右文，[ADR-0049](../adr/0049-learned-words-in-context.md)）：以 `install.ps1` 安裝（四個檔案和建置的 SHA-256 相同），在 WinForms 文字框以 `SendInput` 打 14 句，改過的字都記得住、其他句子沒有被帶壞（**已驗證**，細節在 [ISSUE-0024](0024-one-choice-spoils-other-sentences.md)）。32 位元與 TSF 應用程式**未驗證**。
 - 2026-12-22（忘詞與右邊不同的句子，[ADR-0050](../adr/0050-learned-words-when-the-next-differs.md)）：以 manifest 載入開發版 DLL，在 WinForms 文字框（x64）以 `SendInput` 打 18 句，全部和核心模擬相同；之後以 `install.ps1` 安裝 `50d7647`，四個檔案和建置的 SHA-256 相同（**已驗證**，細節在 [ISSUE-0024](0024-one-choice-spoils-other-sentences.md)）。安裝後的 DLL 沒有再打一次；32 位元與 TSF 應用程式**未驗證**。
+- 2026-12-22（單按左、右 Shift 改給別的動作，[ADR-0036](../adr/0036-settings-tabs-and-shortcut-recording.md)）：以 `install.ps1` 安裝 `a759a9c`（UAC 由維護者同意），四個檔案和建置的 SHA-256 相同。以暫存資料夾的設定、`SendInput` 操作安裝後的設定視窗，再到 WinForms 的 `TextBox` 與 `RichTextBox`（x64）打字，都符合預期（**已驗證**）。
+  - 預設時左、右 Shift 都切換中英。te.ime 是作用中的輸入法時，在設定視窗錄製單按左、右 Shift 都不會切換中英。
+  - 把單按左 Shift 給「切換全形／半形」後，「切換中英」留下單按右 Shift：左 Shift 只切換全形／半形（Shift＋`,` 從「，」變成「,」），右 Shift 只切換中英，注音照常打字。兩列都按「還原」後回到「單按 Shift」與「無」，換成右 Shift 再做一次，結果相同。
+  - 測試時要注意：DLL 以 `SHGetKnownFolderPath` 找設定資料夾，改測試行程的 `APPDATA` 只影響設定視窗，要連 `USERPROFILE` 一起改；測試視窗不要跑在 `powershell.exe` 裡，它在 Code 模式的內建清單，標點會照原樣輸入。
+  - 實體鍵盤與 32 位元應用程式**未驗證**。
