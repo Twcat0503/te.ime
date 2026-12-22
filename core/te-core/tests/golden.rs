@@ -2210,12 +2210,16 @@ const IN_CONTEXT_CASES: &[Case] = &[
 /// The context dictionary with a word that reaches across a choice.
 fn across_engine() -> Engine {
     static ACROSS: OnceLock<Arc<Dictionary>> = OnceLock::new();
-    let dictionary = ACROSS.get_or_init(|| {
+    across_engine_with(&ACROSS, "他在\tㄊㄚ ㄗㄞˋ\t100\n")
+}
+
+fn across_engine_with(cache: &'static OnceLock<Arc<Dictionary>>, words: &str) -> Engine {
+    let dictionary = cache.get_or_init(|| {
         let mut builder = Builder::new();
         for source in [
             include_str!("fixtures/mini-dict.tsv"),
             include_str!("fixtures/mini-context-words.tsv"),
-            "他在\tㄊㄚ ㄗㄞˋ\t100\n",
+            words,
         ] {
             builder.add_source(source).expect("fixture parses");
         }
@@ -2241,6 +2245,24 @@ fn golden_learned_in_context() {
         (document.as_str(), engine.preedit().as_str()),
         ("他再", "他再")
     );
+}
+
+/// The word before alone does not carry a choice over to where something else follows
+/// (docs/issues/0024-one-choice-spoils-other-sentences.md).
+#[test]
+fn golden_learned_word_yields_when_something_else_follows() {
+    static BOTH: OnceLock<Arc<Dictionary>> = OnceLock::new();
+    let engine = || across_engine_with(&BOTH, "他在\tㄊㄚ ㄗㄞˋ\t100\n他再\tㄊㄚ ㄗㄞˋ\t1\n");
+    let (_, listed) = run_on(engine(), "w8 y94{down}");
+    assert_eq!(shown_candidates(&listed), "[他在] 他再 在 再");
+    let learn = "w8 y94{home}{right}{down}{down}{down}{down}{enter}{enter}";
+    let (document, again) = run_on(engine(), &[learn, "w8 y94"].concat());
+    assert_eq!(
+        (document.as_str(), again.preedit().as_str()),
+        ("他再", "他再")
+    );
+    let (_, other) = run_on(engine(), &[learn, "w8 y94eji4"].concat());
+    assert_eq!(other.preedit(), "他在過");
 }
 
 /// A choice inside a word teaches the word, not the syllable

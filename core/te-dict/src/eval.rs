@@ -348,6 +348,15 @@ pub fn run_english_typing(
     typist.latencies
 }
 
+/// Which candidate [`run_learning`] corrects a wrong character with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Correction {
+    /// The first one listed that matches the text meant, the list going longest first.
+    Longest,
+    /// The character alone.
+    OneCharacter,
+}
+
 /// What correcting the conversion once does (docs/adr/0049-learned-words-in-context.md).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct LearningReport {
@@ -367,7 +376,11 @@ pub struct LearningReport {
 /// Types each sample that converts wrong, corrects it from the candidates the way a user does
 /// and commits, each time with an empty user dictionary; then types all samples three times
 /// with one user dictionary.
-pub fn run_learning(dictionary: &Arc<Dictionary>, samples: &[Sample]) -> LearningReport {
+pub fn run_learning(
+    dictionary: &Arc<Dictionary>,
+    samples: &[Sample],
+    with: Correction,
+) -> LearningReport {
     let before: Vec<String> = samples
         .iter()
         .map(|sample| converted(dictionary, None, sample))
@@ -379,7 +392,7 @@ pub fn run_learning(dictionary: &Arc<Dictionary>, samples: &[Sample]) -> Learnin
         }
         report.wrong += 1;
         let user = Arc::new(UserDictionary::new());
-        if !correct(dictionary, &user, sample) {
+        if !correct(dictionary, &user, sample, with) {
             report.unfixable += 1;
             continue;
         }
@@ -403,7 +416,7 @@ pub fn run_learning(dictionary: &Arc<Dictionary>, samples: &[Sample]) -> Learnin
             if round == 3 && converted(dictionary, Some(&user), sample) != sample.text {
                 report.wrong_in_third_round += 1;
             }
-            correct(dictionary, &user, sample);
+            correct(dictionary, &user, sample, with);
         }
     }
     report
@@ -430,10 +443,15 @@ fn converted(
     typist.engine.preedit()
 }
 
-/// Types `sample`, then from the first wrong character on chooses the first candidate that
-/// matches the text meant, the list going longest first, and commits with Enter. False when
+/// Types `sample`, then from the first wrong character on chooses the candidate `with` says,
+/// and commits with Enter. False when
 /// the text cannot be reached, in which case nothing is learned.
-fn correct(dictionary: &Arc<Dictionary>, user: &Arc<UserDictionary>, sample: &Sample) -> bool {
+fn correct(
+    dictionary: &Arc<Dictionary>,
+    user: &Arc<UserDictionary>,
+    sample: &Sample,
+    with: Correction,
+) -> bool {
     let mut typist = Typist::new(dictionary);
     typist.engine.set_user_dictionary(Some(Arc::clone(user)));
     type_reading(&mut typist, sample);
@@ -458,6 +476,7 @@ fn correct(dictionary: &Arc<Dictionary>, user: &Arc<UserDictionary>, sample: &Sa
                 page.texts.iter().position(|text| {
                     let text: Vec<char> = text.chars().collect();
                     meant[at..].starts_with(&text)
+                        && (text.len() == 1 || with == Correction::Longest)
                 })
             });
             match found {

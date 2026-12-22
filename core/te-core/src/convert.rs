@@ -405,6 +405,11 @@ struct Node {
     /// When set, this context-override node is only valid after `START_TEXT` (`"<s>"` at start
     /// `0`) or after a predecessor node whose `text` matches it.
     only_after: Option<Box<str>>,
+    /// For a context override, what it scores on its own merits: its `base` once words are
+    /// remembered after it, which add the rest back when they match.
+    alone: f64,
+    /// How much of `base` was held back that way.
+    withheld: f64,
     /// For a dictionary word, the word its pairs are counted as; other words score `base`
     /// after any word.
     word: Option<WordId>,
@@ -437,6 +442,8 @@ impl Node {
             text,
             base,
             only_after: None,
+            alone: base,
+            withheld: 0.0,
             word,
             next,
             bonus: 0.0,
@@ -448,8 +455,9 @@ impl Node {
         }
     }
 
-    fn with_only_after(mut self, prev: &str) -> Self {
+    fn with_only_after(mut self, prev: &str, alone: f64) -> Self {
         self.only_after = Some(prev.into());
+        self.alone = alone;
         self
     }
 
@@ -611,7 +619,7 @@ impl Lattice {
         for end in self.ending.len()..=reading.len() {
             let first = nodes.len();
             let min_start = end.saturating_sub(longest);
-            let mut overridden: Option<Vec<Vec<&str>>> = None;
+            let mut overridden: Option<Vec<Vec<(&str, &str)>>> = None;
             if let Some(phrase) = owner[end - 1] {
                 if phrase.start + phrase.len == end {
                     let span = phrase.start..end;
@@ -646,7 +654,7 @@ impl Lattice {
                                 }
                                 let list_by_start = overridden
                                     .get_or_insert_with(|| vec![Vec::new(); end - min_start]);
-                                list_by_start[start - min_start].push(prev.as_ref());
+                                list_by_start[start - min_start].push((prev.as_ref(), &word.text));
                                 let req_ctx = if [START_TEXT, START_CONTEXT, ENGLISH_CONTEXT]
                                     .contains(&prev.as_ref())
                                 {
@@ -654,9 +662,29 @@ impl Lattice {
                                 } else {
                                     context_of(prev.as_ref())
                                 };
+                                let bonus = USER_WORD_BONUS * factor;
                                 let base = dictionary_best_in_context(dict, req_ctx.as_ref(), span)
-                                    + USER_WORD_BONUS * factor;
+                                    + bonus;
                                 let next = context_of(&word.text);
+                                let own = dict
+                                    .has_pairs()
+                                    .then(|| dict.lookup(span).find(|e| e.text == word.text))
+                                    .flatten();
+                                let alone = own.map_or(base, |entry| {
+                                    let single = if span.len() == 1 {
+                                        dictionary_best(dict, span)
+                                    } else {
+                                        dict.score(entry.count)
+                                    };
+                                    let word = entry.word.map(|word| dict.paired(word));
+                                    let score = match (req_ctx.as_ref(), word) {
+                                        (Some(context), Some(word)) => {
+                                            dict.pair_score(context, word, single)
+                                        }
+                                        _ => single,
+                                    };
+                                    base.min(score + bonus)
+                                });
                                 nodes.push(
                                     Node::new(
                                         start..end,
@@ -665,7 +693,7 @@ impl Lattice {
                                         None,
                                         next,
                                     )
-                                    .with_only_after(prev.as_ref()),
+                                    .with_only_after(prev.as_ref(), alone),
                                 );
                             }
                         }
@@ -766,12 +794,17 @@ impl Lattice {
                             // alone says too little to count at all.
                             let both = node.only_after.is_some();
                             if node.text(dict) == Some(text) && (both || next != END_OF_RUN) {
-                                let size = if both {
-                                    BOTH_SIDES_BONUS
+                                let bonus = if both {
+                                    // Followed by something else, the word before alone is weak
+                                    // evidence: the word then stands on its own score.
+                                    let whole = node.base + node.withheld;
+                                    node.base = node.alone;
+                                    node.withheld = whole - node.alone;
+                                    node.withheld + BOTH_SIDES_BONUS * strength
                                 } else {
-                                    NEXT_WORD_BONUS
+                                    NEXT_WORD_BONUS * strength
                                 };
-                                node.followers.push((next.into(), size * strength));
+                                node.followers.push((next.into(), bonus));
                             }
                         }
                     }
@@ -785,12 +818,18 @@ impl Lattice {
                 let only_after = nodes[i].only_after.as_deref();
                 let bonus = nodes[i].bonus;
                 let text = nodes[i].text(dict);
-                let blocked: &[&str] = if nodes[i].anywhere {
+                let blocked: &[(&str, &str)] = if nodes[i].anywhere {
                     overridden
                         .as_ref()
                         .map_or(&[], |list| list[start - min_start].as_slice())
                 } else {
                     &[]
+                };
+                // What was learned after this word gives way to nothing that says the same.
+                let is_blocked = |before: &str| {
+                    blocked
+                        .iter()
+                        .any(|&(prev, learned)| prev == before && text != Some(learned))
                 };
                 let after = |context: Option<&Context>| {
                     bonus
@@ -803,7 +842,7 @@ impl Lattice {
                 if start == 0 {
                     let allowed = match only_after {
                         Some(req) => req == start_text,
-                        None => !blocked.contains(&start_text),
+                        None => !is_blocked(start_text),
                     };
                     if allowed {
                         best = (after(start_context.as_ref()), 1, None);
@@ -818,11 +857,7 @@ impl Lattice {
                             if before.text(dict) != Some(req) {
                                 continue;
                             }
-                        } else if !blocked.is_empty()
-                            && before
-                                .text(dict)
-                                .is_some_and(|text| blocked.contains(&text))
-                        {
+                        } else if !blocked.is_empty() && before.text(dict).is_some_and(is_blocked) {
                             continue;
                         }
                         let score = before.score

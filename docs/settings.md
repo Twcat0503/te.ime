@@ -354,9 +354,10 @@ Code 模式是疊加在智慧注音與英文兩個模式之外的開發者模式
 
 ## 記住選過的詞與自訂詞
 
-te.ime 會記住你在候選窗選過的詞，連同它前面的詞和後面的第一個字（[ADR-0025](adr/0025-user-dictionary-and-learning.md)、[ADR-0033](adr/0033-context-override-and-decay-learning.md)、[ADR-0049](adr/0049-learned-words-in-context.md)）：
+te.ime 會記住你在候選窗選過的詞，連同它前面的詞和後面的第一個字（[ADR-0025](adr/0025-user-dictionary-and-learning.md)、[ADR-0033](adr/0033-context-override-and-decay-learning.md)、[ADR-0049](adr/0049-learned-words-in-context.md)、[ADR-0050](adr/0050-learned-words-when-the-next-differs.md)）：
 
 - 前後都一樣時，用你選過的字：把「我在看一次」改成「我再看一次」並送出，下次打同一句就是「再」，「我在家」不受影響。
+- 前面相同、後面接的字不同時，記住的詞和詞庫一起比較，不一定勝出。
 - 前後文沒見過時，兩個字以上的詞用最近選過的寫法（選過「計畫」，之後都是「計畫」）；單字則和詞庫一起比較，所以在「你說得對」選了「得」，「你的書」還是「的」。
 - 只改詞裡的一個字（把「計劃」的「劃」改成「畫」）時，記住的是整個詞「計畫」，用在同樣的前後文。
 

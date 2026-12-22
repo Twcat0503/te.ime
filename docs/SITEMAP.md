@@ -72,10 +72,10 @@
 | `core/te-data/build.rs` | 建置時把 `data/mcbopomofo/` 與 `data/bigram/pairs.txt` 匯入並建成內建詞庫第 3 版（寫到 `OUT_DIR` 前先載入驗證）；把 `data/scowl/en_US-50.txt` 轉成小寫、排序的英文詞表；把 size 35／50／60 合成保留大小寫與撇號、以 size 當層級的英文候選詞表 `english.txt`（ADR-0013、ADR-0019、ADR-0031、ADR-0038） |
 | `core/te-data/src/lib.rs` | 嵌入詞庫、英文詞表與英文候選詞表；`dictionary()`、`word_list()`、`english_words()` 第一次呼叫時驗證，同一行程共用；以真實資料抽查轉換、同音字選字、智慧注音判斷與切分、中文標點、英文候選的測試 |
 | `core/te-data/eval/sentences.tsv` | 轉換評測集：專案自寫的 140 行常用句與詞（`文字<TAB>讀音`，本調、一字一音節；ADR-0015） |
-| `core/te-data/eval/learning.tsv` | 學習評測用的句子：專案自寫的常用句，多半是「在／再」「的／得／地」「做／作」這類要靠前後文的字（格式同 `sentences.tsv`；ADR-0049） |
+| `core/te-data/eval/learning.tsv` | 學習評測用的句子：專案自寫的常用句，多半是「在／再」「的／得／地」「做／作」這類要靠前後文的字，以及左邊相同、右邊不同的句子（格式同 `sentences.tsv`；ADR-0049、ADR-0050） |
 | `core/te-data/eval/mixed.tsv` | 中英混打評測集：專案自寫的英文、中英夾雜、數字、標點共 92 行（`類別<TAB>輸入`，中文寫成 `{文字\|讀音}`，標點以按鍵輸入；ADR-0017、ADR-0020） |
 | `core/te-data/tests/eval.rs` | 兩個評測集對內建詞庫：讀音都列在詞庫裡、準確度不低於記錄的數字（中英混打依類別） |
-| `core/te-data/tests/learning.rs` | 學習評測：修正過的句子再打一次、其他句子、連續使用三輪的錯句數不比記錄的數字差（ADR-0049） |
+| `core/te-data/tests/learning.rs` | 學習評測：修正過的句子再打一次、其他句子、連續使用三輪的錯句數不比記錄的數字差，選最長的候選與只改一個字各跑一次（ADR-0049、ADR-0050） |
 | `core/te-data/tests/dev_terms.rs` | `plugins/dev-terms` 資料包對內建資料的檢查：每個字單獨打與夾在中文之間都保持英文；標準、倚天 41、IBM 配置裡沒有字或開頭吃掉讀音；裝了之後兩個評測集不變差（ADR-0047） |
 | `core/te-data/benches/typing.rs` | `cargo bench -p te-data`：release 建置的準確度、轉錯的句子、中英混打各類別的結果、每鍵延遲（一般句子、100 音節長組字、掛 10,000 個記住的詞與 10,000 個資料包詞的長組字、所有 1～2 個字母的英文段按 ↓，以及逐鍵打這些英文連同補全再按 Tab），P99 超過 5 ms 就失敗 |
 | `core/te-capi/Cargo.toml` | C ABI crate（staticlib `te_ime`） |
@@ -319,6 +319,7 @@
 | `docs/adr/0047-developer-abbreviations-with-digits.md` | ADR-0047（已接受）：含數字的開發者縮寫（`gpt4`）在智慧注音保持英文：使用者自己加的與資料包的字當保護詞、保護詞後面的注音切成中文、官方縮寫資料包 `dev-terms`；原型與實作後的評測 |
 | `docs/adr/0048-game-mode-minecraft.md` | ADR-0048（已接受）：遊戲模式：在 Minecraft 等遊戲裡沒有文字欄位時不切換、不重新開啟，文字欄位打開時的模式、舊版遊戲、怎麼認出遊戲、使用者自己加入的應用程式與設定 |
 | `docs/adr/0049-learned-words-in-context.md` | ADR-0049（提議中）：記住的詞也看後面的字，單字和詞庫競爭，改詞裡的一個字時記整個詞 |
+| `docs/adr/0050-learned-words-when-the-next-differs.md` | ADR-0050：記住的詞在右邊不同時，用自己的分數競爭；學習評測加上只改一個字 |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |
