@@ -40,7 +40,12 @@
   - golden 測試 `golden_key_ending_a_composition_is_committed_with_it` 改核心前失敗、改後通過。第一版在沒有組字時會清掉前文紀錄（英文模式打 `win10` 再切智慧注音，後面的字被當成接在數字後面），加了測試後修正。Windows 的 fmt、clippy、`cargo test --workspace`（487 個）、`build.ps1` 與 Linux 容器的完整驗證通過（**已驗證**）。
   - Windows 實機（**已驗證**）：以 `SendInput` 逐鍵打進 WinForms 的 `TextBox`（IMM32）。舊版（`ae1382d`）12 個案例有 11 個少字，例如 `helloworld`、`sucl `、`tp100 64 100`、`/gamemodecreative`、`foobar = 1;`；安裝新版後 12 個都正確。記事本（TSF）打 12 個案例，也都正確。維護者的設定是 `english_in_english_mode = on`、`english_popup_auto = on`。
   - Mac 端的 session 以相同的兩個檔案驗證（**已驗證**，由 Mac 端回報）：真實詞庫隨機比對 60,000 組按鍵、英文模式切回智慧注音 87,552 組，修改前後的文字與組字區都相同；安裝後在實機打 31 個案例，都和預期相同。macOS 前端不用改。
-  - 剩下的已知限制，原因相同：
-    - 組字中的 Ctrl+C 等快捷鍵：不是文字，不能接在送出的文字後面。WinForms 的 `TextBox` 在組字中收不到第一次的 Ctrl+A（新舊版都一樣，**已驗證**）；要在 Windows 前端另外處理。
-    - Code 模式的括號、中括號與 `//` 的第二個 `/`：刻意交還，讓 IDE 自己補成對的括號（[ADR-0042](../adr/0042-code-mode.md)）。在 IMM32 應用程式會不見是推論（**未驗證**）。
   - **未驗證**：Minecraft 的聊天；靠 Space 鍵觸發的功能（例如 Word 的自動更正、自動清單）在英文後面是否還會觸發，因為應用程式現在收到的是一段文字，不是 Space 鍵；IBus、Fcitx5 實機。
+- 2026-12-22（組字中的快捷鍵）：維護者要求接著修。改在 Windows 前端，新增 `replay.rs`：IMM32 應用程式裡，組字送出後要交還的鍵由前端以 `PostMessage` 補送給有焦點的視窗，排在送出的文字後面；其他應用程式照舊。Ctrl 等快捷鍵與 Code 模式的括號走同一條路徑，一起修好。核心與 C ABI 沒有改，沒有新增依賴。
+  - 訊息順序（**已驗證**，以原生視窗與 WinForms 文字框量測）：IMM32 應用程式先收到按鍵，送出的文字之後才以訊息送達。所以在 `OnTestKeyDown` 就送出、把原本的鍵交還的做法不能用：文字框原本有 `XY`、組字是「你好」時按 Ctrl+A，會先全選 `XY`，接著被「你好」蓋掉。補送的鍵經過前端自己的隱藏視窗轉兩次再送出，排在文字後面；Ctrl、Shift 的放開是輸入訊息，要等這些訊息處理完，所以補送時仍算按著。
+  - 判斷 IMM32：上下文的靜態旗標只有 `TF_SS_TRANSITORY`。WPF 是 `TS_SS_REGIONS`；Chromium 的原始碼另外有 `TS_SS_NOHIDDENTEXT`，Firefox 只有後者。`ImmGetVirtualKey` 在 `OnKeyDown` 裡還沒有答案，不能用。判斷錯也不會按兩次，因為前端會回報已處理。
+  - SDL 的視窗（類別 `SDL_app`）不補送：SDL 不看 `VK_PROCESSKEY`、直接讀掃描碼，快捷鍵本來就有作用，補送會貼上兩次。剩下的限制是 SDL 先處理快捷鍵、文字才到，組字中按 Ctrl+A 會讓送出的文字蓋掉原本的內容；修改前就是這樣，由訊息順序推論，Minecraft 26.3 以後裡**未驗證**。
+  - 建置後以測試程式自己的 manifest 載入開發版 DLL 實測，沒有安裝（**已驗證**）：WinForms 文字框 x64 與 x86，以及自己處理訊息的原生視窗 x64，「你好」與 `hello` 組字中按 Ctrl+A、Ctrl+Home、Ctrl+Shift+K、Ctrl+Backspace，快捷鍵都在文字之後到、只到一次；整串按鍵一次送出、按完馬上接著打字、按住重複也正確。以 `idea64.exe` 的檔名開啟 Code 模式，`foo(a)`、`a[0]` 都正確。WPF（TSF）與 `SDL_app` 類別的視窗沒有補送。Alt 組合鍵不經過輸入法，照 ADR-0003 保留組字。
+  - fmt、clippy、`cargo test --workspace`（489 個）、`build.ps1`、Linux 容器的完整驗證通過（**已驗證**）。
+  - 維護者同意安裝後，以安裝的 DLL 實測（**已驗證**）：記事本、Edge 的文字欄位與開啟 TSF 的 RichEdit 各 7 個案例（組字中按 Ctrl+A、Ctrl+Home、Ctrl+Backspace，按完馬上接著打字，結尾的空白與 `=`），WinForms 文字框、原生視窗與 WPF 重跑一次，都正確。
+  - **未驗證**：Minecraft 的聊天、IntelliJ 等 Java 應用程式、Ctrl+C／Ctrl+V 本身（測試沒有碰剪貼簿，走的路徑和測過的快捷鍵相同）。

@@ -41,7 +41,7 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
 | 不攔截的欄位 | 密碼框、網頁非輸入區、唯讀文件：按鍵照常交給應用程式，單按 Shift 仍切換 |
 | 模式全域共用 | 在記事本切到英文，切到另一個應用程式也是英文 |
 | 數字鍵盤 | 一律輸出數字 |
-| 組字中的常見快捷鍵 | Ctrl+C 等先照原樣送出組字，再交給應用程式；單按 Ctrl 不送出（ADR-0003 的 Windows 例外） |
+| 組字中的常見快捷鍵 | Ctrl+C 等先照原樣送出組字，再交給應用程式；單按 Ctrl 不送出（ADR-0003 的 Windows 例外）；IMM32 應用程式（WinForms 的文字框）也一樣，Ctrl+A 會選到原本的內容和剛送出的字（[ISSUE-0022](0022-english-commit-key-lost-in-imm-apps.md)；beta.9 沒有） |
 | 組字中全選後刪除 | 組字或候選窗開著時按一次 Ctrl+A 就全選，再按 Backspace 刪掉整份選取（[ISSUE-0012](0012-ctrl-a-backspace-in-composition.md)） |
 | 中英混打（[ADR-0017](../adr/0017-smart-english-detection.md)） | 智慧注音打 `hello` 加 Space：打到 `e` 時提示框消失，Space 後送出 `hello` 與空白；`su3cl3ok` 加 Space 後組字是「你好ok 」；`1q` 是英文，Backspace 一次後回到「ㄅ」；`Hi` 加 Space 送出 `Hi`；`up` 加 Space 是「因」；`su3` 加 Space 再打 `ok` 加 Space，組字是「你 ok 」（[ADR-0018](../adr/0018-space-after-chinese.md)）；`iphoneq9 5l4` 的組字是「iphone拍照」、`2026su06` 是「2026年」，`iphoneq9` 加 Space 後按 Backspace 刪掉「拍」、剩下 `iphone`，再打 `q9` 加 Space 又是「拍」（[ADR-0021](../adr/0021-zhuyin-after-english.md) 決策 2；原為還原成 `iphoneq9`、再按 Space 送出英文）；`jpg`、`win10`、`normal` 加 Space 照舊送出英文（[ADR-0019](../adr/0019-split-english-before-zhuyin.md)）；`a` 加 Space 送出 `a` 與空白、`this is a book` 照樣打出來，`t` 加 Space 仍是「吃」（[ADR-0019](../adr/0019-split-english-before-zhuyin.md) 決策 8，2026-12-15） |
 | 英文後接注音（[ADR-0021](../adr/0021-zhuyin-after-english.md)） | 智慧注音打以 Shift+`s` 開頭的 `Session1u/4`，組字是「Session並」；打 `session1u/4` 是「session並」，Backspace 刪掉「並」、剩下 `session`，再打 `1u/4` 又是「session並」；打 `session1u` 時提示框顯示「ㄅㄧ」、再打 `/` 顯示「ㄅㄧㄥ」、打 `4` 後提示框消失；`Hi`（Shift+`h` 開頭）加 Enter 送出 `Hi`、沒有換行（再按一次 Enter 才換行），加 Space 照舊送出 `Hi` 與空白；`Hi` 後單按 Shift 切換模式，組字區的 `Hi` 保持原樣；小寫 `gpt4` 切成 `gp` 加「赤」，Backspace 刪掉「赤」，單按 Shift 切到英文再打 `t4` 得到 `gpt4` |
@@ -257,3 +257,4 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
 - 2026-12-22（結束組字的空白、數字、符號，ISSUE-0022）：核心改成和前面的文字一起送出，Windows 前端沒有改，檢查清單加上一列。
   - clippy、`cargo test --workspace`（487 個）、`build.ps1` 通過；以 `install.ps1` 安裝（UAC 由維護者同意），四個檔案和 `dist/windows` 的 SHA-256 相同（**已驗證**）。
   - WinForms 文字框（IMM32）與記事本（TSF）各打 12 個案例，都沒有少字；安裝前的舊版在 WinForms 文字框 12 個案例有 11 個少字（**已驗證**）。`english_popup_auto = off`、Minecraft 的聊天、32 位元應用程式**未驗證**。
+- 2026-12-22（組字中的快捷鍵，ISSUE-0022）：新增 `replay.rs`，IMM32 應用程式裡結束組字的快捷鍵與 Code 模式的括號排在文字後面補送。以測試程式載入開發版 DLL 實測，x64 與 x86 的 WinForms 文字框都正確，WPF 不受影響；以 `install.ps1` 安裝後（UAC 由維護者同意，四個檔案和建置的 SHA-256 相同），記事本、Edge、RichEdit 與 WinForms 文字框的組字中快捷鍵都正確（**已驗證**）。Java 應用程式與 Minecraft **未驗證**。

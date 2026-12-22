@@ -4,7 +4,8 @@
 //! `OnKeyDown` for keys answered yes. Keys the engine passes through therefore have to be
 //! fed to it during the test call (a letter typed while Shift is held is not a lone Shift
 //! tap), and keys that commit text before passing through are answered yes, committed in
-//! `OnKeyDown`, then returned as not eaten so the application still receives them.
+//! `OnKeyDown`, then returned as not eaten so the application still receives them. An IMM32
+//! application does not, so there the key is posted to it again (`replay.rs`).
 //!
 //! Releases are never eaten, so a conforming host sends only `OnTestKeyUp`. Some hosts call
 //! `OnKeyDown`/`OnKeyUp` directly or after the test call; both callbacks therefore run the
@@ -89,6 +90,7 @@ use crate::keymap::{self, KeyState};
 use crate::langbar::{Command, Indicator, ModeButton};
 use crate::launch;
 use crate::logger::{self, APP};
+use crate::replay::{self, Replay};
 use crate::settings;
 
 const READING_POINTS: i32 = 12;
@@ -222,6 +224,7 @@ struct Ui {
     /// The reading of an unfinished syllable or the candidate list; the engine never has both.
     composition: Hint,
     notice: Rc<Hint>,
+    replay: Replay,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -261,6 +264,7 @@ impl TextService {
             ui: Apartment(Ui {
                 composition: Hint::new(READING_POINTS),
                 notice: Rc::new(Hint::new(NOTICE_POINTS)),
+                replay: Replay::default(),
             }),
         }
     }
@@ -1637,6 +1641,7 @@ impl TextService_Impl {
         self.watch_edits(None);
         self.ui.composition.destroy();
         self.ui.notice.destroy();
+        self.ui.replay.destroy();
         let (thread_mgr, client_id, thread_cookie, shared, mode_cookie, open, open_cookie, button) = {
             let mut state = self.state.borrow_mut();
             state.atoms = None;
@@ -1814,13 +1819,22 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 self.track_shift_only(event, context.as_ref(), gate);
                 return Ok(BOOL::from(false));
             }
-            let (handled, changed) = self.with_engine(|engine| engine.process_key(event));
+            let ((mut handled, commits), changed) = self.with_engine(|engine| {
+                let handled = engine.process_key(event);
+                (handled, engine.commit_text().is_some())
+            });
             // The engine has moved on either way: an error here must not hand the key to
             // the application as well.
             if let Some(context) = context.as_ref()
                 && let Err(error) = self.render(context)
             {
                 log::warn!(target: APP, "composition update failed: {error}");
+            }
+            if !handled
+                && commits
+                && let Some(window) = context.as_ref().and_then(replay::window_without_key)
+            {
+                handled = self.ui.replay.key(window, wparam, lparam);
             }
             if changed.mode {
                 self.mode_changed(context.as_ref());

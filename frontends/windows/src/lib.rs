@@ -35,6 +35,8 @@ mod logger;
 #[cfg(windows)]
 mod register;
 #[cfg(windows)]
+mod replay;
+#[cfg(windows)]
 mod settings;
 #[cfg(windows)]
 mod tip;
