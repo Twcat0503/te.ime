@@ -61,6 +61,9 @@ function(teime_install_licenses component)
         DESTINATION ${docdir}/data/bigram COMPONENT ${component})
 endfunction()
 
+# Turns X keysyms into core key events for every Linux program that reads keys.
+add_subdirectory(frontends/linux/keys)
+
 set(TEIME_COMPONENTS)
 if(TEIME_BUILD_IBUS)
     add_subdirectory(frontends/ibus)

@@ -1,7 +1,7 @@
 find_package(Fcitx5Core 5.1.7 REQUIRED)
 
 add_library(teime MODULE src/teime.cpp)
-target_link_libraries(teime PRIVATE Fcitx5::Core teime_core)
+target_link_libraries(teime PRIVATE Fcitx5::Core teime_core teime_key_event)
 target_compile_options(teime PRIVATE -Wall -Wextra)
 target_compile_definitions(teime PRIVATE TEIME_FCITX5_SETTINGS="${TEIME_FCITX5_SETTINGS}")
 set_target_properties(teime PROPERTIES CXX_VISIBILITY_PRESET hidden)
@@ -15,6 +15,11 @@ target_compile_options(teime-fcitx5-config-test PRIVATE -Wall -Wextra)
 target_compile_definitions(teime-fcitx5-config-test PRIVATE
     TEIME_FCITX5_SETTINGS="${TEIME_FCITX5_SETTINGS}")
 add_test(NAME fcitx5-config COMMAND teime-fcitx5-config-test)
+
+add_executable(teime-fcitx5-key-event-test src/key_event_test.cpp)
+target_link_libraries(teime-fcitx5-key-event-test PRIVATE Fcitx5::Core teime_core teime_key_event)
+target_compile_options(teime-fcitx5-key-event-test PRIVATE -Wall -Wextra)
+add_test(NAME fcitx5-key-event COMMAND teime-fcitx5-key-event-test)
 
 configure_file(teime-addon.conf.in teime-addon.conf @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/teime-addon.conf"

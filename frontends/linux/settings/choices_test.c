@@ -557,7 +557,72 @@ static void catalog_model_cuts_long_text_between_characters(void) {
           "a split character is refused");
 }
 
+static void key_row_texts_match_macos(void) {
+    char text[128];
+    te_remove_key_text("Ctrl＋Space", text, sizeof(text));
+    CHECK(strcmp(text, "移除「Ctrl＋Space」") == 0, "%s", text);
+    te_add_key_text("單按右 Shift", text, sizeof(text));
+    CHECK(strcmp(text, "加入「單按右 Shift」") == 0, "%s", text);
+    te_record_name("送出", text, sizeof(text));
+    CHECK(strcmp(text, "錄製「送出」") == 0, "%s", text);
+    te_cancel_recording_name("送出", text, sizeof(text));
+    CHECK(strcmp(text, "取消錄製「送出」") == 0, "%s", text);
+    te_more_name("送出", text, sizeof(text));
+    CHECK(strcmp(text, "「送出」的其他操作") == 0, "%s", text);
+    te_restore_name("送出", text, sizeof(text));
+    CHECK(strcmp(text, "還原「送出」") == 0, "%s", text);
+}
+
+static void only_drop_downs_with_keys_of_their_own_are_replaced(void) {
+    CHECK(strcmp(te_replacing_action("shift_toggle"), "key.global.toggle_mode") == 0,
+          "shift_toggle");
+    CHECK(strcmp(te_replacing_action("punctuation_toggle_key"),
+                 "key.global.toggle_punctuation") == 0,
+          "punctuation_toggle_key");
+    CHECK(te_replacing_action("caps_lock") == NULL, "caps_lock");
+    /* The names are actions the core knows. */
+    TeAction action;
+    int found = 0;
+    for (size_t i = 0; i < te_action_count(); i++) {
+        if (te_action(i, &action) &&
+            (strcmp(action.name, te_replacing_action("shift_toggle")) == 0 ||
+             strcmp(action.name, te_replacing_action("punctuation_toggle_key")) == 0))
+            found++;
+    }
+    CHECK(found == 2, "%d replacing actions known to the core", found);
+}
+
+static void a_key_down_before_a_recording_is_ignored_until_released(void) {
+    TeHeldKeys held = {0};
+    CHECK(!te_held_press(&held, 36), "first press");
+    te_held_ignore_all(&held);
+    CHECK(te_held_press(&held, 36), "its repeat");
+    CHECK(!te_held_press(&held, 75), "another key");
+    CHECK(!te_held_press(&held, 75), "its repeat counts");
+    CHECK(te_held_release(&held, 36), "release of the ignored key");
+    CHECK(!te_held_press(&held, 36), "pressed again");
+    CHECK(!te_held_release(&held, 75), "release of a key that counts");
+    CHECK(!te_held_release(&held, 75), "release of a key not seen down");
+    te_held_ignore_all(&held);
+    te_held_clear(&held);
+    CHECK(!te_held_press(&held, 36), "forgotten with the focus");
+}
+
+static void more_keys_than_are_tracked_do_no_harm(void) {
+    TeHeldKeys held = {0};
+    for (uint32_t code = 0; code < TE_HELD_MAX + 8; code++)
+        te_held_press(&held, code);
+    CHECK(held.count == TE_HELD_MAX, "%zu", held.count);
+    te_held_ignore_all(&held);
+    CHECK(!te_held_release(&held, TE_HELD_MAX + 1), "a key not tracked");
+    CHECK(te_held_release(&held, 0), "a tracked one");
+}
+
 int main(void) {
+    key_row_texts_match_macos();
+    only_drop_downs_with_keys_of_their_own_are_replaced();
+    a_key_down_before_a_recording_is_ignored_until_released();
+    more_keys_than_are_tracked_do_no_harm();
     /* The editor reads the settings file; keep the user's out of the test. */
     char dir[] = "/tmp/te-ime-settings-test-XXXXXX";
     if (mkdtemp(dir) == NULL || setenv("XDG_CONFIG_HOME", dir, 1) != 0) {

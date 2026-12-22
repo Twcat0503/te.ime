@@ -344,7 +344,12 @@ fn with_app<T>(body: impl FnOnce(&mut App) -> T) -> Option<T> {
 
 /// A key the recording box got (`record.rs`).
 pub fn recorded(key: KeyTrigger) {
-    with_app(|app| app.key_recorded(key));
+    with_app(|app| app.key_recorded(key, true));
+}
+
+/// A key the recording box got before it lost the keyboard to `focus`.
+pub fn recorded_after_leaving(key: KeyTrigger, focus: HWND) {
+    with_app(|app| app.key_recorded_after_leaving(key, focus));
 }
 
 /// The recording box lost the keyboard to `focus`.
@@ -1520,18 +1525,26 @@ impl App {
     /// The keyboard left the recording box: the recording ends, unless it went to the
     /// recording's own 取消 button, whose click ends it.
     fn focus_left(&mut self, focus: HWND) {
-        let Some((page, index)) = self.recording else {
-            return;
-        };
-        if let Some(Item::Keys(row)) = self.pages[page].items.get(index)
-            && row.record == focus
-        {
-            return;
+        if !self.cancels_recording(focus) {
+            self.stop_recording(false);
         }
-        self.stop_recording(false);
     }
 
-    fn key_recorded(&mut self, key: KeyTrigger) {
+    fn cancels_recording(&self, control: HWND) -> bool {
+        self.recording.is_some_and(|(page, index)| {
+            matches!(self.pages[page].items.get(index), Some(Item::Keys(row)) if row.record == control)
+        })
+    }
+
+    /// Takes the key without moving the keyboard back, which would undo the click that moved
+    /// it; a click on 取消 drops the key.
+    fn key_recorded_after_leaving(&mut self, key: KeyTrigger, focus: HWND) {
+        if !self.cancels_recording(focus) {
+            self.key_recorded(key, false);
+        }
+    }
+
+    fn key_recorded(&mut self, key: KeyTrigger, refocus: bool) {
         let Some((page, index)) = self.recording else {
             return;
         };
@@ -1539,7 +1552,7 @@ impl App {
             return;
         };
         let action = row.action;
-        self.stop_recording(true);
+        self.stop_recording(refocus);
         self.add_key(action, key);
     }
 

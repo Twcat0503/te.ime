@@ -1,5 +1,7 @@
 #include "teime.h"
 
+#include "fcitx_key.h"
+
 #include <fcitx-utils/key.h>
 #include <fcitx-utils/log.h>
 #include <fcitx-utils/misc.h>
@@ -46,113 +48,6 @@ uint32_t receivedMs() {
     using std::chrono::milliseconds;
     const auto now = std::chrono::steady_clock::now().time_since_epoch();
     return static_cast<uint32_t>(std::chrono::duration_cast<milliseconds>(now).count());
-}
-
-TeKeyEvent toTeKey(const fcitx::KeyEvent &event) {
-    const fcitx::Key &key = event.key();
-    TeKeyEvent te{TE_KEY_OTHER, 0, 0, event.isRelease(), receivedMs()};
-
-    const fcitx::KeyStates states = key.states();
-    if (states.test(fcitx::KeyState::Shift))
-        te.modifiers |= TE_MOD_SHIFT;
-    if (states.test(fcitx::KeyState::Ctrl))
-        te.modifiers |= TE_MOD_CONTROL;
-    if (states.test(fcitx::KeyState::Alt))
-        te.modifiers |= TE_MOD_ALT;
-    if (states.test(fcitx::KeyState::Super))
-        te.modifiers |= TE_MOD_SUPER;
-    if (states.test(fcitx::KeyState::CapsLock))
-        te.modifiers |= TE_MOD_CAPS_LOCK;
-    if (key.sym() >= FcitxKey_KP_Space && key.sym() <= FcitxKey_KP_Equal)
-        te.modifiers |= TE_MOD_KEYPAD;
-
-    switch (key.sym()) {
-    case FcitxKey_space:
-        te.kind = TE_KEY_SPACE;
-        break;
-    case FcitxKey_Return:
-    case FcitxKey_KP_Enter:
-        te.kind = TE_KEY_ENTER;
-        break;
-    case FcitxKey_BackSpace:
-        te.kind = TE_KEY_BACKSPACE;
-        break;
-    case FcitxKey_Delete:
-        te.kind = TE_KEY_DELETE;
-        break;
-    case FcitxKey_Escape:
-        te.kind = TE_KEY_ESCAPE;
-        break;
-    case FcitxKey_Tab:
-        te.kind = TE_KEY_TAB;
-        break;
-    case FcitxKey_Home:
-        te.kind = TE_KEY_HOME;
-        break;
-    case FcitxKey_End:
-        te.kind = TE_KEY_END;
-        break;
-    case FcitxKey_Page_Up:
-        te.kind = TE_KEY_PAGE_UP;
-        break;
-    case FcitxKey_Page_Down:
-        te.kind = TE_KEY_PAGE_DOWN;
-        break;
-    case FcitxKey_Left:
-        te.kind = TE_KEY_LEFT;
-        break;
-    case FcitxKey_Right:
-        te.kind = TE_KEY_RIGHT;
-        break;
-    case FcitxKey_Up:
-        te.kind = TE_KEY_UP;
-        break;
-    case FcitxKey_Down:
-        te.kind = TE_KEY_DOWN;
-        break;
-    case FcitxKey_Shift_L:
-        te.kind = TE_KEY_SHIFT_LEFT;
-        break;
-    case FcitxKey_Shift_R:
-        te.kind = TE_KEY_SHIFT_RIGHT;
-        break;
-    case FcitxKey_Insert:
-        te.kind = TE_KEY_INSERT;
-        break;
-    case FcitxKey_Control_L:
-        te.kind = TE_KEY_CONTROL_LEFT;
-        break;
-    case FcitxKey_Control_R:
-        te.kind = TE_KEY_CONTROL_RIGHT;
-        break;
-    case FcitxKey_Alt_L:
-        te.kind = TE_KEY_ALT_LEFT;
-        break;
-    case FcitxKey_Alt_R:
-        te.kind = TE_KEY_ALT_RIGHT;
-        break;
-    case FcitxKey_Super_L:
-        te.kind = TE_KEY_SUPER_LEFT;
-        break;
-    case FcitxKey_Super_R:
-        te.kind = TE_KEY_SUPER_RIGHT;
-        break;
-    case FcitxKey_Caps_Lock:
-        te.kind = TE_KEY_CAPS_LOCK;
-        break;
-    default:
-        if (key.sym() >= FcitxKey_F1 && key.sym() <= FcitxKey_F24) {
-            te.kind = TE_KEY_FUNCTION;
-            te.codepoint = key.sym() - FcitxKey_F1 + 1;
-        } else if (key.isModifier()) {
-            te.kind = TE_KEY_MODIFIER;
-        } else if (const uint32_t ucs = fcitx::Key::keySymToUnicode(key.sym()); ucs != 0) {
-            te.kind = TE_KEY_CHAR;
-            te.codepoint = ucs;
-        }
-        break;
-    }
-    return te;
 }
 
 // The tray and panels show the label; the name appears with the input method's name.
@@ -227,12 +122,15 @@ std::unique_ptr<fcitx::CommonCandidateList> candidatePage(State *state, TeEngine
 } // namespace
 
 State::State(fcitx::InputContext *ic, Engine *owner)
-    : ic_(ic), owner_(owner), engine_(te_engine_new()) {}
+    : ic_(ic), owner_(owner), engine_(te_engine_new()) {
+    // GTK ends the composition itself on Ctrl+A and then selects nothing (ISSUE-0015).
+    te_engine_set_commit_on_shortcut(engine_, true);
+}
 
 State::~State() { te_engine_free(engine_); }
 
 void State::keyEvent(fcitx::KeyEvent &event) {
-    const TeKeyEvent key = toTeKey(event);
+    const TeKeyEvent key = toTeKey(event, receivedMs());
     const uint32_t before = mode();
     const uint32_t width = punctuation();
     const bool wasCode = codeMode();

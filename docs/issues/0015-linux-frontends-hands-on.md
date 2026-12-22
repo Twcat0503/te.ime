@@ -36,7 +36,7 @@ IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙�
 | 模式範圍 | 預設（「所有應用程式共用」）：在文字編輯器切到英文，切到另一個應用程式也是英文。設定成「每個應用程式分開」後：Fcitx5 是每個應用程式分開，IBus 的選項寫成「每個輸入框分開」，是每個輸入框分開（IBus 不提供應用程式名稱） |
 | Caps Lock | 預設（`upper`）：開著 Caps Lock，智慧注音照樣組注音、原始按鍵以大寫顯示（`5K`），英文打大寫；單按 Shift 照樣切換 |
 | 數字鍵盤 | 一律輸出數字 |
-| 組字中的常見快捷鍵 | Ctrl+C 等交給應用程式。組字中按一次 Ctrl+A 再按 Backspace，記下結果：Windows 與 macOS 都改成在常見快捷鍵前先送出組字（[ISSUE-0012](0012-ctrl-a-backspace-in-composition.md)），Linux 前端沒有 |
+| 組字中的常見快捷鍵 | Ctrl+C、Ctrl+Z 等先照原樣送出組字，再交給應用程式（和 Windows、macOS 相同，[ISSUE-0012](0012-ctrl-a-backspace-in-composition.md)；beta.10 以前是保留組字）；單按 Ctrl 不送出。組字或候選窗開著時按一次 Ctrl+A 就全選，再按 Backspace 全部刪掉 |
 | 中英混打（[ADR-0017](../adr/0017-smart-english-detection.md)） ★ | `hello` 加 Space 送出 `hello` 與空白；`su3cl3ok` 加 Space 後組字是「你好ok 」；`iphoneq9 5l4` 是「iphone拍照」、`2026su06` 是「2026年」；Shift 開頭的 `Session1u/4` 是「Session並」，Backspace 刪掉「並」；`a` 加 Space 送出 `a` 與空白、`this is a book` 照樣打出來，`t` 加 Space 仍是「吃」（[ADR-0019](../adr/0019-split-english-before-zhuyin.md) 決策 8，2026-12-15） |
 | 含數字的縮寫（[ADR-0047](../adr/0047-developer-abbreviations-with-digits.md)；beta.9 沒有） ★ | 沒裝資料包時 `gpt4` 是「gp赤」。設定視窗「外掛」分頁用「從資料夾安裝…」裝原始碼的 `plugins/dev-terms`，切換視窗後：`gpt4`、`gpt4o` 保持英文，加 Space 送出英文與空白；`su3gpt4cl3` 是「你gpt4好」；`su3cl3` 仍是「你好」；停用資料包、切換視窗後 `gpt4` 回到「gp赤」 |
 | 中文標點（[ADR-0020](../adr/0020-chinese-punctuation.md)） | `su3cl3`、Shift+`,`、`g4ru,4`、Shift+`.`，Enter 後是「你好，世界。」；`[` `]` 是「」；英文的 Shift+`,` 是 `<` |
@@ -46,13 +46,14 @@ IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙�
 | 英文候選（[ADR-0038](../adr/0038-english-word-selection.md) 第一部分；beta.6 起納入） | 智慧注音：`iphone` 按 ↓ 只列「iPhone」，Enter 後組字是「iPhone」，再按 Space 送出 `iPhone` 與空白；`app` 按 ↓ 列出「app apple apply…」（`app` 反白），按 `2` 選「apple」；Shift＋`a` 再打 `pp` 按 ↓ 列出「App Apple Apply…」；`dont` 按 ↓ 只列「don't」；`cia` 按 ↓ 第一個是「CIA」（反白，後面接著 `ciabatta` 等比較長的字）；`jpg` 按 ↓ 沒有候選窗、組字不變，再打 `g4` 組字是 `jpgg4`（↓ 沒有切斷英文）；`su3app` ↓ 選「apple」再打 `cl3`，組字是「你apple好」；`su3app cl3` 按 ← 兩次再按 ↓ 列出 `app` 的英文候選，按 `2` 後是「你apple 好」。`settings.ini` 寫 `english_candidates = off` 時 `app` 按 ↓ 沒有候選窗、組字仍是 `app`；寫 `english_case_variants = all` 時 `hello` 按 ↓ 列出「hello hellos Hello HELLO」 |
 | 英文補全（[ADR-0038](../adr/0038-english-word-selection.md) 第二部分；beta.6 起納入） | 智慧注音：打 `appl`，讀音提示的位置顯示「apple」，按 Tab 後組字是 `apple`、提示消失；打 `becau` 顯示「because」；`wedn` 顯示「Wednesday」；`githu` 顯示「GitHub」；打 `hel` 顯示「held」，按 → 後組字是 `held`；打 `app` 不顯示補全，按 Tab 組字不變；打 `su3becau` 按 Tab 再打 `cl3`，組字是「你because好」；打 `restau` 時讀音提示是「ㄇㄧ」，不顯示補全（有讀音時不顯示）；沒有組字時，表單裡的 Tab 照常移到下一欄。`settings.ini` 寫 `english_autocomplete = off` 時 `appl` 不顯示補全、Tab 不做事；寫 `english_min_chars = 5` 時 `appl` 不顯示、`becau` 顯示「because」 |
 | 設定視窗的分頁（[ADR-0036](../adr/0036-settings-tabs-and-shortcut-recording.md) 第二期；beta.6 起納入） | 左側清單有「一般」「按鍵」「標點」「詞庫與英文」「外掛」，點了換頁，鍵盤也能在清單與頁面之間移動；切回視窗時停在原本的分頁。「按鍵」列出每個動作的鍵（「Shift＋Space」這種寫法），全域的「切換中英」標出 Fcitx5 左 Shift 的「系統保留」（設定視窗分不出框架，IBus 下也列）；在設定檔寫 `key.comp.cancel = enter` 後切回視窗，那一列下面出現「衝突　Enter：…」。「全形／半形切換鍵」的選單是「Ctrl＋.」這種寫法。在設定檔加一行 `foo = 1`，切回視窗後上方出現「設定檔有 1 處無效」，「查看…」列出行號，「開啟設定檔」開啟它。「重設按鍵…」確認後 `key.` 開頭的行變成註解、其他行不變；「全部重設…」確認後同一個資料夾有 `settings.ini.bak`、設定都是預設值。Orca 讀得出分頁名稱與按鍵列 |
+| 在設定視窗改按鍵（[ADR-0036](../adr/0036-settings-tabs-and-shortcut-recording.md) 第三期；beta.10 沒有） | te.ime 是目前的輸入法時開設定視窗的「按鍵」：「送出」錄 F8、「切換中英」錄單按右 Ctrl，錄製時沒有組字、中／英不變；切到文字編輯器，`su3` 按 F8 送出「你」，單按右 Ctrl 切換中英。「切換全形／半形」錄單按左 Shift 會先問，加入後「切換中英」留下單按右 Shift。按住 Enter 錄製，放開後才出現詢問，不會自己按掉。「取消」、點別處、換頁、切到別的視窗都停止錄製。「其他…」移除一個鍵、「還原」回到預設的鍵。改過「切換中英」後，「一般」的「單按 Shift」不能選。記下桌面先拿走、錄不到的鍵（例如 Super 的組合），以及 Orca 讀不讀得出「按下按鍵…」與「其他…」的項目 |
 | 失焦、點擊、切換輸入法 ★ | 組字中點別的視窗、點文字的別處、切換輸入法：看到什麼送什麼、只送一次（[ISSUE-0005](0005-focus-out-commit-policy.md)） |
 | 密碼框 | 記下實際行為：瀏覽器與 GTK 的密碼框裡按鍵是否直接進應用程式、單按 Shift 是否仍切換 |
 
 ## 分析
 
 - 容器只能驗證建置、安裝的檔案與設定視窗本身；按鍵怎麼送到引擎、面板畫在哪裡、Wayland 與各工具包的行為，都只有在桌面上才看得到。
-- 已知的風險：Fcitx5 預設把左 Shift 當成暫時切換輸入法的熱鍵（ISSUE-0004，已讀原始碼確認）；組字中的快捷鍵在 Linux 沒有先送出組字（上表）；IBus 沒有按鍵時間，單按 Shift 的時間在收到時才記（`frontends/ibus/src/engine.c`）。
+- 已知的風險：Fcitx5 預設把左 Shift 當成暫時切換輸入法的熱鍵（ISSUE-0004，已讀原始碼確認）；IBus 沒有按鍵時間，單按 Shift 的時間在收到時才記（`frontends/ibus/src/engine.c`）。
 - 這份清單的結果也用來確認 TODO 的 M1 項目：Ubuntu GNOME Wayland＋IBus、KDE Plasma＋Fcitx5 實機打字，以及各測試版的「在 Ubuntu 上安裝」。
 
 ## 處理紀錄
@@ -90,3 +91,11 @@ IBus 與 Fcitx5 前端從 M0 起只在容器與 CI 裡建置、安裝、跑煙�
   - 桌面環境下的對話框操作、`GSubprocess` 呼叫 `ibus-teime-plugin`／`te-ime-fcitx5-plugin`、從目錄安裝後外掛清單更新皆**未驗證**。
 - 2026-12-18（介面文字精簡）：設定、同步與外掛目錄視窗與 IBus、Fcitx5 的選單改成只放標籤（用語見 [ui-terms](../ui-terms.md)），上面「重現／驗證方式」已改用新的標籤。`docker compose run --rm linux` 通過（`==> OK`，**已驗證**，容器）；amd64 容器以 GTK 4.14.5 開啟每個確認與訊息視窗都沒有 GTK critical（**已驗證**，容器）；桌面環境的操作**未驗證**。
 - 2026-12-18（同步視窗的重試按鈕）：讀不到同步狀態時顯示「重新整理」，不必關掉視窗再開。`docker compose run --rm linux` 通過（`==> OK`）；容器裡以 Xvfb 執行實際的 `sync_dialog.c`，失敗、重試、恢復與 `te-sync` 不存在共 15 項檢查通過（**已驗證**，容器）；桌面環境的操作**未驗證**。
+- 2026-12-22（虛擬螢幕上的打字，[ISSUE-0025](0025-fcitx5-normalized-keys.md)）：在容器的 Xvfb 上以真的 IBus 與 Fcitx5 5.1.7、GTK 4 的文字欄位和模擬按鍵，各打 14 個案例（注音、選字、標點、`hello` 加 Space、Shift＋字母、Caps Lock、單按 Shift、數字）。除了下一項的 Ctrl+A，修正後都正確（**已驗證**，虛擬螢幕、X11）。Wayland、GNOME 與 KDE 的面板、其他工具包與實體鍵盤**未驗證**。
+- 2026-12-22（組字中的 Ctrl+A）：同一個環境裡，組字中按一次 Ctrl+A 會送出組字，但沒有選取，再按 Backspace 刪不掉，接著打字也不會取代；IBus 與 Fcitx5 相同，和 [ISSUE-0012](0012-ctrl-a-backspace-in-composition.md) 是同一種問題（**已驗證**）。GTK 先收到 Ctrl+A，全選時才結束組字，看來是以組字送出前的長度（0）設定選取，所以什麼都沒選到（從事件順序推論）。試作：兩個前端開啟核心現有的 `te_engine_set_commit_on_shortcut` 後，9 個快捷鍵案例（Ctrl+A、Ctrl+C、Ctrl+V、Ctrl+Z、候選窗開著時、英文段、單按 Ctrl）從 2 個正確變成全部正確，上一項的 14 個案例也都正確。[ADR-0003](../adr/0003-smart-and-english-modes.md) 寫明 Linux 維持保留組字，所以先請維護者決定。
+- 2026-12-22（在設定視窗改按鍵，[ADR-0036](../adr/0036-settings-tabs-and-shortcut-recording.md) 第三期）：GTK 設定視窗可以錄製、移除與還原每個動作的按鍵。`docker compose run --rm linux` 最後是 `==> OK`、ctest 4 個通過（**已驗證**）。
+  - 虛擬螢幕（Xvfb、openbox、模擬按鍵）上操作真的設定程式：具名鍵、F10、Alt＋F、Ctrl＋Space、Shift＋Tab、Esc、Enter、單按左右 Shift 與 Ctrl、按住 1 秒以上的鍵、詢問與拒絕、五種停止錄製的方式、移除、還原、選單變灰與恢復都符合預期；沒有 GTK 的警告，ASan 與 UBSan 沒有回報錯誤（**已驗證**）。
+  - te.ime 是作用中的輸入法時，在 IBus 與 Fcitx5 各錄了送出、切換中英、切換全形／半形與移到開頭，再到文字欄位打字：錄製時沒有組字或切換中英，錄到的鍵都有效；按住已錄到的鍵時切到別的視窗，那個鍵照樣加入（**已驗證**，虛擬螢幕）。
+  - GTK 4.14 的 `GMenu` 選單項目在 AT-SPI 沒有名稱，只有一個選單按鈕的小程式也一樣，所以螢幕報讀可能讀不出「其他…」裡的項目；要在桌面以 Orca 確認。
+  - Wayland、GNOME 與 KDE 的桌面、實體鍵盤、Orca、GTK 4.10–4.13 的建置**未驗證**。
+- 2026-12-22（組字中的快捷鍵）：維護者決定 Linux 和 Windows、macOS 一樣，組字中按快捷鍵時先送出組字。IBus 與 Fcitx5 前端都開啟 `te_engine_set_commit_on_shortcut`，ADR-0003 已更新。`docker compose run --rm linux` 通過；在虛擬螢幕上兩個框架的 9 個快捷鍵案例與 14 個打字案例都正確（**已驗證**）。桌面實機與其他工具包（Qt、Firefox、LibreOffice、終端機）**未驗證**。

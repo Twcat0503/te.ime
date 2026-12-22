@@ -7,19 +7,24 @@
 ### Added
 
 - macOS 的設定視窗可以直接改按鍵：「按鍵」分頁的每個動作可以錄製新的鍵、移除其中一個或全部清除、還原成按鍵風格的鍵，全域的動作還可以加入單按 Shift 或 Control。別的動作已經用了的鍵會先問，不能用的鍵會說明原因。改過「切換中英」或「切換全形／半形」的按鍵後，被取代的「單按 Shift」與「全形／半形切換鍵」選單變成不能選（[設定說明](docs/settings.md)、[ADR-0036](docs/adr/0036-settings-tabs-and-shortcut-recording.md)）。
+- Linux 的設定視窗（IBus、Fcitx5）也可以直接改按鍵，操作和 macOS 相同：錄製、移除、還原，以及全域動作加入單按 Shift 或 Ctrl（[設定說明](docs/settings.md)、[ADR-0036](docs/adr/0036-settings-tabs-and-shortcut-recording.md)）。
 - macOS 的設定視窗可以匯出與匯入設定：「一般」分頁的「匯出…」可以選全部設定或只有按鍵與標點，要不要含外掛開關；「匯入…」先列出會改變的設定、略過的行與按鍵問題，同意後備份成 `settings.ini.bak` 再寫入。Windows 匯出的檔案也可以匯入，反過來也一樣（[設定說明](docs/settings.md)、[ADR-0036](docs/adr/0036-settings-tabs-and-shortcut-recording.md)）。
 - C ABI 加上匯出與匯入設定的函式：`te_settings_editor_export`、`te_settings_editor_preview_import`、`te_settings_editor_import`。
 - C ABI 加上錄製、加入與移除按鍵的函式（`te_settings_editor_record_key`、`te_settings_editor_adding_key`、`te_settings_editor_add_key`、`te_settings_editor_remove_key` 等）。
 
 ### Changed
 
-- 在設定視窗把單按左 Shift（或右 Shift）改給別的動作時，原來用「單按 Shift」的動作留下另一邊。例如把單按左 Shift 給「切換全形／半形」，單按右 Shift 仍然切換中英；以前兩邊都會被拿走（Windows 與 macOS）。
+- 在設定視窗把單按左 Shift（或右 Shift）改給別的動作時，原來用「單按 Shift」的動作留下另一邊。例如把單按左 Shift 給「切換全形／半形」，單按右 Shift 仍然切換中英；以前兩邊都會被拿走。
 - 記住選過的字時，除了前面的詞，也記後面接的第一個字，兩邊都相同時最優先，後面接的字不同時和詞庫一起比較（改過「我再看一次」，「我在家」不受影響）；改詞裡的一個字（把「計劃」的「劃」改成「畫」）會記住整個詞，用在同樣的前後文；從候選窗選整個「計畫」則照舊到處都用。在候選窗對那個字（「畫」）按忘掉反白的詞，也會忘掉因此記住的整個詞。以前記住的詞照樣能用（[ADR-0049](docs/adr/0049-learned-words-in-context.md)、[ADR-0050](docs/adr/0050-learned-words-when-the-next-differs.md)）。
 
 ### Fixed
 
 - 選過一次的單字不再帶壞其他句子：在「你說得對」選了「得」之後，「謝謝你的幫忙」不再變成「謝謝你得幫忙」。「計畫」「台北」這類兩個字以上的詞與自訂詞照舊優先（[ISSUE-0024](docs/issues/0024-one-choice-spoils-other-sentences.md)）。
 - 改過的字更容易記住：「我再看一次」「以前住在這裡」改好送出後，再打一次不會又變回「我在看一次」「這裏」（[ISSUE-0024](docs/issues/0024-one-choice-spoils-other-sentences.md)）。
+- Fcitx5 上 Shift＋字母打得出大寫：智慧注音按 Shift＋`h` 再打 `i` 是 `Hi`，不再是 `hi`；Caps Lock 開著時按 Shift＋字母，後面的字母也照大寫顯示。以前 Fcitx5 上 Caps Lock 的狀態沒有交給 te.ime（[ISSUE-0025](docs/issues/0025-fcitx5-normalized-keys.md)）。
+- IBus 上 te.ime 認得 Shift＋Tab，可以設給動作使用。
+- Windows 的設定視窗錄製按鍵時按住 Enter，不再錄完就連續按到視窗的按鈕，把設定視窗關掉。
+- Linux 上打字到一半按 Ctrl+A 會全選，接著按 Backspace 就刪掉：按 Ctrl、Alt 或 Super 的快捷鍵時，文字先送出，快捷鍵接著生效，和 Windows、macOS 相同（IBus、Fcitx5，[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)）。
 
 ## [0.1.0-beta.10] - 2026-12-22
 

@@ -419,3 +419,74 @@ void te_plugin_subtitle(const TePluginInfo *info, char *out, size_t size) {
         append_text(out, size, &used, info->homepage);
     }
 }
+
+void te_remove_key_text(const char *key, char *out, size_t size) {
+    snprintf(out, size, "移除「%s」", key);
+}
+
+void te_add_key_text(const char *key, char *out, size_t size) {
+    snprintf(out, size, "加入「%s」", key);
+}
+
+void te_record_name(const char *action, char *out, size_t size) {
+    snprintf(out, size, "錄製「%s」", action);
+}
+
+void te_cancel_recording_name(const char *action, char *out, size_t size) {
+    snprintf(out, size, "取消錄製「%s」", action);
+}
+
+void te_more_name(const char *action, char *out, size_t size) {
+    snprintf(out, size, "「%s」的其他操作", action);
+}
+
+void te_restore_name(const char *action, char *out, size_t size) {
+    snprintf(out, size, "還原「%s」", action);
+}
+
+const char *te_replacing_action(const char *setting) {
+    if (strcmp(setting, "shift_toggle") == 0)
+        return "key.global.toggle_mode";
+    if (strcmp(setting, "punctuation_toggle_key") == 0)
+        return "key.global.toggle_punctuation";
+    return NULL;
+}
+
+static size_t held_index(const TeHeldKeys *held, uint32_t code) {
+    size_t i = 0;
+    while (i < held->count && held->codes[i] != code)
+        i++;
+    return i;
+}
+
+bool te_held_press(TeHeldKeys *held, uint32_t code) {
+    size_t i = held_index(held, code);
+    if (i < held->count)
+        return held->ignored[i];
+    if (held->count < TE_HELD_MAX) {
+        held->codes[held->count] = code;
+        held->ignored[held->count] = false;
+        held->count++;
+    }
+    return false;
+}
+
+bool te_held_release(TeHeldKeys *held, uint32_t code) {
+    size_t i = held_index(held, code);
+    if (i == held->count)
+        return false;
+    bool ignored = held->ignored[i];
+    held->count--;
+    held->codes[i] = held->codes[held->count];
+    held->ignored[i] = held->ignored[held->count];
+    return ignored;
+}
+
+void te_held_ignore_all(TeHeldKeys *held) {
+    for (size_t i = 0; i < held->count; i++)
+        held->ignored[i] = true;
+}
+
+void te_held_clear(TeHeldKeys *held) {
+    held->count = 0;
+}
