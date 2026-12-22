@@ -122,7 +122,10 @@ std::unique_ptr<fcitx::CommonCandidateList> candidatePage(State *state, TeEngine
 } // namespace
 
 State::State(fcitx::InputContext *ic, Engine *owner)
-    : ic_(ic), owner_(owner), engine_(te_engine_new()) {}
+    : ic_(ic), owner_(owner), engine_(te_engine_new()) {
+    // GTK ends the composition itself on Ctrl+A and then selects nothing (ISSUE-0015).
+    te_engine_set_commit_on_shortcut(engine_, true);
+}
 
 State::~State() { te_engine_free(engine_); }
 

@@ -427,6 +427,8 @@ static void te_ibus_engine_destroy(IBusObject *object) {
 
 static void te_ibus_engine_init(TeIbusEngine *self) {
     self->core = te_engine_new();
+    /* GTK ends the composition itself on Ctrl+A and then selects nothing (ISSUE-0015). */
+    te_engine_set_commit_on_shortcut(self->core, true);
     te_ibus_engine_apply_settings(self);
     self->mode_property = ibus_property_new(
         TE_IBUS_MODE_PROPERTY, PROP_TYPE_NORMAL, ibus_text_new_from_static_string(""), "",
