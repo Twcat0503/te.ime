@@ -7,7 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 
-use te_core::keymap::{Recorded, Recorder};
+use te_core::keymap::{KeyTrigger, Recorded, Recorder};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, COLOR_HIGHLIGHT, COLOR_WINDOW, COLOR_WINDOWTEXT, DT_CENTER, DT_END_ELLIPSIS,
@@ -21,9 +21,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DLGC_WANTALLKEYS, DefWindowProcW, GetClientRect, GetWindowTextW, HCURSOR,
-    RegisterClassExW, SW_HIDE, SW_SHOW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WM_GETDLGCODE,
-    WM_GETFONT, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_PAINT, WM_SETFONT,
-    WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSEXW, WS_CHILD,
+    PostMessageW, RegisterClassExW, SW_HIDE, SW_SHOW, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
+    WM_APP, WM_GETDLGCODE, WM_GETFONT, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDOWN,
+    WM_PAINT, WM_SETFONT, WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSEXW, WS_CHILD,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -31,11 +31,16 @@ use crate::choices;
 use crate::keymap::{self, KeyState};
 
 const CLASS: PCWSTR = w!("te.ime.settings.recorder");
+/// Delivers the waiting key once the box has lost the keyboard; `wparam` is where it went.
+const DELIVER: u32 = WM_APP;
 
 thread_local! {
     /// The box while it records.
     static ACTIVE: Cell<Option<HWND>> = const { Cell::new(None) };
     static STATE: RefCell<Recorder> = RefCell::new(Recorder::default());
+    /// A recorded key that is still down, with the key to see released. Handing it over before
+    /// that would let its auto-repeat into whatever gets the keyboard next.
+    static WAITING: Cell<Option<(KeyTrigger, PhysicalKey)>> = const { Cell::new(None) };
     static FONT: Cell<HFONT> = const { Cell::new(HFONT(std::ptr::null_mut())) };
 }
 
@@ -80,6 +85,7 @@ pub fn create(parent: HWND) -> HWND {
 /// Shows the box and gives it the keyboard.
 pub fn start(recorder: HWND) {
     STATE.with(|state| *state.borrow_mut() = Recorder::default());
+    WAITING.with(|waiting| waiting.set(None));
     ACTIVE.with(|active| active.set(Some(recorder)));
     set_text(recorder, choices::RECORDING);
     // SAFETY: our own window.
@@ -90,6 +96,7 @@ pub fn start(recorder: HWND) {
 }
 
 pub fn stop() {
+    WAITING.with(|waiting| waiting.set(None));
     if let Some(recorder) = ACTIVE.with(|active| active.take()) {
         // SAFETY: our own window.
         let _ = unsafe { ShowWindow(recorder, SW_HIDE) };
@@ -108,6 +115,48 @@ fn set_text(recorder: HWND, text: &str) {
     unsafe {
         let _ = SetWindowTextW(recorder, &text);
         let _ = InvalidateRect(Some(recorder), None, true);
+    }
+}
+
+/// Scan code and extended bit. Unlike the virtual key, they are the same at the release when
+/// Shift or NumLock changed in between.
+type PhysicalKey = (u32, bool);
+
+fn physical_key(lparam: isize) -> PhysicalKey {
+    (keymap::scan_code(lparam), keymap::extended(lparam))
+}
+
+/// Bit 30 of a key press's `LPARAM`: the key was already down, so this is its auto-repeat or it
+/// was pressed before the recording.
+fn was_down(lparam: isize) -> bool {
+    (lparam >> 30) & 1 != 0
+}
+
+fn key_message(wparam: WPARAM, lparam: LPARAM, released: bool) {
+    if let Some((key, held)) = WAITING.with(Cell::get) {
+        if released && physical_key(lparam.0) == held {
+            WAITING.with(|waiting| waiting.set(None));
+            crate::window::recorded(key);
+        }
+        return;
+    }
+    if !released && was_down(lparam.0) {
+        return;
+    }
+    let event = read_key(wparam, lparam, released);
+    let recorder = active();
+    match STATE.with(|state| state.borrow_mut().feed(event)) {
+        Recorded::Waiting => {}
+        Recorded::Unnamed => {
+            if let Some(recorder) = recorder {
+                set_text(recorder, choices::UNNAMED);
+            }
+        }
+        // A tap is recorded at its release.
+        Recorded::Key(key) if released => crate::window::recorded(key),
+        Recorded::Key(key) => {
+            WAITING.with(|waiting| waiting.set(Some((key, physical_key(lparam.0)))));
+        }
     }
 }
 
@@ -172,17 +221,25 @@ unsafe extern "system" fn recorder_proc(
         WM_GETDLGCODE => LRESULT(DLGC_WANTALLKEYS as isize),
         WM_KEYDOWN | WM_SYSKEYDOWN | WM_KEYUP | WM_SYSKEYUP if recording => {
             let released = matches!(message, WM_KEYUP | WM_SYSKEYUP);
-            let event = read_key(wparam, lparam, released);
-            match STATE.with(|state| state.borrow_mut().feed(event)) {
-                Recorded::Waiting => {}
-                Recorded::Unnamed => set_text(recorder, choices::UNNAMED),
-                Recorded::Key(key) => crate::window::recorded(key),
-            }
+            key_message(wparam, lparam, released);
             LRESULT(0)
         }
         WM_KILLFOCUS => {
             if recording {
-                crate::window::recording_left(HWND(wparam.0 as *mut c_void));
+                if WAITING.with(Cell::get).is_some() {
+                    // The release may never come. Posted, since handing the key over can open
+                    // a message box, which must not happen while the focus is moving.
+                    // SAFETY: our own window; the message carries only values.
+                    let _ = unsafe { PostMessageW(Some(recorder), DELIVER, wparam, LPARAM(0)) };
+                } else {
+                    crate::window::recording_left(HWND(wparam.0 as *mut c_void));
+                }
+            }
+            LRESULT(0)
+        }
+        DELIVER => {
+            if let Some((key, _)) = WAITING.with(Cell::take) {
+                crate::window::recorded_after_leaving(key, HWND(wparam.0 as *mut c_void));
             }
             LRESULT(0)
         }
@@ -202,5 +259,23 @@ unsafe extern "system" fn recorder_proc(
         }
         // SAFETY: default handling of a message of our own window.
         _ => unsafe { DefWindowProcW(recorder, message, wparam, lparam) },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_repeat_has_bit_30_set() {
+        assert!(!was_down(0x001C_0001));
+        assert!(was_down(0x401C_0001));
+    }
+
+    #[test]
+    fn a_release_is_matched_by_the_physical_key() {
+        // Enter on the main block and on the keypad differ only in the extended bit.
+        assert_eq!(physical_key(0x001C_0001), physical_key(0xC01C_0001));
+        assert_ne!(physical_key(0x001C_0001), physical_key(0xC11C_0001));
     }
 }
