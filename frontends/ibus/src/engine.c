@@ -1,5 +1,6 @@
 #include "engine.h"
 
+#include <key_event.h>
 #include <string.h>
 #include <te_ime.h>
 
@@ -35,126 +36,22 @@ typedef struct {
 G_DEFINE_TYPE(TeIbusEngine, te_ibus_engine, IBUS_TYPE_ENGINE)
 
 static TeKeyEvent to_te_key(guint keyval, guint modifiers) {
-    TeKeyEvent event = {
-        .kind = TE_KEY_OTHER,
-        .codepoint = 0,
-        .modifiers = 0,
-        .released = (modifiers & IBUS_RELEASE_MASK) != 0,
-        /* IBus passes no event time, so Shift taps are timed on receipt. */
-        .time_ms = (uint32_t)(g_get_monotonic_time() / 1000),
-    };
+    uint32_t te_modifiers = 0;
     if (modifiers & IBUS_SHIFT_MASK)
-        event.modifiers |= TE_MOD_SHIFT;
+        te_modifiers |= TE_MOD_SHIFT;
     if (modifiers & IBUS_CONTROL_MASK)
-        event.modifiers |= TE_MOD_CONTROL;
+        te_modifiers |= TE_MOD_CONTROL;
     if (modifiers & IBUS_MOD1_MASK)
-        event.modifiers |= TE_MOD_ALT;
+        te_modifiers |= TE_MOD_ALT;
     if (modifiers & (IBUS_SUPER_MASK | IBUS_MOD4_MASK))
-        event.modifiers |= TE_MOD_SUPER;
+        te_modifiers |= TE_MOD_SUPER;
     if (modifiers & IBUS_LOCK_MASK)
-        event.modifiers |= TE_MOD_CAPS_LOCK;
-    if (keyval >= IBUS_KEY_KP_Space && keyval <= IBUS_KEY_KP_Equal)
-        event.modifiers |= TE_MOD_KEYPAD;
-
-    switch (keyval) {
-    case IBUS_KEY_space:
-        event.kind = TE_KEY_SPACE;
-        break;
-    case IBUS_KEY_Return:
-    case IBUS_KEY_KP_Enter:
-        event.kind = TE_KEY_ENTER;
-        break;
-    case IBUS_KEY_BackSpace:
-        event.kind = TE_KEY_BACKSPACE;
-        break;
-    case IBUS_KEY_Delete:
-        event.kind = TE_KEY_DELETE;
-        break;
-    case IBUS_KEY_Escape:
-        event.kind = TE_KEY_ESCAPE;
-        break;
-    case IBUS_KEY_Tab:
-        event.kind = TE_KEY_TAB;
-        break;
-    case IBUS_KEY_Home:
-        event.kind = TE_KEY_HOME;
-        break;
-    case IBUS_KEY_End:
-        event.kind = TE_KEY_END;
-        break;
-    case IBUS_KEY_Page_Up:
-        event.kind = TE_KEY_PAGE_UP;
-        break;
-    case IBUS_KEY_Page_Down:
-        event.kind = TE_KEY_PAGE_DOWN;
-        break;
-    case IBUS_KEY_Left:
-        event.kind = TE_KEY_LEFT;
-        break;
-    case IBUS_KEY_Right:
-        event.kind = TE_KEY_RIGHT;
-        break;
-    case IBUS_KEY_Up:
-        event.kind = TE_KEY_UP;
-        break;
-    case IBUS_KEY_Down:
-        event.kind = TE_KEY_DOWN;
-        break;
-    case IBUS_KEY_Shift_L:
-        event.kind = TE_KEY_SHIFT_LEFT;
-        break;
-    case IBUS_KEY_Shift_R:
-        event.kind = TE_KEY_SHIFT_RIGHT;
-        break;
-    case IBUS_KEY_Insert:
-        event.kind = TE_KEY_INSERT;
-        break;
-    case IBUS_KEY_Control_L:
-        event.kind = TE_KEY_CONTROL_LEFT;
-        break;
-    case IBUS_KEY_Control_R:
-        event.kind = TE_KEY_CONTROL_RIGHT;
-        break;
-    case IBUS_KEY_Alt_L:
-        event.kind = TE_KEY_ALT_LEFT;
-        break;
-    case IBUS_KEY_Alt_R:
-        event.kind = TE_KEY_ALT_RIGHT;
-        break;
-    case IBUS_KEY_Super_L:
-        event.kind = TE_KEY_SUPER_LEFT;
-        break;
-    case IBUS_KEY_Super_R:
-        event.kind = TE_KEY_SUPER_RIGHT;
-        break;
-    case IBUS_KEY_Caps_Lock:
-        event.kind = TE_KEY_CAPS_LOCK;
-        break;
-    case IBUS_KEY_Meta_L:
-    case IBUS_KEY_Meta_R:
-    case IBUS_KEY_Hyper_L:
-    case IBUS_KEY_Hyper_R:
-    case IBUS_KEY_Shift_Lock:
-    case IBUS_KEY_ISO_Level3_Shift:
-    case IBUS_KEY_ISO_Level5_Shift:
-    case IBUS_KEY_Mode_switch:
-        event.kind = TE_KEY_MODIFIER;
-        break;
-    default: {
-        if (keyval >= IBUS_KEY_F1 && keyval <= IBUS_KEY_F24) {
-            event.kind = TE_KEY_FUNCTION;
-            event.codepoint = keyval - IBUS_KEY_F1 + 1;
-            break;
-        }
-        gunichar ch = ibus_keyval_to_unicode(keyval);
-        if (ch != 0 && g_unichar_isprint(ch)) {
-            event.kind = TE_KEY_CHAR;
-            event.codepoint = ch;
-        }
-        break;
-    }
-    }
-    return event;
+        te_modifiers |= TE_MOD_CAPS_LOCK;
+    gunichar ch = ibus_keyval_to_unicode(keyval);
+    /* IBus passes no event time, so Shift taps are timed on receipt. */
+    return te_linux_key_event(keyval, g_unichar_isprint(ch) ? ch : 0, te_modifiers,
+                              (modifiers & IBUS_RELEASE_MASK) != 0,
+                              (uint32_t)(g_get_monotonic_time() / 1000));
 }
 
 static void te_ibus_engine_underline(IBusText *text, guint style, guint from, guint to) {
