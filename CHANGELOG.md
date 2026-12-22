@@ -7,6 +7,7 @@
 ### Fixed
 
 - 同步外掛：這台裝置已經設定過同步時，`te-sync setup` 不再直接取代原本的設定，會先停下來並說明目前同步到哪裡；確定要換時加上 `--replace`（[同步外掛的說明](plugins/sync/README.md)）。設定視窗的操作不變。
+- Windows 的遊戲模式：在 Minecraft Java 26.3 起、使用 OpenGL 時（例如裝了 Iris），遊玩中不會再組字或突然跳出候選窗。以前角色照常走動，te.ime 卻同時把 WASD 等按鍵組成字（[ISSUE-0021](docs/issues/0021-minecraft-shift-toggles-mode.md)）。
 - Linux 的兩個 `.deb` 把 `curl` 列為建議安裝的套件，`apt` 預設會一起裝；以前系統沒有 `curl` 時，「外掛目錄…」只會顯示「找不到 curl，無法下載」。不想留著的話可以移除 `curl`，te.ime 不會跟著被移除，打字也用不到它。
 
 ## [0.1.0-beta.11] - 2026-12-22

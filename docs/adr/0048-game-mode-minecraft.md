@@ -150,3 +150,12 @@
 - 沒有測：組字中切到別的視窗再切回來（應該保留模式）、真的 Minecraft。
 
 另外：`key.global.toggle_game_mode` 實測時先用 Ctrl+Alt+G，被 Google 雲端硬碟的全域快捷鍵拿走，te.ime 收不到；改用 Ctrl+Shift+F11 後正常。預設沒有綁按鍵，所以不影響預設行為。
+
+## 26.3 使用 OpenGL 時輸入法沒有關掉（2026-12-22）
+
+維護者在 Minecraft Java 26.3（Fabric，有 Iris 與 Sodium，遊戲記錄是 OpenGL）遊玩時，候選窗會突然跳出來。
+
+- **原因**：SDL 3.4.14 到 3.4.22 只對程式建立的第一個視窗開關輸入法（主線在 2026-11-17 的 `3f7a3edb8` 修正，3.4 系列還沒有）。26.3 使用 OpenGL 時先建立隱藏的「Hidden Utility Window」，遊戲視窗是後來才建的，輸入法因此一直開著。TSF 在遊戲中仍回報文字欄位（`Gate::Open`），焦點文件也不會消失。SDL 在這個狀態下不攔 `VK_PROCESSKEY`，所以遊戲照樣收到按鍵，te.ime 同時在組字。使用 Vulkan 時遊戲視窗是第一個，沒有這個問題。
+- **做法**：遊戲模式開著、TSF 回報可以輸入時，再問行程裡的 SDL 3：`SDL_GetKeyboardFocus` 的視窗若 `SDL_TextInputActive` 是否，就當作沒有文字欄位（`Gate::ShiftOnly`），之後照決策 2、3 處理。te.ime 的 DLL 本來就在遊戲的行程裡；只呼叫這兩個公開、只讀狀態的函式，而且在遊戲處理視窗訊息的同一條執行緒上呼叫。沒有 `SDL3.dll`（26.2 以前、IMBlocker 的舊版）或沒有開遊戲模式時，行為不變。
+- **沒有採用**：以滑鼠游標是否隱藏判斷（開著物品欄時游標看得到，按鍵還是會被組字，也容易誤判）；請玩家改用 Vulkan（Iris 需要 OpenGL）。
+- **驗證**：以遊戲附的同一份 `SDL3.dll` 做的替身程式，兩種視窗順序各 24 個步驟都正確（ISSUE-0021）；真的遊戲未驗證。

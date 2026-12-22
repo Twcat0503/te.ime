@@ -138,6 +138,8 @@
   - [x] 評估做成外掛：機制與內建規則留在本體，以後清單可以由資料包提供（ADR-0048「放在本體還是外掛」，2026-12-20）
   - [x] 安裝後在 Windows 以替身程式實測：設定視窗存檔、`key.global.toggle_game_mode`、26.1–26.2 的路徑都和設計相同（2026-12-20，`8beaee7`；ISSUE-0010、ISSUE-0021）
   - [x] 26.3 起（SDL3 解除輸入法 context）te.ime 在遊戲中收不到任何按鍵，`/` 打開的聊天不會切到英文：焦點文件消失時回報沒有文字欄位，欄位打開時看觸發的放開與還按著的鍵，比對指令鍵不看 Shift（2026-12-20；golden 測試、Windows 建置與替身程式已驗證，真的遊戲未驗證）
+  - [x] 26.3 使用 OpenGL 時遊戲視窗的輸入法沒有關掉，遊玩中會組字並跳出候選窗：改問 SDL 3 有沒有開著文字輸入（2026-12-22；替身程式已驗證，真的遊戲未驗證；ISSUE-0021）
+  - [ ] 使用 Vulkan 時，進遊戲後第一次打開的文字欄位沿用當時的模式，不看是不是 `/` 打開的（ISSUE-0021）
   - [ ] Windows 剩輸入法選單的「遊戲模式」與就地加入／排除、記事本裡手動開遊戲模式後切到沒有 context 的地方單按 Shift（ISSUE-0010）
   - [x] 組字送出後交還的字元在 IMM32 應用程式裡不見（[ISSUE-0022](docs/issues/0022-english-commit-key-lost-in-imm-apps.md)；2026-12-22 改成接在送出的文字後面一起送出，Windows 的 WinForms 文字框與記事本、macOS 實機已驗證，Minecraft、IBus、Fcitx5 未驗證）
   - [x] 組字中的 Ctrl+C 等快捷鍵與 Code 模式的括號在 IMM32 應用程式裡沒有作用（ISSUE-0022；2026-12-22 改由 Windows 前端排在文字後面補送，安裝後在 WinForms 文字框、記事本、Edge、GLFW、SDL 3 與 Java 的測試視窗已驗證，真的 Minecraft 與 IntelliJ 未驗證）

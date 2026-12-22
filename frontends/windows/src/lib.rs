@@ -37,6 +37,8 @@ mod register;
 #[cfg(windows)]
 mod replay;
 #[cfg(windows)]
+mod sdl;
+#[cfg(windows)]
 mod settings;
 #[cfg(windows)]
 mod tip;

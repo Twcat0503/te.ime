@@ -50,7 +50,7 @@
 
 - GLFW 官方版【已驗證】：最新 3.5.1（2026-07-31，跳過 3.5），沒有輸入法 API；PR #2130「各平台的輸入法支援」從 2022 年開到現在，排在 3.6。GLFW 3.4 的 `win32_window.c` 沒有呼叫任何 IMM 函式；macOS 的 `GLFWContentView` 實作 `NSTextInputClient`，`keyDown:` 一律呼叫 `interpretKeyEvents:`，所以輸入法看得到遊戲中的按鍵——這就是 26.1 以前 WASD 被吃掉的原因。
 - LWJGL 修改過的 GLFW【已驗證】（LWJGL 3.3.4 起，26.1、26.2 用 3.4.1）：`GLFW_IME` 輸入模式。Windows 只呼叫 `ImmSetOpenStatus(hIMC, active)`；macOS 關閉時以 `TISSelectInputSource` **把系統輸入方式切到 ASCII 鍵盤**，開啟時選「偏好語言」的輸入方式（不一定是 te.ime）；X11 用 `XSetICFocus`／`XUnsetICFocus`；Wayland 沒有作用。
-- SDL 3.4.14【已驗證，主代理核對子代理下載的原始碼】：Windows 的 `WIN_StopTextInput` → `IME_Disable` → `ImmAssociateContext(hwnd, (HIMC)0)`，`WIN_StartTextInput` → `IME_Enable` → `ImmAssociateContextEx(hwnd, NULL, IACE_DEFAULT)`。macOS 只有開始文字輸入時才讓 `NSTextInputClient` 成為 first responder、`keyDown` 才經過 `interpretKeyEvents`；X11 只有那時才把按鍵交給 `XFilterEvent`；Wayland 以 text-input-v3 的 enable／disable 開關，合成器沒有 text-input-v3 時直接經 D-Bus 找 IBus 或 Fcitx（`SDL_IM_MODULE=fcitx` 或 `XMODIFIERS` 含 `@im=fcitx` 時選 Fcitx）。
+- SDL 3.4.14【已驗證，主代理核對子代理下載的原始碼】：Windows 的 `WIN_StopTextInput` → `IME_Disable` → `ImmAssociateContext(hwnd, (HIMC)0)`，`WIN_StartTextInput` → `IME_Enable` → `ImmAssociateContextEx(hwnd, NULL, IACE_DEFAULT)`。（2026-12-22 更正：這是主線的寫法。3.4.14 到 3.4.22 的 `IME_Enable`、`IME_Disable` 只處理程式建立的第一個視窗，以 `ImmAssociateContext` 接回原本的 context；主線在 2026-11-17 的 `3f7a3edb8` 改成每個視窗各自處理。26.3 使用 OpenGL 時第一個視窗是隱藏的，遊戲視窗的輸入法因此一直開著，見 [ISSUE-0021](../issues/0021-minecraft-shift-toggles-mode.md)。）macOS 只有開始文字輸入時才讓 `NSTextInputClient` 成為 first responder、`keyDown` 才經過 `interpretKeyEvents`；X11 只有那時才把按鍵交給 `XFilterEvent`；Wayland 以 text-input-v3 的 enable／disable 開關，合成器沒有 text-input-v3 時直接經 D-Bus 找 IBus 或 Fcitx（`SDL_IM_MODULE=fcitx` 或 `XMODIFIERS` 含 `@im=fcitx` 時選 Fcitx）。
 
 ### 3. 基岩版
 

@@ -182,6 +182,7 @@
 | `frontends/windows/src/guids.rs` | CLSID、profile、模式 compartment、組字顯示屬性的 GUID 與語言代碼 |
 | `frontends/windows/src/register.rs` | `regsvr32` 註冊：COM 伺服器、TSF profile、類別 |
 | `frontends/windows/src/replay.rs` | IMM32 應用程式裡結束組字的快捷鍵與括號：排在送出的文字後面補送給應用程式（ISSUE-0022） |
+| `frontends/windows/src/sdl.rs` | 問 SDL 3 應用程式現在有沒有開著文字輸入，遊戲模式用它判斷是不是在遊戲中（ISSUE-0021） |
 | `frontends/windows/src/edit.rs` | edit session 與組字操作（送出、顯示、清除、結束、組字底線）、組字與游標的螢幕位置 |
 | `frontends/windows/src/tip.rs` | TSF text service：引擎（掛上內建詞庫與英文詞表）、取得焦點時套用設定（模式範圍、預設模式、字級）、啟用、按鍵過濾與處理、讀音提示（沒有讀音時顯示英文補全）、焦點、組字終止、模式與開關 compartment、顯示屬性 provider、`ITfFnConfigure`（交給 `launch.rs`） |
 | `frontends/windows/src/compartment.rs` | 整數 compartment 的讀寫（模式、鍵盤開關、停用旗標） |

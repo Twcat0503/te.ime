@@ -91,6 +91,7 @@ use crate::langbar::{Command, Indicator, ModeButton};
 use crate::launch;
 use crate::logger::{self, APP};
 use crate::replay::{self, Replay};
+use crate::sdl;
 use crate::settings;
 
 const READING_POINTS: i32 = 12;
@@ -329,6 +330,12 @@ fn opening_keys(event: KeyEvent) -> Vec<KeyEvent> {
 fn foreground_on_this_thread() -> bool {
     // SAFETY: no preconditions; with no foreground window the thread is 0.
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), None) == GetCurrentThreadId() }
+}
+
+/// Whether a game takes no text although TSF reports a text field: SDL up to 3.4 leaves the
+/// input method attached to a game window that was not its first window (ISSUE-0021).
+fn game_in_play(game_mode: bool, sdl_text_input: impl FnOnce() -> Option<bool>) -> bool {
+    game_mode && sdl_text_input() == Some(false)
 }
 
 /// Shift and Control are logged with their side, for their taps; other keys only with what
@@ -878,7 +885,8 @@ impl TextService_Impl {
         // SAFETY: the context is live.
         let read_only = unsafe { context.GetStatus() }
             .is_ok_and(|status| status.dwDynamicFlags & TF_SD_READONLY != 0);
-        if read_only {
+        let game_mode = self.state.borrow().engine.game_mode();
+        if read_only || game_in_play(game_mode, sdl::text_input_active) {
             Gate::ShiftOnly
         } else {
             Gate::Open
@@ -2026,6 +2034,14 @@ mod tests {
             punctuation_value(true, true),
             HALF_WIDTH_NOW | HALF_WIDTH_SETTING
         );
+    }
+
+    #[test]
+    fn a_game_is_in_play_only_when_sdl_says_so() {
+        assert!(game_in_play(true, || Some(false)));
+        assert!(!game_in_play(true, || Some(true)));
+        assert!(!game_in_play(true, || None));
+        assert!(!game_in_play(false, || unreachable!()));
     }
 
     #[test]
