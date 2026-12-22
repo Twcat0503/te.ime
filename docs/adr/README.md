@@ -61,4 +61,5 @@
 | [ADR-0048](0048-game-mode-minecraft.md) | 遊戲模式：在 Minecraft 等遊戲裡不切換輸入法 | 已接受 | 2026-12-20 |
 | [ADR-0049](0049-learned-words-in-context.md) | 記住的詞看左右文，單字和詞庫競爭 | 已接受 | 2026-12-22 |
 | [ADR-0050](0050-learned-words-when-the-next-differs.md) | 記住的詞在右邊不同時，用自己的分數競爭 | 已接受 | 2026-12-22 |
+| [ADR-0051](0051-automatic-updates.md) | 更新 te.ime 與外掛：設定視窗、背景下載與夜間安裝 | 已接受 | 2026-12-23 |
 <!-- logtool:index:end -->

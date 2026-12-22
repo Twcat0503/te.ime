@@ -121,7 +121,7 @@ Enter → 送出看到的內容（或於 `Shift+←/→` 標記片段時將詞�
 | --- | --- | --- | --- |
 | 核心（任何 OS） | `cargo test --workspace` | — | rustup（Windows 需要 MSVC）或 Docker 容器／Ubuntu |
 | Linux | 根目錄 `CMakeLists.txt` + Corrosion v0.6.1 | `ibus-engine-teime`、`libteime.so`、GTK 4 設定程式、SVG 圖示、`.deb` | `docker compose run --rm linux`（桌面實機未驗證） |
-| macOS | `frontends/macos/build.sh`（cargo → SwiftPM → .app → ad-hoc 簽章）、`package.sh` | `dist/macos/TeIME.app`、`.pkg` | `swift test` 與一台 Mac 部分實機；`.pkg` 在 CI 與一台 Mac（beta.11）安裝過 |
+| macOS | `frontends/macos/build.sh`（cargo → SwiftPM → .app → ad-hoc 簽章）、`package.sh` | `dist/macos/TeIME.app`、`.pkg` | `swift test` 與一台 Mac 部分實機；`.pkg` 在 CI 與一台 Mac（beta.11、beta.12）安裝過 |
 | Windows | `frontends/windows/build.ps1`（cargo，MSVC，`release-windows` profile，x64 與 x86）、`package.ps1` | `dist/windows/<arch>/teime.dll`、`te-settings.exe`、發佈 zip | `cargo test` 與一台 Windows 部分實機；發佈 zip 在 CI 與一台 Windows（beta.11）安裝過 |
 
 版本固定：Rust 1.100.1（`rust-toolchain.toml`）、cbindgen 0.29.4、Corrosion v0.6.1、windows-rs 0.101.0、最低 Windows 10 22H2、Ubuntu 24.04、macOS 13。

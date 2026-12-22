@@ -333,8 +333,9 @@
 | `docs/adr/0046-learned-words-after-english.md` | ADR-0046（已接受）：緊接在英文後面選的詞，前一個詞記成 `<ENG>` 而且只記上下文，句首不受影響；詞庫的 `<ENG>` 詞對因語料做不出效果暫緩（部分取代 ADR-0033 決策 1） |
 | `docs/adr/0047-developer-abbreviations-with-digits.md` | ADR-0047（已接受）：含數字的開發者縮寫（`gpt4`）在智慧注音保持英文：使用者自己加的與資料包的字當保護詞、保護詞後面的注音切成中文、官方縮寫資料包 `dev-terms`；原型與實作後的評測 |
 | `docs/adr/0048-game-mode-minecraft.md` | ADR-0048（已接受）：遊戲模式：在 Minecraft 等遊戲裡沒有文字欄位時不切換、不重新開啟，文字欄位打開時的模式、舊版遊戲、怎麼認出遊戲、使用者自己加入的應用程式與設定 |
-| `docs/adr/0049-learned-words-in-context.md` | ADR-0049（提議中）：記住的詞也看後面的字，單字和詞庫競爭，改詞裡的一個字時記整個詞 |
+| `docs/adr/0049-learned-words-in-context.md` | ADR-0049：記住的詞也看後面的字，單字和詞庫競爭，改詞裡的一個字時記整個詞 |
 | `docs/adr/0050-learned-words-when-the-next-differs.md` | ADR-0050：記住的詞在右邊不同時，用自己的分數競爭；學習評測加上只改一個字 |
+| `docs/adr/0051-automatic-updates.md` | ADR-0051：在設定視窗更新 te.ime 與外掛、背景下載、夜間安裝，以及更新索引的簽章與分期 |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |

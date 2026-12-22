@@ -124,6 +124,20 @@ te.ime 的建議：
 - 之後若要提醒更新，寫 ADR 修改需求的隱私條文：預設關閉、使用者明確開啟、在設定程式等獨立行程裡做、只取版本號、不送任何識別資料；macOS 若用 Sparkle，自動檢查預設關閉、驗 EdDSA 簽章。【推論】
 - 安裝與更新由安裝程式（系統管理員）做，IME 不覆寫自己；Windows 換不掉時以延遲取代並提示登出或重開機。【推論】
 
+### 補充：自動安裝的限制（2026-12-23，主代理查證，供 [ADR-0051](../adr/0051-automatic-updates.md) 使用）
+
+| 項目 | 查到的事實 | 可信度 |
+| --- | --- | --- |
+| Sparkle 更新 `.pkg` | 每次都要輸入系統管理員密碼，不能無人值守安裝；套件必須以 EdDSA 簽章，並建議 feed 也簽章以防降版（<https://sparkle-project.org/documentation/package-updates/>） | 【已驗證】 |
+| 鼠鬚管 | `Info.plist` 開啟 `SUEnableAutomaticChecks`，並有 `SUFeedURL` 與 `SUPublicEDKey`（<https://github.com/rime/squirrel/blob/master/resources/Info.plist>） | 【已驗證】 |
+| 小麥注音 | `AppDelegate.swift` 有自動檢查更新的設定與下次檢查的時間，找到新版時提供網站連結（<https://github.com/openvanilla/McBopomofo/blob/master/Source/AppDelegate.swift>）；更正上表的「未查到」 | 【已驗證】 |
+| 威注音 | 自己的更新模組 `UpdateSputnik`（<https://github.com/vChewing/vChewing-macOS/tree/main/Packages/vChewing_UpdateSputnik>） | 【已驗證】 |
+| SignPath Foundation | 開源專案免費簽章，憑證上的發行者是 SignPath Foundation。條件：OSI 認可的授權、沒有專有元件、持續維護、已經發佈過、成員使用多重驗證、每次簽章由指定的人核准、首頁寫出簽章政策（<https://signpath.org/terms>） | 【已驗證】（條件）／【搜尋摘要】（發行者名稱） |
+| Microsoft Artifact Signing | 公開信任的憑證，個人開發者只限美國與加拿大；組織的適用國家清單沒有台灣（<https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart>） | 【已驗證】 |
+| 華碩智慧輸入法（Store 版 1.1.13） | 套件的 manifest 沒有輸入法用的 extension，文字服務的 DLL 在 `Program Files`、登錄在 HKLM | 【已驗證】（本機） |
+| Ubuntu 的 `unattended-upgrades` | 預設只處理 Ubuntu 自己的套件庫，第三方來源要另外加進允許清單（<https://documentation.ubuntu.com/server/how-to/software/automatic-updates>） | 【搜尋摘要】 |
+| macOS 的「App 管理」權限 | 背景程式替換 `~/Library/Input Methods` 裡的輸入法時會不會跳出提示 | 【未查到】 |
+
 ## 七、當機處理政策
 
 | 平台 | 已知行為 | 可信度 |

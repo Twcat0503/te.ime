@@ -244,11 +244,16 @@
 - [x] 測試版 v0.1.0-beta.11：記住選過的字看左右文（ISSUE-0024）、macOS 與 Linux 設定視窗的錄製按鍵與匯出匯入（ADR-0036）、Fcitx5 的大寫（ISSUE-0025）、Linux 組字中的快捷鍵。由 release workflow 在 CI 建置、做安裝測試後公開成 pre-release（2026-12-22，[發佈說明](docs/releases/v0.1.0-beta.11.md)）
 - [x] 測試版 v0.1.0-beta.12：Minecraft 26.3 使用 OpenGL 時遊玩中跳出候選窗（ISSUE-0021）、`te-sync setup --replace`、`.deb` 建議安裝 `curl`。由 release workflow 在 CI 建置、做安裝測試後公開成 pre-release（2026-12-23，[發佈說明](docs/releases/v0.1.0-beta.12.md)）
 - [x] `te-sync setup` 在這台裝置已經設定過時先拒絕，加上 `--replace` 才取代原本的同步設定（2026-12-22，[ADR-0028](docs/adr/0028-sync-plugin.md)；v0.1.0-beta.12）
-- [ ] 實際下載安裝最新測試版的安裝檔與同步外掛 `.zip`，在實機打字並跑 [ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md) 的清單（Windows zip 安裝過 beta.5、beta.7、beta.10 與 beta.11；macOS 的 `.pkg` 安裝過 beta.11，結果在 ISSUE-0002 的 2026-12-22；Ubuntu 的兩個 `.deb` 還沒實際下載安裝過；Ubuntu 一併確認設定視窗從 GNOME 頂列選單、GNOME 設定、Fcitx5 選單開啟，以及輸入法圖示）
+- [ ] 實際下載安裝最新測試版的安裝檔與同步外掛 `.zip`，在實機打字並跑 [ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md) 的清單（Windows zip 安裝過 beta.5、beta.7、beta.10 與 beta.11；macOS 的 `.pkg` 安裝過 beta.11 與 beta.12，結果在 ISSUE-0002 的 2026-12-22 與 12-23；Ubuntu 的兩個 `.deb` 還沒實際下載安裝過；Ubuntu 一併確認設定視窗從 GNOME 頂列選單、GNOME 設定、Fcitx5 選單開啟，以及輸入法圖示）
 - [x] `.deb` 把 `curl` 列為 `Recommends`，`apt` 預設會一起裝（2026-12-22，維護者決定；[ADR-0016](docs/adr/0016-beta-release-packaging.md)；v0.1.0-beta.12）
 - [ ] 發佈：AUR、Windows 安裝程式（出現在「應用程式」清單）、Windows on Arm（ARM64）、macOS Universal Binary、Developer ID 簽章與公證、Windows 程式碼簽章（評估 SignPath.io 等開源方案）、WebAssembly 線上試打 Demo（M5；Windows 安裝程式與簽章的 `.app` 出現時，確認一樣附上 `LICENSE`、`NOTICE` 與資料的授權檔）
 - [ ] 無障礙與 Windows 相容補強：自繪候選窗支援 UIA／VoiceOver 螢幕報讀、Windows `ITfTextLayoutSink`、`VK_PACKET` 與 UI-less 遊戲模式（M6）
 - [ ] 可選外掛進階 N-gram 語法資料包與選配本機輕量 AI（SLM／ONNX）獨立校對行程探索（M6；[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
-- [ ] 自動更新政策 ADR：初版不連網，更新交給 winget／Homebrew／發行版套件；之後的更新提醒只能預設關閉、在獨立行程（M5；研究 12）
+- [ ] 更新 te.ime 與外掛（[ADR-0051](docs/adr/0051-automatic-updates.md) 已接受；M5，研究 12）
+  - [x] 維護者決定四項：預設關閉並在第一次開啟設定視窗時詢問、Windows 先不簽章、macOS 留在 `/Library`、私鑰放在 GitHub 並手動核准（2026-12-23）
+  - [ ] 第 1 期：簽章的更新索引、三個平台的「檢查更新」（需要維護者產生金鑰並設定 environment）
+  - [ ] 第 2 期：在設定視窗下載並安裝（Windows、macOS）、Linux 的 apt 套件庫
+  - [ ] 第 3 期：第一次開啟時詢問、背景檢查、通知、自動下載、外掛自動更新
+  - [ ] 之後：夜間安裝（等 Windows 有程式碼簽章，或 macOS 改變安裝位置）
 - [ ] 當機處理政策 ADR：panic 不穿過 COM 與 C ABI 邊界、崩潰資訊只留本機、使用者資料原子寫入與 `.bak`、連續失敗時的安全模式（M5；研究 12）
 - [x] 安裝與發佈時附上 `LICENSE`、`NOTICE` 與資料的授權檔（`data/mcbopomofo/LICENSE.txt`、`data/scowl/Copyright`、`data/bigram/LICENSE.txt`；ADR-0013 的 MIT 標示義務）：`install.ps1`、CMake install、`build.sh` 都附上，release workflow 安裝 Windows zip、兩個 `.deb` 與 macOS `.pkg` 後逐一檢查這五個檔（beta.1 起）

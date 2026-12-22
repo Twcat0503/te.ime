@@ -21,7 +21,7 @@
 - 模式指示：每個前端都能看到目前模式
 - 讀音提示框：Windows 與 macOS 自繪浮動視窗
 - 確認失焦／切換輸入法時不遺失、不重複（[ISSUE-0005](../issues/0005-focus-out-commit-policy.md)）
-- 清償各測試版的實機下載安裝檢查（Windows 的 zip 與 macOS 的 `.pkg`（beta.11）實際下載安裝過，Ubuntu 的 `.deb` 還沒有），並將主流應用程式（Electron／VS Code、Chrome／Edge、Office、終端機）的基礎組字與送出相容性驗證前移至 M1 收斂
+- 清償各測試版的實機下載安裝檢查（Windows 的 zip（beta.11）與 macOS 的 `.pkg`（beta.12）實際下載安裝過，Ubuntu 的 `.deb` 還沒有），並將主流應用程式（Electron／VS Code、Chrome／Edge、Office、終端機）的基礎組字與送出相容性驗證前移至 M1 收斂
 
 完成條件：四個前端（Windows、IBus、Fcitx5、macOS）各有一份完整實機驗證紀錄（devlog），golden 測試對應的行為在實機上一致。
 
@@ -60,7 +60,8 @@
 ## M5 發佈
 
 - Linux：.deb（PPA）、AUR；macOS：Developer ID 簽章 + 公證的 .pkg、Universal Binary、Homebrew cask；Windows：程式碼簽章（評估 SignPath.io 等開源方案）的安裝程式（x64、x86 與 Windows on Arm ARM64）、winget
-- 當機處理與安全模式政策 ADR、自動更新政策 ADR
+- 當機處理與安全模式政策 ADR
+- 更新 te.ime 與外掛：在設定視窗檢查與安裝、背景下載、外掛自動更新，分三期；夜間安裝等 Windows 有程式碼簽章或 macOS 改變安裝位置（[ADR-0051](../adr/0051-automatic-updates.md) 已接受）
 - `te-core` 編譯為 WebAssembly 提供 GitHub Pages 線上試打 Demo 與重現沙盒
 - 使用者詞庫跨 app 寫入時，評估 Windows 改為行程外伺服器（ADR-0008 的考慮選項）
 - 授權與 REUSE 檢查、cargo-deny：2026-12-10 提前加入 CI（[ADR-0022](../adr/0022-license-compliance-checks.md)）；發佈時以 `reuse spdx` 產生安裝檔與發行版套件的授權清單
