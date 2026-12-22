@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use te_core::settings::{EXPORT_SECTIONS, Section};
+use te_core::settings::{Section, export_sections};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
@@ -99,15 +99,7 @@ pub fn ask_export(owner: HWND) -> Option<Vec<Section>> {
     if button != IDOK {
         return None;
     }
-    let mut sections = if radio == RADIO_KEYS {
-        vec![Section::Keys, Section::Punctuation]
-    } else {
-        EXPORT_SECTIONS.to_vec()
-    };
-    if with_plugins.as_bool() {
-        sections.push(Section::Plugins);
-    }
-    Some(sections)
+    Some(export_sections(radio == RADIO_KEYS, with_plugins.as_bool()))
 }
 
 /// Where to save an export; `None` when cancelled.

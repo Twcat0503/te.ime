@@ -166,6 +166,20 @@ impl Finding {
         self.issue.level()
     }
 
+    /// A line that stands on its own: how much it matters, the key and why.
+    pub fn summary(&self, platform: Platform) -> String {
+        let level = match self.level() {
+            Level::Forbidden => "不能用",
+            Level::Conflict => "衝突",
+            Level::Reserved => "系統保留",
+            Level::Shadowed => "注意",
+        };
+        match self.key {
+            Some(key) => format!("{level}　{}：{}", key.label(platform), self.describe()),
+            None => format!("{level}　{}", self.describe()),
+        }
+    }
+
     /// What the settings windows show beside the key.
     pub fn describe(&self) -> String {
         match self.issue {
@@ -364,6 +378,35 @@ mod tests {
 
     fn one(action: Action, key: &str, issue: Issue) -> (Action, Option<String>, Issue) {
         (action, Some(key.to_owned()), issue)
+    }
+
+    #[test]
+    fn a_summary_gives_the_level_the_key_and_the_reason() {
+        let finding = |key, issue| Finding {
+            action: Action::Commit,
+            key,
+            issue,
+        };
+        let spotlight = finding(
+            Some(key("super+space")),
+            Issue::Reserved(Reserver::MacSpotlight),
+        );
+        assert_eq!(
+            spotlight.summary(Platform::MacOs),
+            "系統保留　⌘Space：macOS 的 Spotlight，可能收不到"
+        );
+        assert_eq!(
+            finding(Some(key("f2")), Issue::SelectKey).summary(Platform::Linux),
+            "衝突　F2：和選字鍵重複，不再用來選字"
+        );
+        assert_eq!(
+            finding(Some(key("f2")), Issue::StopsTyping).summary(Platform::Windows),
+            "注意　F2：選字時不再用來打字"
+        );
+        assert_eq!(
+            finding(None, Issue::NoKey).summary(Platform::Windows),
+            "不能用　至少要有一個按鍵，已用預設"
+        );
     }
 
     #[test]

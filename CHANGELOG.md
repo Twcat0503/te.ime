@@ -7,6 +7,8 @@
 ### Added
 
 - macOS 的設定視窗可以直接改按鍵：「按鍵」分頁的每個動作可以錄製新的鍵、移除其中一個或全部清除、還原成按鍵風格的鍵，全域的動作還可以加入單按 Shift 或 Control。別的動作已經用了的鍵會先問，不能用的鍵會說明原因。改過「切換中英」或「切換全形／半形」的按鍵後，被取代的「單按 Shift」與「全形／半形切換鍵」選單變成不能選（[設定說明](docs/settings.md)、[ADR-0036](docs/adr/0036-settings-tabs-and-shortcut-recording.md)）。
+- macOS 的設定視窗可以匯出與匯入設定：「一般」分頁的「匯出…」可以選全部設定或只有按鍵與標點，要不要含外掛開關；「匯入…」先列出會改變的設定、略過的行與按鍵問題，同意後備份成 `settings.ini.bak` 再寫入。Windows 匯出的檔案也可以匯入，反過來也一樣（[設定說明](docs/settings.md)、[ADR-0036](docs/adr/0036-settings-tabs-and-shortcut-recording.md)）。
+- C ABI 加上匯出與匯入設定的函式：`te_settings_editor_export`、`te_settings_editor_preview_import`、`te_settings_editor_import`。
 - C ABI 加上錄製、加入與移除按鍵的函式（`te_settings_editor_record_key`、`te_settings_editor_adding_key`、`te_settings_editor_add_key`、`te_settings_editor_remove_key` 等）。
 
 ### Changed

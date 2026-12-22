@@ -40,7 +40,8 @@ use crate::zhuyin::{KEYMAPS_DIR, ZhuyinLayout, ZhuyinLayoutSpec};
 mod transfer;
 
 pub use transfer::{
-    EXPORT_MAGIC, EXPORT_SECTIONS, ImportError, ImportPreview, import, preview_import, read_import,
+    EXPORT_MAGIC, EXPORT_SECTIONS, ImportError, ImportPreview, export_sections, import,
+    import_question, preview_import, read_import,
 };
 
 /// Folder under the platform's per-user settings folder.
@@ -1020,6 +1021,16 @@ impl Problem {
         let key = key.chars().take(32).collect();
         Self { line, key, kind }
     }
+
+    /// What settings windows list: where the line is and why it was skipped.
+    pub fn summary(&self) -> String {
+        let what = self.kind.describe();
+        match (self.line, self.key.as_str()) {
+            (0, _) => what.to_owned(),
+            (line, "") => format!("第 {line} 行：{what}"),
+            (line, key) => format!("第 {line} 行 {key}：{what}"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1960,6 +1971,14 @@ fn assign<T>(slot: &mut T, value: Option<T>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_problem_summary_names_the_line_and_the_setting_it_has() {
+        let summary = |line, key| Problem::new(line, key, ProblemKind::InvalidValue).summary();
+        assert_eq!(summary(0, ""), "值不正確");
+        assert_eq!(summary(3, ""), "第 3 行：值不正確");
+        assert_eq!(summary(4, "font_scale"), "第 4 行 font_scale：值不正確");
+    }
 
     fn parse(text: &str) -> Parsed {
         Settings::parse(text, Platform::Windows)

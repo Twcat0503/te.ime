@@ -217,6 +217,20 @@
 
 #define TE_CODE_APP_PIN_CLEAR 4
 
+// What `te_settings_editor_export` writes out: every setting, or only keys and punctuation.
+#define TE_EXPORT_ALL 0
+
+#define TE_EXPORT_KEYS 1
+
+// Results of `te_settings_editor_preview_import`: the file holds the settings the editor has;
+// the user is to be asked before `te_settings_editor_import`; or the file cannot be read or
+// is not settings.
+#define TE_IMPORT_NOTHING 0
+
+#define TE_IMPORT_ASK 1
+
+#define TE_IMPORT_REFUSED 2
+
 // Opaque engine handle.
 typedef struct TeEngine TeEngine;
 
@@ -348,9 +362,9 @@ typedef struct TeKeyAdding {
 } TeKeyAdding;
 
 // One line of the settings file that was not used, as `te_settings_editor_problem` reports
-// it. The strings are UTF-8 and valid until the next `te_settings_editor_save` or
-// `te_settings_editor_reset_all`, or until the editor is freed; they never hold the line's
-// value (docs/architecture/logging.md).
+// it. The strings are UTF-8 and valid until the next `te_settings_editor_save`,
+// `te_settings_editor_reset_all` or `te_settings_editor_import`, or until the editor is freed;
+// they never hold the line's value (docs/architecture/logging.md).
 typedef struct TeSettingsProblem {
   // From 1; 0 for the whole file.
   size_t line;
@@ -361,6 +375,19 @@ typedef struct TeSettingsProblem {
   // What to show for the line (Traditional Chinese).
   const char *description;
 } TeSettingsProblem;
+
+// What importing a file would do. The strings are UTF-8 and valid until the next
+// `te_settings_editor_preview_import` with the editor or until it is freed.
+typedef struct TeImportPreview {
+  // A `TE_IMPORT_*` value.
+  uint32_t result;
+  // `TE_IMPORT_ASK`: the question to ask; `TE_IMPORT_NOTHING`: that the settings are the
+  // same; `TE_IMPORT_REFUSED`: the reason. Never NULL.
+  const char *message;
+  // `TE_IMPORT_ASK`: what the import changes and skips, paragraphs a blank line apart; else
+  // NULL.
+  const char *detail;
+} TeImportPreview;
 
 // Receives core log records. `level` is a `TE_LOG_*` value, `target` a category such as
 // "te::engine". Messages never contain typed text. Strings are valid only during the call.
@@ -1165,6 +1192,40 @@ bool te_settings_editor_reset_keys(struct TeSettingsEditor *editor);
 // # Safety
 // `editor` must be NULL or a live pointer from `te_settings_editor_new`.
 bool te_settings_editor_reset_all(struct TeSettingsEditor *editor);
+
+// The edited settings, edits not saved included, as the text of an export for the caller to
+// write to a file (docs/adr/0036-settings-tabs-and-shortcut-recording.md decision 7). `scope`
+// is a `TE_EXPORT_*` value; `with_plugins` adds which plugins are turned off. NULL for an
+// unknown scope or NULL. Valid until the next export with this editor or until it is freed.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+const char *te_settings_editor_export(struct TeSettingsEditor *editor,
+                                      uint32_t scope,
+                                      bool with_plugins);
+
+// Reads the file at `path` and fills `preview` with what importing it would do to the settings
+// as read or last saved: importing works on the file, so edits not saved are not part of it.
+// Changes no setting. Returns false, leaving `preview` as it was, for text that is not UTF-8
+// or NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `path` NULL or a
+// NUL-terminated string; `preview` NULL or writable.
+bool te_settings_editor_preview_import(struct TeSettingsEditor *editor,
+                                       const char *path,
+                                       struct TeImportPreview *preview);
+
+// Imports the file `te_settings_editor_preview_import` last asked about, as it was then, into
+// the settings file, after copying that to `settings.ini.bak` beside it; lines the import does
+// not change stay. The editor then holds what the file holds, edits not saved dropped. Input
+// contexts apply it at their next `te_settings_refresh`. Returns false when the last preview
+// was not `TE_IMPORT_ASK` or has been imported, there is no settings folder, the file could not
+// be written (the reason goes to the log; the call can be repeated), or for NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+bool te_settings_editor_import(struct TeSettingsEditor *editor);
 
 // Forgets every learned word in the te.ime folder; custom words and settings stay
 // (docs/adr/0026-forgetting-and-the-shared-folder.md). Other processes drop the words at

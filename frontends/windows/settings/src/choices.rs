@@ -11,7 +11,7 @@ use te_core::keycheck::{Finding, Level};
 use te_core::keymap::{Action as KeyAction, Context, KeyTrigger, Preset, SelectKeys};
 use te_core::plugins::{Kind, Listed, Plugin};
 use te_core::punctuation::PunctMark;
-use te_core::settings::{ImportPreview, Problem, Section};
+use te_core::settings::{ImportPreview, Problem, Section, import_question};
 use te_core::{
     BareInitial, BuiltInLayout, CandidateAnchor, CapsLockCase, CaseVariants, CodeModeEntry,
     CursorAfterChoose, DEFAULT_SHIFT_TAP_TIMEOUT_MS, EnglishAppendSpace, Hotkey, Mode, ModeScope,
@@ -908,27 +908,16 @@ pub fn actions(context: Context) -> impl Iterator<Item = KeyAction> {
         .filter(move |action| action.context() == context)
 }
 
-/// What the keys page shows for one finding: how much it matters, the key and why.
-pub fn finding_text(finding: &Finding) -> String {
-    let level = match finding.level() {
-        Level::Forbidden => "不能用",
-        Level::Conflict => "衝突",
-        Level::Reserved => "系統保留",
-        Level::Shadowed => "注意",
-    };
-    match finding.key {
-        Some(key) => format!("{level}　{}：{}", key_label(key), finding.describe()),
-        None => format!("{level}　{}", finding.describe()),
-    }
-}
-
 /// What the checks find about `action`, a line each, and whether any of it needs fixing.
 pub fn findings_text(findings: &[Finding], action: KeyAction) -> (String, bool) {
     let mine: Vec<&Finding> = findings.iter().filter(|f| f.action == action).collect();
     let serious = mine
         .iter()
         .any(|finding| finding.level() <= Level::Conflict);
-    let lines: Vec<String> = mine.iter().map(|finding| finding_text(finding)).collect();
+    let lines: Vec<String> = mine
+        .iter()
+        .map(|finding| finding.summary(Platform::Windows))
+        .collect();
     (lines.join("\n"), serious)
 }
 
@@ -943,19 +932,14 @@ pub fn problems_summary(count: usize) -> String {
     format!("設定檔有 {count} 處無效")
 }
 
-pub fn problem_line(problem: &Problem) -> String {
-    let what = problem.kind.describe();
-    match (problem.line, problem.key.as_str()) {
-        (0, _) => what.to_owned(),
-        (line, "") => format!("第 {line} 行：{what}"),
-        (line, key) => format!("第 {line} 行 {key}：{what}"),
-    }
-}
-
 /// The problems, at most `MAX_LISTED` of them, then the question whether to open the file.
 pub fn problems_details(problems: &[Problem]) -> String {
     const MAX_LISTED: usize = 15;
-    let mut lines: Vec<String> = problems.iter().take(MAX_LISTED).map(problem_line).collect();
+    let mut lines: Vec<String> = problems
+        .iter()
+        .take(MAX_LISTED)
+        .map(Problem::summary)
+        .collect();
     if problems.len() > MAX_LISTED {
         lines.push(format!("還有 {} 處", problems.len() - MAX_LISTED));
     }
@@ -964,51 +948,11 @@ pub fn problems_details(problems: &[Problem]) -> String {
 
 /// What the window asks before importing `name`.
 pub fn import_summary(name: &str, preview: &ImportPreview) -> String {
-    const MAX_LISTED: usize = 10;
-    let list = |items: Vec<String>| {
-        let more = items.len().saturating_sub(MAX_LISTED);
-        let mut shown: Vec<String> = items.into_iter().take(MAX_LISTED).collect();
-        if more > 0 {
-            shown.push(format!("還有 {more} 項"));
-        }
-        shown.join("\n")
-    };
-    let mut paragraphs = vec![format!("匯入「{name}」？")];
-    paragraphs.push(format!(
-        "會改變 {} 項設定：\n{}",
-        preview.changed.len(),
-        list(
-            preview
-                .changed
-                .iter()
-                .map(|name| (*name).to_owned())
-                .collect()
-        )
-    ));
-    if !preview.problems.is_empty() {
-        paragraphs.push(format!(
-            "略過 {} 行：\n{}",
-            preview.problems.len(),
-            list(preview.problems.iter().map(problem_line).collect())
-        ));
-    }
-    if !preview.findings.is_empty() {
-        paragraphs.push(format!(
-            "按鍵問題：\n{}",
-            list(preview.findings.iter().map(finding_text).collect())
-        ));
-    }
-    if let Some(platform) = preview.other_platform_keys {
-        paragraphs.push(format!(
-            "在 {} 匯出：Super 鍵在 Windows 是 Windows 鍵。",
-            platform.label()
-        ));
-    }
-    if preview.newer {
-        paragraphs.push("由較新版本匯出，不認得的設定會略過。".to_owned());
-    }
-    paragraphs.push("會先備份成 settings.ini.bak。".to_owned());
-    paragraphs.join("\n\n")
+    format!(
+        "{}\n\n{}",
+        import_question(name),
+        preview.summary(Platform::Windows)
+    )
 }
 
 #[cfg(test)]

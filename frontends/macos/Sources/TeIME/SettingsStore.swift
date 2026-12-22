@@ -92,6 +92,14 @@ final class SettingsStore: ObservableObject {
         let detail: String?
     }
 
+    /// Asked before importing; only strings, as `KeyQuestion`.
+    struct ImportQuestion: Identifiable {
+        let id = UUID()
+        let title: String
+        /// What the import changes and skips.
+        let detail: String
+    }
+
     enum Recorded {
         case waiting, unnamed
         case key(String)
@@ -148,6 +156,8 @@ final class SettingsStore: ObservableObject {
     private var editor = SettingsEditor()
     /// The editor that recording started on, so that a reload does not lose the keys pressed.
     private var recorder: SettingsEditor?
+    /// The editor that previewed the file to import, which holds its text until the import.
+    private var importer: SettingsEditor?
 
     var settingsURL: URL? {
         te_settings_path().map { URL(fileURLWithPath: String(cString: $0)) }
@@ -378,6 +388,49 @@ final class SettingsStore: ObservableObject {
         readAll()
     }
 
+    func exportSettings(to url: URL, scope: UInt32, withPlugins: Bool) {
+        do {
+            guard let text = editor.export(scope, withPlugins: withPlugins) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            message = Message(title: "已匯出", detail: url.path)
+        } catch {
+            message = Message(title: "無法匯出設定", detail: url.path)
+        }
+    }
+
+    /// The question to ask before `importSettings`, or nil when there is nothing to ask and the
+    /// reason has been shown.
+    func previewImport(_ url: URL) -> ImportQuestion? {
+        // A fresh editor, to compare the file with the settings file as it is now.
+        let editor = SettingsEditor()
+        guard let preview = editor.previewImport(url.path) else {
+            message = Message(title: "無法匯入設定", detail: url.path)
+            return nil
+        }
+        switch Int(preview.result) {
+        case Int(TE_IMPORT_ASK):
+            importer = editor
+            return ImportQuestion(title: preview.message, detail: preview.detail ?? "")
+        case Int(TE_IMPORT_NOTHING):
+            message = Message(title: preview.message)
+        default:
+            message = Message(title: "無法匯入設定", detail: preview.message)
+        }
+        return nil
+    }
+
+    /// The core copies the file to settings.ini.bak first and writes it at once.
+    func importSettings() {
+        defer { importer = nil }
+        guard importer?.importSettings() == true else {
+            message = Message(title: "無法匯入設定", detail: settingsURL?.path ?? "找不到設定資料夾")
+            return
+        }
+        reload()
+    }
+
     func forgetLearned() {
         let words = te_user_words_forget()
         if words < 0 {
@@ -526,6 +579,23 @@ private final class SettingsEditor {
 
     func reset(_ key: String) -> Bool {
         te_settings_editor_reset(handle, key)
+    }
+
+    func export(_ scope: UInt32, withPlugins: Bool) -> String? {
+        te_settings_editor_export(handle, scope, withPlugins).map { String(cString: $0) }
+    }
+
+    func previewImport(_ path: String) -> (result: UInt32, message: String, detail: String?)? {
+        var preview = TeImportPreview()
+        guard te_settings_editor_preview_import(handle, path, &preview) else { return nil }
+        return (
+            preview.result, String(cString: preview.message),
+            preview.detail.map { String(cString: $0) }
+        )
+    }
+
+    func importSettings() -> Bool {
+        te_settings_editor_import(handle)
     }
 
     func recordStart() {

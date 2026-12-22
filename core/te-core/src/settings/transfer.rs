@@ -30,6 +30,25 @@ pub const EXPORT_SECTIONS: [Section; 4] = [
     Section::Dictionary,
 ];
 
+/// The sections an export takes: only the keys and punctuation when `only_keys`, else
+/// [`EXPORT_SECTIONS`]; `plugins` adds which ones are turned off.
+pub fn export_sections(only_keys: bool, plugins: bool) -> Vec<Section> {
+    let mut sections = if only_keys {
+        vec![Section::Keys, Section::Punctuation]
+    } else {
+        EXPORT_SECTIONS.to_vec()
+    };
+    if plugins {
+        sections.push(Section::Plugins);
+    }
+    sections
+}
+
+/// What settings windows ask before importing the file called `name`.
+pub fn import_question(name: &str) -> String {
+    format!("匯入「{name}」？")
+}
+
 impl Settings {
     /// The settings of `sections` as an export holds them: the magic line, the platform and the
     /// sections, then each setting with its value, defaults included so importing puts every one
@@ -100,6 +119,55 @@ pub struct ImportPreview {
     pub other_platform_keys: Option<Platform>,
     /// Written by a newer te.ime: settings it added are skipped as unknown.
     pub newer: bool,
+}
+
+impl ImportPreview {
+    /// What settings windows on `platform` show under [`import_question`]: what the import
+    /// changes and what it skips, paragraphs a blank line apart.
+    pub fn summary(&self, platform: Platform) -> String {
+        const MAX_LISTED: usize = 10;
+        let list = |items: Vec<String>| {
+            let more = items.len().saturating_sub(MAX_LISTED);
+            let mut shown: Vec<String> = items.into_iter().take(MAX_LISTED).collect();
+            if more > 0 {
+                shown.push(format!("還有 {more} 項"));
+            }
+            shown.join("\n")
+        };
+        let mut paragraphs = vec![format!(
+            "會改變 {} 項設定：\n{}",
+            self.changed.len(),
+            list(self.changed.clone())
+        )];
+        if !self.problems.is_empty() {
+            paragraphs.push(format!(
+                "略過 {} 行：\n{}",
+                self.problems.len(),
+                list(self.problems.iter().map(Problem::summary).collect())
+            ));
+        }
+        if !self.findings.is_empty() {
+            let findings = self.findings.iter().map(|f| f.summary(platform));
+            paragraphs.push(format!("按鍵問題：\n{}", list(findings.collect())));
+        }
+        if let Some(from) = self.other_platform_keys {
+            let name = match platform {
+                Platform::Windows => "Windows 鍵",
+                Platform::MacOs => "Command 鍵",
+                Platform::Linux => "Windows 標誌鍵",
+            };
+            paragraphs.push(format!(
+                "在 {} 匯出：Super 鍵在 {} 是 {name}。",
+                from.label(),
+                platform.label()
+            ));
+        }
+        if self.newer {
+            paragraphs.push("由較新版本匯出，不認得的設定會略過。".to_owned());
+        }
+        paragraphs.push("會先備份成 settings.ini.bak。".to_owned());
+        paragraphs.join("\n\n")
+    }
 }
 
 /// The file at `path` as text to import; files larger than any settings file are not read.
@@ -355,6 +423,71 @@ mod tests {
         assert!(keys.contains("# sections: keys, punctuation\n"));
         assert!(keys.contains("ctrl_punctuation = on"));
         assert!(!keys.contains("font_scale") && !keys.contains("learning"));
+    }
+
+    #[test]
+    fn the_sections_of_an_export_follow_what_was_asked() {
+        assert_eq!(export_sections(false, false), EXPORT_SECTIONS);
+        assert_eq!(export_sections(false, true), ALL);
+        assert_eq!(
+            export_sections(true, false),
+            [Section::Keys, Section::Punctuation]
+        );
+        assert_eq!(
+            export_sections(true, true),
+            [Section::Keys, Section::Punctuation, Section::Plugins]
+        );
+        assert_eq!(import_question("備份.ini"), "匯入「備份.ini」？");
+    }
+
+    #[test]
+    fn a_summary_lists_the_changes_and_what_is_skipped() {
+        let mut preview = ImportPreview {
+            settings: Settings::defaults(Platform::Windows),
+            changed: vec!["learning".to_owned()],
+            problems: Vec::new(),
+            findings: Vec::new(),
+            other_platform_keys: None,
+            newer: false,
+        };
+        assert_eq!(
+            preview.summary(Platform::Windows),
+            "會改變 1 項設定：\nlearning\n\n會先備份成 settings.ini.bak。"
+        );
+        preview.changed = (1..=12).map(|n| format!("name{n}")).collect();
+        preview.problems = vec![Problem::new(4, "foo", ProblemKind::UnknownKey)];
+        preview.findings = vec![Finding {
+            action: Action::Commit,
+            key: None,
+            issue: Issue::NoKey,
+        }];
+        preview.newer = true;
+        assert_eq!(
+            preview.summary(Platform::Windows),
+            "會改變 12 項設定：\nname1\nname2\nname3\nname4\nname5\nname6\nname7\nname8\n\
+             name9\nname10\n還有 2 項\n\n\
+             略過 1 行：\n第 4 行 foo：不認得的設定\n\n\
+             按鍵問題：\n不能用　至少要有一個按鍵，已用預設\n\n\
+             由較新版本匯出，不認得的設定會略過。\n\n\
+             會先備份成 settings.ini.bak。"
+        );
+        preview.other_platform_keys = Some(Platform::MacOs);
+        assert!(
+            preview
+                .summary(Platform::Windows)
+                .contains("\n\n在 macOS 匯出：Super 鍵在 Windows 是 Windows 鍵。\n\n")
+        );
+        assert!(
+            preview
+                .summary(Platform::Linux)
+                .contains("\n\n在 macOS 匯出：Super 鍵在 Linux 是 Windows 標誌鍵。\n\n")
+        );
+        preview.other_platform_keys = Some(Platform::Windows);
+        assert!(
+            preview
+                .summary(Platform::MacOs)
+                .contains("\n\n在 Windows 匯出：Super 鍵在 macOS 是 Command 鍵。\n\n")
+        );
     }
 
     #[test]

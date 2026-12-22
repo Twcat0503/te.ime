@@ -1333,6 +1333,17 @@ pub unsafe extern "C" fn te_engine_choose_candidate(engine: *mut TeEngine, index
     chosen
 }
 
+/// What `te_settings_editor_export` writes out: every setting, or only keys and punctuation.
+pub const TE_EXPORT_ALL: u32 = 0;
+pub const TE_EXPORT_KEYS: u32 = 1;
+
+/// Results of `te_settings_editor_preview_import`: the file holds the settings the editor has;
+/// the user is to be asked before `te_settings_editor_import`; or the file cannot be read or
+/// is not settings.
+pub const TE_IMPORT_NOTHING: u32 = 0;
+pub const TE_IMPORT_ASK: u32 = 1;
+pub const TE_IMPORT_REFUSED: u32 = 2;
+
 /// A copy of the user's settings being edited by a settings window, and the plugins installed
 /// when it was made.
 #[derive(Debug)]
@@ -1367,6 +1378,13 @@ pub struct TeSettingsEditor {
     adding_detail: Option<CString>,
     /// Why the last key was not added or removed, if there is a reason.
     key_error: CString,
+    /// The text of the last `te_settings_editor_export`.
+    export_text: Option<CString>,
+    /// The file text the last preview asked about, so that importing takes what was shown.
+    import_text: Option<String>,
+    /// The strings of the last `te_settings_editor_preview_import`.
+    import_message: Option<CString>,
+    import_detail: Option<CString>,
     value: CString,
 }
 
@@ -1684,6 +1702,10 @@ pub extern "C" fn te_settings_editor_new() -> *mut TeSettingsEditor {
         adding_message: None,
         adding_detail: None,
         key_error: CString::default(),
+        export_text: None,
+        import_text: None,
+        import_message: None,
+        import_detail: None,
         value: CString::default(),
     }))
 }
@@ -2590,6 +2612,21 @@ pub struct TeKeyFinding {
     pub description: *const c_char,
 }
 
+/// What importing a file would do. The strings are UTF-8 and valid until the next
+/// `te_settings_editor_preview_import` with the editor or until it is freed.
+#[repr(C)]
+#[derive(Debug)]
+pub struct TeImportPreview {
+    /// A `TE_IMPORT_*` value.
+    pub result: u32,
+    /// `TE_IMPORT_ASK`: the question to ask; `TE_IMPORT_NOTHING`: that the settings are the
+    /// same; `TE_IMPORT_REFUSED`: the reason. Never NULL.
+    pub message: *const c_char,
+    /// `TE_IMPORT_ASK`: what the import changes and skips, paragraphs a blank line apart; else
+    /// NULL.
+    pub detail: *const c_char,
+}
+
 /// What adding a key to an action would do.
 #[repr(C)]
 #[derive(Debug)]
@@ -2603,9 +2640,9 @@ pub struct TeKeyAdding {
 }
 
 /// One line of the settings file that was not used, as `te_settings_editor_problem` reports
-/// it. The strings are UTF-8 and valid until the next `te_settings_editor_save` or
-/// `te_settings_editor_reset_all`, or until the editor is freed; they never hold the line's
-/// value (docs/architecture/logging.md).
+/// it. The strings are UTF-8 and valid until the next `te_settings_editor_save`,
+/// `te_settings_editor_reset_all` or `te_settings_editor_import`, or until the editor is freed;
+/// they never hold the line's value (docs/architecture/logging.md).
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct TeSettingsProblem {
@@ -3130,6 +3167,137 @@ pub unsafe extern "C" fn te_settings_editor_reset_all(editor: *mut TeSettingsEdi
     }
 }
 
+/// The edited settings, edits not saved included, as the text of an export for the caller to
+/// write to a file (docs/adr/0036-settings-tabs-and-shortcut-recording.md decision 7). `scope`
+/// is a `TE_EXPORT_*` value; `with_plugins` adds which plugins are turned off. NULL for an
+/// unknown scope or NULL. Valid until the next export with this editor or until it is freed.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_export(
+    editor: *mut TeSettingsEditor,
+    scope: u32,
+    with_plugins: bool,
+) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(editor) = (unsafe { editor.as_mut() }) else {
+        return std::ptr::null();
+    };
+    let only_keys = match scope {
+        TE_EXPORT_ALL => false,
+        TE_EXPORT_KEYS => true,
+        _ => return std::ptr::null(),
+    };
+    let sections = settings::export_sections(only_keys, with_plugins);
+    let text = editor.settings.export(&sections, editor.platform);
+    editor.export_text.insert(to_c_string(&text)).as_ptr()
+}
+
+/// Reads the file at `path` and fills `preview` with what importing it would do to the settings
+/// as read or last saved: importing works on the file, so edits not saved are not part of it.
+/// Changes no setting. Returns false, leaving `preview` as it was, for text that is not UTF-8
+/// or NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `path` NULL or a
+/// NUL-terminated string; `preview` NULL or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_preview_import(
+    editor: *mut TeSettingsEditor,
+    path: *const c_char,
+    preview: *mut TeImportPreview,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(editor), Some(path), Some(out)) = (
+        unsafe { editor.as_mut() },
+        unsafe { c_text(path) },
+        unsafe { preview.as_mut() },
+    ) else {
+        return false;
+    };
+    let path = Path::new(path);
+    editor.import_text = None;
+    let read = settings::read_import(path)
+        .map_err(|error| {
+            match error
+                .get_ref()
+                .and_then(|inner| inner.downcast_ref::<settings::ImportError>())
+            {
+                Some(refused) => refused.describe(),
+                None => {
+                    log::warn!(target: log_target::CONFIG, "import file not read: {}", error.kind());
+                    "無法讀取檔案"
+                }
+            }
+        })
+        .and_then(|text| {
+            settings::preview_import(&editor.base, &text, editor.platform)
+                .map(|found| (text, found))
+                .map_err(settings::ImportError::describe)
+        });
+    let (result, message, detail) = match read {
+        Ok((_, found)) if found.changed.is_empty() => {
+            (TE_IMPORT_NOTHING, "和目前的設定相同".to_owned(), None)
+        }
+        Ok((text, found)) => {
+            editor.import_text = Some(text);
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            (
+                TE_IMPORT_ASK,
+                settings::import_question(&name),
+                Some(found.summary(editor.platform)),
+            )
+        }
+        Err(reason) => (TE_IMPORT_REFUSED, reason.to_owned(), None),
+    };
+    let message = editor.import_message.insert(to_c_string(&message)).as_ptr();
+    editor.import_detail = detail.map(|text| to_c_string(&text));
+    *out = TeImportPreview {
+        result,
+        message,
+        detail: editor
+            .import_detail
+            .as_deref()
+            .map_or(std::ptr::null(), CStr::as_ptr),
+    };
+    true
+}
+
+/// Imports the file `te_settings_editor_preview_import` last asked about, as it was then, into
+/// the settings file, after copying that to `settings.ini.bak` beside it; lines the import does
+/// not change stay. The editor then holds what the file holds, edits not saved dropped. Input
+/// contexts apply it at their next `te_settings_refresh`. Returns false when the last preview
+/// was not `TE_IMPORT_ASK` or has been imported, there is no settings folder, the file could not
+/// be written (the reason goes to the log; the call can be repeated), or for NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_import(editor: *mut TeSettingsEditor) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(editor) = (unsafe { editor.as_mut() }) else {
+        return false;
+    };
+    let (Some(path), Some(text)) = (&editor.path, &editor.import_text) else {
+        return false;
+    };
+    match settings::import(path, text, editor.platform, |_| {}) {
+        Ok(imported) => {
+            editor.settings = imported.clone();
+            editor.base = imported;
+            editor.problems = EditorProblem::read(Some(path), editor.platform);
+            editor.import_text = None;
+            editor.sync_derived();
+            true
+        }
+        Err(error) => {
+            log::warn!(target: log_target::CONFIG, "settings not imported: {}", error.kind());
+            false
+        }
+    }
+}
+
 /// Forgets every learned word in the te.ime folder; custom words and settings stay
 /// (docs/adr/0026-forgetting-and-the-shared-folder.md). Other processes drop the words at
 /// their next `te_settings_refresh`, this one at once. Returns how many words were forgotten,
@@ -3582,6 +3750,10 @@ mod tests {
             adding_message: None,
             adding_detail: None,
             key_error: CString::default(),
+            export_text: None,
+            import_text: None,
+            import_message: None,
+            import_detail: None,
             value: CString::default(),
         };
         let editor: *mut TeSettingsEditor = &mut editor;
@@ -4431,6 +4603,142 @@ mod tests {
             assert!(!te_settings_editor_reset(editor, c"font_scale".as_ptr()));
             assert!(!te_settings_editor_reset_keys(editor));
             assert!(!te_settings_editor_reset_all(editor));
+        }
+        *SETTINGS.lock().unwrap() = None;
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn settings_are_exported_and_imported() {
+        let _mode = exclusive_smart_mode();
+        let dir = std::env::temp_dir().join(format!("te-capi-transfer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(settings::FILE_NAME);
+        let original = "# my notes\nfont_scale = 200 # big\nnew_option = on\nlearning = on\n";
+        std::fs::write(&path, original).unwrap();
+        *SETTINGS.lock().unwrap() = Some(SettingsFile::new(Some(path.clone()), Platform::Windows));
+        let file = |name: &str, text: &[u8]| {
+            let file = dir.join(name);
+            std::fs::write(&file, text).unwrap();
+            CString::new(file.to_str().unwrap()).unwrap()
+        };
+        let other = file("backup.ini", b"learning = off\nfoo = 1\n");
+        let same = file("same.ini", b"font_scale = 200\n");
+        let wrong = file("wrong.ini", b"hello\n");
+        let large = file("large.ini", &[b'#'; 70_000]);
+        let missing = CString::new(dir.join("missing.ini").to_str().unwrap()).unwrap();
+        let null = std::ptr::null::<c_char>();
+        let mut preview = TeImportPreview {
+            result: 99,
+            message: null,
+            detail: null,
+        };
+        // SAFETY: the editor is live until te_settings_editor_free; names are C strings.
+        unsafe {
+            let editor = te_settings_editor_new();
+            let export = |scope, plugins| read(te_settings_editor_export(editor, scope, plugins));
+            let all = export(TE_EXPORT_ALL, false).unwrap();
+            assert!(all.contains("# sections: general, keys, punctuation, dictionary\n"));
+            assert!(all.contains("font_scale = 200\n"));
+            let keys = export(TE_EXPORT_KEYS, false).unwrap();
+            assert!(keys.contains("# sections: keys, punctuation\n"));
+            assert!(!keys.contains("font_scale"));
+            assert!(
+                export(TE_EXPORT_KEYS, true)
+                    .unwrap()
+                    .contains("# sections: keys, punctuation, plugins\n")
+            );
+            assert_eq!(export(2, false), None);
+            assert!(te_settings_editor_set(
+                editor,
+                c"font_scale".as_ptr(),
+                c"150".as_ptr()
+            ));
+            assert!(
+                export(TE_EXPORT_ALL, false)
+                    .unwrap()
+                    .contains("font_scale = 150\n")
+            );
+
+            assert!(!te_settings_editor_import(editor));
+            let mut ask = |file: &CStr| {
+                assert!(te_settings_editor_preview_import(
+                    editor,
+                    file.as_ptr(),
+                    &mut preview
+                ));
+                (
+                    preview.result,
+                    read(preview.message).unwrap(),
+                    read(preview.detail),
+                )
+            };
+            // The unsaved font_scale is no part of it.
+            assert_eq!(
+                ask(&same),
+                (TE_IMPORT_NOTHING, "和目前的設定相同".to_owned(), None)
+            );
+            for (file, reason) in [
+                (&missing, "無法讀取檔案"),
+                (&wrong, "不是 te.ime 設定檔"),
+                (&large, "檔案超過 64 KiB，不是 te.ime 設定檔"),
+            ] {
+                assert_eq!(ask(file), (TE_IMPORT_REFUSED, reason.to_owned(), None));
+            }
+            let asked = (
+                TE_IMPORT_ASK,
+                "匯入「backup.ini」？".to_owned(),
+                Some(
+                    "會改變 1 項設定：\nlearning\n\n略過 1 行：\n第 2 行 foo：不認得的設定\n\n\
+                     會先備份成 settings.ini.bak。"
+                        .to_owned(),
+                ),
+            );
+            assert_eq!(ask(&other), asked);
+            assert_eq!(ask(&wrong).0, TE_IMPORT_REFUSED);
+            assert!(!te_settings_editor_import(editor));
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+
+            assert_eq!(ask(&other), asked);
+            file("backup.ini", b"font_scale = 300\n");
+            assert!(te_settings_editor_import(editor));
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(text.starts_with("# my notes\nfont_scale = 200 # big\nnew_option = on\n"));
+            assert!(text.contains("learning = off"));
+            let backup = path.with_extension(settings::BACKUP_EXTENSION);
+            assert_eq!(std::fs::read_to_string(backup).unwrap(), original);
+            let get = |name: &CStr| read(te_settings_editor_get(editor, name.as_ptr()));
+            assert_eq!(get(c"learning").as_deref(), Some("off"));
+            assert_eq!(get(c"font_scale").as_deref(), Some("200"));
+            assert_eq!(te_settings_editor_problem_count(editor), 1);
+            assert!(!te_settings_editor_import(editor));
+
+            assert!(!te_settings_editor_preview_import(
+                editor,
+                null,
+                &mut preview
+            ));
+            assert!(!te_settings_editor_preview_import(
+                editor,
+                c"\xff".as_ptr(),
+                &mut preview
+            ));
+            assert!(!te_settings_editor_preview_import(
+                editor,
+                other.as_ptr(),
+                std::ptr::null_mut()
+            ));
+            te_settings_editor_free(editor);
+
+            let editor = std::ptr::null_mut();
+            assert!(te_settings_editor_export(editor, TE_EXPORT_ALL, false).is_null());
+            assert!(!te_settings_editor_preview_import(
+                editor,
+                other.as_ptr(),
+                &mut preview
+            ));
+            assert!(!te_settings_editor_import(editor));
         }
         *SETTINGS.lock().unwrap() = None;
         std::fs::remove_dir_all(&dir).unwrap();

@@ -12,6 +12,7 @@ struct SettingsView: View {
         case forget, resetKeys, resetAll
         case installPlugin(SettingsStore.InspectedPlugin)
         case removePlugin(SettingsStore.Plugin)
+        case importSettings(SettingsStore.ImportQuestion)
 
         var id: String {
             switch self {
@@ -20,12 +21,13 @@ struct SettingsView: View {
             case .resetAll: return "resetAll"
             case .installPlugin(let inspected): return "install:\(inspected.id)"
             case .removePlugin(let plugin): return "remove:\(plugin.id)"
+            case .importSettings(let question): return "import:\(question.id)"
             }
         }
 
         var isDestructive: Bool {
             switch self {
-            case .installPlugin: return false
+            case .installPlugin, .importSettings: return false
             case .forget, .resetKeys, .resetAll, .removePlugin: return true
             }
         }
@@ -42,6 +44,7 @@ struct SettingsView: View {
             case .removePlugin(let plugin):
                 let display = plugin.name.isEmpty ? plugin.id : plugin.name
                 return "移除「\(display)」？"
+            case .importSettings(let question): return question.title
             }
         }
 
@@ -54,6 +57,7 @@ struct SettingsView: View {
                 return SettingsText.pluginInstallDetail(
                     isProgram: inspected.plugin.isProgram, license: inspected.plugin.license)
             case .removePlugin: return SettingsText.pluginRemoveDetail
+            case .importSettings(let question): return question.detail
             }
         }
 
@@ -64,6 +68,7 @@ struct SettingsView: View {
             case .resetAll: return "全部重設"
             case .installPlugin(let inspected): return inspected.alreadyInstalled ? "覆蓋安裝" : "安裝"
             case .removePlugin: return "移除"
+            case .importSettings: return "匯入"
             }
         }
     }
@@ -224,7 +229,21 @@ struct SettingsView: View {
                 Text(verbatim: "外觀")
             }
             Section {
-                button("全部重設…") { confirming = .resetAll }
+                HStack(spacing: 8) {
+                    button("匯出…") {
+                        chooseExportPanel { url, scope, withPlugins in
+                            store.exportSettings(to: url, scope: scope, withPlugins: withPlugins)
+                        }
+                    }
+                    button("匯入…") {
+                        chooseImportPanel { url in
+                            if let question = store.previewImport(url) {
+                                confirming = .importSettings(question)
+                            }
+                        }
+                    }
+                    button("全部重設…") { confirming = .resetAll }
+                }
             } header: {
                 Text(verbatim: "設定檔")
             }
@@ -559,6 +578,7 @@ struct SettingsView: View {
         case .resetAll: store.resetAll()
         case .installPlugin(let inspected): store.installPlugin(inspected)
         case .removePlugin(let plugin): store.removePlugin(plugin)
+        case .importSettings: store.importSettings()
         }
     }
 
