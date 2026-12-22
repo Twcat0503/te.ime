@@ -344,6 +344,20 @@ impl KeyTrigger {
             )
     }
 
+    /// What is left of this key when another action takes `taken`: a tap of either Shift keeps
+    /// the other side.
+    pub fn without(self, taken: KeyTrigger) -> Option<KeyTrigger> {
+        match (self, taken) {
+            (KeyTrigger::Tap(TapKey::Shift), KeyTrigger::Tap(TapKey::ShiftLeft)) => {
+                Some(KeyTrigger::Tap(TapKey::ShiftRight))
+            }
+            (KeyTrigger::Tap(TapKey::Shift), KeyTrigger::Tap(TapKey::ShiftRight)) => {
+                Some(KeyTrigger::Tap(TapKey::ShiftLeft))
+            }
+            _ => (!self.overlaps(taken)).then_some(self),
+        }
+    }
+
     /// How settings windows show the key: `Ctrl＋Shift＋.` on Windows (`Win` for Super) and
     /// Linux (`Super`), `⌃⇧.` on macOS, a tap as `單按左 Shift`
     /// (docs/adr/0036-settings-tabs-and-shortcut-recording.md decision 2).
@@ -583,6 +597,15 @@ impl Action {
     pub fn takes(self, keys: &[KeyTrigger]) -> bool {
         keys.iter().all(|key| key.allowed_in(self.context()))
             && !(self.required() && keys.is_empty())
+    }
+
+    /// The taps settings windows offer in a menu to an action whose context takes them, as
+    /// recording may not get them when the framework or te.ime itself answers to them first.
+    pub fn taps(self) -> Vec<KeyTrigger> {
+        if self.context() != Context::Global {
+            return Vec::new();
+        }
+        TapKey::ALL.into_iter().map(KeyTrigger::Tap).collect()
     }
 }
 

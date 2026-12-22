@@ -9,6 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 
+use te_core::keyedit::Adding;
 use te_core::keymap::{Action as KeyAction, Bindings, KeyTrigger, list_label};
 use te_core::plugins::{self, PLUGINS_DIR};
 use te_core::settings::{self as core_settings, Section};
@@ -71,7 +72,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
-use crate::choices::{self, Adding, AppList, Check, Command, List, PAGES, PluginCheck, Row, Value};
+use crate::choices::{self, AppList, Check, Command, List, PAGES, PluginCheck, Row, Value};
 use crate::code_apps;
 use crate::dialogs::{self, MenuItem};
 use crate::{file, record};
@@ -1545,24 +1546,25 @@ impl App {
     /// Gives `action` the key after the checks and the user agree.
     fn add_key(&mut self, action: KeyAction, key: KeyTrigger) {
         let mut settings = self.read();
-        let take_from = match choices::adding(&settings, action, key) {
+        let take_from = match settings.adding_key(action, key, Platform::Windows) {
             Adding::Nothing => return,
             Adding::Refused(text) => {
                 message(self.window, &text, MB_OK | MB_ICONWARNING);
                 return;
             }
             Adding::Ask {
+                warnings,
                 question,
                 take_from,
             } => {
-                if !ask(self.window, &question) {
+                if !ask(self.window, &choices::question_text(&warnings, &question)) {
                     return;
                 }
                 take_from
             }
             Adding::Add => Vec::new(),
         };
-        choices::add_key(&mut settings, action, key, &take_from);
+        settings.add_key(action, key, &take_from);
         self.keys = settings.keys;
         self.set_dirty(true);
         self.show_keys();
@@ -1572,7 +1574,7 @@ impl App {
     fn more(&mut self, action: KeyAction, button: HWND) {
         let settings = self.read();
         let keys = settings.keymap().keys(action).to_vec();
-        let taps = choices::taps(action);
+        let taps = action.taps();
         let mut items: Vec<Option<MenuItem>> = keys
             .iter()
             .enumerate()
@@ -1620,7 +1622,7 @@ impl App {
             },
         };
         let mut settings = settings;
-        match choices::remove_key(&mut settings, action, removed) {
+        match settings.remove_key(action, removed) {
             Ok(()) => {
                 self.keys = settings.keys;
                 self.set_dirty(true);

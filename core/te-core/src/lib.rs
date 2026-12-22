@@ -13,6 +13,7 @@ pub mod english;
 pub mod game_mode;
 mod key;
 pub mod keycheck;
+pub mod keyedit;
 pub mod keymap;
 pub mod log_target;
 pub mod plugins;

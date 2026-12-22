@@ -1,5 +1,5 @@
-//! What the window shows, page by page and row by row, what each entry of a drop-down list
-//! stands for, and what recording or removing a key does to the settings.
+//! What the window shows, page by page and row by row, and what each entry of a drop-down list
+//! stands for.
 
 use std::path::PathBuf;
 
@@ -7,8 +7,8 @@ use te_core::code_mode::{
     BUILTIN_IDE_APPS, CodeAppRuleAction, matches_builtin_ide, parse_app_rule,
 };
 use te_core::game_mode::{BUILTIN_GAME_APPS, GameAppRuleAction, JAVA_LAUNCHERS};
-use te_core::keycheck::{Finding, Issue, Level};
-use te_core::keymap::{Action as KeyAction, Context, KeyTrigger, Preset, SelectKeys, TapKey};
+use te_core::keycheck::{Finding, Level};
+use te_core::keymap::{Action as KeyAction, Context, KeyTrigger, Preset, SelectKeys};
 use te_core::plugins::{Kind, Listed, Plugin};
 use te_core::punctuation::PunctMark;
 use te_core::settings::{ImportPreview, Problem, Section};
@@ -932,144 +932,11 @@ pub fn findings_text(findings: &[Finding], action: KeyAction) -> (String, bool) 
     (lines.join("\n"), serious)
 }
 
-/// What adding a recorded key to an action needs first.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Adding {
-    /// The action has the key already.
-    Nothing,
-    Refused(String),
-    /// Ask with this question; yes takes the key away from these actions.
-    Ask {
-        question: String,
-        take_from: Vec<KeyAction>,
-    },
-    Add,
-}
-
-/// What adding `key` to `action` would do, from what the checks find
-/// (docs/adr/0036-settings-tabs-and-shortcut-recording.md decision 3): forbidden keys are not
-/// added, a key of another action is moved if the user agrees, and warnings are confirmed.
-pub fn adding(settings: &Settings, action: KeyAction, key: KeyTrigger) -> Adding {
-    let keymap = settings.keymap();
-    let current = keymap.keys(action);
-    if current.iter().any(|k| k.overlaps(key)) {
-        return Adding::Nothing;
-    }
-    let mut keys = current.to_vec();
-    keys.push(key);
-    let findings: Vec<Finding> = settings
-        .check_keys(action, &keys, Platform::Windows)
-        .into_iter()
-        .filter(|finding| finding.key == Some(key))
-        .collect();
-    let label = key_label(key);
-    if let Some(forbidden) = findings.iter().find(|f| f.level() == Level::Forbidden) {
-        return Adding::Refused(format!(
-            "「{label}」不能給「{}」：{}。",
-            action.label(),
-            forbidden.describe()
-        ));
-    }
-    let take_from: Vec<KeyAction> = findings
-        .iter()
-        .filter_map(|finding| match finding.issue {
-            Issue::SameKey(other) => Some(other),
-            _ => None,
-        })
-        .collect();
-    for other in &take_from {
-        let left = keymap
-            .keys(*other)
-            .iter()
-            .filter(|k| !k.overlaps(key))
-            .count();
-        if other.required() && left == 0 {
-            return Adding::Refused(format!(
-                "「{label}」是「{}」唯一的按鍵，請先給它其他按鍵。",
-                other.label()
-            ));
-        }
-    }
-    let mut paragraphs: Vec<String> = findings
-        .iter()
-        .filter(|finding| !matches!(finding.issue, Issue::SameKey(_)))
-        .map(|finding| format!("{}。", finding.describe()))
-        .collect();
-    if paragraphs.is_empty() && take_from.is_empty() {
-        return Adding::Add;
-    }
-    let ask = if take_from.is_empty() {
-        format!("仍要把「{label}」給「{}」？", action.label())
-    } else {
-        let owners: Vec<String> = take_from
-            .iter()
-            .map(|other| format!("「{}」", other.label()))
-            .collect();
-        format!(
-            "「{label}」已用於{}，要改給「{}」？",
-            owners.join("、"),
-            action.label()
-        )
-    };
-    paragraphs.push(ask);
-    Adding::Ask {
-        question: paragraphs.join("\n\n"),
-        take_from,
-    }
-}
-
-/// Gives `action` the key, after its current keys, and takes it from `take_from`.
-pub fn add_key(
-    settings: &mut Settings,
-    action: KeyAction,
-    key: KeyTrigger,
-    take_from: &[KeyAction],
-) {
-    let keymap = settings.keymap();
-    for other in take_from {
-        let left: Vec<KeyTrigger> = keymap
-            .keys(*other)
-            .iter()
-            .copied()
-            .filter(|k| !k.overlaps(key))
-            .collect();
-        settings.keys.set(*other, left);
-    }
-    let mut keys = keymap.keys(action).to_vec();
-    keys.push(key);
-    settings.keys.set(action, keys);
-}
-
-/// Takes `key` from `action`, or every key for `None`; an action that must keep one refuses.
-pub fn remove_key(
-    settings: &mut Settings,
-    action: KeyAction,
-    key: Option<KeyTrigger>,
-) -> Result<(), String> {
-    let left: Vec<KeyTrigger> = match key {
-        Some(key) => settings
-            .keymap()
-            .keys(action)
-            .iter()
-            .copied()
-            .filter(|k| *k != key)
-            .collect(),
-        None => Vec::new(),
-    };
-    if !action.takes(&left) {
-        return Err(format!("「{}」至少要有一個按鍵。", action.label()));
-    }
-    settings.keys.set(action, left);
-    Ok(())
-}
-
-/// The taps the menu offers an action whose context takes them, as recording may not get
-/// them when the framework or te.ime itself answers to them first.
-pub fn taps(action: KeyAction) -> Vec<KeyTrigger> {
-    if action.context() != Context::Global {
-        return Vec::new();
-    }
-    TapKey::ALL.into_iter().map(KeyTrigger::Tap).collect()
+/// The one text asking about a key: each warning, then the question, a blank line apart.
+pub fn question_text(warnings: &[String], question: &str) -> String {
+    let mut paragraphs: Vec<&str> = warnings.iter().map(String::as_str).collect();
+    paragraphs.push(question);
+    paragraphs.join("\n\n")
 }
 
 pub fn problems_summary(count: usize) -> String {
@@ -1147,6 +1014,7 @@ pub fn import_summary(name: &str, preview: &ImportPreview) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use te_core::keyedit::Adding;
     use te_core::keymap::parse_list;
     use te_core::settings::preview_import;
 
@@ -1436,110 +1304,18 @@ mod tests {
     }
 
     #[test]
-    fn a_recorded_key_is_added_after_the_actions_keys() {
-        let mut settings = Settings::defaults(Platform::Windows);
-        assert_eq!(adding(&settings, KeyAction::Commit, key("f8")), Adding::Add);
-        add_key(&mut settings, KeyAction::Commit, key("f8"), &[]);
-        assert_eq!(
-            settings.keys.get(KeyAction::Commit),
-            Some(parse_list("enter, f8").unwrap().as_slice())
-        );
-        assert_eq!(
-            adding(&settings, KeyAction::Commit, key("f8")),
-            Adding::Nothing
-        );
-    }
-
-    #[test]
-    fn keys_an_action_cannot_take_are_refused() {
-        let settings = Settings::defaults(Platform::Windows);
-        let Adding::Refused(text) = adding(&settings, KeyAction::Commit, key("a")) else {
-            panic!("a letter types while composing");
-        };
-        assert_eq!(text, "「A」不能給「送出」：組字時要用這個鍵打字。");
-        assert!(matches!(
-            adding(&settings, KeyAction::ToggleMode, key("a")),
-            Adding::Refused(_)
-        ));
-        assert!(matches!(
-            adding(&settings, KeyAction::Commit, key("tap:shift_l")),
-            Adding::Refused(_)
-        ));
-    }
-
-    #[test]
-    fn a_key_of_another_action_moves_when_the_user_agrees() {
-        let mut settings = Settings::defaults(Platform::Windows);
-        assert_eq!(
-            adding(&settings, KeyAction::Commit, key("ctrl+g")),
-            Adding::Add
-        );
-        settings
-            .keys
-            .set(KeyAction::Cancel, parse_list("escape, ctrl+g").unwrap());
-        let Adding::Ask {
-            question,
-            take_from,
-        } = adding(&settings, KeyAction::Commit, key("ctrl+g"))
-        else {
-            panic!("ctrl+g is Cancel's");
-        };
-        assert_eq!(take_from, [KeyAction::Cancel]);
-        assert!(
-            question.ends_with("「Ctrl＋G」已用於「清除標記或組字」，要改給「送出」？"),
-            "{question}"
-        );
-        add_key(&mut settings, KeyAction::Commit, key("ctrl+g"), &take_from);
-        assert_eq!(
-            settings.keys.get(KeyAction::Cancel),
-            Some(parse_list("escape").unwrap().as_slice())
-        );
-        assert!(
-            settings
-                .keymap()
-                .keys(KeyAction::Commit)
-                .contains(&key("ctrl+g"))
-        );
-        // Escape is all Cancel has left: it cannot be taken.
-        assert!(matches!(
-            adding(&settings, KeyAction::Home, key("escape")),
-            Adding::Refused(text) if text.contains("唯一的按鍵")
-        ));
-    }
-
-    #[test]
-    fn warnings_are_confirmed() {
+    fn warnings_and_the_question_are_asked_as_one_text() {
         let settings = Settings::defaults(Platform::Windows);
         let Adding::Ask {
-            question,
-            take_from,
-        } = adding(&settings, KeyAction::ToggleMode, key("ctrl+space"))
+            warnings, question, ..
+        } = settings.adding_key(KeyAction::ToggleMode, key("ctrl+space"), Platform::Windows)
         else {
             panic!("Ctrl+Space opens and closes Chinese input methods");
         };
-        assert!(take_from.is_empty());
-        assert!(question.starts_with("Windows 用來開關輸入法"), "{question}");
-        assert!(question.ends_with("仍要把「Ctrl＋Space」給「切換中英」？"));
-    }
-
-    #[test]
-    fn removing_keys_keeps_one_for_required_actions() {
-        let mut settings = Settings::defaults(Platform::Windows);
-        assert!(remove_key(&mut settings, KeyAction::Commit, None).is_err());
-        assert!(remove_key(&mut settings, KeyAction::Commit, Some(key("enter"))).is_err());
-        assert!(settings.keys.get(KeyAction::Commit).is_none());
-        remove_key(&mut settings, KeyAction::CandidateNext, Some(key("right"))).unwrap();
         assert_eq!(
-            settings.keys.get(KeyAction::CandidateNext),
-            Some(parse_list("down").unwrap().as_slice())
+            question_text(&warnings, &question),
+            "Windows 用來開關輸入法，可能收不到。\n\n仍要把「Ctrl＋Space」給「切換中英」？"
         );
-        remove_key(&mut settings, KeyAction::OpenCandidates, None).unwrap();
-        assert_eq!(settings.keys.get(KeyAction::OpenCandidates), Some(&[][..]));
-        // Removing the mode key also covers the Shift taps that came from shift_toggle.
-        remove_key(&mut settings, KeyAction::ToggleMode, None).unwrap();
-        assert!(settings.keymap().keys(KeyAction::ToggleMode).is_empty());
-        assert_eq!(taps(KeyAction::ToggleMode).len(), 5);
-        assert!(taps(KeyAction::Commit).is_empty());
     }
 
     #[test]
