@@ -82,8 +82,9 @@ impl Group {
 pub fn group_exists(paths: &Paths, backend: &Backend) -> Result<bool, String> {
     let store = Store::open(backend, &paths.state)?;
     let group = store
-        .get(GROUP)
-        .map_err(|e| format!("無法讀取同步群組：{e}"))?;
+        .check()
+        .and_then(|()| store.get(GROUP))
+        .map_err(|e| store.failure("無法讀取同步群組", &e))?;
     Ok(group.is_some())
 }
 
@@ -99,7 +100,7 @@ pub fn setup(
     let store = Store::open(&backend, &paths.state)?;
     let existing = store
         .get(GROUP)
-        .map_err(|e| format!("無法讀取同步群組：{e}"))?;
+        .map_err(|e| store.failure("無法讀取同步群組", &e))?;
     let (key, made) = match existing {
         Some(bytes) => {
             let group = Group::parse(&bytes).ok_or("同步群組檔格式不正確")?;
@@ -116,20 +117,24 @@ pub fn setup(
             let group = Group { salt, kdf, check };
             store
                 .put(GROUP, group.to_text().as_bytes())
-                .map_err(|e| format!("無法建立同步群組：{e}"))?;
+                .map_err(|e| store.failure("無法建立同步群組", &e))?;
             (key, true)
         }
     };
-    let device = match State::load(&paths.state) {
-        Ok(Some(state)) => state.device,
-        _ => hex(&random::<8>().map_err(|e| e.to_string())?),
+    // Setting up again, after a new hub address or password, keeps what the user chose to sync.
+    let (device, options) = match State::load(&paths.state) {
+        Ok(Some(state)) => (state.device, state.options),
+        _ => (
+            hex(&random::<8>().map_err(|e| e.to_string())?),
+            SyncOptions::default(),
+        ),
     };
     let mut state = State {
         device,
         backend,
         key,
         secret_storage: crate::secret::StorageKind::File,
-        options: SyncOptions::default(),
+        options,
         founder: made,
         files: Default::default(),
         last_sync: 0,
@@ -173,7 +178,7 @@ pub fn sync_once(paths: &Paths, state: &mut State) -> Result<Report, String> {
     let fail = |what: &str, error: io::Error| format!("{what}：{error}");
     let group = store
         .get(GROUP)
-        .map_err(|e| fail("無法讀取同步群組", e))?
+        .map_err(|e| store.failure("無法讀取同步群組", &e))?
         .and_then(|bytes| Group::parse(&bytes));
     if !group.is_some_and(|g| g.salt == state.key.salt && g.kdf == state.key.kdf) {
         return Err("同步群組不見了或已重新建立：請重新設定同步".to_owned());
@@ -183,13 +188,18 @@ pub fn sync_once(paths: &Paths, state: &mut State) -> Result<Report, String> {
     let mut report = Report::default();
     let own = format!("{}{SNAPSHOT_EXTENSION}", state.device);
     let mut remotes = Vec::new();
-    let names = store.list().map_err(|e| fail("無法列出同步資料", e))?;
+    let names = store
+        .list()
+        .map_err(|e| store.failure("無法列出同步資料", &e))?;
     let published = names.contains(&own);
     for name in names {
         if !name.ends_with(SNAPSHOT_EXTENSION) || name == own {
             continue;
         }
-        let Some(bytes) = store.get(&name).map_err(|e| fail("無法讀取同步資料", e))? else {
+        let Some(bytes) = store
+            .get(&name)
+            .map_err(|e| store.failure("無法讀取同步資料", &e))?
+        else {
             continue;
         };
         let snapshot = state
@@ -335,7 +345,9 @@ pub fn sync_once(paths: &Paths, state: &mut State) -> Result<Report, String> {
             .key
             .seal(&snapshot.to_bytes())
             .map_err(|e| fail("無法加密", e))?;
-        store.put(&own, &sealed).map_err(|e| fail("無法上傳", e))?;
+        store
+            .put(&own, &sealed)
+            .map_err(|e| store.failure("無法上傳", &e))?;
         state.uploaded = Some(content);
         report.uploaded = true;
     }
@@ -902,6 +914,25 @@ mod tests {
         )))
         .unwrap();
         assert!(crate::http::find(&stored, "伊班".as_bytes()).is_none());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn setting_up_again_keeps_the_device_and_its_choices() {
+        let root = root("again");
+        let folder = root.join("cloud");
+        fs::create_dir_all(&folder).unwrap();
+        let backend = Backend::Folder(folder);
+        let a = Device::new(&root, "a");
+        assert_eq!(a.setup(&backend), Ok(true));
+        let mut state = State::load(&a.paths.state).unwrap().unwrap();
+        state.options.learned = false;
+        state.options.local_settings = vec!["caps_lock".to_owned()];
+        state.save(&a.paths.state).unwrap();
+        assert_eq!(a.setup(&backend), Ok(false));
+        let again = State::load(&a.paths.state).unwrap().unwrap();
+        assert_eq!(again.device, state.device);
+        assert_eq!(again.options, state.options);
         fs::remove_dir_all(&root).unwrap();
     }
 

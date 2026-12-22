@@ -127,6 +127,11 @@ impl Hub {
                 Ok(0) | Err(_) => return Err(400),
                 Ok(n) => bytes.extend_from_slice(&chunk[..n]),
             }
+            // A TLS handshake, from an https:// address given for this hub, never sends the end
+            // of a head: answered at once, the other side can say what is wrong.
+            if !bytes[0].is_ascii_uppercase() {
+                return Err(400);
+            }
         };
         let head = std::str::from_utf8(&bytes[..end]).map_err(|_| 400u16)?;
         let mut lines = head.split("\r\n");
@@ -294,6 +299,20 @@ pub mod tests {
             stranger.request("GET", "/v1/items", None).unwrap().status,
             401
         );
+        fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn a_tls_handshake_is_answered_at_once() {
+        let data = std::env::temp_dir().join(format!("te-sync-tls-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&data);
+        let (url, _) = start(&data);
+        let mut stream = TcpStream::connect(url.strip_prefix("http://").unwrap()).unwrap();
+        stream.set_read_timeout(Some(TIMEOUT / 6)).unwrap();
+        stream.write_all(&[0x16, 0x03, 0x01, 0x00]).unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
         fs::remove_dir_all(&data).unwrap();
     }
 

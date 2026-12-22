@@ -15,7 +15,7 @@ mod state;
 mod store;
 mod sync;
 
-use std::net::TcpListener;
+use std::net::{IpAddr, SocketAddr, TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -184,6 +184,17 @@ fn read_secret(args: &Args, prompt_label: &str) -> Result<String, String> {
     }
 }
 
+/// The address and secret of a hub. Both are often pasted, with a space or line end around them.
+fn hub_address(args: &Args, url: &str) -> Result<(String, String), String> {
+    let url = url.trim();
+    http::Url::parse(url)?;
+    let secret = read_secret(args, "hub 密鑰：")?.trim().to_owned();
+    if !http::valid_secret(&secret) {
+        return Err(http::BAD_SECRET.to_owned());
+    }
+    Ok((url.to_owned(), secret))
+}
+
 fn run(args: &[String]) -> Result<(), String> {
     let args = parse(args)?;
     let words: Vec<&str> = args.words.iter().map(String::as_str).collect();
@@ -218,19 +229,9 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         ["group-exists", "hub", url] => {
-            http::Url::parse(url)?;
-            let secret = read_secret(&args, "hub 密鑰：")?;
-            if !http::valid_secret(&secret) {
-                return Err("hub 密鑰不正確".to_owned());
-            }
+            let (url, secret) = hub_address(&args, url)?;
             let paths = paths(&args)?;
-            let exists = sync::group_exists(
-                &paths,
-                &Backend::Hub {
-                    url: (*url).to_owned(),
-                    secret,
-                },
-            )?;
+            let exists = sync::group_exists(&paths, &Backend::Hub { url, secret })?;
             if args.json {
                 println!("{{\"ok\":true,\"exists\":{exists}}}");
             } else {
@@ -253,18 +254,8 @@ fn run(args: &[String]) -> Result<(), String> {
             setup(&args, Backend::Folder(folder))
         }
         ["setup", "hub", url] => {
-            http::Url::parse(url)?;
-            let secret = read_secret(&args, "hub 密鑰：")?;
-            if !http::valid_secret(&secret) {
-                return Err("hub 密鑰不正確".to_owned());
-            }
-            setup(
-                &args,
-                Backend::Hub {
-                    url: (*url).to_owned(),
-                    secret,
-                },
-            )
+            let (url, secret) = hub_address(&args, url)?;
+            setup(&args, Backend::Hub { url, secret })
         }
         ["now"] => {
             let (paths, mut state) = load(&args)?;
@@ -409,13 +400,15 @@ fn run(args: &[String]) -> Result<(), String> {
             let data = hub_dir(&args)?;
             let (secret, made) = hub::secret(&data).map_err(|e| e.to_string())?;
             let listen = args.listen.as_deref().unwrap_or(DEFAULT_LISTEN);
-            let listener =
-                TcpListener::bind(listen).map_err(|e| format!("無法聽 {listen}：{e}"))?;
-            println!(
-                "hub 在 http://{} 等待連線，資料在 {}",
-                listener.local_addr().map_err(|e| e.to_string())?,
-                data.display()
-            );
+            let listener = TcpListener::bind(listen).map_err(|e| match e.kind() {
+                std::io::ErrorKind::AddrInUse => {
+                    format!("{listen} 已經有程式在用：hub 可能已經在執行，或用 --listen 換一個埠")
+                }
+                _ => format!("無法聽 {listen}：{e}"),
+            })?;
+            let address = listener.local_addr().map_err(|e| e.to_string())?;
+            println!("hub 在 {address} 等待連線，資料在 {}", data.display());
+            println!("{}", reach_hint(address, own_address()));
             if made {
                 println!(
                     "已建立 hub 密鑰（只顯示這一次，之後用 te-sync hub secret 查看）：\n{secret}"
@@ -430,6 +423,28 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         _ => Err(format!("不認得的指令\n\n{USAGE}")),
     }
+}
+
+/// Where other devices find a hub listening on `listening`.
+fn reach_hint(listening: SocketAddr, own: Option<IpAddr>) -> String {
+    let port = listening.port();
+    if listening.ip().is_loopback() {
+        format!("只有這台裝置連得到；要讓其他裝置連線，加上 --listen 0.0.0.0:{port}")
+    } else if !listening.ip().is_unspecified() {
+        format!("其他裝置的 hub 網址：http://{listening}")
+    } else if let Some(own) = own.filter(|ip| http::is_private(*ip) && !ip.is_loopback()) {
+        format!("其他裝置的 hub 網址：http://{}", SocketAddr::new(own, port))
+    } else {
+        format!("其他裝置的 hub 網址：http://<這台裝置的 IP 位址>:{port}")
+    }
+}
+
+/// This machine's address on the network it uses by default. Connecting a UDP socket only
+/// picks the route: nothing is sent.
+fn own_address() -> Option<IpAddr> {
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    Some(socket.local_addr().ok()?.ip())
 }
 
 fn ime_dir(args: &Args) -> Result<PathBuf, String> {
@@ -751,6 +766,20 @@ mod tests {
         assert!(parse(&["--every".to_owned()]).is_err());
         assert!(parse(&["--every".to_owned(), "x".to_owned()]).is_err());
         assert!(parse(&["--what".to_owned()]).is_err());
+    }
+
+    #[test]
+    fn a_hub_says_how_to_reach_it() {
+        let hint = |listening: &str, own: Option<&str>| {
+            reach_hint(
+                listening.parse().unwrap(),
+                own.map(|ip| ip.parse().unwrap()),
+            )
+        };
+        assert!(hint("127.0.0.1:7651", None).contains("--listen 0.0.0.0:7651"));
+        assert!(hint("0.0.0.0:7651", Some("192.168.1.10")).ends_with("http://192.168.1.10:7651"));
+        assert!(hint("0.0.0.0:7651", Some("8.8.8.8")).contains("<這台裝置的 IP 位址>"));
+        assert!(hint("10.0.0.2:80", None).ends_with("http://10.0.0.2:80"));
     }
 
     #[test]

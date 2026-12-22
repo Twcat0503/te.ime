@@ -5,7 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::http::Client;
+use crate::http::{Client, status_error};
 use crate::state::Backend;
 
 /// The salt and cost of the group key, and a check of the password; not secret.
@@ -37,6 +37,23 @@ impl Store {
         match backend {
             Backend::Folder(folder) => Ok(Store::Folder(folder.clone())),
             Backend::Hub { url, secret } => Ok(Store::Hub(Client::new(url, secret, temp)?)),
+        }
+    }
+
+    /// Before anything is read: whether the address given is a hub at all.
+    pub fn check(&self) -> io::Result<()> {
+        match self {
+            Store::Folder(_) => Ok(()),
+            Store::Hub(client) => client.check_hub(),
+        }
+    }
+
+    /// What went wrong, for the user. The hub's errors say it whole; the system's about a
+    /// folder need to be told what was being done.
+    pub fn failure(&self, what: &str, error: &io::Error) -> String {
+        match self {
+            Store::Folder(_) => format!("{what}：{error}"),
+            Store::Hub(_) => error.to_string(),
         }
     }
 
@@ -104,11 +121,7 @@ impl Store {
 fn check(status: u16) -> io::Result<()> {
     match status {
         200..=299 => Ok(()),
-        401 | 403 => Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "hub 拒絕了密鑰",
-        )),
-        status => Err(io::Error::other(format!("hub 回應 {status}"))),
+        status => Err(status_error(status)),
     }
 }
 
