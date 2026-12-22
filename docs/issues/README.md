@@ -25,7 +25,7 @@
 | [ISSUE-0012](0012-ctrl-a-backspace-in-composition.md) | 組字中按 Ctrl+A 再按 Backspace 刪不掉選取的文字 | 已解決 | windows | 中 | 2026-12-08 |
 | [ISSUE-0013](0013-space-after-chinese.md) | 中文後按 Space 被吃掉，中英夾雜少了空白 | 已解決 | core | 中 | 2026-12-08 |
 | [ISSUE-0014](0014-chinese-punctuation.md) | 智慧模式打不出中文標點 | 已解決 | core | 高 | 2026-12-09 |
-| [ISSUE-0015](0015-linux-frontends-hands-on.md) | IBus、Fcitx5 前端的實機檢查 | 未處理 | ibus, fcitx5 | 高 | 2026-12-13 |
+| [ISSUE-0015](0015-linux-frontends-hands-on.md) | IBus、Fcitx5 前端的實機檢查 | 處理中 | ibus, fcitx5 | 高 | 2026-12-13 |
 | [ISSUE-0016](0016-editing-keys-and-candidate-paging.md) | 核心缺少基礎編輯鍵（Delete、Home、End、PageUp、PageDown）與候選雙向翻頁 | 已解決 | core, macos, ibus, fcitx5, windows | 中 | 2026-12-13 |
 | [ISSUE-0017](0017-mixed-number-misconversion-and-escape.md) | 智慧模式數字混打誤轉率偏高且缺少猜錯一鍵反悔機制 | 處理中 | core | 中 | 2026-12-13 |
 | [ISSUE-0018](0018-per-key-double-render-and-wants-key-clone.md) | 每鍵重複轉換兩次（preedit 與 cursor）與 wants_key 整顆引擎拷貝 | 已解決 | core | 低 | 2026-12-13 |

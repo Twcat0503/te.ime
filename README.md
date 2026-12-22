@@ -7,7 +7,7 @@
 
 在 Windows、macOS 與 Linux 上行為一致的中英智慧輸入法：預設的智慧注音不用切換就能中英混打，單按 Shift 切換英文；內建開發者 Code 模式（依前景 IDE／終端機與自訂清單自動切換），並可自訂按鍵、41 鍵注音鍵盤、標點風格與英文單字選詞。外掛（資料包、跨裝置同步 `te-sync`）不放進安裝檔，在設定視窗另外安裝，每個版本另附外掛的 `.zip`。
 
-> **狀態：第十一個測試版 [v0.1.0-beta.11](https://github.com/Twcat0503/te.ime/releases)，還不建議日常使用。** 三個平台都可以中英混打、選字並記住選過的字，在設定視窗改按鍵、匯出與匯入設定、安裝外掛。Windows 與 macOS 已在實機打過字；Linux 的 IBus 與 Fcitx5 只在虛擬螢幕上打過，還沒在真的桌面測試；Windows 的遊戲模式還沒在 Minecraft 裡確認。各平台測到哪裡見下表，所有設定項目見[設定說明](docs/settings.md)。
+> **狀態：第十一個測試版 [v0.1.0-beta.11](https://github.com/Twcat0503/te.ime/releases)，還不建議日常使用。** 三個平台都可以中英混打、選字並記住選過的字，在設定視窗改按鍵、匯出與匯入設定、安裝外掛。Windows 與 macOS 已在實機打過字；Linux 的 IBus 與 Fcitx5 只在虛擬螢幕上打過，還沒在真的桌面測試；Windows 的遊戲模式在這一版有已知問題：Minecraft 26.3 使用 OpenGL 時（例如裝了 Iris），遊玩中會跳出候選窗，修正會放進下一版。各平台測到哪裡見下表，所有設定項目見[設定說明](docs/settings.md)。
 
 ## 下載與平台
 
@@ -15,7 +15,7 @@
 
 | 平台 | 前端 | 安裝檔 | 狀態 |
 | --- | --- | --- | --- |
-| Windows 10 22H2+／11（x64） | TSF 輸入法（Rust） | zip（`install.cmd`） | 實機打過：中英混打、標點與全半形、選字與記住的詞、英文候選與補全、數字、含數字的縮寫、倚天 41 與 IBM 鍵盤，以及 32 位元與不支援 TSF 的應用程式；設定視窗與同步也操作過。還沒測：Minecraft 裡的遊戲模式；自訂按鍵與 Code 模式只測過一部分（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)） |
+| Windows 10 22H2+／11（x64） | TSF 輸入法（Rust） | zip（`install.cmd`） | 實機打過：中英混打、標點與全半形、選字與記住的詞、英文候選與補全、數字、含數字的縮寫、倚天 41 與 IBM 鍵盤，以及 32 位元與不支援 TSF 的應用程式；設定視窗與同步也操作過。遊戲模式的修正只在模擬遊戲的測試視窗確認過，還沒在 Minecraft 裡確認（[ISSUE-0021](docs/issues/0021-minecraft-shift-toggles-mode.md)）；自訂按鍵與 Code 模式只測過一部分（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)） |
 | Ubuntu 24.04+（GNOME） | IBus engine | `te-ime-ibus` `.deb` | 容器與 CI 的建置、安裝與測試通過；在容器的虛擬螢幕（X11）以真的 IBus 打過 93 個案例，設定視窗也操作過。還沒測：真的 GNOME 桌面、Wayland 與實體鍵盤（[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)） |
 | KDE Plasma 等 | Fcitx5 addon | `te-ime-fcitx5` `.deb` | 容器與 CI 的建置、安裝與測試通過；在容器的虛擬螢幕（X11）以真的 Fcitx5 打過 93 個案例，設定視窗也操作過。還沒測：真的 KDE 桌面、Wayland 與實體鍵盤（[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)） |
 | macOS 13+（Apple Silicon） | InputMethodKit | `.pkg` | 實機打過：中英混打、候選窗、標點與全半形（含 Mac 標點）、選字與記住的詞、英文候選與補全、數字與自訂按鍵、大千／倚天 41／IBM 鍵盤；設定視窗的錄製按鍵、匯出與匯入、外掛目錄與同步也操作過。beta.11 的 `.pkg` 已實際安裝，英文補全、Mac 標點、三種注音鍵盤、錄製按鍵、匯出與匯入都在這一版測過。Code 模式只在測試視窗打過。還沒測：真的 IDE 與終端機裡的 Code 模式、自訂注音鍵盤、實體鍵盤的錄製（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)） |
