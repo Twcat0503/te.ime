@@ -123,7 +123,7 @@
   - [ ] 詞對加上 `<ENG>`：2026-12-13 的語料做不出效果（「再」後面接英文 0 次），等有含口語或開發者混打、授權乾淨的語料（ISSUE-0017）
   - [x] 開發者縮寫資料包（`gpt4`、`k8s` 等，避免誤切；[ADR-0047](docs/adr/0047-developer-abbreviations-with-digits.md)，維護者 2026-12-20 接受）：`user-english.txt` 與資料包收字母加數字的字並當保護詞、golden 測試（含倚天 41、IBM）、核心、`plugins/dev-terms`（36 個字）與它的評測測試、release workflow 打包（2026-12-20；Windows 記事本已驗證，macOS、IBus、Fcitx5 實機未驗證）
   - [ ] 實機打字：含數字的縮寫（裝 `dev-terms` 後打 `gpt4`、`用gpt4寫`；沒裝時照舊是「gp赤」）：Windows 記事本已驗證（2026-12-20，資料包以複製安裝；設定視窗的「從資料夾安裝…」未驗證），macOS、IBus、Fcitx5 未驗證（ISSUE-0002／0010／0015）
-  - [ ] 官方外掛目錄（`te.ime-plugins`）收錄 `dev-terms`：等下一版 Release 附上 `te-plugin-dev-terms-1.0.0.zip`、有 SHA-256 之後
+  - [x] 官方外掛目錄（`te.ime-plugins`）收錄 `dev-terms`：用 v0.1.0-beta.10 的 `te-plugin-dev-terms-1.0.0.zip`（2026-12-22，目錄 repo `506f2fb`；目錄的檢查同時改成接受含數字的英文詞）
   - [ ] 實機確認數字規則與數字前後的詞對：Windows 記事本已確認（2026-12-19）；macOS 已確認（2026-12-20，ISSUE-0002）；IBus、Fcitx5 未確認
   - [x] 維護者決定：記住的詞仍然優先於數字前後的詞對（記住 ㄉㄧˋ 是「地」時 `第2名` 打成「地2名」，按 ↓ 改；ISSUE-0017，2026-12-19）
 - [ ] Code 模式（開發者友善輸入與 App 自動切換，[ADR-0042](docs/adr/0042-code-mode.md)）
@@ -173,7 +173,7 @@
     - [x] Phase 1（標準封裝）：`scripts/package-plugins.py`、`plugins/*/plugin.ini` 補齊 `author`/`homepage`，並由 `release.yml` 產出標準外掛 `.zip`（含三平台 `te-sync` 與 `example-pack`，納入 `SHA256SUMS`，Windows 自動寫 `program = te-sync.exe`）且於 `ci.yml` 執行 `self-test`（2026-12-17；v0.1.0-beta.7 的 tag release `50083650592` 實際執行通過）
     - [x] Phase 2（官方外掛目錄 Repo 與獨立下載工具）：建立獨立公開 Git repo（`Twcat0503/te.ime-plugins`）存放官方資料包與外掛目錄索引（含自動驗證 CI），並實作獨立 CLI `te-plugin`（系統 `curl`、SHA-256、Zip Slip／Zip Bomb 防護，支援官方目錄、第三方目錄與 `github:<owner>/<repo>`）（2026-12-17：主 repo 的 `te-plugin` 與 `scripts/build-catalog.py` 已實作，Windows 建置與測試、Linux 容器驗證通過；目錄 repo [`Twcat0503/te.ime-plugins`](https://github.com/Twcat0503/te.ime-plugins) 2026-12-17 依維護者決定建立（公開，`scripts/catalog.py` 與 CI 檢查描述檔、目錄與每個 `.zip`，CI 通過），2026-12-17 登錄 v0.1.0-beta.7 的 `te-sync`（三平台）與範例資料包）
       - [x] 下一版 release 之後登錄 `te-sync`（三平台）與範例資料包：網址與 SHA-256 取自 release 的 `SHA256SUMS`，`scripts/catalog.py check` 通過後 push（2026-12-17，v0.1.0-beta.7，目錄 repo `8802207`）
-    - [ ] Phase 3（設定視窗線上外掛瀏覽）：三平台設定視窗透過呼叫子行程 `te-plugin` 提供瀏覽目錄、一鍵安裝／檢查更新與第三方來源安全確認（輸入法本體維持零連網）（2026-12-17 已實作三平台「瀏覽官方與已驗證外掛…」對話框；Windows 建置與單元測試、Linux 容器驗證、macOS 的 CI 建置與 `swift test` 通過，三平台桌面操作未驗證：ISSUE-0002／0010／0015）
+    - [ ] Phase 3（設定視窗線上外掛瀏覽）：三平台設定視窗透過呼叫子行程 `te-plugin` 提供瀏覽目錄、一鍵安裝／檢查更新與第三方來源安全確認（輸入法本體維持零連網）（2026-12-17 已實作三平台「瀏覽官方與已驗證外掛…」對話框；Windows 建置與單元測試、Linux 容器驗證、macOS 的 CI 建置與 `swift test` 通過；macOS 的視窗 2026-12-22 已實際操作過，Windows 與 Linux 的桌面操作未驗證：ISSUE-0010／0015）
   - [x] 維護者接受 ADR-0026、ADR-0027、ADR-0029（2026-12-12；三份都已實作，macOS 實機確認了清除、外掛開關與設定視窗）
   - [x] 維護者接受 ADR-0028（2026-12-15；實際的雲端資料夾與部署後的 Worker 還沒跑過，見上面 te-sync 實機的那一項）
 - [ ] 上下文改選記憶、邏輯時鐘衰減權重（UOM／POM）與就地加詞（`Shift+←/→`＋`Enter`）／刪詞（`Shift+Delete`）快捷鍵（[ADR-0033](docs/adr/0033-context-override-and-decay-learning.md) 已接受；核心、golden、單元與同步測試通過；2026-12-14 四個前端畫出標記段（`te_engine_selection`），建置與測試通過；標記段的顯示 macOS 與 Windows 記事本已確認，IBus、Fcitx5 實機未驗證）
@@ -221,7 +221,7 @@
 - [x] 測試版 v0.1.0-beta.1～beta.7（2026-12-08～12-17）：由 release workflow 在 CI 建置、安裝測試後公開為 pre-release（[ADR-0016](docs/adr/0016-beta-release-packaging.md)）；各版內容見 [docs/releases/](docs/releases/) 與 CHANGELOG，CI 與 release 的 run 編號記在當天的 devlog
 - [x] 測試版 v0.1.0-beta.8：Windows 設定視窗「外掛」分頁與同步對話框的修正、背景同步排程（ISSUE-0019）、自動跳出英文候選的按鍵（ISSUE-0020）、介面文字精簡與用語統一（[ui-terms](docs/ui-terms.md)）。由 release workflow 在 CI 建置、安裝測試後公開為 pre-release（2026-12-18，[發佈說明](docs/releases/v0.1.0-beta.8.md)；CI `50300113098`、`workflow_dispatch` 試跑 `50300585890`、tag release `50301490027`），官方外掛目錄的 `sync` 同日更新為 0.1.0-beta.8
 - [x] 測試版 v0.1.0-beta.9：智慧注音的數字（[ADR-0044](docs/adr/0044-numbers-in-smart-mode.md)、ISSUE-0017）、同步視窗讀不到狀態時的「重新整理」。由 release workflow 在 CI 建置、做安裝測試後公開成 pre-release（2026-12-19，[發佈說明](docs/releases/v0.1.0-beta.9.md)；CI `50338090980`、`workflow_dispatch` 試跑 `50338101648`、tag release `50338978339`）；同步外掛的功能和 beta.8 相同，官方外掛目錄維持 beta.8
-- [ ] 測試版 v0.1.0-beta.10：含數字的開發者縮寫（ADR-0047）、Windows 的遊戲模式（ADR-0048）、數字與英文前後的選字（ADR-0045、ADR-0046）、同步的連線訊息與 hub 架設說明（ISSUE-0023）、不支援 TSF 的應用程式少字（ISSUE-0022）（2026-12-22，[發佈說明](docs/releases/v0.1.0-beta.10.md)；發佈中）
+- [x] 測試版 v0.1.0-beta.10：含數字的開發者縮寫（ADR-0047）、Windows 的遊戲模式（ADR-0048）、數字與英文前後的選字（ADR-0045、ADR-0046）、同步的連線訊息與 hub 架設說明（ISSUE-0023）、不支援 TSF 的應用程式少字（ISSUE-0022）。由 release workflow 在 CI 建置、做安裝測試後公開成 pre-release（2026-12-22，[發佈說明](docs/releases/v0.1.0-beta.10.md)；CI `50957031385`、`workflow_dispatch` 試跑 `50956303449`、tag release `50957454844`）；官方外掛目錄的同步外掛更新到 beta.10，並收錄 `dev-terms`
 - [ ] 實際下載安裝最新測試版的安裝檔與同步外掛 `.zip`，在實機打字並跑 [ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md) 的清單（到 beta.7 為止：Windows zip 安裝過 beta.5 與 beta.7；Ubuntu 的兩個 `.deb` 與 macOS 的 `.pkg` 都還沒實際下載安裝過；Ubuntu 一併確認設定視窗從 GNOME 頂列選單、GNOME 設定、Fcitx5 選單開啟，以及輸入法圖示）
 - [ ] 發佈：AUR、Windows 安裝程式（出現在「應用程式」清單）、Windows on Arm（ARM64）、macOS Universal Binary、Developer ID 簽章與公證、Windows 程式碼簽章（評估 SignPath.io 等開源方案）、WebAssembly 線上試打 Demo（M5；Windows 安裝程式與簽章的 `.app` 出現時，確認一樣附上 `LICENSE`、`NOTICE` 與資料的授權檔）
 - [ ] 無障礙與 Windows 相容補強：自繪候選窗支援 UIA／VoiceOver 螢幕報讀、Windows `ITfTextLayoutSink`、`VK_PACKET` 與 UI-less 遊戲模式（M6）
