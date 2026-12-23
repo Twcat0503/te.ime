@@ -5,7 +5,9 @@
 use std::ffi::c_void;
 
 use windows::Win32::Foundation::{HANDLE, HWND};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled, SetFocus};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetActiveWindow, GetFocus, IsWindowEnabled, SetFocus,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GetAncestor, GetNextDlgTabItem, GetPropW, IsChild, IsWindowVisible, RemovePropW,
     SetPropW,
@@ -14,6 +16,9 @@ use windows::core::{PCWSTR, w};
 
 /// The control that had the keyboard last, kept with its window.
 const LAST: PCWSTR = w!("te.ime.settings.focus");
+
+/// Set while the control that had the keyboard may be disabled.
+const HOLD: PCWSTR = w!("te.ime.settings.hold");
 
 fn last(window: HWND) -> HWND {
     // SAFETY: our own window; the property is what `keep` put there, or null.
@@ -28,7 +33,10 @@ fn keep(window: HWND, control: HWND) {
 /// Before the window goes.
 pub fn forget(window: HWND) {
     // SAFETY: our own window.
-    let _ = unsafe { RemovePropW(window, LAST) };
+    unsafe {
+        let _ = RemovePropW(window, LAST);
+        let _ = RemovePropW(window, HOLD);
+    }
 }
 
 /// Whether `control` still is one of `window` and takes the keyboard.
@@ -59,9 +67,10 @@ pub fn remember(window: HWND) {
 
 /// After controls were disabled: without any focus not even Esc would arrive.
 pub fn keep_keys(window: HWND) {
-    // SAFETY: this thread's focus and its live window.
+    // SAFETY: this thread's focus and its live window. One in the background is left there; it
+    // gets the focus when it comes forward.
     unsafe {
-        if GetFocus().is_invalid() {
+        if GetFocus().is_invalid() && GetActiveWindow() == window {
             let _ = SetFocus(Some(window));
         }
     }
@@ -79,6 +88,41 @@ pub fn set(control: HWND) {
 pub fn waits(window: HWND) -> bool {
     let control = last(window);
     !control.is_invalid() && !takes_keys(window, control)
+}
+
+/// Whether the keyboard is with `window` itself and none of its controls.
+pub fn on_window(window: HWND) -> bool {
+    // SAFETY: reads this thread's focus.
+    unsafe { GetFocus() == window }
+}
+
+/// Before controls of `window` are disabled or hidden: if one of them has the keyboard, the
+/// window itself gets it until [`release`], for as long as a job takes.
+pub fn hold(window: HWND) {
+    remember(window);
+    // SAFETY: our own window; only whether the property is there counts.
+    let _ = unsafe { SetPropW(window, HOLD, Some(HANDLE(window.0.cast::<c_void>()))) };
+}
+
+pub fn holds(window: HWND) -> bool {
+    // SAFETY: our own window.
+    !unsafe { GetPropW(window, HOLD) }.is_invalid() && waits(window)
+}
+
+/// After the job, or right after the change: the keyboard goes back to the control that had it, or to `instead` when that
+/// one is no longer there. A window in the background gets it there when it comes forward.
+pub fn release(window: HWND, instead: HWND) {
+    // SAFETY: our own window.
+    if unsafe { RemovePropW(window, HOLD) }.is_err() {
+        return;
+    }
+    if waits(window) {
+        keep(window, instead);
+    }
+    keep_keys(window);
+    if on_window(window) {
+        restore(window);
+    }
 }
 
 /// Puts the keyboard back where it was, or on the first control of what is shown now, unless a

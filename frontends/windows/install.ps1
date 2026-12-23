@@ -1,13 +1,21 @@
 # Installs the DLLs and te-settings.exe built by build.ps1 under Program Files, registers the
 # DLLs and adds a Start menu shortcut to the settings window, or removes all of it. The user's
 # settings file (%APPDATA%\te.ime\settings.ini) is left in place.
-# Usage (elevated PowerShell): frontends/windows/install.ps1 [-Uninstall]
+# Usage (elevated PowerShell): frontends/windows/install.ps1 [-Uninstall | -Update]
 # The release zip (package.ps1) carries this script beside the DLLs; install.cmd elevates it.
+# -Update is how an installed te-settings.exe runs the script of a newer package, so it has to
+# stay: it replaces the files and leaves the keyboard list and the Start menu as they are. The
+# administrator may be another account than the user, and either may have changed them. It runs
+# without the user's environment and without PATHEXT: name programs by their full path.
 # Program Files is readable by app containers, which Store apps, Start and search need.
 # Keep this file ASCII: Windows PowerShell 5.1 reads BOM-less scripts in the system code page.
-param([switch]$Uninstall)
+param([switch]$Uninstall, [switch]$Update)
 
 $ErrorActionPreference = 'Stop'
+
+if ($Uninstall -and $Update) {
+    throw 'Use either -Uninstall or -Update.'
+}
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
@@ -36,6 +44,7 @@ $regsvr32 = [ordered]@{
 # Copied beside the installed file first, so a failed copy leaves the old one in place.
 # Applications that loaded an old DLL, or a settings window still open, keep the old file
 # open; an open file can still be renamed, and the .old files are removed below once free.
+# Returns the new name of the file that was there, if there was one.
 function Install-File([string]$built, [string]$target) {
     if (-not (Test-Path $built)) {
         throw "Missing $built; $missingHint."
@@ -54,6 +63,7 @@ function Install-File([string]$built, [string]$target) {
             Move-Item $stale $target
             throw
         }
+        return $stale
     } else {
         Move-Item $incoming $target
     }
@@ -138,11 +148,13 @@ public static bool MapsAny(int pid, string[] fileNames) {
 # from) the keyboard list of the user running this script, as Settings would. Must match
 # LANGID_ZH_TW, CLSID_TEXT_SERVICE and GUID_PROFILE in src/guids.rs.
 $tip = '0404:{972603EF-AB30-49CD-A4C8-989217204B0D}{D908FED2-36AA-4663-A498-150E3F99C3F4}'
-Add-Type -Namespace TeIme -Name Input -MemberDefinition @'
+$ILOT_UNINSTALL = 0x1
+if (-not $Update) {
+    Add-Type -Namespace TeIme -Name Input -MemberDefinition @'
 [DllImport("input.dll", CharSet = CharSet.Unicode)]
 public static extern bool InstallLayoutOrTip(string psz, uint dwFlags);
 '@
-$ILOT_UNINSTALL = 0x1
+}
 
 if ($Uninstall) {
     if ([TeIme.Input]::InstallLayoutOrTip($tip, $ILOT_UNINSTALL)) {
@@ -174,8 +186,17 @@ foreach ($arch in $regsvr32.Keys) {
         }
         continue
     }
-    Install-File (Join-Path $source "$arch\teime.dll") $dll
-    Invoke-Regsvr32 $regsvr32[$arch] @('/s', "`"$dll`"")
+    $previous = Install-File (Join-Path $source "$arch\teime.dll") $dll
+    try {
+        Invoke-Regsvr32 $regsvr32[$arch] @('/s', "`"$dll`"")
+    } catch {
+        # Security software may block the new DLL or take it away: the one that worked goes back.
+        if ($previous) {
+            if (Test-Path $dll) { Move-Item $dll "$previous.old" }
+            Move-Item $previous $dll
+        }
+        throw
+    }
     Write-Host "==> registered $dll"
 }
 
@@ -188,8 +209,14 @@ if ($Uninstall) {
         Write-Host "==> removed the Start menu shortcut"
     }
 } else {
-    Install-File (Join-Path $source 'te-settings.exe') $settingsExe
-    Install-File (Join-Path $source 'te-plugin.exe') $pluginCliExe
+    Install-File (Join-Path $source 'te-settings.exe') $settingsExe | Out-Null
+    # The last file to be replaced: te-plugin.exe takes only versions newer than its own, so
+    # after an update that stopped halfway it still finds this version and it can be installed
+    # again.
+    Install-File (Join-Path $source 'te-plugin.exe') $pluginCliExe | Out-Null
+    Write-Host "==> installed $settingsExe and te-plugin.exe"
+}
+if (-not $Uninstall -and -not $Update) {
     # WScript.Shell saves a shortcut under its name in the system code page, which cannot
     # spell the Chinese name on, for example, an English system. So the shortcut is saved
     # under an ASCII name in the same folder, which also gives it that folder's permissions,
@@ -207,10 +234,10 @@ if ($Uninstall) {
         Remove-Item $incomingLink -Force -ErrorAction SilentlyContinue
         throw
     }
-    Write-Host "==> installed $settingsExe and its Start menu shortcut"
+    Write-Host "==> added the Start menu shortcut"
 }
 
-if (-not $Uninstall) {
+if (-not $Uninstall -and -not $Update) {
     if ([TeIme.Input]::InstallLayoutOrTip($tip, 0)) {
         Write-Host "==> added te.ime to the keyboard list (switch with Win+Space)"
     } else {
@@ -221,7 +248,7 @@ if (-not $Uninstall) {
 Get-ChildItem $installDir -Recurse -Filter '*.old' -ErrorAction SilentlyContinue |
     ForEach-Object { Remove-Item $_.FullName -ErrorAction SilentlyContinue }
 
-if (-not $Uninstall) {
+if (-not $Uninstall -and -not $Update) {
     try {
         Write-StaleProcessReport $installDir
     } catch {

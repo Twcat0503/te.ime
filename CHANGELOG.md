@@ -6,8 +6,11 @@
 
 ### Added
 
-- 設定視窗「一般」分頁加上「更新」區塊：顯示目前的版本，按「檢查更新」時才連到 GitHub，查 te.ime 與已安裝的外掛有沒有新版。有新版時可以開啟下載頁或外掛目錄，te.ime 不會自己下載或安裝。更新資訊有簽章，簽章不符時不會使用（[設定說明](docs/settings.md)、[ADR-0051](docs/adr/0051-automatic-updates.md)）。
-- `te-plugin check-update`：在命令列做同樣的檢查。
+- 設定視窗「一般」分頁加上「更新」區塊：顯示目前的版本，按「檢查更新」時才連到 GitHub，查 te.ime 與已安裝的外掛有沒有新版。有新版時可以開啟下載頁或外掛目錄。更新資訊有簽章，簽章不符時不會使用（[設定說明](docs/settings.md)、[ADR-0051](docs/adr/0051-automatic-updates.md)）。
+- Windows 與 macOS 可以直接從設定視窗更新：有新版時按「下載並安裝」，核對簽章後，在 Windows 確認「使用者帳戶控制」、在 macOS 輸入密碼，就會裝好。Windows 重新開啟應用程式後生效，macOS 要登出再登入。te.ime 不會在背景檢查，也不會自己安裝（[設定說明](docs/settings.md)、[ADR-0051](docs/adr/0051-automatic-updates.md)）。
+- 「更新來源」（Windows 與 macOS）：預設是「發行版」；選「開發版」會收到每次改動後自動建置的版本，還沒有經過實機測試。
+- `te-plugin check-update`、`update-channel`、`download-update`、`verify-update`：在命令列檢查、選擇更新來源、下載與核對。
+- `install.ps1 -Update`：只換檔案與註冊，不動鍵盤清單與開始功能表。
 - 設定視窗「詞庫與英文」分頁加上「自訂詞」區塊：可以直接開啟自訂詞檔與自訂英文詞檔，還沒有檔案時會先建立一份附寫法說明的檔案。有格式不正確的行時會列出行號（[設定說明](docs/settings.md)）。
 - 設定視窗加上「設定說明」，以瀏覽器開啟[說明文件](docs/settings.md)；Windows 也可以按 F1。
 - C ABI：`te_settings_editor_applies`、`te_settings_editor_custom_words_file`、`te_settings_editor_custom_words_problems`。`te_engine_new` 在內部出錯時可能回傳 NULL。

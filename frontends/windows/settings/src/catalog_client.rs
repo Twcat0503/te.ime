@@ -57,6 +57,46 @@ pub struct InspectSourceResult {
     pub installed: bool,
 }
 
+/// Which index of updates te-plugin reads (docs/adr/0051-automatic-updates.md).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Channel {
+    #[default]
+    Release,
+    Dev,
+}
+
+impl Channel {
+    pub const ALL: [Self; 2] = [Self::Release, Self::Dev];
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|channel| channel.as_str() == text)
+    }
+
+    /// As te-plugin takes it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Release => "release",
+            Self::Dev => "dev",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Release => "發行版",
+            Self::Dev => "開發版",
+        }
+    }
+}
+
+/// What `te-plugin download-update` left to install.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Download {
+    pub version: String,
+    pub folder: String,
+}
+
 /// The only pages the window opens for a new version, whatever the reply says.
 const RELEASE_PAGES: &str = "https://github.com/Twcat0503/te.ime/releases/";
 
@@ -64,6 +104,10 @@ const RELEASE_PAGES: &str = "https://github.com/Twcat0503/te.ime/releases/";
 /// plugins are checked apart: one can fail while the other answers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateCheck {
+    /// The source that was asked.
+    pub channel: Option<Channel>,
+    /// The version of te-plugin on disk, which an install replaces before the window restarts.
+    pub current: Option<String>,
     /// The newer version, if there is one.
     pub release: Result<Option<NewRelease>, String>,
     pub plugins: Result<Vec<PluginUpdate>, String>,
@@ -85,17 +129,27 @@ pub struct PluginUpdate {
 impl UpdateCheck {
     pub fn failed(error: String) -> Self {
         Self {
+            channel: None,
+            current: None,
             release: Err(error),
             plugins: Ok(Vec::new()),
         }
     }
 
-    pub fn release_text(&self) -> String {
+    /// The answer about te.ime itself. `running` is the version of this process.
+    pub fn release_text(&self, running: &str) -> String {
         match &self.release {
-            Ok(None) => "已是最新版本".to_owned(),
+            Ok(None) => match &self.current {
+                Some(current) if current != running => installed_text(current),
+                _ => "已是最新版本".to_owned(),
+            },
             Ok(Some(release)) => format!("有新版 {}", release.version),
             Err(error) => format!("無法檢查更新：{error}"),
         }
+    }
+
+    pub fn has_release(&self) -> bool {
+        matches!(self.release, Ok(Some(_)))
     }
 
     pub fn page(&self) -> Option<&str> {
@@ -124,6 +178,10 @@ impl UpdateCheck {
             });
         }
     }
+}
+
+pub fn installed_text(version: &str) -> String {
+    format!("已安裝 {version}，重新開啟應用程式後生效")
 }
 
 /// Said beside every plugin that is not from te.ime's own catalog.
@@ -367,12 +425,34 @@ pub fn parse_inspect_source_json(text: &str) -> Result<InspectSourceResult, Stri
     })
 }
 
+const UNREADABLE: &str = "te-plugin 的回應無法解析";
+
+pub fn parse_channel_json(text: &str) -> Result<Channel, String> {
+    get_opt_str(&parse_root_object(text)?, "channel")
+        .and_then(|channel| Channel::parse(&channel))
+        .ok_or_else(|| UNREADABLE.to_owned())
+}
+
+pub fn parse_download_json(text: &str) -> Result<Download, String> {
+    let root = parse_root_object(text)?;
+    let filled = |key| get_opt_str(&root, key).filter(|text| !text.is_empty());
+    filled("version")
+        .zip(filled("folder"))
+        .map(|(version, folder)| Download { version, folder })
+        .ok_or_else(|| UNREADABLE.to_owned())
+}
+
+/// The version `te-plugin verify-update` found good.
+pub fn parse_verified_json(text: &str) -> Result<String, String> {
+    get_opt_str(&parse_root_object(text)?, "version").ok_or_else(|| UNREADABLE.to_owned())
+}
+
 pub fn parse_update_json(text: &str) -> Result<UpdateCheck, String> {
     let root = parse_root_object(text)?;
     let release = match get_opt_str(&root, "update_error") {
         Some(error) => Err(error),
         None if get_bool(&root, "update_available").unwrap_or(false) => {
-            let version = get_opt_str(&root, "version").ok_or("te-plugin 的回應無法解析")?;
+            let version = get_opt_str(&root, "version").ok_or(UNREADABLE)?;
             Ok(Some(NewRelease {
                 version,
                 page: get_opt_str(&root, "page_url").filter(|url| url.starts_with(RELEASE_PAGES)),
@@ -397,7 +477,12 @@ pub fn parse_update_json(text: &str) -> Result<UpdateCheck, String> {
             .collect()),
         (None, _) => Ok(Vec::new()),
     };
-    Ok(UpdateCheck { release, plugins })
+    Ok(UpdateCheck {
+        channel: get_opt_str(&root, "channel").and_then(|channel| Channel::parse(&channel)),
+        current: get_opt_str(&root, "current_version"),
+        release,
+        plugins,
+    })
 }
 
 // --- Minimal zero-dependency JSON parser matching te-plugin CLI outputs ---
@@ -420,7 +505,7 @@ fn parse_root_object(text: &str) -> Result<BTreeMap<String, Json>, String> {
     };
     // Whichever way the reply is malformed, the window says one thing.
     let Ok(Json::Object(map)) = parser.parse_value() else {
-        return Err("te-plugin 的回應無法解析".to_owned());
+        return Err(UNREADABLE.to_owned());
     };
     if !get_bool(&map, "ok").unwrap_or(false) {
         return Err(get_str(&map, "error").unwrap_or_else(|| "te-plugin 執行失敗".to_owned()));
@@ -743,7 +828,7 @@ mod tests {
 
     #[test]
     fn every_unreadable_reply_gets_one_message() {
-        let unreadable = "te-plugin 的回應無法解析";
+        let unreadable = UNREADABLE;
         assert_eq!(parse_catalog_json("oops").unwrap_err(), unreadable);
         assert_eq!(parse_install_json("[]").unwrap_err(), unreadable);
         assert_eq!(
@@ -775,13 +860,13 @@ mod tests {
         };
         let page = "https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.13";
         let check = update_reply(&release(page), NO_PLUGIN);
-        assert_eq!(check.release_text(), "有新版 0.1.0-beta.13");
+        assert_eq!(check.release_text("0.1.0-beta.12"), "有新版 0.1.0-beta.13");
         assert_eq!(check.page(), Some(page));
         assert_eq!(check.plugins_text(), None);
 
         for page in ["https://example.com/", "file:///c:/windows/notepad.exe"] {
             let check = update_reply(&release(page), NO_PLUGIN);
-            assert_eq!(check.release_text(), "有新版 0.1.0-beta.13");
+            assert_eq!(check.release_text("0.1.0-beta.12"), "有新版 0.1.0-beta.13");
             assert_eq!(check.page(), None);
         }
     }
@@ -789,7 +874,13 @@ mod tests {
     #[test]
     fn te_ime_and_the_plugins_report_apart() {
         let check = update_reply(NO_RELEASE, NO_PLUGIN);
-        assert_eq!(check.release_text(), "已是最新版本");
+        assert_eq!(check.channel, None);
+        assert_eq!(check.release_text("0.1.0-beta.12"), "已是最新版本");
+        // Installed since this window started, which is still the version before.
+        assert_eq!(
+            check.release_text("0.1.0-beta.11"),
+            "已安裝 0.1.0-beta.12，重新開啟應用程式後生效"
+        );
         assert_eq!((check.page(), check.plugins_text()), (None, None));
 
         let failed = NO_RELEASE.replace(
@@ -798,7 +889,10 @@ mod tests {
         );
         let plugins = r#""plugins":[{"id":"sync","name":"設定同步","installed_version":"0.1.0-beta.10","version":"0.1.0-beta.12"},{"id":"dev","name":"縮寫","installed_version":"1.0","version":"1.1"}],"plugins_error":null"#;
         let mut check = update_reply(&failed, plugins);
-        assert_eq!(check.release_text(), "無法檢查更新：這個版本還不能檢查更新");
+        assert_eq!(
+            check.release_text("0.1.0-beta.12"),
+            "無法檢查更新：這個版本還不能檢查更新"
+        );
         assert_eq!(
             check.plugins_text().as_deref(),
             Some("外掛有新版：設定同步、縮寫")
@@ -813,7 +907,7 @@ mod tests {
         assert_eq!(check.plugins_text().as_deref(), Some("外掛有新版：縮寫"));
 
         let check = update_reply(NO_RELEASE, r#""plugins":[],"plugins_error":"無法連線""#);
-        assert_eq!(check.release_text(), "已是最新版本");
+        assert_eq!(check.release_text("0.1.0-beta.12"), "已是最新版本");
         assert_eq!(
             check.plugins_text().as_deref(),
             Some("無法檢查外掛：無法連線")
@@ -821,8 +915,36 @@ mod tests {
 
         let error = parse_update_json(r#"{"ok":false,"error":"無法連線"}"#).unwrap_err();
         let check = UpdateCheck::failed(error);
-        assert_eq!(check.release_text(), "無法檢查更新：無法連線");
+        assert_eq!(
+            check.release_text("0.1.0-beta.12"),
+            "無法檢查更新：無法連線"
+        );
         assert_eq!(check.plugins_text(), None);
+    }
+
+    #[test]
+    fn the_replies_of_the_update_commands() {
+        let dev = r#"{"ok":true,"channel":"dev"}"#;
+        assert_eq!(parse_channel_json(dev), Ok(Channel::Dev));
+        let other = parse_channel_json(r#"{"ok":true,"channel":"beta"}"#);
+        assert_eq!(other.unwrap_err(), UNREADABLE);
+        for channel in Channel::ALL {
+            assert_eq!(Channel::parse(channel.as_str()), Some(channel));
+        }
+
+        let ready = r#"{"ok":true,"version":"0.1.0-beta.13","folder":"C:\\a","package":"C:\\a\\te.ime.zip"}"#;
+        let download = parse_download_json(ready).unwrap();
+        assert_eq!(download.version, "0.1.0-beta.13");
+        assert_eq!(download.folder, "C:\\a");
+        let empty = parse_download_json(r#"{"ok":true,"version":"1","folder":""}"#);
+        assert_eq!(empty.unwrap_err(), UNREADABLE);
+        let full = parse_download_json(r#"{"ok":false,"error":"空間不足"}"#);
+        assert_eq!(full.unwrap_err(), "空間不足");
+
+        assert_eq!(parse_verified_json(ready).as_deref(), Ok("0.1.0-beta.13"));
+        assert_eq!(parse_verified_json("").unwrap_err(), UNREADABLE);
+        let refused = parse_verified_json(r#"{"ok":false,"error":"簽章不符"}"#);
+        assert_eq!(refused.unwrap_err(), "簽章不符");
     }
 
     #[test]

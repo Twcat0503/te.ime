@@ -21,6 +21,10 @@ https://github.com/Twcat0503/te.ime/releases
 按「確定」後切換到其他視窗再切回來就會生效。設定存在 %APPDATA%\te.ime\settings.ini，
 也可以用記事本直接編輯（說明：https://github.com/Twcat0503/te.ime/blob/main/docs/settings.md）。
 
+更新
+在「te.ime 設定」的「更新」按「檢查更新」，有新版時按「下載並安裝」。
+也可以下載新的 zip，再執行一次 install.cmd；設定不受影響。
+
 解除安裝
 按兩下 uninstall.cmd，在「使用者帳戶控制」按「是」。設定檔會留著，不需要時可以自己刪除。
 

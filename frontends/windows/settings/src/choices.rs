@@ -32,6 +32,10 @@ pub const REMOVE_PLUGIN: &str = "移除…";
 pub const VERSION: &str = "版本：";
 pub const CHECK_UPDATE: &str = "檢查更新(&H)";
 pub const CHECKING_UPDATE: &str = "檢查中…";
+pub const UPDATE_SOURCE: &str = "更新來源(&Y)：";
+pub const INSTALL_UPDATE: &str = "下載並安裝(&Z)";
+pub const DOWNLOADING_UPDATE: &str = "下載中…";
+pub const INSTALLING_UPDATE: &str = "安裝中…";
 pub const OPEN_RELEASE: &str = "開啟下載頁(&W)";
 pub const UPDATE_PLUGINS: &str = "外掛目錄(&Q)…";
 pub const FORGET_QUESTION: &str = "清除所有記住的詞？\n\n無法復原，同步的其他裝置也會清除。";
@@ -263,7 +267,8 @@ pub enum Row {
     Marks,
     /// A check box per installed plugin, and a note when there are none or too many.
     Plugins,
-    /// The version, the button that checks for a new one, and what the check found.
+    /// The version, the button that checks for a new one, where new ones come from, and what
+    /// the check found.
     Update,
     /// The lines of the custom words files that are not read, if any.
     WordsProblems,
@@ -1222,7 +1227,13 @@ mod tests {
                         assert!(buttons.len() <= MAX_BUTTONS);
                         buttons.iter().map(|(label, _)| *label).collect()
                     }
-                    Row::Update => vec![CHECK_UPDATE, OPEN_RELEASE, UPDATE_PLUGINS],
+                    Row::Update => vec![
+                        CHECK_UPDATE,
+                        UPDATE_SOURCE,
+                        INSTALL_UPDATE,
+                        OPEN_RELEASE,
+                        UPDATE_PLUGINS,
+                    ],
                     _ => Vec::new(),
                 })
                 .chain([OPEN_FILE, GUIDE, APPLY, PROBLEMS_BUTTON]);

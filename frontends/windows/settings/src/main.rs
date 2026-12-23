@@ -40,9 +40,23 @@ mod sync_client;
 #[cfg(windows)]
 mod sync_dialog;
 #[cfg(windows)]
+mod update_install;
+mod update_row;
+#[cfg(windows)]
 mod window;
 
-fn main() {
+fn main() -> std::process::ExitCode {
     #[cfg(windows)]
-    window::run();
+    {
+        let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+        // Before anything of the window: this process runs elevated.
+        if arguments
+            .first()
+            .is_some_and(|first| first == update_install::FLAG)
+        {
+            return update_install::run(&arguments[1..]);
+        }
+        window::run();
+    }
+    std::process::ExitCode::SUCCESS
 }

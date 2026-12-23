@@ -8,7 +8,7 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
 use te_core::keyedit::Adding;
 use te_core::keymap::{Action as KeyAction, Bindings, KeyTrigger, list_label};
@@ -50,36 +50,38 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CB_ADDSTRING, CB_GETCURSEL,
-    CB_GETDROPPEDSTATE, CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST,
-    CHILDID_SELF, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    EVENT_OBJECT_LIVEREGIONCHANGED, FindWindowW, GWL_STYLE, GWLP_ID, GetClientRect, GetDlgCtrlID,
-    GetDlgItem, GetMessageW, GetParent, GetScrollInfo, GetSystemMetrics, GetWindowLongPtrW,
-    GetWindowRect, GetWindowTextW, HICON, HMENU, HWND_TOP, IDC_ARROW, IDYES, IMAGE_ICON, IsChild,
-    IsDialogMessageW, KillTimer, LR_DEFAULTCOLOR, LoadCursorW, LoadIconW, LoadImageW,
-    MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK,
-    MB_YESNO, MESSAGEBOX_STYLE, MSG, MessageBoxW, MoveWindow, NONCLIENTMETRICSW, OBJID_CLIENT,
-    PostQuitMessage, RegisterClassExW, SB_BOTTOM, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP,
-    SB_THUMBPOSITION, SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_ALL, SIF_PAGE, SIF_POS,
-    SIF_RANGE, SM_CXSMICON, SM_CXVSCROLL, SM_CYSMICON, SPI_GETNONCLIENTMETRICS,
-    SPI_GETWHEELSCROLLLINES, SW_ERASE, SW_INVALIDATE, SW_RESTORE, SW_SCROLLCHILDREN, SW_SHOWNORMAL,
-    SWP_NOACTIVATE, SWP_NOZORDER, ScrollWindowEx, SendMessageW, SetForegroundWindow, SetTimer,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage,
-    WA_INACTIVE, WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_COMMAND, WM_CTLCOLORBTN,
-    WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_KEYDOWN, WM_KEYFIRST, WM_KEYLAST,
-    WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_SETFOCUS, WM_SETFONT, WM_TIMER,
-    WM_VSCROLL, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_DISABLED,
-    WS_EX_CONTROLPARENT, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
-    WS_VSCROLL,
+    CB_GETDROPPEDSTATE, CB_RESETCONTENT, CB_SETCURSEL, CB_SHOWDROPDOWN, CBN_CLOSEUP, CBN_SELCHANGE,
+    CBN_SELENDCANCEL, CBS_DROPDOWNLIST, CHILDID_SELF, CW_USEDEFAULT, CreateWindowExW,
+    DefWindowProcW, DestroyWindow, DispatchMessageW, EVENT_OBJECT_LIVEREGIONCHANGED, FindWindowW,
+    GWL_STYLE, GWLP_ID, GetClientRect, GetDlgCtrlID, GetDlgItem, GetMessageW, GetParent,
+    GetScrollInfo, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, HICON,
+    HMENU, HWND_TOP, IDC_ARROW, IDYES, IMAGE_ICON, IsChild, IsDialogMessageW, IsIconic, KillTimer,
+    LR_DEFAULTCOLOR, LoadCursorW, LoadIconW, LoadImageW, MB_DEFBUTTON2, MB_ICONERROR,
+    MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO, MESSAGEBOX_STYLE, MSG,
+    MessageBoxW, MoveWindow, NONCLIENTMETRICSW, OBJID_CLIENT, PostQuitMessage, RegisterClassExW,
+    SB_BOTTOM, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION, SB_THUMBTRACK,
+    SB_TOP, SB_VERT, SCROLLINFO, SIF_ALL, SIF_PAGE, SIF_POS, SIF_RANGE, SIZE_RESTORED, SM_CXSMICON,
+    SM_CXVSCROLL, SM_CYSMICON, SPI_GETNONCLIENTMETRICS, SPI_GETWHEELSCROLLLINES, SW_ERASE,
+    SW_INVALIDATE, SW_RESTORE, SW_SCROLLCHILDREN, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER,
+    ScrollWindowEx, SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, SystemParametersInfoW, TranslateMessage, WA_INACTIVE, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_ACTIVATE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLORSTATIC, WM_DESTROY,
+    WM_DPICHANGED, WM_KEYDOWN, WM_KEYFIRST, WM_KEYLAST, WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY,
+    WM_PAINT, WM_SETFOCUS, WM_SETFONT, WM_SIZE, WM_TIMER, WM_VSCROLL, WNDCLASSEXW, WS_CAPTION,
+    WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_DISABLED, WS_EX_CONTROLPARENT, WS_MINIMIZEBOX,
+    WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
-use crate::catalog_client::{self, UpdateCheck};
+use crate::catalog_client::{self, Channel, UpdateCheck};
 use crate::choices::{
     self, AppList, Check, Command, List, MAX_BUTTONS, PAGES, PluginCheck, Row, Value,
 };
 use crate::code_apps;
-use crate::controls::{checked, enable, scale, send, set_check, set_text, show};
+use crate::controls::{checked, enable, scale, send, set_check, set_text, show, text};
 use crate::dialogs::{self, MenuItem};
+use crate::update_install;
+use crate::update_row::{Step, Updates};
 use crate::{file, focus, record};
 
 const CLASS: PCWSTR = w!("te.ime.settings");
@@ -103,7 +105,7 @@ const ID_GUIDE: u16 = 106;
 /// Other controls are numbered from here, for the dialog manager.
 const FIRST_ID: u16 = 1000;
 
-/// Looks for the answer of a running update check. A timer keeps asking while a message box or
+/// Looks for what the thread of the update rows has to say. A timer keeps asking while a message box or
 /// a dialog holds the app, where a message posted once would be lost.
 const UPDATE_TIMER: usize = 1;
 const UPDATE_POLL_MS: u32 = 100;
@@ -271,8 +273,11 @@ struct UpdateRow {
     label: HWND,
     version: HWND,
     check: HWND,
+    source_label: HWND,
+    source: HWND,
     /// What the check found; hidden until there is something to say, like the rest below.
     status: HWND,
+    install: HWND,
     open: HWND,
     plugins: HWND,
     catalog: HWND,
@@ -347,11 +352,13 @@ struct App {
     cancel: HWND,
     apply: HWND,
     fonts: Option<Fonts>,
-    /// The answer of a running update check.
-    checking: Option<Receiver<UpdateCheck>>,
-    update: Option<UpdateCheck>,
+    updates: Updates,
+    /// From the thread that works for the update rows.
+    update_steps: Option<Receiver<Step>>,
     /// What `Item::WordsProblems` shows.
     words_problems: String,
+    /// The rows changed while the window was minimized.
+    layout_due: bool,
     /// The controls differ from the file.
     dirty: bool,
 }
@@ -561,7 +568,11 @@ impl App {
         }
         for page in &pages {
             for item in &page.items {
-                if let Item::List { control, .. } = item {
+                if let Item::List { control, .. }
+                | Item::Update(UpdateRow {
+                    source: control, ..
+                }) = item
+                {
                     // SAFETY: our own control; the procedure lives as long as the program.
                     let _ = unsafe { SetWindowSubclass(*control, Some(list_proc), 0, 0) };
                 }
@@ -609,15 +620,17 @@ impl App {
             cancel,
             apply,
             fonts: None,
-            checking: None,
-            update: None,
+            updates: Updates::new(update_install::can_install()),
+            update_steps: None,
             words_problems: String::new(),
+            layout_due: false,
             dirty: false,
         };
         app.show(&app.file.settings().clone());
         app.set_dirty(false);
         app.show_problems();
         app.show_words_problems();
+        app.read_update_source();
         app
     }
 
@@ -897,104 +910,163 @@ impl App {
         })
     }
 
-    /// Asks `te-plugin` for new versions on a thread of its own; only this button does.
-    fn check_update(&mut self) {
-        if self.checking.is_some() {
-            return;
-        }
+    /// Runs `te-plugin` in the user's folder on a thread of its own.
+    fn work_on_update(
+        &mut self,
+        work: impl FnOnce(&dyn Fn(&[&str]) -> Result<String, String>, &Sender<Step>) + Send + 'static,
+    ) {
         let dir = self.dir();
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let check = dir
-                .and_then(|dir| {
-                    let exe = catalog_client::find_te_plugin()?;
-                    catalog_client::run_te_plugin(&exe, &dir, &["check-update", "--json"])
-                })
+            let te_plugin = |arguments: &[&str]| {
+                let exe = catalog_client::find_te_plugin()?;
+                catalog_client::run_te_plugin(&exe, dir.as_ref().map_err(String::clone)?, arguments)
+            };
+            work(&te_plugin, &sender);
+        });
+        self.update_steps = Some(receiver);
+        // SAFETY: our own window; the timer ends with the work or the window.
+        unsafe { SetTimer(Some(self.window), UPDATE_TIMER, UPDATE_POLL_MS, None) };
+    }
+
+    fn read_update_source(&mut self) {
+        self.updates.read_channel();
+        self.work_on_update(|te_plugin, steps| {
+            let channel = te_plugin(&["update-channel", "--json"])
+                .and_then(|reply| catalog_client::parse_channel_json(&reply));
+            // The window may be gone by now, here and below.
+            let _ = steps.send(Step::Channel(channel));
+        });
+        self.show_update();
+    }
+
+    /// Takes effect at once, as te-plugin keeps it: it is not one of the settings that 套用
+    /// saves. te-plugin answers in a few hundredths of a second.
+    fn set_update_source(&mut self) {
+        let Some(row) = self.update_row() else {
+            return;
+        };
+        let chosen = usize::try_from(send(row.source, CB_GETCURSEL, 0, 0))
+            .ok()
+            .and_then(|index| Channel::ALL.get(index).copied());
+        let Some(chosen) = chosen.filter(|chosen| Some(*chosen) != self.updates.channel()) else {
+            return;
+        };
+        if self.updates.busy() {
+            return;
+        }
+        let set = self.dir().and_then(|dir| {
+            let exe = catalog_client::find_te_plugin()?;
+            let arguments = ["update-channel", chosen.as_str(), "--json"];
+            let reply = catalog_client::run_te_plugin(&exe, &dir, &arguments)?;
+            catalog_client::parse_channel_json(&reply)
+        });
+        self.updates.channel_set(set);
+        self.show_update();
+    }
+
+    /// Nothing is checked until this button is pressed.
+    fn check_update(&mut self) {
+        if self.updates.busy() {
+            return;
+        }
+        self.updates.start_check();
+        self.work_on_update(|te_plugin, steps| {
+            let check = te_plugin(&["check-update", "--json"])
                 .and_then(|reply| catalog_client::parse_update_json(&reply))
                 .unwrap_or_else(UpdateCheck::failed);
-            // The window may be gone by now.
-            let _ = sender.send(check);
+            let _ = steps.send(Step::Checked(check));
         });
-        self.checking = Some(receiver);
-        self.update = None;
-        // SAFETY: our own window; the timer ends with the answer or the window.
-        unsafe { SetTimer(Some(self.window), UPDATE_TIMER, UPDATE_POLL_MS, None) };
+        self.show_update();
+    }
+
+    fn install_update(&mut self) {
+        let Some(channel) = self.updates.channel().filter(|_| !self.updates.busy()) else {
+            return;
+        };
+        let owner = self.window.0 as isize;
+        self.updates.start_install();
+        self.work_on_update(move |te_plugin, steps| {
+            let installed = te_plugin(&["download-update", "--json"])
+                .and_then(|reply| catalog_client::parse_download_json(&reply))
+                .and_then(|download| {
+                    let _ = steps.send(Step::Installing);
+                    let done = update_install::request(owner, &download.folder, channel)?;
+                    Ok(done.then_some(download.version))
+                });
+            let _ = steps.send(Step::Installed(installed));
+        });
         self.show_update();
     }
 
     fn poll_update(&mut self) {
-        let check = match self.checking.as_ref().map(Receiver::try_recv) {
-            Some(Err(TryRecvError::Empty)) => return,
-            Some(Ok(check)) => Some(check),
-            Some(Err(TryRecvError::Disconnected)) => {
-                Some(UpdateCheck::failed("te-plugin 執行失敗".to_owned()))
+        while let Some(steps) = &self.update_steps {
+            match steps.try_recv() {
+                Ok(step) => self.updates.take(step),
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => self.updates.lost(),
             }
-            None => None,
-        };
-        // SAFETY: the timer `check_update` set on our own window.
-        let _ = unsafe { KillTimer(Some(self.window), UPDATE_TIMER) };
-        if check.is_some() {
-            self.checking = None;
-            self.update = check;
+            if !self.updates.busy() {
+                self.update_steps = None;
+            }
             self.show_update();
         }
+        // SAFETY: the timer `work_on_update` set on our own window.
+        let _ = unsafe { KillTimer(Some(self.window), UPDATE_TIMER) };
     }
 
-    /// Shows what the last check found, or that one is running.
+    /// Shows what the last action found, or that one is running.
     fn show_update(&mut self) {
         let Some(row) = self.update_row() else {
             return;
         };
-        let checking = self.checking.is_some();
-        let update = self.update.as_ref();
-        let status = match update {
-            Some(update) => update.release_text(),
-            None if checking => choices::CHECKING_UPDATE.to_owned(),
-            None => String::new(),
-        };
-        let plugins = update.and_then(UpdateCheck::plugins_text);
-        let new_plugins =
-            update.is_some_and(|update| update.plugins.as_ref().is_ok_and(|list| !list.is_empty()));
-        // SAFETY: only queried.
-        let focus = unsafe { GetFocus() };
-        // A disabled or hidden button cannot keep the focus.
-        let lost = (checking && focus == row.check)
-            || (focus == row.open && update.and_then(UpdateCheck::page).is_none())
-            || (focus == row.catalog && !new_plugins);
-        // While the check runs its button is grey; the window holds the focus for it.
-        let refocus = if checking {
-            lost.then_some(self.window)
-        } else {
-            // SAFETY: only queried.
-            let on_page = unsafe { IsChild(self.panel(), row.check) }.as_bool();
-            let back = if on_page { row.check } else { self.tabs };
-            (lost || focus == self.window).then_some(back)
-        };
-        set_text(row.status, &status);
-        show(row.status, !status.is_empty());
-        set_text(row.plugins, plugins.as_deref().unwrap_or_default());
-        show(row.plugins, plugins.is_some());
-        enable(row.check, !checking);
-        if let Some(target) = refocus {
-            // SAFETY: our own window or control.
-            let _ = unsafe { SetFocus(Some(target)) };
+        let busy = self.updates.busy();
+        let status = self.updates.status(env!("CARGO_PKG_VERSION"));
+        let plugins = self.updates.plugins_text();
+        focus::hold(self.window);
+        enable(row.check, !busy);
+        let source = self
+            .updates
+            .channel()
+            .and_then(|channel| Channel::ALL.iter().position(|known| *known == channel));
+        for control in [row.source_label, row.source] {
+            // With only the list off, the label's mnemonic would look for another control.
+            enable(control, !busy && source.is_some());
         }
-        // A hidden button that is not disabled still answers its mnemonic.
+        send(row.source, CB_SETCURSEL, source.unwrap_or(usize::MAX), 0);
         for (button, shown) in [
-            (row.open, update.and_then(UpdateCheck::page).is_some()),
-            (row.catalog, new_plugins),
+            (row.install, self.updates.offers_install()),
+            (row.open, self.updates.page().is_some()),
+            (row.catalog, self.updates.offers_plugins()),
         ] {
+            // A hidden button that is not disabled still answers its mnemonic.
+            enable(button, shown && !busy);
             show(button, shown);
-            enable(button, shown);
         }
-        let last = if plugins.is_some() {
-            row.plugins
+        let mut changed = [(row.status, status), (row.plugins, plugins)]
+            .map(|(control, new)| (control, new.unwrap_or_default()))
+            .to_vec();
+        changed.retain(|(control, new)| text(*control) != *new);
+        for (control, new) in &changed {
+            set_text(*control, new);
+            show(*control, !new.is_empty());
+        }
+        // SAFETY: only queried.
+        let on_page = unsafe { IsChild(self.panel(), row.check) }.as_bool();
+        let instead = if on_page { row.check } else { self.tabs };
+        let last = [row.plugins, row.open, row.status]
+            .into_iter()
+            .find(|control| is_shown(*control));
+        if busy {
+            focus::keep_keys(self.window);
         } else {
-            row.status
-        };
-        let shown = [row.status, row.plugins];
+            focus::release(self.window, instead);
+        }
+        if changed.is_empty() {
+            return;
+        }
         self.relayout_in_place(last);
-        for text in shown {
+        for (text, _) in changed {
             if is_shown(text) {
                 // SAFETY: our own control; tells screen readers to read its new text.
                 unsafe {
@@ -1011,19 +1083,35 @@ impl App {
 
     /// The window again after rows came or went on the page shown, still scrolled to where it
     /// was, or as far as it takes to see `target`.
-    fn relayout_in_place(&mut self, target: HWND) {
-        if self.fonts.is_none() {
+    fn relayout_in_place(&mut self, target: Option<HWND>) {
+        if self.fonts.is_none() || self.postpone_layout() {
             return;
         }
         let panel = self.panel();
         let position = scroll_position(panel).nPos;
         self.relayout_window();
         scroll_panel(panel, position);
-        self.reveal(target);
+        self.cover_recorded();
+        if let Some(target) = target {
+            self.reveal(target);
+        }
+    }
+
+    /// A minimized window has neither its size nor its monitor: it is laid out when it is back.
+    fn postpone_layout(&mut self) -> bool {
+        // SAFETY: only queries our own window.
+        self.layout_due = unsafe { IsIconic(self.window) }.as_bool();
+        self.layout_due
+    }
+
+    fn layout_if_due(&mut self) {
+        if self.layout_due {
+            self.relayout_in_place(None);
+        }
     }
 
     fn open_release(&mut self) -> Result<(), String> {
-        let Some(page) = self.update.as_ref().and_then(UpdateCheck::page) else {
+        let Some(page) = self.updates.page() else {
             return Ok(());
         };
         if dialogs::shell_open(self.window, page, None) {
@@ -1049,9 +1137,7 @@ impl App {
             .filter_map(|listed| listed.plugin.ok())
             .map(|plugin| (plugin.id, plugin.version))
             .collect();
-        if let Some(update) = &mut self.update {
-            update.forget_updated_plugins(&installed);
-        }
+        self.updates.forget_updated_plugins(&installed);
         self.show_update();
         Ok(())
     }
@@ -1106,11 +1192,14 @@ impl App {
         }
         set_text(control, &text);
         show(control, !text.is_empty());
-        self.relayout_in_place(if text.is_empty() { self.tabs } else { control });
+        self.relayout_in_place(Some(if text.is_empty() { self.tabs } else { control }));
         self.words_problems = text;
     }
 
     fn relayout_window(&mut self) {
+        if self.postpone_layout() {
+            return;
+        }
         let mut rect = RECT::default();
         // SAFETY: our own window and a writable rectangle.
         let dpi = unsafe {
@@ -1131,6 +1220,21 @@ impl App {
         let field_left = left + px(FIELD_LEFT);
         let width = px(CONTENT_WIDTH);
         let button_top = |y| y + (px(ROW_HEIGHT) - px(BUTTON_HEIGHT)) / 2;
+        // The closed list's height follows its font; it is centered in the row.
+        let place_list = |list: HWND, y| {
+            place(list, field_left, y, px(FIELD_WIDTH), px(LIST_HEIGHT));
+            let mut shown = RECT::default();
+            // SAFETY: our own control and a writable rectangle.
+            let _ = unsafe { GetWindowRect(list, &mut shown) };
+            let offset = ((px(ROW_HEIGHT) - (shown.bottom - shown.top)) / 2).max(0);
+            place(
+                list,
+                field_left,
+                y + offset,
+                px(FIELD_WIDTH),
+                px(LIST_HEIGHT),
+            );
+        };
         let mut y = px(MARGIN) / 2;
         for (position, item) in self.pages[index].items.iter().enumerate() {
             match item {
@@ -1143,19 +1247,7 @@ impl App {
                 }
                 Item::List { label, control, .. } => {
                     place(*label, left, y, px(LABEL_WIDTH), px(ROW_HEIGHT));
-                    // The closed list's height follows its font; it is centered in the row.
-                    place(*control, field_left, y, px(FIELD_WIDTH), px(LIST_HEIGHT));
-                    let mut shown = RECT::default();
-                    // SAFETY: our own control and a writable rectangle.
-                    let _ = unsafe { GetWindowRect(*control, &mut shown) };
-                    let offset = ((px(ROW_HEIGHT) - (shown.bottom - shown.top)) / 2).max(0);
-                    place(
-                        *control,
-                        field_left,
-                        y + offset,
-                        px(FIELD_WIDTH),
-                        px(LIST_HEIGHT),
-                    );
+                    place_list(*control, y);
                     y += px(ROW_HEIGHT);
                 }
                 Item::Check { control, more, .. } => {
@@ -1260,30 +1352,44 @@ impl App {
                     let line = text_height(row.version, fonts.text, px(FIELD_WIDTH));
                     let inset = ((px(ROW_HEIGHT) - line) / 2).max(0);
                     place(row.label, left, y, px(LABEL_WIDTH), px(ROW_HEIGHT));
-                    for (text, button) in [
-                        (row.version, row.check),
-                        (row.status, row.open),
-                        (row.plugins, row.catalog),
-                    ] {
+                    let lines: [(HWND, &[HWND]); 3] = [
+                        (row.version, &[row.check]),
+                        (row.status, &[row.install, row.open]),
+                        (row.plugins, &[row.catalog]),
+                    ];
+                    for (text, buttons) in lines {
                         if text != row.version && !is_shown(text) {
                             continue;
                         }
-                        let with_button = button == row.check || is_shown(button);
-                        let text_width = if with_button {
+                        let buttons = || {
+                            let shown =
+                                |button: &&HWND| **button == row.check || is_shown(**button);
+                            buttons.iter().filter(shown)
+                        };
+                        let text_width = if buttons().next().is_some() {
                             px(FIELD_WIDTH - BUTTON_GAP) - button_width
                         } else {
                             px(FIELD_WIDTH)
                         };
                         let height = text_height(text, fonts.text, text_width);
                         place(text, field_left, y + inset, text_width, height);
-                        place(
-                            button,
-                            button_left,
-                            button_top(y),
-                            button_width,
-                            px(BUTTON_HEIGHT),
-                        );
-                        y += (height + inset * 2).max(px(ROW_HEIGHT));
+                        let mut below = y;
+                        for button in buttons() {
+                            place(
+                                *button,
+                                button_left,
+                                button_top(below),
+                                button_width,
+                                px(BUTTON_HEIGHT),
+                            );
+                            below += px(ROW_HEIGHT);
+                        }
+                        y = below.max(y + (height + inset * 2).max(px(ROW_HEIGHT)));
+                        if text == row.version {
+                            place(row.source_label, left, y, px(LABEL_WIDTH), px(ROW_HEIGHT));
+                            place_list(row.source, y);
+                            y += px(ROW_HEIGHT);
+                        }
                     }
                 }
                 Item::Keys(row) => {
@@ -1333,6 +1439,11 @@ impl App {
         let _ = unsafe { GetClientRect(panel, &mut view) };
         set_range(panel, content, view.bottom);
         scroll_panel(panel, position);
+        self.cover_recorded();
+    }
+
+    /// The box that records a shortcut lies over its row and does not move with the others.
+    fn cover_recorded(&self) {
         if let Some((page, item)) = self.recording
             && let Some(Item::Keys(row)) = self.pages[page].items.get(item)
         {
@@ -1519,7 +1630,10 @@ impl App {
                         row.label,
                         row.version,
                         row.check,
+                        row.source_label,
+                        row.source,
                         row.status,
+                        row.install,
                         row.open,
                         row.plugins,
                         row.catalog,
@@ -1615,6 +1729,11 @@ impl App {
 
     fn command(&mut self, control: HWND, id: u16, code: u32) -> Outcome {
         let result = match id {
+            // Enter while the window holds the keyboard for a disabled button was not meant to
+            // close it, which would end the download without a word.
+            ID_OK if focus::holds(self.window) && focus::on_window(self.window) => {
+                return Outcome::Stay;
+            }
             ID_OK if self.dirty => self.save(),
             ID_OK | ID_CANCEL => return Outcome::Close,
             ID_APPLY => self.save(),
@@ -1648,7 +1767,10 @@ impl App {
                     }),
                     Item::Marks { marks } => marks.iter().any(|(_, c)| *c == control),
                     Item::Keys(row) => [row.record, row.more, row.restore].contains(&control),
-                    Item::Update(row) => [row.check, row.open, row.catalog].contains(&control),
+                    Item::Update(row) => {
+                        [row.check, row.source, row.install, row.open, row.catalog]
+                            .contains(&control)
+                    }
                     Item::Heading(_) | Item::WordsProblems(_) => false,
                 };
                 if hit {
@@ -1713,9 +1835,23 @@ impl App {
                 }
             }
             Item::Button { command, .. } if code == BN_CLICKED => self.run(*command),
+            Item::Update(row) if control == row.source => {
+                // Arrow keys in the open list only move along it until it closes, and closing it
+                // without a choice leaves the list where they moved it.
+                let open = send(control, CB_GETDROPPEDSTATE, 0, 0) != 0;
+                if code == CBN_SELENDCANCEL {
+                    self.show_update();
+                } else if code == CBN_CLOSEUP || (code == CBN_SELCHANGE && !open) {
+                    self.set_update_source();
+                }
+                Ok(())
+            }
             Item::Update(row) if code == BN_CLICKED => {
                 if control == row.check {
                     self.check_update();
+                    Ok(())
+                } else if control == row.install {
+                    self.install_update();
                     Ok(())
                 } else if control == row.open {
                     self.open_release()
@@ -2313,16 +2449,35 @@ fn create_row(panel: HWND, row: Row, ids: &mut Ids, items: &mut Vec<Item>) {
                 label: child(panel, w!("STATIC"), choices::VERSION, static_style, 0),
                 version: text(env!("CARGO_PKG_VERSION")),
                 check: button(choices::CHECK_UPDATE, BS_PUSHBUTTON, ids.next()),
+                source_label: child(
+                    panel,
+                    w!("STATIC"),
+                    choices::UPDATE_SOURCE,
+                    SS_CENTERIMAGE.0,
+                    0,
+                ),
+                source: child(
+                    panel,
+                    w!("COMBOBOX"),
+                    "",
+                    WS_TABSTOP.0 | WS_VSCROLL.0 | CBS_DROPDOWNLIST as u32,
+                    ids.next(),
+                ),
                 status: text(""),
+                install: button(choices::INSTALL_UPDATE, BS_PUSHBUTTON, ids.next()),
                 open: button(choices::OPEN_RELEASE, BS_PUSHBUTTON, ids.next()),
                 plugins: text(""),
                 catalog: button(choices::UPDATE_PLUGINS, BS_PUSHBUTTON, ids.next()),
             };
-            for later in [row.status, row.open, row.plugins, row.catalog] {
+            for later in [row.status, row.install, row.open, row.plugins, row.catalog] {
                 show(later, false);
             }
-            for later in [row.open, row.catalog] {
+            for later in [row.install, row.open, row.catalog] {
                 enable(later, false);
+            }
+            for channel in Channel::ALL {
+                let label = HSTRING::from(channel.label());
+                send(row.source, CB_ADDSTRING, 0, label.as_ptr() as isize);
             }
             items.push(Item::Update(row));
         }
@@ -2613,8 +2768,23 @@ unsafe extern "system" fn window_proc(
             unsafe { DefWindowProcW(window, message, wparam, lparam) }
         }
         WM_SETFOCUS => {
-            focus::restore(window);
+            // The control that started a job on the update rows gets it back with the answer.
+            if !focus::holds(window) {
+                focus::restore(window);
+            }
             LRESULT(0)
+        }
+        WM_SIZE => {
+            if wparam.0 as u32 == SIZE_RESTORED {
+                with_app(App::layout_if_due);
+                // The controls of a minimized window take no focus: a job that ended meanwhile
+                // left it with the window.
+                if focus::on_window(window) && !focus::holds(window) {
+                    focus::restore(window);
+                }
+            }
+            // SAFETY: default handling.
+            unsafe { DefWindowProcW(window, message, wparam, lparam) }
         }
         WM_DPICHANGED => {
             let dpi = (wparam.0 & 0xffff) as u32;
@@ -2698,6 +2868,9 @@ fn turns_page(message: &MSG) -> bool {
         vk if vk == VK_PRIOR.0 => false,
         _ => return false,
     };
+    // An open list closes with the change, and has to say so while the app can hear it.
+    // SAFETY: reads this thread's focus; only a list knows the message.
+    send(unsafe { GetFocus() }, CB_SHOWDROPDOWN, 0, 0);
     with_app(|app| app.turn_page(forward));
     true
 }
