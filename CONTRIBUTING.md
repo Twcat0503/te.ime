@@ -107,6 +107,7 @@ cargo run --release -p te-dict -- build -o target/mcbopomofo.dict target/mcbopom
 
 ```sh
 cargo test -p te-data       # 評測集的讀音檢查與準確度門檻（cargo test --workspace 也會跑）
+TE_INVARIANT_ROUNDS=30000 cargo test --release -p te-data --test invariants   # 隨機按鍵多跑幾回合（PowerShell 先設 $env:TE_INVARIANT_ROUNDS）；te-core 的 damaged 相同，失敗時會印出重現用的 TE_INVARIANT_SEED
 cargo bench -p te-data      # release：準確度、轉錯的句子、每鍵 P50／P99，P99 超過 5 ms 就失敗
 cargo run --release -p te-dict -- eval target/mcbopomofo.dict core/te-data/eval/sentences.tsv
 ```

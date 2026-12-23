@@ -96,7 +96,8 @@
   - [x] 資料進 repo 與打包授權標示（2026-12-13）：`data/bigram/`（`pairs.txt`、`LICENSE.txt`、`README.md`）、`LICENSES/CC-BY-4.0.txt`、`REUSE.toml`、`NOTICE` 與安裝打包授權複製（`CMakeLists.txt`、`scripts/linux-check.sh`、`frontends/macos/build.sh`、`frontends/windows/build.ps1`、`install.ps1`、`package.ps1`、`package/README.txt`、CI／release workflows；`reuse lint` 與 Windows／Linux 打包檢查通過）
 - [ ] 基礎編輯鍵（`Delete`／`Home`／`End`／`PageUp`／`PageDown`）、候選雙向翻頁（`Shift+Space`）與左文脈候選排序（2026-12-13，[ADR-0032](docs/adr/0032-editing-keys-and-candidate-navigation.md) 已接受、[ISSUE-0016](docs/issues/0016-editing-keys-and-candidate-paging.md) 已解決；核心、C ABI、`te_ime.h`、四個前端按鍵對應與測試通過，Windows／Linux 建置驗證通過；2026-12-14 macOS 在 Mac 上編譯通過，在「文字編輯」實際按過組字中的 Home／End／Delete 與候選窗的 PageDown、Shift＋Space；PageUp、候選窗的 Home／End／Delete、Mac 筆電的 Fn＋↑↓，以及 Windows、IBus、Fcitx5 的實機按鍵未驗證）
 - [x] 每鍵效能優化（[ISSUE-0018](docs/issues/0018-per-key-double-render-and-wants-key-clone.md)）：2026-12-13 `Engine::preedit_with_cursor` 每鍵只轉換一次；2026-12-19 量測後改成讓轉換接著上一次算（`wants_key` 的拷貝 P99 只有 13 µs，不改）。100 音節 P99 729 → 20.5 µs、加學習詞與資料包 1.77 ms → 35.3 µs，評測不變（Windows 與 Linux 容器的測試通過；Windows 記事本實機打長組字和改之前逐字相同，macOS、IBus、Fcitx5 未在實機打過）
-- [ ] 擴充轉換與混打評測集至 500+ 句，加入 `proptest` 不變式測試與 `cargo-fuzz`（[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
+- [x] 擴充轉換與混打評測集至 500+ 句，加入不變式與損壞檔案的隨機測試（[研究 17](docs/research/17-project-review-and-ime-landscape.md)；2026-12-23：轉換 420 句、混打 213 句，數字在 [ADR-0015](docs/adr/0015-conversion-evaluation-and-latency.md)；隨機測試用標準函式庫自己寫，沒有加 `proptest` 與 `cargo-fuzz`，一般的 `cargo test` 就會跑）
+  - [ ] 智慧模式的英文誤切：`standup` 加空白、`Mac工作`（[ISSUE-0028](docs/issues/0028-english-split-takes-a-longer-word.md)）
 
 ## M3 以後
 
@@ -188,6 +189,7 @@
   - [x] 對改過的字按忘詞時，連因此記住的整個詞一起忘掉（2026-12-22，golden、容器驗證與 macOS、Windows 實機通過；IBus、Fcitx5 實機未驗證）
   - [x] 右邊不同時不沿用（[ADR-0050](docs/adr/0050-learned-words-when-the-next-differs.md) 已接受），評測加上「只改一個字」（2026-12-22，測試、容器驗證與 macOS、Windows 實機通過；IBus、Fcitx5 實機未驗證）
   - [x] 維護者接受 ADR-0049，ADR-0025、ADR-0033、ADR-0046 被取代的決策已加註（2026-12-22）
+  - [ ] 單字依選過的次數靠近最常用的字（[ADR-0052](docs/adr/0052-learned-character-strength.md) 已接受；核心、golden 與學習評測完成，2026-12-23：帶壞 56／64 → 5／4）：實機打字未驗證
   - [ ] 實機打字（步驟在 ISSUE-0024）：Windows 已驗證（2026-12-22，安裝後在 WinForms 文字框打 14 句；忘詞與「我在家」等 18 句以開發版 DLL 打）；macOS 已驗證（2026-12-22，安裝後在測試 app 打 29 句，含忘詞與重開）；IBus、Fcitx5 在容器的虛擬螢幕已驗證（2026-12-22，ISSUE-0015），桌面未驗證
   - [ ] 選用：送出後馬上刪掉就撤回、區分意義不同的多字同音詞（「權利」與「權力」）
 - [ ] 符號選單、全形標點（Mac 依 Apple 內建注音）、快捷文字與日期／數字金額巨集、倚天 26 鍵、許氏、漢語拼音（M4；倚天 41、IBM 與設定介面的分頁見下方客製化的第二、三期）
@@ -263,5 +265,7 @@
   - [ ] 第 2 期：在設定視窗下載並安裝（Windows、macOS）、Linux 的 apt 套件庫
   - [ ] 第 3 期：第一次開啟時詢問、背景檢查、通知、自動下載、外掛自動更新
   - [ ] 之後：夜間安裝（等 Windows 有程式碼簽章，或 macOS 改變安裝位置）
-- [ ] 當機處理政策 ADR：panic 不穿過 COM 與 C ABI 邊界、崩潰資訊只留本機、使用者資料原子寫入與 `.bak`、連續失敗時的安全模式（M5；研究 12）
+- [ ] 當機處理政策（M5；[ADR-0053](docs/adr/0053-crash-policy.md) 提議中，等維護者決定）
+  - [x] panic 只記位置、不記訊息（2026-12-23）
+  - [ ] C ABI 攔截 panic、攔下後重設引擎、連續出錯時只做直通、當機資訊的說明文件
 - [x] 安裝與發佈時附上 `LICENSE`、`NOTICE` 與資料的授權檔（`data/mcbopomofo/LICENSE.txt`、`data/scowl/Copyright`、`data/bigram/LICENSE.txt`；ADR-0013 的 MIT 標示義務）：`install.ps1`、CMake install、`build.sh` 都附上，release workflow 安裝 Windows zip、兩個 `.deb` 與 macOS `.pkg` 後逐一檢查這五個檔（beta.1 起）

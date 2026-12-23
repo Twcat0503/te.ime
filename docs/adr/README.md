@@ -62,4 +62,6 @@
 | [ADR-0049](0049-learned-words-in-context.md) | 記住的詞看左右文，單字和詞庫競爭 | 已接受 | 2026-12-22 |
 | [ADR-0050](0050-learned-words-when-the-next-differs.md) | 記住的詞在右邊不同時，用自己的分數競爭 | 已接受 | 2026-12-22 |
 | [ADR-0051](0051-automatic-updates.md) | 更新 te.ime 與外掛：設定視窗、背景下載與夜間安裝 | 已接受 | 2026-12-23 |
+| [ADR-0052](0052-learned-character-strength.md) | 記住的單字依選過的次數靠近最常用的字 | 已接受 | 2026-12-23 |
+| [ADR-0053](0053-crash-policy.md) | 當機處理：不讓 panic 穿過邊界、資訊只留本機 | 提議中 | 2026-12-23 |
 <!-- logtool:index:end -->

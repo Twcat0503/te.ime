@@ -58,7 +58,11 @@
 | `core/te-core/src/settings/transfer.rs` | 設定的匯出與匯入（ADR-0036 決策 7）：`Settings::export`（`# te.ime settings 1`、平台與部分的註解行，所選部分的每一個設定）、`preview_import`（會改變的設定、略過的行、新出現的按鍵問題、其他平台的 `super`、較新的格式）、在鎖內備份後只寫入有變設定的 `import`；設定視窗共用的匯出部分 `export_sections` 與匯入前詢問的文字（`import_question`、`ImportPreview::summary`） |
 | `core/te-core/src/plugins.rs` | 外掛（ADR-0027）：列出 te.ime 資料夾 `plugins/` 裡的外掛、解析描述檔 `plugin.ini`（id、種類、檔名與最低版本的檢查）、不能用的原因；測試也讀 repo 裡 `plugins/` 的範例 |
 | `core/te-core/src/log_target.rs` | runtime log 分類名稱 |
+| `core/te-core/src/panics.rs` | `log_panics`：panic 只把位置寫進紀錄，不寫可能引用輸入內容的訊息（ADR-0053） |
 | `core/te-core/tests/golden.rs` | 按鍵序列 → 文件內容與組字區的 golden 測試（含轉換、游標、編輯鍵 `Delete`／`Home`／`End`、`PageUp`／`PageDown`／`Shift+Space` 雙向翻頁、左文脈候選排序、智慧英語切分與讀音提示、裸聲母加 Space（多列注音符號的測試詞庫）、中文標點與開關、使用者詞庫學習／衰減／上下文覆寫／就地加刪詞、資料包、詞 bigram 前後文與數字前後的詞對、英文後面記住的詞、記住的詞看左右文、按鍵設定與候選窗／切換的選項、Mac 鍵盤的風格；ADR-0014～0035、ADR-0039、ADR-0040、ADR-0044～0046、ADR-0049） |
+| `core/te-core/tests/damaged.rs` | 以隨機破壞的內容讀設定、匯入檔、按鍵、鍵盤配置、詞檔與整個 te.ime 資料夾：不當機，讀到的東西前後一致 |
+| `core/te-core/tests/damage/mod.rs` | 破壞樣本的共用工具；`te-plugin`、`te-sync` 與 Windows 設定程式的測試也引用。`TE_INVARIANT_ROUNDS`、`TE_INVARIANT_SEED` 設定回合數與種子 |
+| `core/te-core/tests/panics.rs` | panic 的紀錄有位置、沒有輸入內容 |
 | `core/te-core/tests/fixtures/mini-dict.tsv` | golden 測試用的手寫小型詞庫（自編次數，不取自任何詞典或語料；含同音字與超過一頁的候選） |
 | `core/te-core/tests/fixtures/mini-context-words.tsv` | golden 測試前後文案例的手寫補充詞（過、的／得、代／帶、散／傘、再／在等，自編次數，不取自任何詞典或語料） |
 | `core/te-core/tests/fixtures/mini-pairs.txt` | golden 測試用的手寫詞對，含數字 `<NUM>` 前後的詞（自編次數，不取自任何語料；ADR-0031、ADR-0045） |
@@ -72,11 +76,12 @@
 | `core/te-data/Cargo.toml` | 內建詞庫 crate（建置依賴 `te-dict`、`te-core`；開發依賴 `te-dict`；`typing` bench；ADR-0013） |
 | `core/te-data/build.rs` | 建置時把 `data/mcbopomofo/` 與 `data/bigram/pairs.txt` 匯入並建成內建詞庫第 3 版（寫到 `OUT_DIR` 前先載入驗證）；把 `data/scowl/en_US-50.txt` 轉成小寫、排序的英文詞表；把 size 35／50／60 合成保留大小寫與撇號、以 size 當層級的英文候選詞表 `english.txt`（ADR-0013、ADR-0019、ADR-0031、ADR-0038） |
 | `core/te-data/src/lib.rs` | 嵌入詞庫、英文詞表與英文候選詞表；`dictionary()`、`word_list()`、`english_words()` 第一次呼叫時驗證，同一行程共用；以真實資料抽查轉換、同音字選字、智慧注音判斷與切分、中文標點、英文候選的測試 |
-| `core/te-data/eval/sentences.tsv` | 轉換評測集：專案自寫的 140 行常用句與詞（`文字<TAB>讀音`，本調、一字一音節；ADR-0015） |
+| `core/te-data/eval/sentences.tsv` | 轉換評測集：專案自寫的 420 行常用句與詞（`文字<TAB>讀音`，本調、一字一音節；ADR-0015） |
 | `core/te-data/eval/learning.tsv` | 學習評測用的句子：專案自寫的常用句，多半是「在／再」「的／得／地」「做／作」這類要靠前後文的字，以及左邊相同、右邊不同的句子（格式同 `sentences.tsv`；ADR-0049、ADR-0050） |
-| `core/te-data/eval/mixed.tsv` | 中英混打評測集：專案自寫的英文、中英夾雜、數字、標點共 92 行（`類別<TAB>輸入`，中文寫成 `{文字\|讀音}`，標點以按鍵輸入；ADR-0017、ADR-0020） |
+| `core/te-data/eval/mixed.tsv` | 中英混打評測集：專案自寫的英文、中英夾雜、數字、標點共 213 行（`類別<TAB>輸入`，中文寫成 `{文字\|讀音}`，標點以按鍵輸入；ADR-0017、ADR-0020） |
 | `core/te-data/tests/eval.rs` | 兩個評測集對內建詞庫：讀音都列在詞庫裡、準確度不低於記錄的數字（中英混打依類別） |
 | `core/te-data/tests/learning.rs` | 學習評測：修正過的句子再打一次、其他句子、連續使用三輪的錯句數不比記錄的數字差，選最長的候選與只改一個字各跑一次（ADR-0049、ADR-0050） |
+| `core/te-data/tests/invariants.rs` | 以隨機按鍵、設定與切換打內建詞庫，檢查顯示、游標、候選與送出的文字前後一致，沒有吃字或當機；回合數與種子同 `damage/mod.rs` |
 | `core/te-data/tests/dev_terms.rs` | `plugins/dev-terms` 資料包對內建資料的檢查：每個字單獨打與夾在中文之間都保持英文；標準、倚天 41、IBM 配置裡沒有字或開頭吃掉讀音；裝了之後兩個評測集不變差（ADR-0047） |
 | `core/te-data/tests/applies.rs` | `Settings::applies` 對照引擎：以固定順序的隨機設定與按鍵，確認視窗變灰的設定改了也不影響打字（ADR-0036 決策 9） |
 | `core/te-data/benches/typing.rs` | `cargo bench -p te-data`：release 建置的準確度、轉錯的句子、中英混打各類別的結果、每鍵延遲（一般句子、100 音節長組字、掛 10,000 個記住的詞與 10,000 個資料包詞的長組字、所有 1～2 個字母的英文段按 ↓，以及逐鍵打這些英文連同補全再按 Tab），P99 超過 5 ms 就失敗 |
