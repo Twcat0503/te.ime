@@ -125,6 +125,43 @@ jobs:
             if (-not (Test-Path (Join-Path $env:ProgramFiles "te.ime/$file"))) { throw "$file was not installed" }
           }
           & (Join-Path $env:ProgramFiles 'te.ime/te-plugin.exe') --version
+          # As te-settings.exe does for an update: over the installed files, with Windows PowerShell
+          # and only the variables it passes on (clean_command in update_install.rs). It leaves the
+          # Start menu alone, so a shortcut that was deleted stays deleted.
+          $shortcuts = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'te.ime*.lnk'
+          if (-not (Test-Path $shortcuts)) { throw 'the Start menu shortcut was not added' }
+          Remove-Item $shortcuts
+          $system = Join-Path $env:SystemRoot 'System32'
+          $start = New-Object Diagnostics.ProcessStartInfo (Join-Path $system 'WindowsPowerShell\v1.0\powershell.exe')
+          $start.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command `"`$env:PSModulePath = `$PSHOME + '\Modules'; & '$package\install.ps1' -Update`""
+          $start.UseShellExecute = $false
+          $start.WorkingDirectory = $system
+          $start.Environment.Clear()
+          foreach ($name in 'SystemRoot', 'windir', 'ProgramFiles', 'ProgramData', 'TEMP', 'TMP') {
+            $start.Environment[$name] = [Environment]::GetEnvironmentVariable($name)
+          }
+          $start.Environment['PATH'] = "$system;$env:SystemRoot;$system\Wbem;$system\WindowsPowerShell\v1.0"
+          $script = [Diagnostics.Process]::Start($start)
+          $script.WaitForExit()
+          if ($script.ExitCode -ne 0) { throw "install.ps1 -Update ended with $($script.ExitCode)" }
+          if (-not (Test-Path $tip)) { throw 'install.ps1 -Update removed the TSF profile' }
+          if (Test-Path $shortcuts) { throw 'install.ps1 -Update added the Start menu shortcut' }
+          # An update without a signed index must be refused and change nothing.
+          $installed = Join-Path $env:ProgramFiles 'te.ime'
+          $report = Join-Path $installed 'update-error.txt'
+          $unsigned = Join-Path $env:RUNNER_TEMP 'unsigned'
+          New-Item -ItemType Directory $unsigned | Out-Null
+          Copy-Item $zip (Join-Path $unsigned 'te.ime.zip')
+          Set-Content (Join-Path $unsigned 'update.ini') 'format = 1'
+          $list = { Get-ChildItem $installed -Recurse -File | Where-Object FullName -ne $report | Get-FileHash | ForEach-Object { "$($_.Hash) $($_.Path)" } }
+          $before = & $list
+          # -Wait: PowerShell does not wait for a GUI program by itself.
+          $update = Start-Process (Join-Path $installed 'te-settings.exe') -ArgumentList '--apply-update', "`"$unsigned`"", 'dev' -Wait -PassThru
+          if (Test-Path $report) { Get-Content $report -Encoding utf8 }
+          if ($update.ExitCode -ne 3) { throw "an unsigned update ended with $($update.ExitCode) instead of 3" }
+          if ((Get-Content $report -Raw -Encoding utf8) -notmatch '簽章') { throw 'the update was not refused for its signature' }
+          if (Compare-Object $before (& $list)) { throw 'the refused update changed the installed files' }
+          if (Get-ChildItem $installed -Directory -Filter 'update-*') { throw 'the refused update left its folder' }
           & (Join-Path $package 'install.ps1') -Uninstall
           if (Test-Path $tip) { throw 'TSF profile was not removed' }
       - name: package and verify te-sync plugin
@@ -241,11 +278,16 @@ jobs:
           test -s "/Library/Input Methods/TeIME.app/Contents/Resources/data/bigram/LICENSE.txt"
           updater="/Library/Input Methods/TeIME.app/Contents/Resources/install-update.sh"
           test -f "$updater"
-          # dist has no signed index, so the update must be refused and change nothing.
-          if sudo sh "$updater" "$PWD/dist" dev; then
+          # An update without a signed index must be refused for its signature and change nothing.
+          unsigned=$(mktemp -d)
+          cp "dist/te.ime-$VERSION-macos.pkg" "$unsigned/te.ime.pkg"
+          echo 'format = 1' > "$unsigned/update.ini"
+          if sudo sh "$updater" "$unsigned" dev 2> "$unsigned/error"; then
             echo "::error::install-update.sh installed without a signed index"
             exit 1
           fi
+          cat "$unsigned/error"
+          grep -q '簽章' "$unsigned/error"
           codesign --verify --deep "/Library/Input Methods/TeIME.app"
           sudo rm -rf "/Library/Input Methods/TeIME.app"
       - name: package and verify macOS te-sync plugin
