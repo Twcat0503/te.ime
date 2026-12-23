@@ -83,13 +83,15 @@
 | `core/te-capi/cbindgen.toml` | header 產生設定 |
 | `core/te-capi/src/lib.rs` | C ABI 實作：常數（含 `TE_KEY_DELETE`～`TE_KEY_PAGE_DOWN`、ADR-0035 的 `TE_KEY_INSERT`～`TE_KEY_CAPS_LOCK`）、`TeKeyEvent`、`TeEngine`（掛上內建詞庫、英文詞表與共用使用者詞庫，ADR-0025；組字區、讀音、英文補全、送出文字、候選與選字鍵標籤、切換通知的開關）、使用者設定（重讀並套用 `disabled_plugins`、套用到引擎、應用程式身分與模式範圍、前端處理的值；ADR-0023、ADR-0027）、設定視窗用的設定編輯器 `TeSettingsEditor` 與外掛清單 `TePluginInfo`（含 `te_settings_editor_plugin_program_path`）、設定編輯器的按鍵（ADR-0035 決策 6、8、10：動作與風格清單 `te_action`、`te_preset`，按鍵檢查 `te_settings_editor_check_all`／`check_keys`／`finding`，顯示標籤 `te_settings_editor_key_label`，設定問題 `te_settings_editor_problem`，重設 `te_settings_editor_reset`／`reset_keys`／`reset_all`）、匯出與匯入（決策 7：`te_settings_editor_export`／`preview_import`／`import`）、清除記住的詞（ADR-0029）、log callback |
 | `core/te-capi/include/te_ime.h` | cbindgen 產生的 header（不可手改） |
-| `core/te-plugin/Cargo.toml` | 外掛管理指令 crate `te-plugin`（bin；依賴 `te-core`、解 deflate 的 `miniz_oxide`，Windows 上 windows-rs；ADR-0043 Phase 2–3） |
-| `core/te-plugin/src/main.rs` | `te-plugin` 指令：`catalog`、`install`、`inspect-source`、`install-source`、`list`、`validate-catalog`、`--version`，旗標 `--ime-dir`／`--catalog`／`--overwrite`／`--sha256`／`--json`；安裝前比對目錄宣告的 id、種類與版本，裝完替 te.ime 資料夾加上 AppContainer 讀取權限（Windows 以 `#[path]` 共用 `frontends/windows/src/acl.rs`）；官方目錄 404 的說明；含本機 HTTP 的端對端測試 |
+| `core/te-plugin/Cargo.toml` | 外掛管理指令 crate `te-plugin`（bin；依賴 `te-core`、解 deflate 的 `miniz_oxide`、驗證更新索引簽章的 `ed25519-compact`，Windows 上 windows-rs；ADR-0043 Phase 2–3、ADR-0051） |
+| `core/te-plugin/src/main.rs` | `te-plugin` 指令：`catalog`、`install`、`inspect-source`、`install-source`、`list`、`validate-catalog`、`check-update`、`verify-update-index`、`--version`，旗標 `--ime-dir`／`--catalog`／`--overwrite`／`--sha256`／`--json`；安裝前比對目錄宣告的 id、種類與版本，裝完替 te.ime 資料夾加上 AppContainer 讀取權限（Windows 以 `#[path]` 共用 `frontends/windows/src/acl.rs`）；官方目錄 404 的說明；含本機 HTTP 的端對端測試 |
 | `core/te-plugin/src/catalog.rs` | `catalog.ini` 的解析（`format = 1`、`[plugin.<id>]`、各平台的 `url.*`／`sha256.*`／`size.*`，程式外掛不可用 `url.any`）、非官方目錄的信任降級、目前平台、`min_te_version` 與 SemVer 順序的版本比較（`is_newer`） |
 | `core/te-plugin/src/fetch.rs` | 以系統 `curl`（`--config -`、`--proto =https`、大小上限）下載到私有暫存資料夾並驗證 SHA-256；`github:owner/repo[@tag]` 與 `https://...zip` 來源的解析（release asset 的 `digest` 或同一個 release 的 `SHA256SUMS`）；測試用的環境變數只在 debug 建置讀取 |
 | `core/te-plugin/src/zip.rs` | 不信任內容的 zip 解壓：路徑檢查（Zip Slip、絕對路徑、反斜線、層數）、CRC32、項目數、單檔與總大小、壓縮比上限，解到私有暫存資料夾後檢查描述檔 |
 | `core/te-plugin/src/sha256.rs` | SHA-256（只用標準函式庫，含 NIST 測試向量） |
 | `core/te-plugin/src/temp.rs` | 私有暫存資料夾：每次建新的（名稱已存在就換一個）、Unix 上權限 0700、drop 時刪除，讓其他帳號無法在 SHA-256 檢查後換掉檔案 |
+| `core/te-plugin/src/update.rs` | 更新索引 `update.ini`：先驗 Ed25519 簽章再解析，選出這個平台可以更新的版本，檢查下載頁的網址；測試用的網址與公鑰只在 debug 建置讀取（ADR-0051） |
+| `core/te-plugin/update-keys.txt` | 可以簽更新索引的公鑰，編進 `te-plugin`，`scripts/update-index.py` 也讀它 |
 
 ## 前端
 
@@ -271,6 +273,7 @@
 | `scripts/package-plugins.py` | 建置並驗證標準外掛 `.zip` 封裝（ADR-0043 Phase 1：`te-sync` 三平台版與資料包；只用標準函式庫，含 Zip Slip／權限／描述檔檢查與 `self-test`） |
 | `scripts/build-catalog.py` | 從各外掛的描述檔產生外掛目錄 `catalog.ini` 並檢查（ADR-0043 Phase 2：`build`、`validate`、`self-test`；只用標準函式庫） |
 | `scripts/logtool.py` | 紀錄工具：新增 devlog／ADR／issue、重建索引、檢查 |
+| `scripts/update-index.py` | 更新索引 `update.ini` 的產生、暫停、恢復與簽章（呼叫 `openssl`），印出公鑰，自我測試（可以用 debug 建置的 `te-plugin` 讀回） |
 | `.githooks/pre-commit` | 選用的 commit 前檢查（`git config core.hooksPath .githooks`） |
 | `.github/workflows/ci.yml` | CI：文件檢查、外掛封裝自我測試、授權檢查（`reuse lint`、`cargo deny`，advisories 不擋合併）、三平台核心測試、同步外掛的 Worker 測試、三平台 bench（不擋合併，結果在 job summary）、Linux 前端、macOS 前端、Windows 前端（建置與註冊） |
 | `.github/workflows/release.yml` | 發佈：`v*` tag 時檢查版本、release notes 與 CHANGELOG，建置三平台安裝檔與標準外掛 `.zip` 並各自測試，再發佈 GitHub Release（附 `SHA256SUMS`）；手動執行時只建置與測試（ADR-0016、ADR-0043） |

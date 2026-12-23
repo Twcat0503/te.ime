@@ -1,6 +1,7 @@
 //! `te-plugin`: standalone CLI for browsing, verifying, and installing official/verified and
 //! third-party plugins for te.ime via system `curl`, SHA-256 verification, and safe ZIP extraction
-//! (ADR-0043 Phase 2–3).
+//! (ADR-0043 Phase 2–3), and for checking whether te.ime or a plugin has a newer version
+//! (ADR-0051).
 
 #[cfg(windows)]
 #[path = "../../../frontends/windows/src/acl.rs"]
@@ -9,6 +10,7 @@ mod catalog;
 mod fetch;
 mod sha256;
 mod temp;
+mod update;
 mod zip;
 
 use std::collections::BTreeMap;
@@ -22,6 +24,7 @@ use te_core::settings;
 use crate::catalog::{Catalog, CatalogEntry, OFFICIAL_CATALOG_URL, current_target};
 use crate::fetch::FetchPolicy;
 use crate::sha256::sha256_hex;
+use crate::update::Release;
 
 const ENV_CATALOG_URL: &str = "TE_PLUGIN_CATALOG_URL";
 
@@ -34,6 +37,8 @@ const USAGE: &str = "te-plugin：安裝與管理 te.ime 外掛
   te-plugin install-source <github:owner/repo[@tag]|https://...zip> [--sha256 <hex>] [--overwrite] [--json]
   te-plugin list [--json]
   te-plugin validate-catalog <catalog.ini> [--json]
+  te-plugin check-update [--json]
+  te-plugin verify-update-index <update.ini>
   te-plugin --version";
 
 fn main() -> ExitCode {
@@ -308,8 +313,189 @@ fn run_with_policy(args: &[String], policy: &FetchPolicy, target: &str) -> Resul
                 ))
             }
         }
+        "check-update" => {
+            let ime_dir = match &opts.ime_dir {
+                Some(d) => d.clone(),
+                None => default_ime_dir()?,
+            };
+            let url = opts.catalog_url.unwrap_or_else(default_catalog_url);
+            let source = update::Source::from_env()?;
+            let current = env!("CARGO_PKG_VERSION");
+            let found = check_updates(&ime_dir, &source, &url, policy, target, current)?;
+            Ok(if opts.json {
+                found.to_json()
+            } else {
+                found.to_text()
+            })
+        }
+        "verify-update-index" => {
+            let path = opts
+                .positional
+                .get(1)
+                .ok_or_else(|| "請指定要驗證的 update.ini 檔案路徑".to_owned())?;
+            let bytes = std::fs::read(path).map_err(|e| format!("無法讀取 {path}：{e}"))?;
+            let source = update::Source::from_env()?;
+            let releases = update::read_index(&bytes, &source.keys, policy)?;
+            Ok(format_index_text(&releases))
+        }
         other => Err(format!("不認得的指令：{other}")),
     }
+}
+
+/// What `check-update` found. The two halves come from different servers' files, so one can
+/// fail while the other still has something to show.
+struct Updates {
+    current: String,
+    te_ime: Result<Option<Release>, String>,
+    plugins: Result<Vec<PluginUpdate>, String>,
+}
+
+struct PluginUpdate {
+    id: String,
+    name: String,
+    installed: String,
+    version: String,
+}
+
+fn check_updates(
+    ime_dir: &Path,
+    source: &update::Source,
+    catalog_url: &str,
+    policy: &FetchPolicy,
+    target: &str,
+    current: &str,
+) -> Result<Updates, String> {
+    let installed = installed_versions(ime_dir);
+    let (te_ime, plugins) = std::thread::scope(|scope| {
+        let plugins = scope.spawn(|| {
+            if installed.is_empty() {
+                return Ok(Vec::new());
+            }
+            let cat = fetch_catalog(catalog_url, policy)?;
+            Ok(plugin_updates(&cat, target, current, &installed))
+        });
+        let te_ime = update::fetch_index(source, policy)
+            .map(|releases| update::newer_release(&releases, current, target).cloned());
+        let plugins = plugins
+            .join()
+            .unwrap_or_else(|_| Err("無法讀取外掛目錄".to_owned()));
+        (te_ime, plugins)
+    });
+    match (te_ime, plugins) {
+        (Err(err), Err(_)) => Err(err),
+        (te_ime, plugins) => Ok(Updates {
+            current: current.to_owned(),
+            te_ime,
+            plugins,
+        }),
+    }
+}
+
+fn plugin_updates(
+    cat: &Catalog,
+    target: &str,
+    current: &str,
+    installed: &BTreeMap<String, String>,
+) -> Vec<PluginUpdate> {
+    cat.entries
+        .iter()
+        .filter(|e| e.asset_for(target).is_some() && e.compatible_with(current))
+        .filter_map(|e| {
+            let have = installed.get(&e.id)?;
+            catalog::is_newer(&e.version, have).then(|| PluginUpdate {
+                id: e.id.clone(),
+                name: e.name.clone(),
+                installed: have.clone(),
+                version: e.version.clone(),
+            })
+        })
+        .collect()
+}
+
+impl Updates {
+    fn to_text(&self) -> String {
+        let mut out = match &self.te_ime {
+            Ok(Some(release)) => format!(
+                "te.ime {}，有新版 {}：{}",
+                self.current, release.version, release.page
+            ),
+            Ok(None) => format!("te.ime {}，已是最新版本", self.current),
+            Err(err) => format!("te.ime {}，無法檢查更新：{err}", self.current),
+        };
+        match &self.plugins {
+            Ok(plugins) => {
+                for p in plugins {
+                    let _ = write!(
+                        out,
+                        "\n「{}」有新版 {}，已安裝 {}",
+                        p.name, p.version, p.installed
+                    );
+                }
+            }
+            Err(err) => {
+                let _ = write!(out, "\n無法檢查外掛：{err}");
+            }
+        }
+        out
+    }
+
+    fn to_json(&self) -> String {
+        let release = self.te_ime.as_ref().ok().and_then(Option::as_ref);
+        let plugins: Vec<String> = self
+            .plugins
+            .iter()
+            .flatten()
+            .map(|p| {
+                format!(
+                    "{{\"id\":{},\"name\":{},\"installed_version\":{},\"version\":{}}}",
+                    json_opt(Some(&p.id)),
+                    json_opt(Some(&p.name)),
+                    json_opt(Some(&p.installed)),
+                    json_opt(Some(&p.version)),
+                )
+            })
+            .collect();
+        format!(
+            "{{\"ok\":true,\"current_version\":{},\"update_available\":{},\"version\":{},\
+             \"prerelease\":{},\"date\":{},\"page_url\":{},\"update_error\":{},\
+             \"plugins\":[{}],\"plugins_error\":{}}}",
+            json_opt(Some(&self.current)),
+            release.is_some(),
+            json_opt(release.map(|r| r.version.as_str())),
+            release.is_some_and(Release::is_prerelease),
+            json_opt(release.and_then(|r| r.date.as_deref())),
+            json_opt(release.map(|r| r.page.as_str())),
+            json_opt(self.te_ime.as_ref().err().map(String::as_str)),
+            plugins.join(","),
+            json_opt(self.plugins.as_ref().err().map(String::as_str)),
+        )
+    }
+}
+
+fn json_opt(value: Option<&str>) -> String {
+    value.map_or_else(|| "null".to_owned(), |v| format!("\"{}\"", json_escape(v)))
+}
+
+fn format_index_text(releases: &[Release]) -> String {
+    let mut out = format!("簽章正確（共 {} 個版本）", releases.len());
+    for release in releases {
+        let _ = write!(
+            out,
+            "\n{}{}",
+            release.version,
+            if release.paused { "（暫停）" } else { "" }
+        );
+        for (target, asset) in &release.assets {
+            let _ = write!(
+                out,
+                "\n  {target} {} {} {}",
+                asset.sha256,
+                asset.size.unwrap_or_default(),
+                asset.url
+            );
+        }
+    }
+    out
 }
 
 fn fetch_catalog(url: &str, policy: &FetchPolicy) -> Result<Catalog, String> {
@@ -889,6 +1075,93 @@ mod tests {
         assert!(list_json.contains("\"id\":\"tech-terms\""), "{list_json}");
 
         let _ = std::fs::remove_dir_all(&ime_dir);
+    }
+
+    #[test]
+    fn checks_te_ime_and_the_installed_plugins() {
+        use crate::update::tests::{release, sign, test_key};
+
+        let ime_dir = temp::PrivateDir::new("te-plugin-check-update").unwrap();
+        let pack = ime_dir.path().join("plugins/tech-terms");
+        std::fs::create_dir_all(&pack).unwrap();
+        std::fs::write(
+            pack.join("plugin.ini"),
+            "format = 1\nid = tech-terms\nname = 詞表\nversion = 1.0.0\nkind = data\n\
+             license = MIT\nenglish_phrases = words.txt\n",
+        )
+        .unwrap();
+        std::fs::write(pack.join("words.txt"), "Rust\n").unwrap();
+
+        let key = test_key();
+        let index = format!(
+            "format = 1\n{}",
+            release("0.1.0-beta.13", &["windows-x64"], "")
+        );
+        let entry = |id: &str, version: &str| {
+            format!(
+                "[plugin.{id}]\nname = 「{id}」\nversion = {version}\nkind = data\n\
+                 trust = official\nlicense = MIT\nurl.any = https://example.com/{id}.zip\n\
+                 sha256.any = {}\n",
+                "0".repeat(64)
+            )
+        };
+        let catalog = format!(
+            "format = 1\n{}{}",
+            entry("tech-terms", "1.2.0"),
+            entry("not-installed", "9.0.0")
+        );
+        let base = start_http(HashMap::from([
+            ("/update.ini".to_owned(), sign(&index, &key)),
+            ("/catalog.ini".to_owned(), catalog.into_bytes()),
+        ]));
+        let policy = FetchPolicy {
+            allow_loopback_http: true,
+            github_api_base: None,
+        };
+        let check = |index: &str, catalog: &str, current: &str| {
+            let source = update::Source {
+                url: format!("{base}{index}"),
+                keys: vec![key.pk],
+            };
+            check_updates(
+                ime_dir.path(),
+                &source,
+                &format!("{base}{catalog}"),
+                &policy,
+                "windows-x64",
+                current,
+            )
+        };
+
+        let found = check("/update.ini", "/catalog.ini", "0.1.0-beta.12").unwrap();
+        assert_eq!(
+            found.to_json(),
+            "{\"ok\":true,\"current_version\":\"0.1.0-beta.12\",\"update_available\":true,\
+             \"version\":\"0.1.0-beta.13\",\"prerelease\":true,\"date\":\"2026-12-24\",\
+             \"page_url\":\"https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.13\",\
+             \"update_error\":null,\"plugins\":[{\"id\":\"tech-terms\",\"name\":\"「tech-terms」\",\
+             \"installed_version\":\"1.0.0\",\"version\":\"1.2.0\"}],\"plugins_error\":null}"
+        );
+
+        let latest = check("/update.ini", "/missing", "0.1.0-beta.13").unwrap();
+        let json = latest.to_json();
+        assert!(
+            json.contains("\"update_available\":false,\"version\":null"),
+            "{json}"
+        );
+        assert!(
+            json.contains("\"update_error\":null,\"plugins\":[]"),
+            "{json}"
+        );
+        assert!(!json.contains("\"plugins_error\":null"), "{json}");
+
+        let only_plugins = check("/missing", "/catalog.ini", "0.1.0-beta.12").unwrap();
+        let json = only_plugins.to_json();
+        assert!(json.contains("\"update_available\":false"), "{json}");
+        assert!(json.contains("還沒有更新資訊"), "{json}");
+        assert!(json.contains("\"id\":\"tech-terms\""), "{json}");
+
+        assert!(check("/missing", "/missing", "0.1.0-beta.12").is_err());
     }
 
     #[test]

@@ -96,14 +96,14 @@ pub fn download_bytes(
     } else {
         "=https"
     };
-    let ua = format!("te-plugin/{}", env!("CARGO_PKG_VERSION"));
 
     let mut cfg = vec![
         format!("url = {}", quote_cfg(url)),
         format!("output = {}", quote_cfg(&tmp.to_string_lossy())),
         format!("proto = {}", quote_cfg(protos)),
         format!("proto-redir = {}", quote_cfg(protos)),
-        format!("user-agent = {}", quote_cfg(&ua)),
+        // Without the version: servers learn nothing about the device they need not know.
+        "user-agent = \"te-plugin\"".to_owned(),
         "location".to_owned(),
         "max-redirs = 5".to_owned(),
         "connect-timeout = 15".to_owned(),

@@ -138,7 +138,7 @@ pub fn is_newer(candidate: &str, installed: &str) -> bool {
     }
 }
 
-fn compare_versions(a: &str, b: &str) -> Option<std::cmp::Ordering> {
+pub fn compare_versions(a: &str, b: &str) -> Option<std::cmp::Ordering> {
     use std::cmp::Ordering;
 
     let (a_core, a_pre) = split_pre_release(a);
@@ -403,7 +403,7 @@ fn valid_http_url(url: &str) -> bool {
             .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
 }
 
-fn valid_asset_url(url: &str, allow_loopback_http: bool) -> bool {
+pub fn valid_asset_url(url: &str, allow_loopback_http: bool) -> bool {
     if url.len() > MAX_URL_BYTES
         || url
             .bytes()
