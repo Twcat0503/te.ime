@@ -312,3 +312,12 @@
   - 這次登入重新啟動 `TeIME` 兩次，沒有 app 被停用；測完換回安裝的 v0.1.0-beta.12，維護者的 25 個檔案雜湊不變。
   - 同日安裝到維護者的 Mac：以 `build.sh` 與 `package.sh` 在本機打包（沒有上傳），先移除 v0.1.0-beta.12，再以安裝程式裝到 `/Library/Input Methods` 並重新登入。13 個檔案和打字測試用的建置相同，`codesign --verify --deep --strict` 通過；執行的是新版，記住的詞與設定有載入，沒有當機報告，維護者的資料逐檔雜湊不變（**已驗證**）。不用 `build.sh --install`，因為 `.pkg` 裝在 `/Library`，那樣會在 `~/Library` 多一份 bundle ID 相同的副本。版本號仍是 0.1.0-beta.12，要用檔案雜湊分辨。
   - **未驗證**：安裝後的打字、實體鍵盤、Safari、Xcode、JetBrains、其他以 Electron 做的編輯器，以及設定視窗的 VoiceOver、增加對比、以鍵盤按「還原」後的焦點。
+- 2026-12-23（從設定視窗更新，[ADR-0051](../adr/0051-automatic-updates.md) 第 2 期，Mac 端回報）：「更新來源」與「下載並安裝」。
+  - 用公開的開發版 `0.1.0-beta.12.dev.2` 裡的 `te-plugin` 檢查、下載並驗證 `0.1.0-beta.12.dev.3`（**已驗證**）。CI 以 root 直接執行 `installer` 安裝 `.pkg` 兩次，並確認資料夾裡沒有 `update.ini` 時 `install-update.sh` 會拒絕（**已驗證**）；它核對簽章與安裝的步驟還沒有在 CI 跑過（**未驗證**）。
+  - **未驗證**：程式內部真的出錯後的畫面（ADR-0053）。
+- 2026-12-24（從設定視窗更新，[ADR-0051](../adr/0051-automatic-updates.md) 第 2 期，Mac 端回報）：Apple Silicon Mac 與公開的開發版。按鈕由輔助使用介面按下，密碼由維護者輸入。
+  - 把 `0.1.0-beta.12.dev.2` 直接裝在舊版上面，沒有先移除：登出再登入之前執行的仍是舊版，之後是新版（**已驗證**）。
+  - 「更新來源」是「發行版」時，「檢查更新」顯示「這個版本還不能檢查更新」，因為還沒有發行版的公鑰。改選「開發版」立即寫入 `updates.ini`，`settings.ini` 沒有變（**已驗證**）。
+  - 從 `dev.2` 更新到 `dev.3`（**已驗證**）：「檢查更新」找到新版，按「下載並安裝」、輸入一次密碼，約 2 秒後顯示「已安裝 0.1.0-beta.12.dev.3，登出再登入後生效」。`install-update.sh` 完整跑過複製、核對簽章與 `installer`。app、`te-plugin` 與 `install-update.sh` 都屬於 root，`codesign` 驗證通過，使用者資料只多了 `updates.ini`。
+  - 登出再登入後，以模擬按鍵打進測試視窗，設定與記住的詞用暫存資料夾：[ISSUE-0029](0029-code-mode-number-after-operator.md) 的 Code 模式 36 句與一般模式 8 句都正確，沒有當機紀錄（**已驗證**）。
+  - **未驗證**：在密碼視窗按「取消」、更新失敗的畫面、`install-update.sh` 遇到簽章不正確時的拒絕（只單獨測過 `te-plugin`）、在 VS Code 與終端機打 ISSUE-0029 的例子、實體鍵盤。
