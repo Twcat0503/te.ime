@@ -51,6 +51,15 @@ struct Hub {
     active: AtomicUsize,
 }
 
+/// A connection counted in `active`, until its thread ends or panics.
+struct Connection(Arc<Hub>);
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.0.active.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Serves on `listener` until the process ends.
 pub fn serve(listener: TcpListener, data: &Path, secret: &str) -> io::Result<()> {
     let items = data.join(ITEMS_DIR);
@@ -68,10 +77,9 @@ pub fn serve(listener: TcpListener, data: &Path, secret: &str) -> io::Result<()>
             hub.active.fetch_sub(1, Ordering::SeqCst);
             continue;
         }
-        let hub = Arc::clone(&hub);
+        let connection = Connection(Arc::clone(&hub));
         std::thread::spawn(move || {
-            let _ = hub.handle(stream);
-            hub.active.fetch_sub(1, Ordering::SeqCst);
+            let _ = connection.0.handle(stream);
         });
     }
     Ok(())

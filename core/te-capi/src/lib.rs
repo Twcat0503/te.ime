@@ -26,10 +26,16 @@
 //!   process, whatever the mode scope, and saved as the `chinese_punctuation` setting when the
 //!   user's toggle key or `te_engine_set_punctuation` switches it; query it after every key
 //!   event to show a change (docs/adr/0034-punctuation-width.md).
+//! - An internal error (a Rust panic) never crosses `te_engine_*` or `te_settings_refresh`: the
+//!   composition is dropped, so there is nothing to commit or show, and the function answers as
+//!   it does for NULL, a key therefore "not consumed". Render again whenever `te_engine_preedit`
+//!   became empty while a preedit is shown, after a key release or a refused candidate as well.
+//!   After three of them the engine consumes no more keys (docs/adr/0053-crash-policy.md).
 //! - Only C types cross this boundary.
 
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_char, c_void};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -353,6 +359,50 @@ impl TeEngine {
         self.engine.set_mode(mode);
     }
 
+    /// Applies the settings the engine handles, and the mode and Code mode they give the
+    /// application.
+    fn apply_settings(&mut self) {
+        let settings = with_settings(|file| file.settings().clone());
+        self.engine.apply_settings(&settings);
+        if !self.settings_applied {
+            self.settings_applied = true;
+            self.engine.set_mode(settings.default_mode);
+        }
+        let app_scope = settings.mode_scope == ModeScope::App;
+        let (current_mode, app_mode_uninitialized) = match self.mode_home() {
+            ModeHome::Process => (
+                mode_from_c(MODE.load(Ordering::Relaxed)).unwrap_or(settings.default_mode),
+                false,
+            ),
+            ModeHome::App(app) => {
+                let stored = app_modes().get(app).copied();
+                (
+                    stored
+                        .and_then(mode_from_c)
+                        .unwrap_or(settings.default_mode),
+                    stored.is_none(),
+                )
+            }
+            ModeHome::Engine => (self.engine.mode(), false),
+        };
+        let decision = code_tracker().focus_app(
+            self.app.as_deref(),
+            self.is_terminal,
+            settings.code_mode_auto_ide,
+            settings.code_mode_entry,
+            &settings.code_mode_apps,
+            &settings.code_mode_exclude_apps,
+            current_mode,
+            app_scope,
+            app_mode_uninitialized,
+        );
+        self.engine.set_code_mode(decision.code_mode);
+        if let Some(mode) = decision.force_mode {
+            self.engine.set_mode(mode);
+            self.store_mode();
+        }
+    }
+
     fn store_mode(&self) {
         let mode = mode_to_c(self.engine.mode());
         match self.mode_home() {
@@ -450,6 +500,8 @@ pub struct TeEngine {
     is_terminal: bool,
     /// The first `te_engine_apply_settings` starts an engine with its own mode at the default.
     settings_applied: bool,
+    #[cfg(test)]
+    fail_next_sync: bool,
 }
 
 /// The open candidate page, copied so the strings outlive the core's borrow.
@@ -484,10 +536,28 @@ impl TeEngine {
             app_cstr: None,
             is_terminal: false,
             settings_applied: false,
+            #[cfg(test)]
+            fail_next_sync: false,
         }
     }
 
+    /// What [`TeEngine::sync`] gives for an engine with nothing composed.
+    fn show_nothing(&mut self) {
+        self.preedit = CString::default();
+        self.cursor = 0;
+        self.selection = None;
+        self.reading = CString::default();
+        self.completion = CString::default();
+        self.commit = None;
+        self.candidates = None;
+    }
+
     fn sync(&mut self) {
+        #[cfg(test)]
+        assert!(
+            !std::mem::take(&mut self.fail_next_sync),
+            "injected failure"
+        );
         let (preedit, caret) = self.engine.preedit_with_cursor();
         let cursor = byte_offset(&preedit, caret);
         self.preedit = to_c_string(&preedit);
@@ -512,6 +582,35 @@ impl TeEngine {
     }
 }
 
+/// Runs `body` on the engine; NULL answers `otherwise`. So does a panic, which must not unwind
+/// into the frontend or end its process: the engine starts over with nothing composed
+/// (docs/adr/0053-crash-policy.md).
+fn with_engine<T>(
+    engine: Option<&mut TeEngine>,
+    otherwise: T,
+    body: impl FnOnce(&mut TeEngine) -> T,
+) -> T {
+    let Some(engine) = engine else {
+        return otherwise;
+    };
+    match catch_unwind(AssertUnwindSafe(|| body(engine))) {
+        Ok(result) => result,
+        Err(_) => {
+            engine.engine.recover();
+            engine.show_nothing();
+            otherwise
+        }
+    }
+}
+
+/// [`with_engine`] for functions that leave the engine as it is. Those that only hand out what
+/// `TeEngine::sync` stored cannot fail and do without it.
+fn read_engine<T>(engine: Option<&TeEngine>, otherwise: T, body: impl FnOnce(&TeEngine) -> T) -> T {
+    engine
+        .and_then(|engine| catch_unwind(AssertUnwindSafe(|| body(engine))).ok())
+        .unwrap_or(otherwise)
+}
+
 fn to_c_string(text: &str) -> CString {
     CString::new(text).unwrap_or_else(|_| {
         log::warn!(target: te_core::log_target::FFI, "dropped text containing NUL");
@@ -534,11 +633,12 @@ pub extern "C" fn te_version() -> *const c_char {
 
 /// Creates an engine with the built-in dictionary and the user's words, which every engine of
 /// the process shares and which learns the candidates chosen in it. Free it with
-/// `te_engine_free`.
+/// `te_engine_free`. NULL if an internal error kept it from being created; every function takes
+/// that as an engine that handles nothing.
 #[unsafe(no_mangle)]
 pub extern "C" fn te_engine_new() -> *mut TeEngine {
     te_core::log_panics();
-    Box::into_raw(Box::new(TeEngine::new()))
+    catch_unwind(|| Box::into_raw(Box::new(TeEngine::new()))).unwrap_or(std::ptr::null_mut())
 }
 
 /// Frees an engine. NULL is ignored.
@@ -549,7 +649,8 @@ pub extern "C" fn te_engine_new() -> *mut TeEngine {
 pub unsafe extern "C" fn te_engine_free(engine: *mut TeEngine) {
     if !engine.is_null() {
         // SAFETY: guaranteed by the caller contract above.
-        drop(unsafe { Box::from_raw(engine) });
+        let engine = unsafe { Box::from_raw(engine) };
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(engine)));
     }
 }
 
@@ -561,21 +662,25 @@ pub unsafe extern "C" fn te_engine_free(engine: *mut TeEngine) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn te_engine_process_key(engine: *mut TeEngine, event: TeKeyEvent) -> bool {
     // SAFETY: guaranteed by the caller contract above.
-    let Some(engine) = (unsafe { engine.as_mut() }) else {
-        return false;
-    };
-    engine.load_mode();
-    engine.load_punctuation();
-    let was_code = engine.engine.code_mode();
-    let handled = engine.engine.process_key(event.to_core());
-    let now_code = engine.engine.code_mode();
-    if now_code != was_code {
-        code_tracker().record_manual_toggle(engine.app.as_deref(), engine.is_terminal, now_code);
-    }
-    engine.store_mode();
-    engine.store_punctuation();
-    engine.sync();
-    handled
+    let engine = unsafe { engine.as_mut() };
+    with_engine(engine, false, |engine| {
+        engine.load_mode();
+        engine.load_punctuation();
+        let was_code = engine.engine.code_mode();
+        let handled = engine.engine.process_key(event.to_core());
+        let now_code = engine.engine.code_mode();
+        if now_code != was_code {
+            code_tracker().record_manual_toggle(
+                engine.app.as_deref(),
+                engine.is_terminal,
+                now_code,
+            );
+        }
+        engine.store_mode();
+        engine.store_punctuation();
+        engine.sync();
+        handled
+    })
 }
 
 /// Moves the whole composition into the commit text exactly as `te_engine_preedit` shows it,
@@ -587,12 +692,12 @@ pub unsafe extern "C" fn te_engine_process_key(engine: *mut TeEngine, event: TeK
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn te_engine_flush(engine: *mut TeEngine) -> bool {
     // SAFETY: guaranteed by the caller contract above.
-    let Some(engine) = (unsafe { engine.as_mut() }) else {
-        return false;
-    };
-    let flushed = engine.engine.flush();
-    engine.sync();
-    flushed
+    let engine = unsafe { engine.as_mut() };
+    with_engine(engine, false, |engine| {
+        let flushed = engine.engine.flush();
+        engine.sync();
+        flushed
+    })
 }
 
 /// Discards the composition without committing, for when the framework has already committed
@@ -603,10 +708,11 @@ pub unsafe extern "C" fn te_engine_flush(engine: *mut TeEngine) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn te_engine_reset(engine: *mut TeEngine) {
     // SAFETY: guaranteed by the caller contract above.
-    if let Some(engine) = unsafe { engine.as_mut() } {
+    let engine = unsafe { engine.as_mut() };
+    with_engine(engine, (), |engine| {
         engine.engine.reset();
         engine.sync();
-    }
+    });
 }
 
 /// Current input mode (`TE_MODE_*`) of the engine, shared with the other engines as the
@@ -618,10 +724,8 @@ pub unsafe extern "C" fn te_engine_reset(engine: *mut TeEngine) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn te_engine_mode(engine: *const TeEngine) -> u32 {
     // SAFETY: guaranteed by the caller contract above.
-    match unsafe { engine.as_ref() } {
-        Some(engine) => engine.shared_mode(),
-        None => TE_MODE_SMART,
-    }
+    let engine = unsafe { engine.as_ref() };
+    read_engine(engine, TE_MODE_SMART, TeEngine::shared_mode)
 }
 
 /// Sets the shared input mode (`TE_MODE_*`), e.g. from a mode menu; the composition is
@@ -632,15 +736,15 @@ pub unsafe extern "C" fn te_engine_mode(engine: *const TeEngine) -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn te_engine_set_mode(engine: *mut TeEngine, mode: u32) -> bool {
     // SAFETY: guaranteed by the caller contract above.
-    let Some(engine) = (unsafe { engine.as_mut() }) else {
-        return false;
-    };
-    let Some(mode) = mode_from_c(mode) else {
-        return false;
-    };
-    engine.engine.set_mode(mode);
-    engine.store_mode();
-    true
+    let engine = unsafe { engine.as_mut() };
+    with_engine(engine, false, |engine| {
+        let Some(mode) = mode_from_c(mode) else {
+            return false;
+        };
+        engine.engine.set_mode(mode);
+        engine.store_mode();
+        true
+    })
 }
 
 /// Whether to show the mode or the width of punctuation next to the cursor when a key changes
@@ -681,17 +785,17 @@ pub unsafe extern "C" fn te_engine_punctuation(engine: *const TeEngine) -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn te_engine_set_punctuation(engine: *mut TeEngine, width: u32) -> bool {
     // SAFETY: guaranteed by the caller contract above.
-    let Some(engine) = (unsafe { engine.as_mut() }) else {
-        return false;
-    };
-    let full_width = match width {
-        TE_PUNCTUATION_FULL_WIDTH => true,
-        TE_PUNCTUATION_HALF_WIDTH => false,
-        _ => return false,
-    };
-    engine.engine.set_full_width_punctuation(full_width);
-    engine.store_punctuation();
-    true
+    let engine = unsafe { engine.as_mut() };
+    with_engine(engine, false, |engine| {
+        let full_width = match width {
+            TE_PUNCTUATION_FULL_WIDTH => true,
+            TE_PUNCTUATION_HALF_WIDTH => false,
+            _ => return false,
+        };
+        engine.engine.set_full_width_punctuation(full_width);
+        engine.store_punctuation();
+        true
+    })
 }
 
 /// Names the application the engine types into (UTF-8, e.g. a bundle identifier or program
@@ -704,23 +808,23 @@ pub unsafe extern "C" fn te_engine_set_punctuation(engine: *mut TeEngine, width:
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn te_engine_set_app(engine: *mut TeEngine, app: *const c_char) -> bool {
     // SAFETY: guaranteed by the caller contract above.
-    let Some(engine) = (unsafe { engine.as_mut() }) else {
-        return false;
-    };
-    let app = if app.is_null() {
-        None
-    } else {
-        // SAFETY: non-NULL `app` is NUL-terminated per the contract above.
-        let name = unsafe { CStr::from_ptr(app) }.to_string_lossy();
-        Some(name.into_owned()).filter(|name| !name.is_empty())
-    };
-    engine.app_cstr = app
-        .as_deref()
-        .and_then(normalize_app_id)
-        .filter(|id| !is_generic_client(id))
-        .map(|id| to_c_string(&id));
-    engine.app = app;
-    true
+    let engine = unsafe { engine.as_mut() };
+    with_engine(engine, false, |engine| {
+        let app = if app.is_null() {
+            None
+        } else {
+            // SAFETY: non-NULL `app` is NUL-terminated per the contract above.
+            let name = unsafe { CStr::from_ptr(app) }.to_string_lossy();
+            Some(name.into_owned()).filter(|name| !name.is_empty())
+        };
+        engine.app_cstr = app
+            .as_deref()
+            .and_then(normalize_app_id)
+            .filter(|id| !is_generic_client(id))
+            .map(|id| to_c_string(&id));
+        engine.app = app;
+        true
+    })
 }
 
 /// Normalized non-generic application identifier currently set on `engine`, or NULL when unset or
@@ -759,22 +863,22 @@ fn code_app_rule_action(action: u32) -> Option<CodeAppRuleAction> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn te_engine_code_app_rule(engine: *const TeEngine) -> u32 {
     // SAFETY: guaranteed by the caller contract above.
-    let Some(engine) = (unsafe { engine.as_ref() }) else {
-        return TE_CODE_APP_RULE_NONE;
-    };
-    let settings = with_settings(|file| file.settings().clone());
-    match app_rule_status(
-        engine.app.as_deref(),
-        engine.is_terminal,
-        settings.code_mode_auto_ide,
-        &settings.code_mode_apps,
-        &settings.code_mode_exclude_apps,
-    ) {
-        CodeAppRuleStatus::None => TE_CODE_APP_RULE_NONE,
-        CodeAppRuleStatus::BuiltIn => TE_CODE_APP_RULE_BUILTIN,
-        CodeAppRuleStatus::Included(_) => TE_CODE_APP_RULE_INCLUDED,
-        CodeAppRuleStatus::Excluded => TE_CODE_APP_RULE_EXCLUDED,
-    }
+    let engine = unsafe { engine.as_ref() };
+    read_engine(engine, TE_CODE_APP_RULE_NONE, |engine| {
+        let settings = with_settings(|file| file.settings().clone());
+        match app_rule_status(
+            engine.app.as_deref(),
+            engine.is_terminal,
+            settings.code_mode_auto_ide,
+            &settings.code_mode_apps,
+            &settings.code_mode_exclude_apps,
+        ) {
+            CodeAppRuleStatus::None => TE_CODE_APP_RULE_NONE,
+            CodeAppRuleStatus::BuiltIn => TE_CODE_APP_RULE_BUILTIN,
+            CodeAppRuleStatus::Included(_) => TE_CODE_APP_RULE_INCLUDED,
+            CodeAppRuleStatus::Excluded => TE_CODE_APP_RULE_EXCLUDED,
+        }
+    })
 }
 
 /// When `te_engine_code_app_rule` is `TE_CODE_APP_RULE_INCLUDED`, returns `"smart"`, `"english"`,
@@ -785,21 +889,21 @@ pub unsafe extern "C" fn te_engine_code_app_rule(engine: *const TeEngine) -> u32
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn te_engine_code_app_entry(engine: *const TeEngine) -> *const c_char {
     // SAFETY: guaranteed by the caller contract above.
-    let Some(engine) = (unsafe { engine.as_ref() }) else {
-        return c"".as_ptr();
-    };
-    let settings = with_settings(|file| file.settings().clone());
-    match app_rule_status(
-        engine.app.as_deref(),
-        engine.is_terminal,
-        settings.code_mode_auto_ide,
-        &settings.code_mode_apps,
-        &settings.code_mode_exclude_apps,
-    ) {
-        CodeAppRuleStatus::Included(Some(CodeModeEntry::Smart)) => c"smart".as_ptr(),
-        CodeAppRuleStatus::Included(Some(CodeModeEntry::English)) => c"english".as_ptr(),
-        _ => c"".as_ptr(),
-    }
+    let engine = unsafe { engine.as_ref() };
+    read_engine(engine, c"".as_ptr(), |engine| {
+        let settings = with_settings(|file| file.settings().clone());
+        match app_rule_status(
+            engine.app.as_deref(),
+            engine.is_terminal,
+            settings.code_mode_auto_ide,
+            &settings.code_mode_apps,
+            &settings.code_mode_exclude_apps,
+        ) {
+            CodeAppRuleStatus::Included(Some(CodeModeEntry::Smart)) => c"smart".as_ptr(),
+            CodeAppRuleStatus::Included(Some(CodeModeEntry::English)) => c"english".as_ptr(),
+            _ => c"".as_ptr(),
+        }
+    })
 }
 
 /// Persists a per-application Code mode rule (`TE_CODE_APP_PIN_*`) for the current non-generic
@@ -811,40 +915,40 @@ pub unsafe extern "C" fn te_engine_code_app_entry(engine: *const TeEngine) -> *c
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn te_engine_pin_code_app(engine: *mut TeEngine, action: u32) -> bool {
     // SAFETY: guaranteed by the caller contract above.
-    let Some(engine_ref) = (unsafe { engine.as_mut() }) else {
-        return false;
-    };
-    let Some(rule_action) = code_app_rule_action(action) else {
-        return false;
-    };
-    let Some(app_id) = engine_ref
-        .app_cstr
-        .as_ref()
-        .and_then(|s| s.to_str().ok())
-        .map(str::to_owned)
-    else {
-        return false;
-    };
-    let skip_disk = cfg!(test) && SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).is_none();
-    if !skip_disk {
-        let (path, platform) =
-            with_settings(|file| (file.path().map(Path::to_path_buf), file.platform()));
-        let Some(path) = path else {
+    let engine = unsafe { engine.as_mut() };
+    with_engine(engine, false, |engine| {
+        let Some(rule_action) = code_app_rule_action(action) else {
             return false;
         };
-        if let Err(error) =
-            settings::save_code_app_rule(&path, &app_id, rule_action, platform, |_| {})
-        {
-            log::warn!(target: log_target::CONFIG, "code app rule not saved: {}", error.kind());
+        let Some(app_id) = engine
+            .app_cstr
+            .as_ref()
+            .and_then(|s| s.to_str().ok())
+            .map(str::to_owned)
+        else {
             return false;
+        };
+        let skip_disk = cfg!(test) && SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).is_none();
+        if !skip_disk {
+            let (path, platform) =
+                with_settings(|file| (file.path().map(Path::to_path_buf), file.platform()));
+            let Some(path) = path else {
+                return false;
+            };
+            if let Err(error) =
+                settings::save_code_app_rule(&path, &app_id, rule_action, platform, |_| {})
+            {
+                log::warn!(target: log_target::CONFIG, "code app rule not saved: {}", error.kind());
+                return false;
+            }
+            with_settings(|file| {
+                file.reload();
+            });
         }
-        with_settings(|file| {
-            file.reload();
-        });
-    }
-    code_tracker().clear_manual_override(engine_ref.app.as_deref(), engine_ref.is_terminal);
-    // SAFETY: `engine` is a live exclusive pointer from this function's entry check.
-    unsafe { te_engine_apply_settings(engine) }
+        code_tracker().clear_manual_override(engine.app.as_deref(), engine.is_terminal);
+        engine.apply_settings();
+        true
+    })
 }
 
 /// Whether developer Code mode is active on this engine. Returns false for NULL.
@@ -865,12 +969,12 @@ pub unsafe extern "C" fn te_engine_code_mode(engine: *const TeEngine) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn te_engine_set_code_mode(engine: *mut TeEngine, on: bool) -> bool {
     // SAFETY: guaranteed by the caller contract above.
-    let Some(engine) = (unsafe { engine.as_mut() }) else {
-        return false;
-    };
-    engine.engine.set_code_mode(on);
-    code_tracker().record_manual_toggle(engine.app.as_deref(), engine.is_terminal, on);
-    true
+    let engine = unsafe { engine.as_mut() };
+    with_engine(engine, false, |engine| {
+        engine.engine.set_code_mode(on);
+        code_tracker().record_manual_toggle(engine.app.as_deref(), engine.is_terminal, on);
+        true
+    })
 }
 
 /// Tells the engine whether the focused input widget is a terminal (e.g. IBus
@@ -882,11 +986,11 @@ pub unsafe extern "C" fn te_engine_set_code_mode(engine: *mut TeEngine, on: bool
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn te_engine_set_terminal(engine: *mut TeEngine, is_terminal: bool) -> bool {
     // SAFETY: guaranteed by the caller contract above.
-    let Some(engine) = (unsafe { engine.as_mut() }) else {
-        return false;
-    };
-    engine.is_terminal = is_terminal;
-    true
+    let engine = unsafe { engine.as_mut() };
+    with_engine(engine, false, |engine| {
+        engine.is_terminal = is_terminal;
+        true
+    })
 }
 
 /// Reads the user's settings file again if it appeared, disappeared or changed since the last
@@ -899,6 +1003,10 @@ pub unsafe extern "C" fn te_engine_set_terminal(engine: *mut TeEngine, is_termin
 /// read or saved last. Returns true when the settings changed.
 #[unsafe(no_mangle)]
 pub extern "C" fn te_settings_refresh() -> bool {
+    catch_unwind(refresh_settings).unwrap_or(false)
+}
+
+fn refresh_settings() -> bool {
     let (changed, disabled) = with_settings(|file| {
         let changed = file.refresh();
         let settings = file.settings();
@@ -937,49 +1045,11 @@ pub extern "C" fn te_settings_refresh() -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn te_engine_apply_settings(engine: *mut TeEngine) -> bool {
     // SAFETY: guaranteed by the caller contract above.
-    let Some(engine) = (unsafe { engine.as_mut() }) else {
-        return false;
-    };
-    let settings = with_settings(|file| file.settings().clone());
-    engine.engine.apply_settings(&settings);
-    if !engine.settings_applied {
-        engine.settings_applied = true;
-        engine.engine.set_mode(settings.default_mode);
-    }
-    let app_scope = settings.mode_scope == ModeScope::App;
-    let (current_mode, app_mode_uninitialized) = match engine.mode_home() {
-        ModeHome::Process => (
-            mode_from_c(MODE.load(Ordering::Relaxed)).unwrap_or(settings.default_mode),
-            false,
-        ),
-        ModeHome::App(app) => {
-            let stored = app_modes().get(app).copied();
-            (
-                stored
-                    .and_then(mode_from_c)
-                    .unwrap_or(settings.default_mode),
-                stored.is_none(),
-            )
-        }
-        ModeHome::Engine => (engine.engine.mode(), false),
-    };
-    let decision = code_tracker().focus_app(
-        engine.app.as_deref(),
-        engine.is_terminal,
-        settings.code_mode_auto_ide,
-        settings.code_mode_entry,
-        &settings.code_mode_apps,
-        &settings.code_mode_exclude_apps,
-        current_mode,
-        app_scope,
-        app_mode_uninitialized,
-    );
-    engine.engine.set_code_mode(decision.code_mode);
-    if let Some(mode) = decision.force_mode {
-        engine.engine.set_mode(mode);
-        engine.store_mode();
-    }
-    true
+    let engine = unsafe { engine.as_mut() };
+    with_engine(engine, false, |engine| {
+        engine.apply_settings();
+        true
+    })
 }
 
 /// `mode_scope` of the settings (`TE_MODE_SCOPE_*`), for frontends that show a mode per
@@ -1022,18 +1092,18 @@ pub extern "C" fn te_settings_path() -> *const c_char {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn te_engine_set_shift_toggle(engine: *mut TeEngine, toggle: u32) -> bool {
     // SAFETY: guaranteed by the caller contract above.
-    let Some(engine) = (unsafe { engine.as_mut() }) else {
-        return false;
-    };
-    let toggle = match toggle {
-        TE_SHIFT_TOGGLE_BOTH => ShiftToggle::Both,
-        TE_SHIFT_TOGGLE_LEFT => ShiftToggle::Left,
-        TE_SHIFT_TOGGLE_RIGHT => ShiftToggle::Right,
-        TE_SHIFT_TOGGLE_OFF => ShiftToggle::Off,
-        _ => return false,
-    };
-    engine.engine.set_shift_toggle(toggle);
-    true
+    let engine = unsafe { engine.as_mut() };
+    with_engine(engine, false, |engine| {
+        let toggle = match toggle {
+            TE_SHIFT_TOGGLE_BOTH => ShiftToggle::Both,
+            TE_SHIFT_TOGGLE_LEFT => ShiftToggle::Left,
+            TE_SHIFT_TOGGLE_RIGHT => ShiftToggle::Right,
+            TE_SHIFT_TOGGLE_OFF => ShiftToggle::Off,
+            _ => return false,
+        };
+        engine.engine.set_shift_toggle(toggle);
+        true
+    })
 }
 
 /// Longest Shift hold in milliseconds that still toggles the mode (user setting; default
@@ -1044,11 +1114,11 @@ pub unsafe extern "C" fn te_engine_set_shift_toggle(engine: *mut TeEngine, toggl
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn te_engine_set_shift_tap_timeout(engine: *mut TeEngine, ms: u32) -> bool {
     // SAFETY: guaranteed by the caller contract above.
-    let Some(engine) = (unsafe { engine.as_mut() }) else {
-        return false;
-    };
-    engine.engine.set_shift_tap_timeout(ms);
-    true
+    let engine = unsafe { engine.as_mut() };
+    with_engine(engine, false, |engine| {
+        engine.engine.set_shift_tap_timeout(ms);
+        true
+    })
 }
 
 /// What Caps Lock does (`TE_CAPS_LOCK_*`). `TE_CAPS_LOCK_UPPERCASE` (default) only changes the
@@ -1066,16 +1136,16 @@ pub unsafe extern "C" fn te_engine_set_caps_lock_case(
     letter_case: u32,
 ) -> bool {
     // SAFETY: guaranteed by the caller contract above.
-    let Some(engine) = (unsafe { engine.as_mut() }) else {
-        return false;
-    };
-    let letter_case = match letter_case {
-        TE_CAPS_LOCK_UPPERCASE => CapsLockCase::Upper,
-        TE_CAPS_LOCK_LOWERCASE => CapsLockCase::Lower,
-        _ => return false,
-    };
-    engine.engine.set_caps_lock_case(letter_case);
-    true
+    let engine = unsafe { engine.as_mut() };
+    with_engine(engine, false, |engine| {
+        let letter_case = match letter_case {
+            TE_CAPS_LOCK_UPPERCASE => CapsLockCase::Upper,
+            TE_CAPS_LOCK_LOWERCASE => CapsLockCase::Lower,
+            _ => return false,
+        };
+        engine.engine.set_caps_lock_case(letter_case);
+        true
+    })
 }
 
 /// Commits the composition as shown before a Ctrl / Alt / Super (⌘) shortcut goes to the
@@ -1091,11 +1161,11 @@ pub unsafe extern "C" fn te_engine_set_commit_on_shortcut(
     commit: bool,
 ) -> bool {
     // SAFETY: guaranteed by the caller contract above.
-    let Some(engine) = (unsafe { engine.as_mut() }) else {
-        return false;
-    };
-    engine.engine.set_commit_on_shortcut(commit);
-    true
+    let engine = unsafe { engine.as_mut() };
+    with_engine(engine, false, |engine| {
+        engine.engine.set_commit_on_shortcut(commit);
+        true
+    })
 }
 
 /// Commits the composition as shown as soon as Super (⌘) goes down, before the shortcut key
@@ -1111,11 +1181,11 @@ pub unsafe extern "C" fn te_engine_set_commit_on_super_press(
     commit: bool,
 ) -> bool {
     // SAFETY: guaranteed by the caller contract above.
-    let Some(engine) = (unsafe { engine.as_mut() }) else {
-        return false;
-    };
-    engine.engine.set_commit_on_super_press(commit);
-    true
+    let engine = unsafe { engine.as_mut() };
+    with_engine(engine, false, |engine| {
+        engine.engine.set_commit_on_super_press(commit);
+        true
+    })
 }
 
 /// Current preedit (composition) text; never NULL, "" when idle.
@@ -1327,12 +1397,12 @@ pub unsafe extern "C" fn te_engine_candidate_page_count(engine: *const TeEngine)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn te_engine_choose_candidate(engine: *mut TeEngine, index: usize) -> bool {
     // SAFETY: guaranteed by the caller contract above.
-    let Some(engine) = (unsafe { engine.as_mut() }) else {
-        return false;
-    };
-    let chosen = engine.engine.choose_candidate(index);
-    engine.sync();
-    chosen
+    let engine = unsafe { engine.as_mut() };
+    with_engine(engine, false, |engine| {
+        let chosen = engine.engine.choose_candidate(index);
+        engine.sync();
+        chosen
+    })
 }
 
 /// What `te_settings_editor_export` writes out: every setting, or only keys and punctuation.
@@ -3573,6 +3643,64 @@ mod tests {
         app_modes().clear();
         *code_tracker() = CodeModeTracker::new();
         guard
+    }
+
+    #[test]
+    fn a_panic_drops_the_composition_and_lets_the_key_through() {
+        let _mode = exclusive_smart_mode();
+        let engine = te_engine_new();
+        // SAFETY: `engine` is live until te_engine_free below.
+        unsafe {
+            type_keys(engine, "su3cl3");
+            assert!(te_engine_process_key(engine, special(TE_KEY_DOWN)));
+            assert!(te_engine_candidates_open(engine));
+
+            (*engine).fail_next_sync = true;
+            assert!(!te_engine_process_key(engine, special(TE_KEY_ENTER)));
+            assert_eq!(read(te_engine_commit_text(engine)), None);
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some(""));
+            assert_eq!(te_engine_cursor(engine), 0);
+            assert_eq!(read(te_engine_reading(engine)).as_deref(), Some(""));
+            assert_eq!(read(te_engine_completion(engine)).as_deref(), Some(""));
+            assert!(!te_engine_candidates_open(engine));
+            assert!(!te_engine_flush(engine));
+
+            type_keys(engine, "su3");
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("你"));
+            assert!(te_engine_process_key(engine, special(TE_KEY_ENTER)));
+            assert_eq!(read(te_engine_commit_text(engine)).as_deref(), Some("你"));
+
+            // The mode is not part of the composition
+            assert!(te_engine_set_mode(engine, TE_MODE_ENGLISH));
+            (*engine).fail_next_sync = true;
+            assert!(!te_engine_process_key(engine, key('a')));
+            assert_eq!(te_engine_mode(engine), TE_MODE_ENGLISH);
+            te_engine_free(engine);
+        }
+    }
+
+    #[test]
+    fn after_three_panics_every_key_belongs_to_the_application() {
+        let _mode = exclusive_smart_mode();
+        let engine = te_engine_new();
+        let other = te_engine_new();
+        // SAFETY: both engines are live until te_engine_free below.
+        unsafe {
+            for _ in 0..3 {
+                type_keys(engine, "su3");
+                (*engine).fail_next_sync = true;
+                assert!(!te_engine_flush(engine));
+                assert_eq!(read(te_engine_commit_text(engine)), None);
+            }
+            for c in "su3".chars() {
+                assert!(!te_engine_process_key(engine, key(c)));
+                assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some(""));
+            }
+            type_keys(other, "su3");
+            assert_eq!(read(te_engine_preedit(other)).as_deref(), Some("你"));
+            te_engine_free(engine);
+            te_engine_free(other);
+        }
     }
 
     fn ctrl(c: char) -> TeKeyEvent {

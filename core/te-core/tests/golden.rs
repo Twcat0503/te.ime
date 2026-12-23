@@ -4089,6 +4089,33 @@ fn golden_listed_words_of_letters_are_not_split() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// ADR-0053 decisions 2 and 6: after a panic the frontend has the engine start over, with the
+/// mode kept; from the third one on every key belongs to the application.
+#[test]
+fn golden_recovering_drops_the_composition_and_then_gives_up() {
+    let mut engine = dictionary_engine();
+    engine.set_mode(Mode::English);
+    engine.recover();
+    assert_eq!(engine.mode(), Mode::English);
+
+    let (_, mut engine) = run_on(dictionary_engine(), "su3cl3{down}");
+    assert!(engine.candidates().is_some());
+    engine.recover();
+    assert_eq!(engine.preedit(), "");
+    assert_eq!(engine.reading(), "");
+    assert!(engine.candidates().is_none() && engine.commit_text().is_none());
+    let (document, mut engine) = run_on(engine, "su3{enter}");
+    assert_eq!(document, "你");
+
+    engine.recover();
+    assert!(!engine.gave_up());
+    engine.recover();
+    assert!(engine.gave_up());
+    assert!(!engine.wants_key(KeyEvent::press(Key::Char('s'))));
+    let (document, engine) = run_on(engine, "su3");
+    assert_eq!((document.as_str(), engine.preedit().as_str()), ("su3", ""));
+}
+
 fn game_engine() -> Engine {
     let mut engine = dictionary_engine();
     engine.set_game_mode(true);

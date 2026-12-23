@@ -41,6 +41,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
 use std::ops::Range;
 use std::os::windows::ffi::OsStringExt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -611,6 +612,49 @@ fn sync_code_app_pin_button(state: &RefCell<State>, settings: &Settings) {
     }
 }
 
+/// Runs `body` on the engine. After a panic in it the engine starts over with nothing composed
+/// and the answer is `None` (docs/adr/0053-crash-policy.md); [`guard`] alone would leave the
+/// engine half changed for the next key.
+fn on_engine<T>(engine: &mut Engine, body: impl FnOnce(&mut Engine) -> T) -> Option<T> {
+    let result = catch_unwind(AssertUnwindSafe(|| body(engine))).ok();
+    if result.is_none() {
+        engine.recover();
+    }
+    result
+}
+
+/// What the engine shows, read while a panic is still caught: conversion runs here.
+#[derive(Debug, Default)]
+struct View {
+    commit: Option<String>,
+    preedit: String,
+    /// In UTF-16 units, as `marked`.
+    caret: usize,
+    marked: Option<Range<usize>>,
+    /// The reading, or the completion while there is none.
+    hint: String,
+    candidates: Option<CandidateView>,
+}
+
+impl View {
+    fn of(engine: &Engine) -> Self {
+        let (preedit, caret) = engine.preedit_with_cursor();
+        let reading = engine.reading();
+        Self {
+            commit: engine.commit_text().map(str::to_owned),
+            caret: utf16_offset(&preedit, caret),
+            marked: engine.selection().map(|range| utf16_range(&preedit, range)),
+            preedit,
+            hint: if reading.is_empty() {
+                engine.completion().unwrap_or_default()
+            } else {
+                reading
+            },
+            candidates: engine.candidates().map(candidate_view),
+        }
+    }
+}
+
 /// What a key event changed besides the composition.
 #[derive(Debug, Clone, Copy, Default)]
 struct Changes {
@@ -786,7 +830,7 @@ fn run_command(state: &Weak<RefCell<State>>, command: Command) {
         let updated = settings::current();
         let (shared, client_id, scope) = {
             let mut s = state.borrow_mut();
-            s.engine.apply_settings(&updated);
+            on_engine(&mut s.engine, |engine| engine.apply_settings(&updated));
             (s.mode_compartment.clone(), s.client_id, s.mode_scope)
         };
         let app_mode_uninitialized =
@@ -846,20 +890,27 @@ fn run_command(state: &Weak<RefCell<State>>, command: Command) {
 
 impl TextService_Impl {
     /// Runs `body` on the engine and reports whether it changed the mode or the width of
-    /// punctuation.
-    fn with_engine<T>(&self, body: impl FnOnce(&mut Engine) -> T) -> (T, Changes) {
-        let mut state = self.state.borrow_mut();
-        let mode = state.engine.mode();
-        let full_width = state.engine.full_width_punctuation();
-        let code_mode = state.engine.code_mode();
-        let game_mode = state.engine.game_mode();
-        let result = body(&mut state.engine);
-        let changes = Changes {
-            mode: state.engine.mode() != mode,
-            punctuation: state.engine.full_width_punctuation() != full_width,
-            code_mode: state.engine.code_mode() != code_mode,
-            game_mode: state.engine.game_mode() != game_mode,
+    /// punctuation. After a panic in it the answer is `None` and the composition is gone from
+    /// the document as well.
+    fn with_engine<T>(&self, body: impl FnOnce(&mut Engine) -> T) -> (Option<T>, Changes) {
+        let (result, changes) = {
+            let mut state = self.state.borrow_mut();
+            let mode = state.engine.mode();
+            let full_width = state.engine.full_width_punctuation();
+            let code_mode = state.engine.code_mode();
+            let game_mode = state.engine.game_mode();
+            let result = on_engine(&mut state.engine, body);
+            let changes = Changes {
+                mode: state.engine.mode() != mode,
+                punctuation: state.engine.full_width_punctuation() != full_width,
+                code_mode: state.engine.code_mode() != code_mode,
+                game_mode: state.engine.game_mode() != game_mode,
+            };
+            (result, changes)
         };
+        if result.is_none() {
+            self.render_open_composition();
+        }
         (result, changes)
     }
 
@@ -958,9 +1009,9 @@ impl TextService_Impl {
     /// in the next window the user types in.
     fn apply_settings(&self) {
         let settings = settings::current();
+        self.with_engine(|engine| engine.apply_settings(&settings));
         {
             let mut state = self.state.borrow_mut();
-            state.engine.apply_settings(&settings);
             state.mode_scope = settings.mode_scope;
             state.default_mode = settings.default_mode;
             state.font_scale = settings.font_scale;
@@ -1076,18 +1127,16 @@ impl TextService_Impl {
     /// told. In game mode a text field that opens may switch the mode, shown on the button
     /// only, and one that goes away ends the composition (docs/adr/0048-game-mode-minecraft.md).
     fn follow_text_field(&self, present: bool, event: Option<KeyEvent>) {
-        let (changed, game_mode, composing) = {
-            let mut state = self.state.borrow_mut();
+        let (changed, _) = self.with_engine(|engine| {
             let opening = match event {
-                Some(event) if present && state.engine.in_game() => opening_keys(event),
+                Some(event) if present && engine.in_game() => opening_keys(event),
                 _ => Vec::new(),
             };
-            let changed = state.engine.set_text_field(present, &opening);
-            (
-                changed,
-                state.engine.game_mode(),
-                state.composition.is_some(),
-            )
+            engine.set_text_field(present, &opening)
+        });
+        let (game_mode, composing) = {
+            let state = self.state.borrow();
+            (state.engine.game_mode(), state.composition.is_some())
         };
         if !game_mode {
             return;
@@ -1095,7 +1144,7 @@ impl TextService_Impl {
         if !present && composing {
             self.finish_composition();
         }
-        if changed {
+        if changed == Some(true) {
             log::debug!(target: APP, "game text field opened");
             self.publish_mode();
             self.refresh_button();
@@ -1294,38 +1343,47 @@ impl TextService_Impl {
     /// that order (AGENTS.md). The engine has already given up the commit text, so when the application
     /// refuses a synchronous session the update is queued instead of dropped.
     fn render(&self, context: &ITfContext) -> Result<()> {
-        let (update, hint, candidates, client_id, font_scale) = {
+        let view = on_engine(&mut self.state.borrow_mut().engine, |engine| {
+            View::of(engine)
+        });
+        self.show(context, view.unwrap_or_default())
+    }
+
+    /// [`TextService_Impl::render`] in the context of the open composition, for a change that
+    /// comes with no context or outside any key event.
+    fn render_open_composition(&self) {
+        let composition = self.state.borrow().composition.clone();
+        match composition.as_ref().and_then(composition_context) {
+            Some(context) => {
+                if let Err(error) = self.render(&context) {
+                    log::warn!(target: APP, "composition update failed: {error}");
+                }
+            }
+            None => self.ui.composition.hide(),
+        }
+    }
+
+    fn show(&self, context: &ITfContext, view: View) -> Result<()> {
+        let View {
+            commit,
+            preedit,
+            caret,
+            marked,
+            hint,
+            candidates,
+        } = view;
+        let (atoms, client_id, font_scale) = {
             let state = self.state.borrow();
-            let (preedit, caret) = state.engine.preedit_with_cursor();
-            let update = Update {
-                commit: state
-                    .engine
-                    .commit_text()
-                    .filter(|text| !text.is_empty())
-                    .map(str::to_owned),
-                preedit: edit::Preedit {
-                    caret: utf16_offset(&preedit, caret),
-                    marked: state
-                        .engine
-                        .selection()
-                        .map(|range| utf16_range(&preedit, range)),
-                    text: preedit,
-                    atoms: state.atoms,
-                },
-            };
-            let reading = state.engine.reading();
-            let hint = if reading.is_empty() {
-                state.engine.completion().unwrap_or_default()
-            } else {
-                reading
-            };
-            (
-                update,
-                hint,
-                state.engine.candidates().map(candidate_view),
-                state.client_id,
-                state.font_scale,
-            )
+            (state.atoms, state.client_id, state.font_scale)
+        };
+        let update = Update {
+            commit: commit.filter(|text| !text.is_empty()),
+            preedit: edit::Preedit {
+                text: preedit,
+                caret,
+                marked,
+                atoms,
+            },
         };
         let anchor = Rc::new(Cell::new(None));
         let ran = Rc::new(Cell::new(false));
@@ -1377,25 +1435,12 @@ impl TextService_Impl {
     /// shown in the context of the open composition. The click arrives outside any key event,
     /// so `render` usually falls back to an asynchronous edit.
     fn candidate_clicked(&self, index: usize) {
-        let (chosen, composition) = {
-            let mut state = self.state.borrow_mut();
-            (
-                state.engine.choose_candidate(index),
-                state.composition.clone(),
-            )
-        };
-        if !chosen {
+        let (chosen, _) = self.with_engine(|engine| engine.choose_candidate(index));
+        if chosen != Some(true) {
             return;
         }
         log::debug!(target: APP, "candidate chosen by a click");
-        match composition.as_ref().and_then(composition_context) {
-            Some(context) => {
-                if let Err(error) = self.render(&context) {
-                    log::warn!(target: APP, "composition update after a click failed: {error}");
-                }
-            }
-            None => self.ui.composition.hide(),
-        }
+        self.render_open_composition();
     }
 
     /// The edit session body of one update. `ran` tells the caller the session was entered,
@@ -1812,7 +1857,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             if changed.game_mode {
                 self.game_mode_changed();
             }
-            Ok(BOOL::from(wanted))
+            Ok(BOOL::from(wanted.unwrap_or(false)))
         })
     }
 
@@ -1827,19 +1872,28 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 self.track_shift_only(event, context.as_ref(), gate);
                 return Ok(BOOL::from(false));
             }
-            let ((mut handled, commits), changed) = self.with_engine(|engine| {
+            let (done, changed) = self.with_engine(|engine| {
                 let handled = engine.process_key(event);
-                (handled, engine.commit_text().is_some())
+                (handled, View::of(engine))
             });
-            // The engine has moved on either way: an error here must not hand the key to
-            // the application as well.
-            if let Some(context) = context.as_ref()
-                && let Err(error) = self.render(context)
-            {
-                log::warn!(target: APP, "composition update failed: {error}");
-            }
+            // After a panic the key belongs to the application, which may not see it any more,
+            // as with a key that ended a composition.
+            let (mut handled, hand_back) = match done {
+                Some((handled, view)) => {
+                    let commits = view.commit.is_some();
+                    // The engine has moved on either way: an error here must not hand the key
+                    // to the application as well.
+                    if let Some(context) = context.as_ref()
+                        && let Err(error) = self.show(context, view)
+                    {
+                        log::warn!(target: APP, "composition update failed: {error}");
+                    }
+                    (handled, commits)
+                }
+                None => (false, true),
+            };
             if !handled
-                && commits
+                && hand_back
                 && let Some(window) = context.as_ref().and_then(replay::window_without_key)
             {
                 handled = self.ui.replay.key(window, wparam, lparam);
@@ -2034,6 +2088,28 @@ mod tests {
             punctuation_value(true, true),
             HALF_WIDTH_NOW | HALF_WIDTH_SETTING
         );
+    }
+
+    #[test]
+    fn a_panic_on_the_engine_starts_it_over() {
+        let mut engine = Engine::new();
+        let key = |c| KeyEvent::press(Key::Char(c));
+        assert_eq!(
+            on_engine(&mut engine, |engine| engine.process_key(key('s'))),
+            Some(true)
+        );
+        assert_eq!(View::of(&engine).preedit, "s");
+        let failed: Option<()> = on_engine(&mut engine, |engine| {
+            engine.process_key(key('u'));
+            panic!("injected failure");
+        });
+        assert_eq!(failed, None);
+        assert_eq!(View::of(&engine).preedit, "");
+        assert!(engine.wants_key(key('s')));
+        for _ in 0..2 {
+            on_engine(&mut engine, |_| panic!("injected failure"));
+        }
+        assert!(!engine.wants_key(key('s')));
     }
 
     #[test]

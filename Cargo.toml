@@ -27,10 +27,6 @@ undocumented_unsafe_blocks = "warn"
 [profile.release]
 lto = true
 codegen-units = 1
-panic = "abort"
-
-# The Windows text service runs inside every application: a panic has to unwind to the COM
-# boundary and become an error there instead of aborting the host process.
-[profile.release-windows]
-inherits = "release"
+# A panic has to unwind to the C ABI or the COM boundary, which stop it there; aborting would end
+# the process, on Windows and with Fcitx5 one that is not ours (docs/adr/0053-crash-policy.md).
 panic = "unwind"

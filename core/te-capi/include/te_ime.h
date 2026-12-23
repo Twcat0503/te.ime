@@ -405,7 +405,8 @@ const char *te_version(void);
 
 // Creates an engine with the built-in dictionary and the user's words, which every engine of
 // the process shares and which learns the candidates chosen in it. Free it with
-// `te_engine_free`.
+// `te_engine_free`. NULL if an internal error kept it from being created; every function takes
+// that as an engine that handles nothing.
 struct TeEngine *te_engine_new(void);
 
 // Frees an engine. NULL is ignored.

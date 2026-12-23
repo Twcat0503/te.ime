@@ -347,6 +347,8 @@ pub struct Engine {
     english_words: Option<Arc<EnglishWords>>,
     /// A copy that only answers [`Engine::wants_key`]: it must not learn.
     probe: bool,
+    /// How many times [`Engine::recover`] started this engine over.
+    failures: u8,
     conversions: Conversions,
     /// Shift or Control pressed on its own so far, and when: a lone tap of it may be bound.
     pending_tap: Option<(Key, u32)>,
@@ -1186,6 +1188,9 @@ impl Engine {
     /// [`Mode`].
     pub fn process_key(&mut self, event: KeyEvent) -> bool {
         self.commit = None;
+        if self.gave_up() {
+            return false;
+        }
         if self.in_game() {
             // Shift and Control crouch and sprint: no tap of them runs anything (decision 2).
             self.pending_tap = None;
@@ -1248,6 +1253,28 @@ impl Engine {
         self.pending_tap = None;
         self.forget_text_before();
         self.clear_composition();
+    }
+
+    /// Starts over after a panic while this engine worked, which may have left the composition
+    /// half changed: the composition is dropped and the key belongs to the application. The
+    /// mode, the settings and the learned words are kept. After [`MAX_FAILURES`] times the
+    /// engine only lets keys through (docs/adr/0053-crash-policy.md).
+    pub fn recover(&mut self) {
+        self.reset();
+        self.conversions = Conversions::default();
+        self.game_last_key = None;
+        if self.gave_up() {
+            return;
+        }
+        self.failures += 1;
+        if self.gave_up() {
+            log::error!(target: log_target::ENGINE, "keys pass through after {MAX_FAILURES} panics");
+        }
+    }
+
+    /// Whether [`Engine::recover`] was needed so often that the engine takes no more keys.
+    pub fn gave_up(&self) -> bool {
+        self.failures >= MAX_FAILURES
     }
 
     fn forget_text_before(&mut self) {
@@ -3472,6 +3499,10 @@ impl Engine {
         self.candidates = None;
     }
 }
+
+/// Panics an engine starts over after; from the last one on it only lets keys through
+/// (docs/adr/0053-crash-policy.md).
+const MAX_FAILURES: u8 = 3;
 
 /// Marks between digits that keep them one number: `3:30`, `1.5`, `1,000`, `12/25`, `2-1`.
 const NUMBER_JOINERS: &str = ":.,/-";

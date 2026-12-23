@@ -47,10 +47,12 @@ public:
 
 private:
     void sync();
+    bool lostPreedit() const;
 
     fcitx::InputContext *ic_;
     Engine *owner_;
     TeEngine *engine_;
+    bool preeditShown_ = false;
 };
 
 class Engine final : public fcitx::InputMethodEngineV2 {

@@ -137,7 +137,7 @@ void State::keyEvent(fcitx::KeyEvent &event) {
     const bool handled = te_engine_process_key(engine_, key);
     // A lone Shift or Ctrl tap acts on its release, and switching the mode may commit or clear
     // the composition (mode_switch_composition).
-    if (!key.released || mode() != before)
+    if (!key.released || mode() != before || lostPreedit())
         sync();
     if (mode() != before)
         owner_->modeChanged(ic_);
@@ -160,9 +160,13 @@ void State::reset() {
 }
 
 void State::chooseCandidate(size_t index) {
-    if (te_engine_choose_candidate(engine_, index))
+    if (te_engine_choose_candidate(engine_, index) || lostPreedit())
         sync();
 }
+
+// After an internal error the core holds no composition any more and answers as if nothing had
+// happened (docs/adr/0053-crash-policy.md).
+bool State::lostPreedit() const { return preeditShown_ && *te_engine_preedit(engine_) == '\0'; }
 
 uint32_t State::mode() const { return te_engine_mode(engine_); }
 
@@ -197,6 +201,7 @@ void State::sync() {
         ic_->commitString(commit);
 
     const std::string preedit = te_engine_preedit(engine_);
+    preeditShown_ = !preedit.empty();
     auto &panel = ic_->inputPanel();
     panel.reset();
     if (!preedit.empty()) {

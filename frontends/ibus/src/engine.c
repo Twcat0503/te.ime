@@ -251,6 +251,12 @@ static void te_ibus_engine_update_code_app_pin(TeIbusEngine *self, gboolean noti
         ibus_engine_update_property(IBUS_ENGINE(self), self->code_app_pin_property);
 }
 
+/* After an internal error the core holds no composition any more and answers as if nothing had
+ * happened (docs/adr/0053-crash-policy.md). */
+static gboolean te_ibus_engine_lost_preedit(TeIbusEngine *self) {
+    return self->preedit_shown && *te_engine_preedit(self->core) == '\0';
+}
+
 static gboolean te_ibus_engine_process_key_event(IBusEngine *engine, guint keyval, guint keycode,
                                                  guint modifiers) {
     (void)keycode;
@@ -262,7 +268,7 @@ static gboolean te_ibus_engine_process_key_event(IBusEngine *engine, guint keyva
     gboolean handled = te_engine_process_key(self->core, event);
     /* A lone Shift or Ctrl tap acts on its release, and switching the mode may commit or clear
      * the composition (mode_switch_composition). */
-    if (!event.released || te_engine_mode(self->core) != mode)
+    if (!event.released || te_engine_mode(self->core) != mode || te_ibus_engine_lost_preedit(self))
         te_ibus_engine_sync(self);
     te_ibus_engine_update_mode(self);
     te_ibus_engine_update_punctuation(self);
@@ -379,7 +385,7 @@ static void te_ibus_engine_candidate_clicked(IBusEngine *engine, guint index, gu
     (void)button;
     (void)state;
     TeIbusEngine *self = (TeIbusEngine *)engine;
-    if (te_engine_choose_candidate(self->core, index))
+    if (te_engine_choose_candidate(self->core, index) || te_ibus_engine_lost_preedit(self))
         te_ibus_engine_sync(self);
 }
 

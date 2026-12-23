@@ -13,8 +13,8 @@ if ($DebugBuild) {
     $cargoProfile = 'dev'
     $outDir = 'debug'
 } else {
-    $cargoProfile = 'release-windows'
-    $outDir = 'release-windows'
+    $cargoProfile = 'release'
+    $outDir = 'release'
 }
 $targets = [ordered]@{ 'x64' = 'x86_64-pc-windows-msvc'; 'x86' = 'i686-pc-windows-msvc' }
 
