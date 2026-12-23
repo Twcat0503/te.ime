@@ -13,7 +13,9 @@ final class CoreEngine {
         let phrase: NSRange?
     }
 
-    private let handle: OpaquePointer
+    /// nil when the core could not create an engine (docs/adr/0053-crash-policy.md): it then
+    /// handles nothing, as every `te_engine_*` accepts NULL.
+    private let handle: OpaquePointer?
 
     init() {
         handle = te_engine_new()
@@ -43,6 +45,10 @@ final class CoreEngine {
         te_engine_free(handle)
     }
 
+    private static func string(_ pointer: UnsafePointer<CChar>?) -> String {
+        pointer.map { String(cString: $0) } ?? ""
+    }
+
     func process(_ event: TeKeyEvent) -> Bool {
         te_engine_process_key(handle, event)
     }
@@ -57,7 +63,7 @@ final class CoreEngine {
     }
 
     var composition: Composition {
-        let text = String(cString: te_engine_preedit(handle))
+        let text = Self.string(te_engine_preedit(handle))
         let caret = TextPosition.utf16Count(ofUTF8: text.utf8.prefix(te_engine_cursor(handle)))
         var start = 0
         var end = 0
@@ -71,12 +77,12 @@ final class CoreEngine {
     }
 
     var reading: String {
-        String(cString: te_engine_reading(handle))
+        Self.string(te_engine_reading(handle))
     }
 
     /// The word Tab puts in place of the English being typed; "" when there is none.
     var completion: String {
-        String(cString: te_engine_completion(handle))
+        Self.string(te_engine_completion(handle))
     }
 
     var commitText: String? {
@@ -101,7 +107,7 @@ final class CoreEngine {
     }
 
     var codeAppEntry: String {
-        String(cString: te_engine_code_app_entry(handle))
+        Self.string(te_engine_code_app_entry(handle))
     }
 
     func pinCodeApp(_ action: UInt32) -> Bool {

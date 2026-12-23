@@ -209,7 +209,7 @@ final class InputController: IMKInputController {
         // composition (`mode_switch_composition`).
         let switched = engine.isEnglish != wasEnglish
         let codeSwitched = engine.isCodeMode != wasCodeMode
-        if !key.released || switched {
+        if !key.released || switched || compositionLost {
             render(client)
         }
         if switched {
@@ -311,8 +311,16 @@ final class InputController: IMKInputController {
     }
 
     private func candidateClicked(_ index: Int) {
-        guard let client = self.client(), engine.chooseCandidate(index) else { return }
-        render(client)
+        guard let client = self.client() else { return }
+        if engine.chooseCandidate(index) || compositionLost {
+            render(client)
+        }
+    }
+
+    /// The core drops the composition after an internal error, also on a key release or a click
+    /// that would not redraw (docs/adr/0053-crash-policy.md).
+    private var compositionLost: Bool {
+        hasMarkedText && engine.composition.text.isEmpty
     }
 
     private static func panel(_ slot: inout HintPanel?, fontSize: CGFloat) -> HintPanel {
