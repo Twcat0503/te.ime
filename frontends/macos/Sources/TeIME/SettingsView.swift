@@ -271,10 +271,31 @@ struct SettingsView: View {
                         updates.check(imeDirURL: imeDir)
                     }
                 }
-                .disabled(updates.isChecking || store.imeDirURL == nil)
+                .disabled(updates.isBusy || store.imeDirURL == nil)
             }
         } label: {
             Text(verbatim: "版本")
+        }
+        Picker(
+            selection: Binding(
+                get: { updates.channel },
+                set: { channel in
+                    if let imeDir = store.imeDirURL {
+                        updates.setChannel(channel, imeDirURL: imeDir)
+                    }
+                })
+        ) {
+            ForEach(UpdateChannel.allCases, id: \.self) { channel in
+                Text(verbatim: channel.label).tag(channel)
+            }
+        } label: {
+            Text(verbatim: "更新來源")
+        }
+        .disabled(updates.isBusy || store.imeDirURL == nil)
+        .onAppear {
+            if let imeDir = store.imeDirURL {
+                updates.loadChannel(imeDirURL: imeDir)
+            }
         }
         if let status = updates.statusLine {
             HStack(spacing: 8) {
@@ -282,8 +303,13 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                 Spacer(minLength: 8)
+                if updates.offersInstall, let imeDir = store.imeDirURL {
+                    button("下載並安裝") { updates.install(imeDirURL: imeDir) }
+                        .disabled(updates.isBusy)
+                }
                 if let page = updates.downloadPage {
                     button("開啟下載頁") { store.openPage(page) }
+                        .disabled(updates.isBusy)
                 }
             }
         }

@@ -21,6 +21,8 @@ cp "$BIN" "$APP/Contents/MacOS/TeIME"
 cp "$TARGET_DIR/release/te-plugin" "$APP/Contents/Helpers/te-plugin"
 cp "$PKG/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp -R "$PKG/Resources/"*.lproj "$APP/Contents/Resources/"
+# The settings window runs it as root to install an update (ADR-0051).
+cp "$PKG/install-update.sh" "$APP/Contents/Resources/"
 # Drawn at build time like the Windows icon, so the repo keeps no image file.
 swift "$PKG/make-icon.swift" "$APP/Contents/Resources/MenuIcon.pdf" "$APP/Contents/Resources/AppIcon.icns"
 # The binary embeds a dictionary derived from McBopomofo data (MIT) and a word list from

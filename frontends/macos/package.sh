@@ -28,6 +28,8 @@ ditto "$APP" "$WORK/root/TeIME.app"
 # already is (for example a development copy), instead of /Library/Input Methods.
 pkgbuild --analyze --root "$WORK/root" "$WORK/components.plist"
 plutil -replace 0.BundleIsRelocatable -bool NO "$WORK/components.plist"
+# An older build installed on purpose must not be skipped silently.
+plutil -replace 0.BundleIsVersionChecked -bool NO "$WORK/components.plist"
 
 rm -f "$PKG"
 pkgbuild --root "$WORK/root" --component-plist "$WORK/components.plist" \

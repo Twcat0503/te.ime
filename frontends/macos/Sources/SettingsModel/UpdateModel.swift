@@ -13,9 +13,30 @@ public struct PluginUpdate: Decodable, Equatable, Sendable {
     }
 }
 
+/// Which index of updates te-plugin reads.
+public enum UpdateChannel: String, CaseIterable, Decodable, Sendable {
+    case release
+    case dev
+
+    public var label: String {
+        switch self {
+        case .release: return "發行版"
+        case .dev: return "開發版"
+        }
+    }
+}
+
+/// What `te-plugin download-update --json` left to install.
+public struct UpdateDownload: Decodable, Equatable, Sendable {
+    public let version: String
+    public let folder: String
+}
+
 /// What `te-plugin check-update --json` found (docs/adr/0051-automatic-updates.md). te.ime and
 /// the plugins are checked apart, so one can fail while the other has an answer.
 public struct UpdateCheck: Decodable, Equatable, Sendable {
+    /// The version of te-plugin on disk, which an install replaces before TeIME restarts.
+    public let currentVersion: String?
     public let updateAvailable: Bool
     public let version: String?
     public let pageURL: String?
@@ -24,6 +45,7 @@ public struct UpdateCheck: Decodable, Equatable, Sendable {
     public let pluginsError: String?
 
     enum CodingKeys: String, CodingKey {
+        case currentVersion = "current_version"
         case updateAvailable = "update_available"
         case version
         case pageURL = "page_url"
@@ -33,6 +55,7 @@ public struct UpdateCheck: Decodable, Equatable, Sendable {
     }
 
     public init(
+        currentVersion: String? = nil,
         updateAvailable: Bool,
         version: String? = nil,
         pageURL: String? = nil,
@@ -40,6 +63,7 @@ public struct UpdateCheck: Decodable, Equatable, Sendable {
         plugins: [PluginUpdate] = [],
         pluginsError: String? = nil
     ) {
+        self.currentVersion = currentVersion
         self.updateAvailable = updateAvailable
         self.version = version
         self.pageURL = pageURL
@@ -51,7 +75,8 @@ public struct UpdateCheck: Decodable, Equatable, Sendable {
     /// Without the plugins that now have the version the check found.
     public func removingInstalled(_ installed: [String: String]) -> UpdateCheck {
         UpdateCheck(
-            updateAvailable: updateAvailable, version: version, pageURL: pageURL,
+            currentVersion: currentVersion, updateAvailable: updateAvailable, version: version,
+            pageURL: pageURL,
             updateError: updateError,
             plugins: plugins.filter { installed[$0.id] != $0.version },
             pluginsError: pluginsError)
@@ -61,18 +86,36 @@ public struct UpdateCheck: Decodable, Equatable, Sendable {
 public enum UpdateModel {
     static let releasesURL = "https://github.com/Twcat0503/te.ime/releases/"
 
+    public static let installedBundlePath = "/Library/Input Methods/TeIME.app"
+
     public static let checking = "檢查中…"
+    public static let downloading = "下載中…"
+    public static let installing = "安裝中…"
 
     public static func parse(_ text: String) throws -> UpdateCheck {
         try CatalogModel.decodeChecked(UpdateCheck.self, from: text)
     }
 
-    /// The answer about te.ime itself.
-    public static func statusLine(_ check: UpdateCheck) -> String {
+    public static func parseChannel(_ text: String) throws -> UpdateChannel {
+        struct Response: Decodable {
+            let channel: UpdateChannel
+        }
+        return try CatalogModel.decodeChecked(Response.self, from: text).channel
+    }
+
+    public static func parseDownload(_ text: String) throws -> UpdateDownload {
+        try CatalogModel.decodeChecked(UpdateDownload.self, from: text)
+    }
+
+    /// The answer about te.ime itself. `running` is the version of this process.
+    public static func statusLine(_ check: UpdateCheck, running: String) -> String {
         if let error = check.updateError {
             return failure(error)
         }
         guard check.updateAvailable else {
+            if let onDisk = check.currentVersion, onDisk != running {
+                return installed(onDisk)
+            }
             return "已是最新版本"
         }
         return check.version.map { "有新版 \($0)" } ?? "有新版"
@@ -80,6 +123,46 @@ public enum UpdateModel {
 
     public static func failure(_ reason: String) -> String {
         "無法檢查更新：\(reason)"
+    }
+
+    public static func installed(_ version: String) -> String {
+        "已安裝 \(version)，登出再登入後生效"
+    }
+
+    public static func updateFailure(_ reason: String) -> String {
+        "無法更新：\(reason)"
+    }
+
+    /// The status for what a failed `do shell script` left on the standard error of osascript,
+    /// `0:120: execution error: <what the script wrote> (<its exit code>)`. -128 is the user
+    /// cancelling the administrator prompt.
+    public static func installFailure(_ stderr: String) -> String {
+        var reason = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+        if reason.hasSuffix("(-128)") {
+            return "已取消"
+        }
+        if let prefix = reason.range(of: "execution error: ") {
+            reason = String(reason[prefix.upperBound...])
+        }
+        if let code = reason.range(of: #" \(-?[0-9]+\)$"#, options: .regularExpression) {
+            reason.removeSubrange(code)
+        }
+        // How te-plugin starts its errors, which the status already says.
+        if reason.hasPrefix("錯誤：") {
+            reason.removeFirst("錯誤：".count)
+        }
+        // AppleScript ends the lines of the script's output with CR.
+        return updateFailure(reason.replacingOccurrences(of: "\r", with: "\n"))
+    }
+
+    /// The install runs a script and te-plugin of this bundle as root, so only the installed
+    /// copy, with both owned by root, may offer it.
+    public static func canInstall(bundlePath: String, scriptOwner: Int?, helperOwner: Int?) -> Bool {
+        bundlePath == installedBundlePath && scriptOwner == 0 && helperOwner == 0
+    }
+
+    public static func offersInstall(_ check: UpdateCheck, canInstall: Bool) -> Bool {
+        canInstall && check.updateError == nil && check.updateAvailable
     }
 
     /// nil when there is nothing to say about the plugins.

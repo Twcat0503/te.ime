@@ -17,7 +17,7 @@ final class UpdateModelTests: XCTestCase {
             {"id":"dev-terms","name":"開發者縮寫","installed_version":"1.0.0","version":"1.1.0"}],\
             "plugins_error":null,"later":{"field":1}}
             """)
-        XCTAssertEqual(UpdateModel.statusLine(found), "有新版 0.1.0-beta.13")
+        XCTAssertEqual(UpdateModel.statusLine(found, running: "0.1.0-beta.12"), "有新版 0.1.0-beta.13")
         XCTAssertEqual(
             UpdateModel.downloadPage(found)?.absoluteString,
             "https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.13")
@@ -31,7 +31,7 @@ final class UpdateModelTests: XCTestCase {
             "prerelease":null,"date":null,"page_url":null,"update_error":null,"plugins":[],\
             "plugins_error":null}
             """)
-        XCTAssertEqual(UpdateModel.statusLine(found), "已是最新版本")
+        XCTAssertEqual(UpdateModel.statusLine(found, running: "0.1.0-beta.12"), "已是最新版本")
         XCTAssertNil(UpdateModel.pluginLine(found))
         XCTAssertNil(UpdateModel.downloadPage(found))
     }
@@ -43,11 +43,11 @@ final class UpdateModelTests: XCTestCase {
             "update_error":"這個版本還不能檢查更新","plugins":[{"id":"sync","name":"設定同步",\
             "version":"0.1.0-beta.12"}],"plugins_error":null}
             """)
-        XCTAssertEqual(UpdateModel.statusLine(noUpdate), "無法檢查更新：這個版本還不能檢查更新")
+        XCTAssertEqual(UpdateModel.statusLine(noUpdate, running: "0.1.0-beta.12"), "無法檢查更新：這個版本還不能檢查更新")
         XCTAssertEqual(UpdateModel.pluginLine(noUpdate), "外掛有新版：設定同步")
 
         let noPlugins = UpdateCheck(updateAvailable: false, pluginsError: "無法連線")
-        XCTAssertEqual(UpdateModel.statusLine(noPlugins), "已是最新版本")
+        XCTAssertEqual(UpdateModel.statusLine(noPlugins, running: "0.1.0-beta.12"), "已是最新版本")
         XCTAssertEqual(UpdateModel.pluginLine(noPlugins), "無法檢查外掛：無法連線")
     }
 
@@ -89,5 +89,69 @@ final class UpdateModelTests: XCTestCase {
             "外掛有新版：開發者縮寫")
         XCTAssertNil(
             UpdateModel.pluginLine(found.removingInstalled(["sync": "2", "dev-terms": "1.1.0"])))
+    }
+
+    func testAnInstalledVersionWaitsForTheNextLogin() throws {
+        let installed = try UpdateModel.parse(
+            """
+            {"ok":true,"channel":"dev","current_version":"0.1.0-beta.12.dev.45",\
+            "update_available":false,"version":null,"page_url":null,"update_error":null,\
+            "plugins":[],"plugins_error":null}
+            """)
+        XCTAssertEqual(
+            UpdateModel.statusLine(installed, running: "0.1.0-beta.12"),
+            "已安裝 0.1.0-beta.12.dev.45，登出再登入後生效")
+        XCTAssertEqual(
+            UpdateModel.statusLine(installed, running: "0.1.0-beta.12.dev.45"), "已是最新版本")
+        // A newer one is still offered, and survives forgetting the installed plugins.
+        let newer = UpdateCheck(currentVersion: "2", updateAvailable: true, version: "3")
+        XCTAssertEqual(UpdateModel.statusLine(newer, running: "1"), "有新版 3")
+        XCTAssertEqual(newer.removingInstalled([:]), newer)
+    }
+
+    func testParsesTheChannelAndTheDownload() throws {
+        XCTAssertEqual(try UpdateModel.parseChannel(#"{"ok":true,"channel":"dev"}"#), .dev)
+        XCTAssertEqual(try UpdateModel.parseChannel(#"{"ok":true,"channel":"release"}"#), .release)
+        XCTAssertThrowsError(try UpdateModel.parseChannel(#"{"ok":true,"channel":"nightly"}"#))
+        let download = try UpdateModel.parseDownload(
+            #"{"ok":true,"version":"2","folder":"/tmp/a b","package":"/tmp/a b/te.ime.pkg"}"#)
+        XCTAssertEqual(download.version, "2")
+        XCTAssertEqual(download.folder, "/tmp/a b")
+        XCTAssertThrowsError(try UpdateModel.parseDownload(#"{"ok":false,"error":"無法連線"}"#)) {
+            XCTAssertEqual(UpdateModel.updateFailure($0.localizedDescription), "無法更新：無法連線")
+        }
+    }
+
+    func testReadsWhatOsascriptReports() {
+        XCTAssertEqual(
+            UpdateModel.installFailure("0:180: execution error: User canceled. (-128)"), "已取消")
+        XCTAssertEqual(
+            UpdateModel.installFailure("0:180: execution error: 使用者已取消。 (-128)\n"), "已取消")
+        XCTAssertEqual(
+            UpdateModel.installFailure("0:180: execution error: 錯誤：安裝檔的大小不符 (1)"),
+            "無法更新：安裝檔的大小不符")
+        XCTAssertEqual(
+            UpdateModel.installFailure("0:180: execution error: first (x)\rsecond (142)"),
+            "無法更新：first (x)\nsecond")
+        XCTAssertEqual(UpdateModel.installFailure("osascript: no"), "無法更新：osascript: no")
+    }
+
+    func testOffersTheInstallOnlyFromTheInstalledCopy() {
+        let path = UpdateModel.installedBundlePath
+        XCTAssertTrue(UpdateModel.canInstall(bundlePath: path, scriptOwner: 0, helperOwner: 0))
+        XCTAssertFalse(UpdateModel.canInstall(bundlePath: path, scriptOwner: 501, helperOwner: 0))
+        XCTAssertFalse(UpdateModel.canInstall(bundlePath: path, scriptOwner: 0, helperOwner: nil))
+        XCTAssertFalse(
+            UpdateModel.canInstall(
+                bundlePath: "/Users/someone\(path)", scriptOwner: 0, helperOwner: 0))
+
+        let found = check(nil)
+        XCTAssertTrue(UpdateModel.offersInstall(found, canInstall: true))
+        XCTAssertFalse(UpdateModel.offersInstall(found, canInstall: false))
+        XCTAssertFalse(
+            UpdateModel.offersInstall(UpdateCheck(updateAvailable: false), canInstall: true))
+        XCTAssertFalse(
+            UpdateModel.offersInstall(
+                UpdateCheck(updateAvailable: true, updateError: "簽章不符"), canInstall: true))
     }
 }

@@ -12,6 +12,13 @@ struct PluginCatalogClientError: LocalizedError, Sendable {
     var errorDescription: String? { message }
 }
 
+struct ProcessOutput: Sendable {
+    let stdout: String
+    /// Without surrounding white space.
+    let stderr: String
+    let status: Int32
+}
+
 enum PluginCatalogClient {
     /// Release builds run only the helper inside the bundle; the override is for debug builds.
     static func findHelperURL() throws -> URL {
@@ -36,11 +43,24 @@ enum PluginCatalogClient {
     }
 
     static func run(helperURL: URL, imeDirURL: URL, arguments: [String]) async throws -> String {
+        let output = try await runProcess(
+            executableURL: helperURL, arguments: ["--ime-dir", imeDirURL.path] + arguments)
+        if !output.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return output.stdout
+        }
+        if !output.stderr.isEmpty {
+            throw PluginCatalogClientError(output.stderr)
+        }
+        throw PluginCatalogClientError("te-plugin 沒有回應（結束碼 \(output.status)）")
+    }
+
+    /// Waits on a Dispatch thread, so the main thread keeps serving keys.
+    static func runProcess(executableURL: URL, arguments: [String]) async throws -> ProcessOutput {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let process = Process()
-                process.executableURL = helperURL
-                process.arguments = ["--ime-dir", imeDirURL.path] + arguments
+                process.executableURL = executableURL
+                process.arguments = arguments
                 process.standardInput = FileHandle.nullDevice
 
                 let stdoutPipe = Pipe()
@@ -52,7 +72,8 @@ enum PluginCatalogClient {
                     try process.run()
                 } catch {
                     continuation.resume(
-                        throwing: PluginCatalogClientError("無法執行 te-plugin：\(error.localizedDescription)")
+                        throwing: PluginCatalogClientError(
+                            "無法執行 \(executableURL.lastPathComponent)：\(error.localizedDescription)")
                     )
                     return
                 }
@@ -84,19 +105,9 @@ enum PluginCatalogClient {
                 let stderr = (String(data: stderrBox.data, encoding: .utf8) ?? "")
                     .trimmingCharacters(in: .whitespacesAndNewlines)
 
-                if !stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    continuation.resume(returning: stdout)
-                    return
-                }
-                if !stderr.isEmpty {
-                    continuation.resume(throwing: PluginCatalogClientError(stderr))
-                    return
-                }
                 continuation.resume(
-                    throwing: PluginCatalogClientError(
-                        "te-plugin 沒有回應（結束碼 \(process.terminationStatus)）"
-                    )
-                )
+                    returning: ProcessOutput(
+                        stdout: stdout, stderr: stderr, status: process.terminationStatus))
             }
         }
     }
@@ -117,6 +128,26 @@ enum PluginCatalogClient {
         let output = try await run(
             helperURL: helper, imeDirURL: imeDirURL, arguments: ["check-update", "--json"])
         return try UpdateModel.parse(output)
+    }
+
+    static func updateChannel(imeDirURL: URL, set channel: UpdateChannel?) async throws
+        -> UpdateChannel
+    {
+        let helper = try findHelperURL()
+        var args = ["update-channel"]
+        if let channel {
+            args.append(channel.rawValue)
+        }
+        args.append("--json")
+        let output = try await run(helperURL: helper, imeDirURL: imeDirURL, arguments: args)
+        return try UpdateModel.parseChannel(output)
+    }
+
+    static func downloadUpdate(imeDirURL: URL) async throws -> UpdateDownload {
+        let helper = try findHelperURL()
+        let output = try await run(
+            helperURL: helper, imeDirURL: imeDirURL, arguments: ["download-update", "--json"])
+        return try UpdateModel.parseDownload(output)
     }
 
     static func installFromCatalog(
