@@ -2,3 +2,4 @@
 # 64 hex digits (docs/adr/0051-automatic-updates.md). Built into te-plugin and read by
 # scripts/update-index.py. They must differ from the keys in update-keys.txt.
 # While no key is listed, te-plugin cannot check for development builds.
+1d93b08ed7d1592f8a74f92690948bac2629c54aafa6c4b480c15f5cb9cd86c3
