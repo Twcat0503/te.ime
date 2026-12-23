@@ -132,10 +132,8 @@ struct SettingsView: View {
                         .tag(page)
                 }
             }
-            .padding([.horizontal, .top], 12)
+            .padding(12)
             .onChange(of: page) { _ in store.cancelRecording() }
-            Divider()
-            footer
         }
         .frame(minWidth: 560, idealWidth: 620, minHeight: 420, idealHeight: 700)
         .confirmationDialog(
@@ -242,6 +240,7 @@ struct SettingsView: View {
                             }
                         }
                     }
+                    button("開啟設定檔") { store.openSettingsFile() }
                     button("全部重設…") { confirming = .resetAll }
                 }
             } header: {
@@ -387,36 +386,34 @@ struct SettingsView: View {
                 }
                 ForEach(store.plugins) { plugin in
                     HStack(alignment: .top, spacing: 12) {
-                        Toggle(isOn: store.plugin(plugin.id)) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: plugin.title)
-                                if let problem = plugin.problem {
-                                    Text(verbatim: problem)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: plugin.title)
+                            if let problem = plugin.problem {
+                                Text(verbatim: problem)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                let meta = SettingsText.pluginMeta(
+                                    license: plugin.license, author: plugin.author)
+                                if !meta.isEmpty {
+                                    Text(verbatim: meta)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
-                                } else {
-                                    let meta = SettingsText.pluginMeta(
-                                        license: plugin.license, author: plugin.author)
-                                    if !meta.isEmpty {
-                                        Text(verbatim: meta)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    if let description = plugin.description {
-                                        Text(verbatim: description)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    if let homepage = plugin.homepage {
-                                        Text(verbatim: homepage)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                            .textSelection(.enabled)
-                                    }
+                                }
+                                if let description = plugin.description {
+                                    Text(verbatim: description)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                if let homepage = plugin.homepage {
+                                    Text(verbatim: homepage)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .textSelection(.enabled)
                                 }
                             }
                         }
-                        .disabled(plugin.problem != nil)
+                        Spacer(minLength: 0)
                         if plugin.id == "sync",
                             plugin.problem == nil,
                             let programPath = plugin.programPath,
@@ -432,6 +429,12 @@ struct SettingsView: View {
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                         }
+                        // After the button that only some rows have, so the switches line up.
+                        Toggle(isOn: store.plugin(plugin.id)) {
+                            Text(verbatim: plugin.title)
+                        }
+                        .labelsHidden()
+                        .disabled(plugin.problem != nil)
                         Button(role: .destructive) {
                             confirming = .removePlugin(plugin)
                         } label: {
@@ -544,15 +547,6 @@ struct SettingsView: View {
         } message: {
             Text(verbatim: SettingsText.problemsDetail(store.problems))
         }
-    }
-
-    private var footer: some View {
-        HStack {
-            Spacer()
-            button("開啟設定檔") { store.openSettingsFile() }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
     }
 
     private var confirmingShown: Binding<Bool> {

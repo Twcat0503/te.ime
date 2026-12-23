@@ -293,6 +293,18 @@ struct SyncSettingsView: View {
         VStack(spacing: 0) {
             header
             Divider()
+            if !vm.feedback.isEmpty {
+                HStack {
+                    Text(verbatim: vm.feedback)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                Divider()
+            }
             if let status = vm.status {
                 if status.disabled {
                     disabledView
@@ -311,29 +323,6 @@ struct SyncSettingsView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            if !vm.feedback.isEmpty {
-                Divider()
-                HStack {
-                    Text(verbatim: vm.feedback)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-            }
-            Divider()
-            HStack {
-                Spacer()
-                Button {
-                    dismiss()
-                } label: {
-                    Text(verbatim: "關閉")
-                }
-                .keyboardShortcut(.cancelAction)
-            }
-            .padding(12)
         }
         .frame(width: 580, height: 620)
         .task {
@@ -390,6 +379,12 @@ struct SyncSettingsView: View {
                 ProgressView()
                     .controlSize(.small)
             }
+            Button {
+                dismiss()
+            } label: {
+                Text(verbatim: "關閉")
+            }
+            .keyboardShortcut(.cancelAction)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
