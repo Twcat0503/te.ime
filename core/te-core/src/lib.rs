@@ -16,6 +16,7 @@ pub mod keycheck;
 pub mod keyedit;
 pub mod keymap;
 pub mod log_target;
+mod panics;
 pub mod plugins;
 pub mod punctuation;
 pub mod settings;
@@ -28,6 +29,7 @@ pub use code_mode::{CodeAppRule, CodeAppRuleAction, CodeAppRuleStatus, CodeModeE
 pub use dict::Dictionary;
 pub use english::{CaseVariants, EnglishWords};
 pub use game_mode::{GameAppRuleAction, GameAppRuleStatus};
+pub use panics::log_panics;
 pub use user_dict::UserDictionary;
 pub use wordlist::WordList;
 pub use zhuyin::{BuiltInLayout, CustomLayoutError, ZhuyinLayout, ZhuyinLayoutSpec};

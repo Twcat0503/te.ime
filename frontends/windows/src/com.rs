@@ -43,15 +43,11 @@ pub fn module() -> HMODULE {
 }
 
 /// Runs a COM method body, turning a panic into `E_UNEXPECTED`. The DLL lives inside other
-/// people's processes: a panic must never unwind into them or abort them.
+/// people's processes: a panic must never unwind into them or abort them. Only that it happened
+/// is logged here: the message may quote typed text, and `te_core::log_panics` logs the place.
 pub fn guard<T>(body: impl FnOnce() -> Result<T>) -> Result<T> {
-    catch_unwind(AssertUnwindSafe(body)).unwrap_or_else(|payload| {
-        let reason = payload
-            .downcast_ref::<&str>()
-            .copied()
-            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-            .unwrap_or("unknown");
-        log::error!(target: APP, "panic in a COM method: {reason}");
+    catch_unwind(AssertUnwindSafe(body)).unwrap_or_else(|_| {
+        log::error!(target: APP, "panic in a COM method");
         Err(E_UNEXPECTED.into())
     })
 }

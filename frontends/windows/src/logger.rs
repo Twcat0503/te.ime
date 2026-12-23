@@ -67,5 +67,6 @@ pub fn init() {
         if log::set_logger(&LOGGER).is_ok() {
             log::set_max_level(level());
         }
+        te_core::log_panics();
     });
 }

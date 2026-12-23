@@ -537,6 +537,7 @@ pub extern "C" fn te_version() -> *const c_char {
 /// `te_engine_free`.
 #[unsafe(no_mangle)]
 pub extern "C" fn te_engine_new() -> *mut TeEngine {
+    te_core::log_panics();
     Box::into_raw(Box::new(TeEngine::new()))
 }
 
@@ -3482,6 +3483,7 @@ pub unsafe extern "C" fn te_log_set_callback(
     max_level: u32,
 ) {
     let _ = log::set_logger(&LOGGER);
+    te_core::log_panics();
     let filter = match (callback.is_some(), max_level) {
         (false, _) | (_, TE_LOG_OFF) => LevelFilter::Off,
         (_, TE_LOG_ERROR) => LevelFilter::Error,
