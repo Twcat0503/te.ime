@@ -61,6 +61,12 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      # The openssl of the other runners may lack Ed25519, and the release signs on this one.
+      - name: update index self-test
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          cargo build -p te-plugin
+          python3 scripts/update-index.py self-test --te-plugin target/debug/te-plugin
 
   sync-worker:
     name: plugins / te-sync Cloudflare Worker

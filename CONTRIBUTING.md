@@ -178,6 +178,9 @@ uv run scripts/logtool.py check                                      # 檢查索
 3. 檢查敏感資料：受版控的檔案與 release notes 沒有 email（行為準則的回報信箱除外）、token、本機路徑。
 4. 合併到 `main` 後手動執行 release workflow（`gh workflow run release.yml`），下載 artifacts 確認內容。
 5. 推 tag：`git tag v<版本>`、`git push origin v<版本>`。workflow 會再建置、安裝測試一次，然後發佈 GitHub Release（版本有 `-` 後綴時是 pre-release）。
+6. 設定過更新索引的金鑰時（見下方），workflow 最後會停在 `update-signing`，核准後才把這一版簽進更新索引，「檢查更新」才看得到它。先確認 Release 的檔案沒有問題再核准。
+
+發佈後發現問題時，暫停那一版：`gh workflow run update-index.yml -f action=pause -f version=<版本>`，同樣要核准；恢復用 `action=resume`。暫停只影響還沒安裝的裝置，已經安裝的要靠下一版修正。
 
 各平台的打包指令（CI 也是用這些）：
 
@@ -186,6 +189,31 @@ frontends/windows/build.ps1; frontends/windows/package.ps1   # dist/te.ime-<版�
 sh scripts/linux-package.sh                                  # dist/linux/*.deb（需要 linux-deps.sh 的依賴）
 sh frontends/macos/build.sh && sh frontends/macos/package.sh # dist/te.ime-<版本>-macos.pkg
 ```
+
+### 更新索引的金鑰
+
+「檢查更新」只相信以維護者的 Ed25519 私鑰簽過的索引（[ADR-0051](docs/adr/0051-automatic-updates.md)）。能用這把私鑰的人，等於能讓使用者看到假的新版，所以私鑰不可以進 repo、issue 或 log。第一次設定（只有維護者需要做）：
+
+1. 在自己的電腦產生主要與備用兩把金鑰，放在 repo 以外的地方（需要 OpenSSL 3.0 以上；Windows 可以用 Git Bash 內附的）：
+
+   ```sh
+   openssl genpkey -algorithm ed25519 -out te-ime-update-main.pem
+   openssl genpkey -algorithm ed25519 -out te-ime-update-backup.pem
+   ```
+
+2. 取得兩把的公鑰，各佔一行加進 `core/te-plugin/update-keys.txt` 並提交。公鑰是編進程式的，所以從下一版起的安裝檔才能檢查更新。
+
+   ```sh
+   uv run scripts/update-index.py public-key --key te-ime-update-main.pem
+   uv run scripts/update-index.py public-key --key te-ime-update-backup.pem
+   ```
+
+3. 在 GitHub 的 Settings → Environments 建立 `update-signing`：Required reviewers 加入維護者，Deployment branches and tags 只允許 `main` 與 `v*` tag。
+4. 在這個 environment 加入 secret `UPDATE_SIGNING_KEY`，內容是 `te-ime-update-main.pem` 的全文。不要放在 repository secrets，否則其他 workflow 不必核准就能讀到。
+5. 備用金鑰離線保存（例如放在保險箱的隨身碟），確認讀得出來後，刪除電腦上的兩個 `.pem`。
+6. 在 Settings → Secrets and variables → Actions → Variables 加入 `UPDATE_SIGNING`，值是 `on`。沒有這個變數時，發佈照常進行，只是不更新索引。
+
+主要金鑰外洩或遺失時，把 secret 換成備用金鑰，並在下一版從 `update-keys.txt` 移除舊的公鑰、加入新的備用公鑰。兩把都遺失時，已經安裝的版本不能再檢查更新，要手動安裝一次。
 
 ## 本機筆記不進 git
 

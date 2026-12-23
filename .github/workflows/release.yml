@@ -206,3 +206,17 @@ jobs:
           esac
           gh release create "$GITHUB_REF_NAME" release/* --verify-tag $prerelease \
             --title "te.ime $VERSION" --notes-file "docs/releases/v$VERSION.md"
+
+  # Off until the maintainer has created the signing key and the protected environment, and set
+  # the repository variable (CONTRIBUTING.md, "更新索引的金鑰").
+  update-index:
+    name: update index
+    if: github.ref_type == 'tag' && vars.UPDATE_SIGNING == 'on'
+    needs: [version, publish]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/update-index.yml
+    with:
+      action: add
+      version: ${{ needs.version.outputs.version }}
+    secrets: inherit
