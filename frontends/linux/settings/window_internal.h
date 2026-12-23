@@ -20,6 +20,9 @@ typedef struct {
     GtkWidget *code_app_entry;
     GtkWidget *plugins_list;
     GtkWidget *version_row;
+    /* The lines of the custom words files that are not read, and the row that holds them. */
+    GtkWidget *words_problems;
+    GtkWidget *words_problems_row;
 } State;
 
 State *state_of(GtkWindow *window);
@@ -38,6 +41,9 @@ void show_message(GtkWindow *window, const char *title, const char *detail);
 /* Asks `question` with `cancel` and `action`; `chosen` gets `data` and runs `action` on 1. */
 void ask_with(GtkWindow *window, const char *question, const char *detail, const char *cancel,
               const char *action, GAsyncReadyCallback chosen, gpointer data);
+
+/* Opens `url` in the browser; `title`, a constant, says what could not be opened. */
+void open_page(GtkWindow *window, const char *url, const char *title);
 
 GtkWidget *wrapped_label(const char *text);
 

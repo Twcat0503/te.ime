@@ -56,6 +56,13 @@ typedef enum {
     TE_ROW_IMPORT,
     /* Opens the settings file in the user's editor. */
     TE_ROW_OPEN_FILE,
+    /* Opens what the settings do, docs/settings.md, in the browser. */
+    TE_ROW_GUIDE,
+    /* Open the files of the user's own words, made with an example when there are none. */
+    TE_ROW_OPEN_PHRASES,
+    TE_ROW_OPEN_ENGLISH_WORDS,
+    /* The lines of those files that are not read; hidden when there are none. */
+    TE_ROW_WORDS_PROBLEMS,
 } TeRowKind;
 
 typedef struct {
@@ -124,9 +131,6 @@ void te_record_name(const char *action, char *out, size_t size);
 void te_cancel_recording_name(const char *action, char *out, size_t size);
 void te_more_name(const char *action, char *out, size_t size);
 void te_restore_name(const char *action, char *out, size_t size);
-
-/* The action whose own keys leave `setting` unused, or NULL. */
-const char *te_replacing_action(const char *setting);
 
 #define TE_HELD_MAX 32
 

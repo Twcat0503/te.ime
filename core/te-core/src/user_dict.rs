@@ -6,7 +6,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
-use std::io;
+use std::fs::OpenOptions;
+use std::io::{self, Write as _};
 use std::ops::Bound;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{self, AtomicU64};
@@ -43,6 +44,9 @@ pub const MAX_FILE_BYTES: usize = 1 << 20;
 /// A larger learned words file is not read at all; [`MAX_LEARNED`] words of
 /// [`MAX_TEXT_CHARS`] stay below it.
 pub const MAX_LEARNED_FILE_BYTES: usize = 8 << 20;
+
+/// Lines of a custom words file that [`CustomWordsFile::problem`] names.
+const MAX_LINES_LISTED: usize = 5;
 
 /// Longest reading a user word may have; bounds the work of every conversion.
 pub const MAX_SYLLABLES: usize = 16;
@@ -1766,6 +1770,91 @@ pub struct Forgotten {
     pub words: usize,
 }
 
+/// The files the user writes words of their own in (docs/adr/0025-user-dictionary-and-learning.md,
+/// docs/adr/0038-english-word-selection.md decision 6), which settings windows open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CustomWordsFile {
+    Phrases,
+    English,
+}
+
+impl CustomWordsFile {
+    fn name(self) -> &'static str {
+        match self {
+            CustomWordsFile::Phrases => CUSTOM_FILE,
+            CustomWordsFile::English => CUSTOM_ENGLISH_FILE,
+        }
+    }
+
+    /// How to write the file, in comments only.
+    fn template(self) -> &'static str {
+        match self {
+            CustomWordsFile::Phrases => {
+                "# te.ime 自訂詞：一行一個，詞和讀音之間按 Tab，讀音的每個音之間空一格，例如：\n\
+                 # 妳好\tㄋㄧˇ ㄏㄠˇ\n\
+                 # 存檔後切換到其他視窗再切回來就會生效。# 開頭的行不會讀。\n"
+            }
+            CustomWordsFile::English => {
+                "# te.ime 自訂英文詞：一行一個，只用英文字母、撇號與數字，例如：\n\
+                 # OpenAI\n\
+                 # GPT4\n\
+                 # 存檔後切換到其他視窗再切回來就會生效。# 開頭的行不會讀。\n"
+            }
+        }
+    }
+
+    /// The file in the te.ime folder `dir`, made there with comments on how to write it when
+    /// there is none.
+    pub fn made_in(self, dir: &Path) -> io::Result<PathBuf> {
+        std::fs::create_dir_all(dir)?;
+        let path = dir.join(self.name());
+        // Appending, as the first phrase added while composing may get in between.
+        let made = OpenOptions::new().append(true).create_new(true).open(&path);
+        match made {
+            Ok(mut file) => file.write_all(self.template().as_bytes())?,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        Ok(path)
+    }
+
+    /// What of the file in `dir` is not read, for settings windows to show, by line number only;
+    /// `None` when there is nothing to say or no file.
+    pub fn problem(self, dir: &Path) -> Option<String> {
+        let name = self.name();
+        let bytes = std::fs::read(dir.join(name)).ok()?;
+        if bytes.len() > MAX_FILE_BYTES {
+            return Some(format!("{name} 超過 1 MiB，沒有讀取"));
+        }
+        let Ok(text) = str::from_utf8(&bytes) else {
+            return Some(format!("{name} 不是 UTF-8 編碼，沒有讀取"));
+        };
+        let loaded = match self {
+            CustomWordsFile::Phrases => parse_custom_text(text).ok()?.1,
+            CustomWordsFile::English => parse_custom_english_text(text).ok()?.1,
+        };
+        let count = loaded.skipped.len();
+        if count == 0 {
+            return None;
+        }
+        let listed: Vec<String> = loaded
+            .skipped
+            .iter()
+            .take(MAX_LINES_LISTED)
+            .map(usize::to_string)
+            .collect();
+        let more = if count > listed.len() {
+            format!(" 等 {count}")
+        } else {
+            String::new()
+        };
+        Some(format!(
+            "{name} 第 {}{more} 行格式不正確",
+            listed.join("、")
+        ))
+    }
+}
+
 /// Forgets the learned words (Chinese and English) of the te.ime folder `dir` last used up to
 /// `through`, or all of them with `None`, and writes a new reset marker, so that every process
 /// drops its copies at its next refresh. Custom words stay. Fails, changing nothing, when a base
@@ -2652,6 +2741,47 @@ mod tests {
         assert_eq!(list.len(), MAX_LEARNED);
         assert_eq!(list[0].text, format!("w{MAX_LEARNED}"));
         assert!(list.iter().all(|w| w.text != "w0"));
+    }
+
+    #[test]
+    fn a_custom_words_file_is_made_once_and_tells_what_it_cannot_read() {
+        let dir = temp_dir("custom-files").join("te.ime");
+        for (file, name, words, problem) in [
+            (
+                CustomWordsFile::Phrases,
+                CUSTOM_FILE,
+                "妳好\tㄋㄧˇ ㄏㄠˇ\n妳好 ㄋㄧˇ ㄏㄠˇ\n\n# note\n妳\tㄋㄧˇㄏ\n",
+                "第 2、5 行格式不正確",
+            ),
+            (
+                CustomWordsFile::English,
+                CUSTOM_ENGLISH_FILE,
+                "OpenAI\na b\nx-y\n1\n2\n3\n4\n",
+                "第 2、3、4、5、6 等 6 行格式不正確",
+            ),
+        ] {
+            assert_eq!(file.problem(&dir), None);
+            let path = file.made_in(&dir).unwrap();
+            assert_eq!(path, dir.join(name));
+            let made = std::fs::read_to_string(&path).unwrap();
+            assert!(made.lines().all(|line| line.starts_with('#')), "{made}");
+            assert_eq!(file.problem(&dir), None);
+            // The example in the comments is a word as it stands.
+            let example = made.lines().nth(1).unwrap().trim_start_matches("# ");
+            std::fs::write(&path, example).unwrap();
+            assert_eq!(file.problem(&dir), None);
+            std::fs::write(&path, words).unwrap();
+            assert_eq!(file.made_in(&dir).unwrap(), path);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), words);
+            assert_eq!(file.problem(&dir), Some(format!("{name} {problem}")));
+            std::fs::write(&path, [0xa7, 0x41]).unwrap();
+            let problem = file.problem(&dir).unwrap();
+            assert_eq!(problem, format!("{name} 不是 UTF-8 編碼，沒有讀取"));
+            std::fs::write(&path, vec![b'#'; MAX_FILE_BYTES + 1]).unwrap();
+            let problem = file.problem(&dir).unwrap();
+            assert_eq!(problem, format!("{name} 超過 1 MiB，沒有讀取"));
+        }
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
 
     #[test]

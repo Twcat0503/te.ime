@@ -244,7 +244,7 @@ final class SyncSettingsViewModel: ObservableObject {
 }
 
 /// The system's round question mark. SwiftUI's own `HelpLink` needs macOS 14.
-private struct HelpButton: NSViewRepresentable {
+struct HelpButton: NSViewRepresentable {
     let label: String
     let action: () -> Void
 

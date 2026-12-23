@@ -240,6 +240,7 @@ static void the_settings_file_rows_are_in_order(TeFramework framework) {
         {TE_ROW_IMPORT, "匯入…"},
         {TE_ROW_RESET_ALL, "全部重設…"},
         {TE_ROW_OPEN_FILE, "開啟設定檔"},
+        {TE_ROW_GUIDE, "設定說明"},
     };
     size_t count = 0;
     const TeRow *rows = te_settings_rows(framework, &count);
@@ -683,25 +684,6 @@ static void key_row_texts_match_macos(void) {
     CHECK(strcmp(text, "還原「送出」") == 0, "%s", text);
 }
 
-static void only_drop_downs_with_keys_of_their_own_are_replaced(void) {
-    CHECK(strcmp(te_replacing_action("shift_toggle"), "key.global.toggle_mode") == 0,
-          "shift_toggle");
-    CHECK(strcmp(te_replacing_action("punctuation_toggle_key"),
-                 "key.global.toggle_punctuation") == 0,
-          "punctuation_toggle_key");
-    CHECK(te_replacing_action("caps_lock") == NULL, "caps_lock");
-    /* The names are actions the core knows. */
-    TeAction action;
-    int found = 0;
-    for (size_t i = 0; i < te_action_count(); i++) {
-        if (te_action(i, &action) &&
-            (strcmp(action.name, te_replacing_action("shift_toggle")) == 0 ||
-             strcmp(action.name, te_replacing_action("punctuation_toggle_key")) == 0))
-            found++;
-    }
-    CHECK(found == 2, "%d replacing actions known to the core", found);
-}
-
 static void a_key_down_before_a_recording_is_ignored_until_released(void) {
     TeHeldKeys held = {0};
     CHECK(!te_held_press(&held, 36), "first press");
@@ -730,7 +712,6 @@ static void more_keys_than_are_tracked_do_no_harm(void) {
 
 int main(void) {
     key_row_texts_match_macos();
-    only_drop_downs_with_keys_of_their_own_are_replaced();
     a_key_down_before_a_recording_is_ignored_until_released();
     more_keys_than_are_tracked_do_no_harm();
     /* The editor reads the settings file; keep the user's out of the test. */

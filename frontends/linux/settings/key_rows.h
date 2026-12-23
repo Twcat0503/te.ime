@@ -14,6 +14,6 @@ void te_key_rows_attach(GtkWindow *window);
 /* Ends a recording without a change; call it before the rows go away or out of sight. */
 void te_key_rows_stop(GtkWindow *window);
 
-/* Sets the key rows under `widget`, and the drop-downs their keys replace; the editor has just
- * checked every key. */
+/* Sets the key rows under `widget`, and greys out the settings that change nothing now; the
+ * editor has just checked every key. */
 void te_key_rows_show(GtkWidget *widget, TeSettingsEditor *editor);

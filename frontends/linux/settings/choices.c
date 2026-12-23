@@ -114,6 +114,7 @@ static const long DEFAULT_SHIFT_TAP_TIMEOUT = 250;
         ROW(TE_ROW_IMPORT, "匯入…", NULL),                                                        \
         ROW(TE_ROW_RESET_ALL, "全部重設…", NULL),                                                 \
         ROW(TE_ROW_OPEN_FILE, "開啟設定檔", NULL),                                                \
+        ROW(TE_ROW_GUIDE, "設定說明", NULL),                                                      \
         PAGE("按鍵", "keys"),                                                                     \
         HEADING(NULL),                                                                            \
         {TE_ROW_PRESET, "按鍵風格", "preset", NULL, 0, 0},                                        \
@@ -142,6 +143,10 @@ static const long DEFAULT_SHIFT_TAP_TIMEOUT = 250;
         ROW(TE_ROW_SWITCH, "記住選過的詞", "learning"),                                           \
         ROW(TE_ROW_SWITCH, "記住英文詞", "english_learning"),                                     \
         ROW(TE_ROW_FORGET, "清除記住的詞…", NULL),                                                \
+        HEADING("自訂詞"),                                                                        \
+        ROW(TE_ROW_OPEN_PHRASES, "開啟自訂詞檔", NULL),                                           \
+        ROW(TE_ROW_OPEN_ENGLISH_WORDS, "開啟自訂英文詞檔", NULL),                                 \
+        ROW(TE_ROW_WORDS_PROBLEMS, NULL, NULL),                                                   \
         HEADING("智慧判斷"),                                                                      \
         ROW(TE_ROW_SWITCH, "自動判斷英文", "smart_english"),                                      \
         LIST("單一聲母加 Space", "bare_initial", BARE_INITIALS),                                  \
@@ -447,14 +452,6 @@ void te_more_name(const char *action, char *out, size_t size) {
 
 void te_restore_name(const char *action, char *out, size_t size) {
     snprintf(out, size, "還原「%s」", action);
-}
-
-const char *te_replacing_action(const char *setting) {
-    if (strcmp(setting, "shift_toggle") == 0)
-        return "key.global.toggle_mode";
-    if (strcmp(setting, "punctuation_toggle_key") == 0)
-        return "key.global.toggle_punctuation";
-    return NULL;
 }
 
 static size_t held_index(const TeHeldKeys *held, uint32_t code) {

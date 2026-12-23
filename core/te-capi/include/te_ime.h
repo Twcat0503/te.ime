@@ -752,6 +752,16 @@ const char *te_settings_editor_get(struct TeSettingsEditor *editor, const char *
 // NULL or NUL-terminated strings.
 bool te_settings_editor_set(struct TeSettingsEditor *editor, const char *name, const char *value);
 
+// Whether setting `name` changes anything while the others are as the editor has them, e.g.
+// the smallest number of letters without completion or a list that opens by itself: settings
+// windows grey out one that does not. True for a name the file does not have, text that is not
+// UTF-8, or NULL.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` NULL or a
+// NUL-terminated string.
+bool te_settings_editor_applies(const struct TeSettingsEditor *editor, const char *name);
+
 // Writes the settings changed since the editor read or last saved the file into it, creating
 // it and its folder if needed; the other settings stay as the file has them now, e.g. the
 // width of punctuation the toggle key saved meanwhile (docs/adr/0034-punctuation-width.md).
@@ -1147,6 +1157,23 @@ const char *te_settings_editor_action_tap(struct TeSettingsEditor *editor,
 // `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` NULL or a
 // NUL-terminated string.
 bool te_settings_editor_action_is_custom(const struct TeSettingsEditor *editor, const char *name);
+
+// Path of the file the user writes words of their own in: with readings, or English words with
+// `english`. Made with comments on how to write it when there is none, to be opened in an
+// editor. NULL when it cannot be made (the reason goes to the log) or for NULL. Valid until the
+// next call with this editor.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+const char *te_settings_editor_custom_words_file(struct TeSettingsEditor *editor, bool english);
+
+// What of the user's own words files is not read now, one line per file: which lines are not
+// written as they should be, or that a file is too large or not UTF-8. Empty when all is read.
+// NULL for NULL. Valid until the next call with this editor.
+//
+// # Safety
+// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+const char *te_settings_editor_custom_words_problems(struct TeSettingsEditor *editor);
 
 // Number of lines the settings file had that were not used, as the editor read it, last
 // saved it or reset it all; 0 for NULL.

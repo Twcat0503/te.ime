@@ -3,24 +3,15 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::sync::Once;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, GetSysColorBrush, HBRUSH, HFONT};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::Graphics::Gdi::HFONT;
 use windows::Win32::System::SystemServices::SS_NOPREFIX;
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetActiveWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW, DestroyWindow,
-    DispatchMessageW, ES_AUTOHSCROLL, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW,
-    GetWindowTextLengthW, GetWindowTextW, HMENU, IDC_ARROW, IDCANCEL, IDYES, IsDialogMessageW,
-    KillTimer, LB_ADDSTRING, LB_ERR, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL, LBN_SELCHANGE,
-    LBS_NOTIFY, LoadCursorW, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION,
-    MB_ICONWARNING, MB_OK, MB_YESNO, MSG, MessageBoxW, PostMessageW, RegisterClassExW, SW_SHOW,
-    SendMessageW, SetTimer, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage,
-    WM_APP, WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC, WM_SETFONT, WM_TIMER, WNDCLASSEXW, WS_BORDER,
-    WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    BS_DEFPUSHBUTTON, BS_PUSHBUTTON, ES_AUTOHSCROLL, IDCANCEL, IDOK, KillTimer, LB_ADDSTRING,
+    LB_ERR, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL, LBN_DBLCLK, LBN_SELCHANGE,
+    LBS_NOINTEGRALHEIGHT, LBS_NOTIFY, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING,
+    PostMessageW, SetTimer, WM_APP, WM_CLOSE, WM_COMMAND, WM_TIMER, WS_BORDER, WS_TABSTOP,
     WS_VSCROLL,
 };
 use windows::core::{HSTRING, PCWSTR, w};
@@ -28,15 +19,17 @@ use windows::core::{HSTRING, PCWSTR, w};
 use crate::catalog_client::{
     self, CatalogPlugin, CatalogResponse, InspectSourceResult, InstallResult, OFFICIAL_CATALOG_URL,
 };
-use crate::dialogs;
+use crate::controls::{enable, send, set_text, text};
+use crate::modal::{
+    self, BUTTON_HEIGHT, BUTTON_WIDTH, FIELD_DROP, FIELD_HEIGHT, GAP, MARGIN, Modal,
+};
+use crate::{dialogs, focus};
 
 const CLASS: PCWSTR = w!("te.ime.settings.catalog");
 const TITLE: &str = "外掛目錄";
 const WM_CATALOG_RESULT: u32 = WM_APP + 2;
 const RETRY_TIMER: usize = 1;
 const RETRY_MS: u32 = 100;
-
-static REGISTER: Once = Once::new();
 
 thread_local! {
     /// Results that arrived while the dialog state was borrowed, i.e. inside a message box a
@@ -113,111 +106,8 @@ struct DialogState {
     done: bool,
 }
 
-fn scale(px: i32, dpi: u32) -> i32 {
-    (px * dpi as i32 + 48) / 96
-}
-
-fn send(window: HWND, msg: u32, wparam: usize, lparam: isize) -> isize {
-    // SAFETY: `window` is a live child control owned by this modal dialog.
-    unsafe { SendMessageW(window, msg, Some(WPARAM(wparam)), Some(LPARAM(lparam))) }.0
-}
-
-fn set_text(hwnd: HWND, text: &str) {
-    let text = HSTRING::from(text);
-    // SAFETY: `hwnd` is a live control and `text` lives for the call.
-    let _ = unsafe { SetWindowTextW(hwnd, &text) };
-}
-
-fn get_text(hwnd: HWND) -> String {
-    // SAFETY: `hwnd` is a live EDIT control owned by this thread.
-    let len = unsafe { GetWindowTextLengthW(hwnd) };
-    if len <= 0 {
-        return String::new();
-    }
-    let mut buf = vec![0u16; len as usize + 1];
-    // SAFETY: `buf` is writable for `buf.len()` UTF-16 code units.
-    let read = unsafe { GetWindowTextW(hwnd, &mut buf) };
-    if read <= 0 {
-        return String::new();
-    }
-    String::from_utf16_lossy(&buf[..read as usize])
-}
-
-fn enable_ctrl(hwnd: HWND, enabled: bool) {
-    // SAFETY: `hwnd` is a live child control owned by this modal dialog.
-    let _ = unsafe { EnableWindow(hwnd, enabled) };
-}
-
-fn show_box(owner: HWND, text: &str, icon: u32) {
-    let text = HSTRING::from(text);
-    let title = HSTRING::from(TITLE);
-    // SAFETY: `owner` is a live modal window and both strings outlive the call.
-    unsafe {
-        MessageBoxW(
-            Some(owner),
-            &text,
-            &title,
-            windows::Win32::UI::WindowsAndMessaging::MESSAGEBOX_STYLE(MB_OK.0 | icon),
-        );
-    }
-}
-
-fn ask_yes_no(owner: HWND, text: &str, warning: bool) -> bool {
-    let text = HSTRING::from(text);
-    let title = HSTRING::from(TITLE);
-    let icon = if warning {
-        MB_ICONWARNING
-    } else {
-        MB_ICONQUESTION
-    };
-    // SAFETY: `owner` is a live modal window and both strings outlive the call.
-    let ans = unsafe { MessageBoxW(Some(owner), &text, &title, MB_YESNO | icon | MB_DEFBUTTON2) };
-    ans == IDYES
-}
-
-struct UiBuilder {
-    parent: HWND,
-    font: Option<HFONT>,
-    dpi: u32,
-}
-
-impl UiBuilder {
-    fn s(&self, px: i32) -> i32 {
-        scale(px, self.dpi)
-    }
-
-    fn add(&self, class: PCWSTR, text: &str, style: u32, id: i32, rect: [i32; 4]) -> HWND {
-        let [x, y, w_px, h_px] = rect;
-        let text = HSTRING::from(text);
-        // SAFETY: valid parent HWND and dialog-local control ID cast to `HMENU`.
-        let ctrl = unsafe {
-            CreateWindowExW(
-                Default::default(),
-                class,
-                &text,
-                windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(
-                    WS_CHILD.0 | WS_VISIBLE.0 | style,
-                ),
-                self.s(x),
-                self.s(y),
-                self.s(w_px),
-                self.s(h_px),
-                Some(self.parent),
-                Some(HMENU(id as isize as *mut _)),
-                None,
-                None,
-            )
-        }
-        .unwrap_or_default();
-        if let Some(font) = self.font {
-            send(ctrl, WM_SETFONT, font.0 as usize, 1);
-        }
-        ctrl
-    }
-}
-
 fn effective_catalog_url(controls: &Controls) -> Option<String> {
-    catalog_client::catalog_argument(&get_text(controls.url_edit))
+    catalog_client::catalog_argument(&text(controls.url_edit))
 }
 
 fn selected_plugin(state: &DialogState) -> Option<&CatalogPlugin> {
@@ -230,15 +120,16 @@ fn selected_plugin(state: &DialogState) -> Option<&CatalogPlugin> {
 
 fn refresh_selection(state: &DialogState) {
     let c = &state.controls;
-    enable_ctrl(c.btn_reload, !state.busy);
-    enable_ctrl(c.btn_reset_url, !state.busy);
-    enable_ctrl(c.btn_third_party, !state.busy);
-    enable_ctrl(c.btn_close, !state.busy);
+    enable(c.btn_reload, !state.busy);
+    enable(c.btn_reset_url, !state.busy);
+    enable(c.btn_third_party, !state.busy);
+    enable(c.btn_close, !state.busy);
 
     if let Some(plugin) = selected_plugin(state) {
         set_text(c.detail, &catalog_client::format_plugin_detail(plugin));
-        set_text(c.btn_install, catalog_client::install_label(plugin));
-        enable_ctrl(c.btn_install, !state.busy && plugin.supported);
+        let label = format!("{}(&I)", catalog_client::install_label(plugin));
+        set_text(c.btn_install, &label);
+        enable(c.btn_install, !state.busy && plugin.supported);
     } else {
         let empty = state.loaded && state.plugins.is_empty();
         set_text(
@@ -249,8 +140,8 @@ fn refresh_selection(state: &DialogState) {
                 "選擇外掛"
             },
         );
-        set_text(c.btn_install, "安裝");
-        enable_ctrl(c.btn_install, false);
+        set_text(c.btn_install, "安裝(&I)");
+        enable(c.btn_install, false);
     }
 }
 
@@ -279,9 +170,11 @@ fn spawn_job(hwnd: HWND, state: &mut DialogState, kind: JobKind, busy_msg: &str)
     if state.busy {
         return;
     }
+    focus::remember(hwnd);
     state.busy = true;
     set_text(state.controls.feedback, busy_msg);
     refresh_selection(state);
+    focus::keep_keys(hwnd);
 
     let hwnd_raw = hwnd.0 as usize;
     let exe = state.exe.clone();
@@ -367,6 +260,13 @@ fn execute_job(exe: &Path, ime_dir: &Path, kind: JobKind) -> JobOutput {
 }
 
 fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) {
+    show_output(hwnd, state, output);
+    if !state.busy {
+        focus::restore(hwnd);
+    }
+}
+
+fn show_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) {
     state.busy = false;
     match output {
         JobOutput::Catalog(Ok(cat)) => {
@@ -388,13 +288,18 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
             set_text(state.controls.status_line, "無法載入目錄");
             set_text(state.controls.feedback, &err);
             refresh_selection(state);
-            show_box(hwnd, &format!("無法載入目錄：\n\n{err}"), MB_ICONERROR.0);
+            modal::tell(
+                hwnd,
+                TITLE,
+                &format!("無法載入目錄：\n\n{err}"),
+                MB_ICONERROR,
+            );
         }
         JobOutput::Install(Ok(res)) => {
             refresh_selection(state);
             let msg = format!("已安裝「{}」", res.name);
             set_text(state.controls.feedback, &msg);
-            show_box(hwnd, &msg, MB_ICONINFORMATION.0);
+            modal::tell(hwnd, TITLE, &msg, MB_ICONINFORMATION);
             let catalog_url = if state.loaded {
                 state.shown_catalog.clone()
             } else {
@@ -405,14 +310,24 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
         JobOutput::Install(Err(err)) => {
             refresh_selection(state);
             set_text(state.controls.feedback, &err);
-            show_box(hwnd, &format!("無法安裝外掛：\n\n{err}"), MB_ICONERROR.0);
+            modal::tell(
+                hwnd,
+                TITLE,
+                &format!("無法安裝外掛：\n\n{err}"),
+                MB_ICONERROR,
+            );
         }
         JobOutput::InspectSource {
             spec,
             result: Ok(info),
         } => {
             refresh_selection(state);
-            if ask_yes_no(hwnd, &catalog_client::confirm_source_message(&info), true) {
+            if modal::ask(
+                hwnd,
+                TITLE,
+                &catalog_client::confirm_source_message(&info),
+                true,
+            ) {
                 let sha = info.sha256;
                 let overwrite = info.installed;
                 spawn_job(
@@ -435,12 +350,48 @@ fn handle_worker_output(hwnd: HWND, state: &mut DialogState, output: JobOutput) 
         } => {
             refresh_selection(state);
             set_text(state.controls.feedback, &err);
-            show_box(hwnd, &format!("無法檢查來源：\n\n{err}"), MB_ICONERROR.0);
+            modal::tell(
+                hwnd,
+                TITLE,
+                &format!("無法檢查來源：\n\n{err}"),
+                MB_ICONERROR,
+            );
         }
     }
 }
 
+/// What Enter does where the keyboard is, when that is not a button.
+fn enter_command(hwnd: HWND, state: &DialogState) -> Option<i32> {
+    let c = &state.controls;
+    let control = focus::current(hwnd)?;
+    if control == c.url_edit {
+        Some(ID_RELOAD)
+    } else if control == c.source_edit || control == c.sha_edit {
+        Some(ID_THIRD_PARTY)
+    } else if control == c.list {
+        Some(ID_INSTALL)
+    } else {
+        None
+    }
+}
+
 fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>) {
+    if id == IDOK.0 {
+        let command = cell
+            .try_borrow()
+            .ok()
+            .and_then(|state| enter_command(hwnd, &state));
+        if let Some(id) = command {
+            handle_command(hwnd, id, 0, cell);
+        }
+        return;
+    }
+
+    if id == ID_LIST && notify as u32 == LBN_DBLCLK {
+        handle_command(hwnd, ID_INSTALL, 0, cell);
+        return;
+    }
+
     if id == ID_LIST && notify as u32 == LBN_SELCHANGE {
         if let Ok(state) = cell.try_borrow() {
             refresh_selection(&state);
@@ -464,7 +415,7 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
             if state.busy {
                 return None;
             }
-            selected_plugin(&state).map(|p| {
+            selected_plugin(&state).filter(|p| p.supported).map(|p| {
                 (
                     p.id.clone(),
                     p.installed,
@@ -477,7 +428,7 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
         let Some((plugin_id, overwrite, warn, msg, catalog_url)) = prompt_data else {
             return;
         };
-        if !ask_yes_no(hwnd, &msg, warn) {
+        if !modal::ask(hwnd, TITLE, &msg, warn) {
             return;
         }
         if let Ok(mut state) = cell.try_borrow_mut() {
@@ -522,11 +473,13 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
             );
         }
         ID_THIRD_PARTY => {
-            let spec = get_text(state.controls.source_edit).trim().to_owned();
-            let sha_text = get_text(state.controls.sha_edit).trim().to_owned();
+            let source_edit = state.controls.source_edit;
+            let spec = text(source_edit).trim().to_owned();
+            let sha_text = text(state.controls.sha_edit).trim().to_owned();
             if spec.is_empty() {
                 drop(state);
-                show_box(hwnd, "請輸入網址", MB_ICONWARNING.0);
+                modal::tell(hwnd, TITLE, "請輸入網址", MB_ICONWARNING);
+                focus::set(source_edit);
                 return;
             }
             let sha = (!sha_text.is_empty()).then_some(sha_text);
@@ -547,17 +500,11 @@ unsafe extern "system" fn dialog_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    if msg == WM_CTLCOLORSTATIC {
-        // SAFETY: system-owned window background brush handle.
-        return LRESULT(unsafe { GetSysColorBrush(COLOR_WINDOW) }.0 as isize);
-    }
     if msg == WM_CATALOG_RESULT {
         // SAFETY: allocated by `spawn_job` via `Box::into_raw`.
         let out = unsafe { Box::from_raw(lparam.0 as *mut JobOutput) };
-        // SAFETY: `GWLP_USERDATA` holds `&RefCell<DialogState>` while `show` is active.
-        let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const RefCell<DialogState>;
-        // SAFETY: `ptr` points to live stack state in `show`.
-        let Some(cell) = (unsafe { ptr.as_ref() }) else {
+        // SAFETY: `show` runs this dialog with a `RefCell<DialogState>`.
+        let Some(cell) = (unsafe { modal::state::<DialogState>(hwnd) }) else {
             return LRESULT(0);
         };
         match cell.try_borrow_mut() {
@@ -571,10 +518,8 @@ unsafe extern "system" fn dialog_proc(
         return LRESULT(0);
     }
     if msg == WM_TIMER && wparam.0 == RETRY_TIMER {
-        // SAFETY: `GWLP_USERDATA` holds `&RefCell<DialogState>` while `show` is active.
-        let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const RefCell<DialogState>;
-        // SAFETY: `ptr` points to live stack state in `show`.
-        if let Some(cell) = unsafe { ptr.as_ref() }
+        // SAFETY: as above.
+        if let Some(cell) = unsafe { modal::state::<DialogState>(hwnd) }
             && let Ok(mut state) = cell.try_borrow_mut()
         {
             // SAFETY: the timer set on this window above.
@@ -587,190 +532,152 @@ unsafe extern "system" fn dialog_proc(
         }
         return LRESULT(0);
     }
-    if msg == WM_CLOSE {
-        // SAFETY: `GWLP_USERDATA` holds `&RefCell<DialogState>` while `show` is active.
-        let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const RefCell<DialogState>;
-        // SAFETY: `ptr` points to live stack state in `show`.
-        if let Some(cell) = unsafe { ptr.as_ref() }
-            && let Ok(mut state) = cell.try_borrow_mut()
-        {
-            if !state.busy {
-                state.done = true;
-            } else {
-                set_text(state.controls.feedback, "下載中，請稍候…");
-            }
-        }
-        return LRESULT(0);
-    }
-    if msg == WM_COMMAND {
-        let id = (wparam.0 & 0xffff) as u16 as i32;
-        let notify = ((wparam.0 >> 16) & 0xffff) as u16;
-        // SAFETY: `GWLP_USERDATA` holds `&RefCell<DialogState>` while `show` is active.
-        let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const RefCell<DialogState>;
-        // SAFETY: `ptr` points to live stack state in `show`.
-        if let Some(cell) = unsafe { ptr.as_ref() } {
+    if msg == WM_CLOSE || msg == WM_COMMAND {
+        let (id, notify) = if msg == WM_CLOSE {
+            (IDCANCEL.0, 0)
+        } else {
+            (
+                (wparam.0 & 0xffff) as u16 as i32,
+                (wparam.0 >> 16 & 0xffff) as u16,
+            )
+        };
+        // SAFETY: as above.
+        if let Some(cell) = unsafe { modal::state(hwnd) } {
             handle_command(hwnd, id, notify, cell);
             return LRESULT(0);
         }
     }
-    // SAFETY: standard fallback for unhandled window messages.
-    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    modal::default_proc(hwnd, msg, wparam, lparam)
 }
 
 /// Shows the modal plugin catalog browser & installer (`te-plugin.exe`).
 pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
-    REGISTER.call_once(|| {
-        // SAFETY: current process instance and shared system arrow cursor.
-        let (instance, cursor) = unsafe {
-            (
-                GetModuleHandleW(None).unwrap_or_default(),
-                LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            )
-        };
-        let wc = WNDCLASSEXW {
-            cbSize: size_of::<WNDCLASSEXW>() as u32,
-            lpfnWndProc: Some(dialog_proc),
-            hInstance: instance.into(),
-            hCursor: cursor,
-            hbrBackground: HBRUSH(std::ptr::without_provenance_mut(6)),
-            lpszClassName: CLASS,
-            ..Default::default()
-        };
-        // SAFETY: complete `WNDCLASSEXW`; procedure lives for process lifetime.
-        unsafe { RegisterClassExW(&wc) };
-    });
+    const WIDTH: i32 = 606;
+    const RIGHT: i32 = MARGIN + WIDTH;
+    const EDIT: u32 = WS_TABSTOP.0 | WS_BORDER.0 | ES_AUTOHSCROLL as u32;
+    const BUTTON: u32 = WS_TABSTOP.0 | BS_PUSHBUTTON as u32;
 
-    // SAFETY: `owner` is a live top-level window on this thread.
-    let dpi = unsafe { GetDpiForWindow(owner) }.max(96);
-    let width = scale(650, dpi);
-    let height = scale(560, dpi);
-    let (x, y) = dialogs::place_over(owner, width, height);
-    let title = HSTRING::from(TITLE);
-    // SAFETY: registered window class and valid owner HWND.
-    let Ok(dialog) = (unsafe {
-        CreateWindowExW(
-            WS_EX_DLGMODALFRAME,
-            CLASS,
-            &title,
-            WS_POPUP | WS_CAPTION | WS_SYSMENU,
-            x,
-            y,
-            width,
-            height,
-            Some(owner),
-            None,
-            None,
-            None,
-        )
-    }) else {
+    let Some(mut ui) = Modal::new(
+        owner,
+        font,
+        CLASS,
+        Some(dialog_proc),
+        TITLE,
+        [WIDTH + 2 * MARGIN, 534],
+    ) else {
         return;
     };
-
-    let ui = UiBuilder {
-        parent: dialog,
-        font,
-        dpi,
-    };
-    let m = 14;
-    let cw = 606;
 
     let status_line = ui.add(
         w!("STATIC"),
         "載入中…",
         SS_NOPREFIX.0,
         2000,
-        [m, 14, cw, 20],
+        [MARGIN, 16, WIDTH, 18],
     );
 
     ui.add(
         w!("STATIC"),
-        "目錄網址",
-        SS_NOPREFIX.0,
+        "目錄網址(&U)",
+        0,
         2001,
-        [m, 40, cw, 18],
+        [MARGIN, 44, WIDTH, 18],
     );
     let url_edit = ui.add(
         w!("EDIT"),
         OFFICIAL_CATALOG_URL,
-        WS_TABSTOP.0 | WS_BORDER.0 | ES_AUTOHSCROLL as u32,
+        EDIT,
         2002,
-        [m, 58, 410, 24],
+        [
+            MARGIN,
+            62 + FIELD_DROP,
+            WIDTH - 84 - 100 - 2 * GAP,
+            FIELD_HEIGHT,
+        ],
     );
     let btn_reload = ui.add(
         w!("BUTTON"),
-        "載入",
-        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+        "載入(&L)",
+        BUTTON,
         ID_RELOAD,
-        [m + 418, 57, 90, 26],
+        [RIGHT - 100 - GAP - 84, 62, 84, BUTTON_HEIGHT],
     );
     let btn_reset_url = ui.add(
         w!("BUTTON"),
-        "官方目錄",
-        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+        "官方目錄(&O)",
+        BUTTON,
         ID_RESET_URL,
-        [m + 514, 57, 92, 26],
+        [RIGHT - 100, 62, 100, BUTTON_HEIGHT],
     );
 
     let list = ui.add(
         w!("LISTBOX"),
         "",
-        WS_TABSTOP.0 | WS_VSCROLL.0 | WS_BORDER.0 | LBS_NOTIFY as u32,
+        WS_TABSTOP.0 | WS_VSCROLL.0 | WS_BORDER.0 | LBS_NOTIFY as u32 | LBS_NOINTEGRALHEIGHT as u32,
         ID_LIST,
-        [m, 92, cw, 150],
+        [MARGIN, 102, WIDTH, 136],
     );
+    ui.name(list, TITLE);
     let detail = ui.add(
         w!("STATIC"),
         "選擇外掛",
         SS_NOPREFIX.0,
         2003,
-        [m, 250, cw, 96],
+        [MARGIN, 248, WIDTH, 80],
     );
     let btn_install = ui.add(
         w!("BUTTON"),
-        "安裝",
+        "安裝(&I)",
         WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32,
         ID_INSTALL,
-        [m, 352, 110, 28],
+        [MARGIN, 336, 110, BUTTON_HEIGHT],
     );
 
     ui.add(
         w!("STATIC"),
-        "從網址安裝",
-        SS_NOPREFIX.0,
+        "從網址安裝(&W)",
+        0,
         2004,
-        [m, 394, cw, 18],
+        [MARGIN, 388, WIDTH, 18],
     );
     let source_edit = ui.add(
         w!("EDIT"),
         "",
-        WS_TABSTOP.0 | WS_BORDER.0 | ES_AUTOHSCROLL as u32,
+        EDIT,
         2005,
-        [m, 412, cw, 24],
+        [MARGIN, 408, WIDTH, FIELD_HEIGHT],
     );
     dialogs::set_cue(source_edit, "github:owner/repo 或 https://…/plugin.zip");
     let sha_edit = ui.add(
         w!("EDIT"),
         "",
-        WS_TABSTOP.0 | WS_BORDER.0 | ES_AUTOHSCROLL as u32,
+        EDIT,
         2006,
-        [m, 442, 478, 24],
+        [MARGIN, 436 + FIELD_DROP, WIDTH - 126 - GAP, FIELD_HEIGHT],
     );
     dialogs::set_cue(sha_edit, "SHA-256（.zip 網址必填）");
+    ui.name(sha_edit, "SHA-256（.zip 網址必填）");
     let btn_third_party = ui.add(
         w!("BUTTON"),
-        "檢查並安裝…",
-        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+        "檢查並安裝(&C)…",
+        BUTTON,
         ID_THIRD_PARTY,
-        [m + 486, 441, 120, 26],
+        [RIGHT - 126, 436, 126, BUTTON_HEIGHT],
     );
 
-    let feedback = ui.add(w!("STATIC"), "", SS_NOPREFIX.0, 2008, [m, 478, 504, 34]);
+    let feedback = ui.add(
+        w!("STATIC"),
+        "",
+        SS_NOPREFIX.0,
+        2008,
+        [MARGIN, 484, WIDTH - BUTTON_WIDTH - MARGIN, 34],
+    );
     let btn_close = ui.add(
         w!("BUTTON"),
         "關閉",
-        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+        BUTTON,
         IDCANCEL.0,
-        [m + cw - 92, 482, 92, 28],
+        [RIGHT - BUTTON_WIDTH, 486, BUTTON_WIDTH, BUTTON_HEIGHT],
     );
 
     let controls = Controls {
@@ -801,30 +708,19 @@ pub fn show(owner: HWND, font: Option<HFONT>, exe: &Path, ime_dir: &Path) {
     });
     refresh_selection(&state.borrow());
 
-    // SAFETY: `state` outlives the modal loop below and is cleared before returning.
-    unsafe {
-        SetWindowLongPtrW(dialog, GWLP_USERDATA, &raw const state as isize);
-        let _ = EnableWindow(owner, false);
-        let _ = ShowWindow(dialog, SW_SHOW);
-        let _ = SetActiveWindow(dialog);
-        spawn_job(
-            dialog,
-            &mut state.borrow_mut(),
-            JobKind::LoadCatalog { catalog_url: None },
-            "載入中…",
-        );
-        let mut msg = MSG::default();
-        while !state.borrow().done && GetMessageW(&mut msg, None, 0, 0).0 > 0 {
-            if !IsDialogMessageW(dialog, &msg).as_bool() {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-        }
-        SetWindowLongPtrW(dialog, GWLP_USERDATA, 0);
-        let _ = KillTimer(Some(dialog), RETRY_TIMER);
-        PENDING.with_borrow_mut(Vec::clear);
-        let _ = EnableWindow(owner, true);
-        let _ = SetActiveWindow(owner);
-        let _ = DestroyWindow(dialog);
-    }
+    let dialog = ui.window;
+    ui.run(
+        &state,
+        Some(list),
+        || {
+            spawn_job(
+                dialog,
+                &mut state.borrow_mut(),
+                JobKind::LoadCatalog { catalog_url: None },
+                "載入中…",
+            );
+        },
+        |state| state.done,
+    );
+    PENDING.with_borrow_mut(Vec::clear);
 }

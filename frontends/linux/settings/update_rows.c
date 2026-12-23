@@ -141,27 +141,10 @@ static void on_check_clicked(GtkButton *button, gpointer user_data) {
     g_object_unref(process);
 }
 
-static void on_opened(GObject *source, GAsyncResult *result, gpointer user_data) {
-    GtkWindow *window = user_data;
-    GError *error = NULL;
-    if (!gtk_uri_launcher_launch_finish(GTK_URI_LAUNCHER(source), result, &error)) {
-        if (!g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED)) {
-            char *detail = g_strdup_printf(
-                "%s\n%s", gtk_uri_launcher_get_uri(GTK_URI_LAUNCHER(source)), error->message);
-            show_message(window, "無法開啟下載頁", detail);
-            g_free(detail);
-        }
-        g_error_free(error);
-    }
-    g_object_unref(window);
-}
-
 static void on_open_clicked(GtkButton *button, gpointer user_data) {
     UpdateRows *rows = rows_of(user_data);
     GtkWindow *window = GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(button)));
-    GtkUriLauncher *launcher = gtk_uri_launcher_new(rows->found.page_url);
-    gtk_uri_launcher_launch(launcher, window, NULL, on_opened, g_object_ref(window));
-    g_object_unref(launcher);
+    open_page(window, rows->found.page_url, "無法開啟下載頁");
 }
 
 GtkWidget *te_update_version_row_new(const char *ime_dir, GCallback open_catalog) {

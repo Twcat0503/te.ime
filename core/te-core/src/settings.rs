@@ -602,6 +602,33 @@ impl Settings {
         keymap
     }
 
+    /// Whether setting `key` changes anything while the others are as they are: settings windows
+    /// grey out one that does not. True for a key the file does not have.
+    pub fn applies(&self, key: &str) -> bool {
+        let presets_keys =
+            |action: Action| self.keys.get(action).is_none_or(|keys| !action.takes(keys));
+        let chooses_english = self.english_candidates || self.english_autocomplete;
+        match Field::named(key) {
+            Some(Field::ShiftToggle) => presets_keys(Action::ToggleMode),
+            Some(Field::PunctuationToggleKey) => presets_keys(Action::TogglePunctuation),
+            Some(Field::ShiftTapTimeout) => {
+                let keymap = self.keymap();
+                Action::ALL.into_iter().any(|action| {
+                    let mut keys = keymap.keys(action).iter();
+                    keys.any(|key| matches!(key, KeyTrigger::Tap(_)))
+                })
+            }
+            Some(Field::BareInitial) => self.smart_english,
+            Some(Field::EnglishPopupAuto) => self.english_candidates,
+            Some(Field::EnglishMinChars) => {
+                self.english_autocomplete || (self.english_candidates && self.english_popup_auto)
+            }
+            Some(Field::EnglishCaseVariants | Field::EnglishSelectAppendSpace) => chooses_english,
+            Some(Field::EnglishLearning) => self.learning && chooses_english,
+            _ => true,
+        }
+    }
+
     /// Puts setting `key` back to its default, and the keys of an action back to the preset's
     /// (docs/adr/0035-keymap-actions-and-presets.md decision 8): saving then turns the action's
     /// line into a comment. False, changing nothing, for an unknown key.
@@ -2852,6 +2879,68 @@ mod tests {
             Settings::defaults(Platform::Linux)
         );
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_setting_applies_only_while_the_ones_it_needs_do() {
+        // The setting, what turns it off, and what brings it back on top of that.
+        for (key, off, on) in [
+            ("shift_toggle", "key.global.toggle_mode = f9", ""),
+            ("shift_toggle", "key.global.toggle_mode = none", ""),
+            (
+                "punctuation_toggle_key",
+                "key.global.toggle_punctuation = f8",
+                "",
+            ),
+            (
+                "shift_tap_timeout_ms",
+                "shift_toggle = off",
+                "key.global.toggle_code_mode = tap:ctrl_l",
+            ),
+            (
+                "shift_tap_timeout_ms",
+                "key.global.toggle_mode = ctrl+space",
+                "",
+            ),
+            ("bare_initial", "smart_english = off", ""),
+            ("english_popup_auto", "english_candidates = off", ""),
+            (
+                "english_min_chars",
+                "english_autocomplete = off",
+                "english_popup_auto = on",
+            ),
+            (
+                "english_min_chars",
+                "english_autocomplete = off\nenglish_candidates = off\nenglish_popup_auto = on",
+                "english_autocomplete = on",
+            ),
+            (
+                "english_case_variants",
+                "english_autocomplete = off\nenglish_candidates = off",
+                "english_candidates = on",
+            ),
+            (
+                "english_select_append_space",
+                "english_autocomplete = off\nenglish_candidates = off",
+                "english_autocomplete = on",
+            ),
+            ("english_learning", "learning = off", "learning = on"),
+            (
+                "english_learning",
+                "english_autocomplete = off\nenglish_candidates = off",
+                "english_candidates = on",
+            ),
+        ] {
+            assert!(parse("").settings.applies(key), "{key} by default");
+            let parsed = parse(off);
+            assert!(parsed.problems.is_empty(), "{off}: {:?}", parsed.problems);
+            assert!(!parsed.settings.applies(key), "{key} with {off}");
+            if !on.is_empty() {
+                let text = format!("{off}\n{on}");
+                assert!(parse(&text).settings.applies(key), "{key} with {text}");
+            }
+        }
+        assert!(parse("").settings.applies("no_such_setting"));
     }
 
     #[test]

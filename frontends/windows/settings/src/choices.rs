@@ -20,6 +20,8 @@ use te_core::{
 
 pub const TITLE: &str = "te.ime 設定";
 pub const OPEN_FILE: &str = "開啟設定檔(&O)";
+pub const GUIDE: &str = "設定說明(&X)";
+pub const GUIDE_URL: &str = "https://github.com/Twcat0503/te.ime/blob/main/docs/settings.md";
 pub const OK: &str = "確定";
 pub const CANCEL: &str = "取消";
 pub const APPLY: &str = "套用(&A)";
@@ -251,13 +253,20 @@ pub enum Row {
     Heading(&'static str),
     List(&'static str, List),
     Check(&'static str, Check),
+    /// A check box and a button for more about the same thing.
+    CheckAndButton(&'static str, Check, &'static str, Command),
+    /// Under the list before it, which it belongs to.
     Button(&'static str, Command),
+    /// Side by side, at most [`MAX_BUTTONS`].
+    Buttons(&'static [(&'static str, Command)]),
     /// A check box per punctuation mark: checked is full-width.
     Marks,
     /// A check box per installed plugin, and a note when there are none or too many.
     Plugins,
     /// The version, the button that checks for a new one, and what the check found.
     Update,
+    /// The lines of the custom words files that are not read, if any.
+    WordsProblems,
     /// A row per action of the context: its keys, the buttons and what the checks find.
     Keys(Context),
 }
@@ -271,6 +280,9 @@ pub enum Command {
     ReloadPlugins,
     OpenPlugins,
     OpenKeymaps,
+    /// The files of the user's own words, made with an example when there are none.
+    OpenPhrases,
+    OpenEnglishWords,
     ManageCodeApps,
     ManageGameApps,
     /// Back to the preset's keys and select keys, in the window until saved.
@@ -281,6 +293,9 @@ pub enum Command {
     Export,
     Import,
 }
+
+/// The most buttons a [`Row::Buttons`] has room for.
+pub const MAX_BUTTONS: usize = 4;
 
 pub struct Page {
     pub section: Section,
@@ -304,21 +319,31 @@ pub const PAGES: [Page; 5] = [
             Row::List("模式範圍(&M)：", List::ModeScope),
             Row::List("預設模式(&D)：", List::DefaultMode),
             Row::Heading("Code 模式"),
-            Row::Check("自動開啟(&K)", Check::CodeModeAutoIde),
+            Row::CheckAndButton(
+                "自動開啟(&K)",
+                Check::CodeModeAutoIde,
+                "應用程式清單(&G)…",
+                Command::ManageCodeApps,
+            ),
             Row::List("起始模式(&P)：", List::CodeModeEntry),
             Row::Check("Esc 切回英文(&B)", Check::CodeVimMode),
-            Row::Button("應用程式清單(&G)…", Command::ManageCodeApps),
             Row::Heading("遊戲模式"),
-            Row::Check("自動開啟(&U)", Check::GameModeAuto),
-            Row::Button("應用程式清單(&J)…", Command::ManageGameApps),
+            Row::CheckAndButton(
+                "自動開啟(&U)",
+                Check::GameModeAuto,
+                "應用程式清單(&J)…",
+                Command::ManageGameApps,
+            ),
             Row::Heading("外觀"),
             Row::List("字級(&F)：", List::FontScale),
             Row::Heading("更新"),
             Row::Update,
             Row::Heading("設定檔"),
-            Row::Button("匯出(&E)…", Command::Export),
-            Row::Button("匯入(&I)…", Command::Import),
-            Row::Button("全部重設(&R)…", Command::ResetAll),
+            Row::Buttons(&[
+                ("匯出(&E)…", Command::Export),
+                ("匯入(&I)…", Command::Import),
+                ("全部重設(&R)…", Command::ResetAll),
+            ]),
         ],
     },
     Page {
@@ -336,7 +361,7 @@ pub const PAGES: [Page; 5] = [
             Row::Keys(Context::Composing),
             Row::Heading("選字時"),
             Row::Keys(Context::Candidates),
-            Row::Button("重設按鍵(&R)", Command::ResetKeys),
+            Row::Buttons(&[("重設按鍵(&R)", Command::ResetKeys)]),
         ],
     },
     Page {
@@ -355,7 +380,13 @@ pub const PAGES: [Page; 5] = [
             Row::Heading("記住的詞"),
             Row::Check("記住選過的詞(&R)", Check::Learning),
             Row::Check("記住英文詞(&L)", Check::EnglishLearning),
-            Row::Button("清除記住的詞(&C)…", Command::ForgetLearned),
+            Row::Buttons(&[("清除記住的詞(&C)…", Command::ForgetLearned)]),
+            Row::Heading("自訂詞"),
+            Row::Buttons(&[
+                ("開啟自訂詞檔(&F)", Command::OpenPhrases),
+                ("開啟自訂英文詞檔(&G)", Command::OpenEnglishWords),
+            ]),
+            Row::WordsProblems,
             Row::Heading("智慧判斷"),
             Row::Check("自動判斷英文(&S)", Check::SmartEnglish),
             Row::List("單一聲母加 Space(&B)：", List::BareInitial),
@@ -372,10 +403,12 @@ pub const PAGES: [Page; 5] = [
     Page {
         section: Section::Plugins,
         rows: &[
-            Row::Button("外掛目錄(&B)…", Command::BrowsePluginCatalog),
-            Row::Button("從資料夾安裝(&I)…", Command::InstallPluginFolder),
-            Row::Button("重新整理(&R)", Command::ReloadPlugins),
-            Row::Button("開啟資料夾(&G)", Command::OpenPlugins),
+            Row::Buttons(&[
+                ("外掛目錄(&B)…", Command::BrowsePluginCatalog),
+                ("從資料夾安裝(&I)…", Command::InstallPluginFolder),
+                ("重新整理(&R)", Command::ReloadPlugins),
+                ("開啟資料夾(&G)", Command::OpenPlugins),
+            ]),
             Row::Plugins,
         ],
     },
@@ -631,12 +664,28 @@ impl List {
         }
     }
 
-    /// The list stands for a key the keys page can give its own instead, which then wins.
-    pub fn overridden_by(self) -> Option<KeyAction> {
+    /// The setting's name in the file.
+    pub fn key(self) -> &'static str {
         match self {
-            List::ShiftToggle => Some(KeyAction::ToggleMode),
-            List::PunctuationToggleKey => Some(KeyAction::TogglePunctuation),
-            _ => None,
+            List::ShiftToggle => "shift_toggle",
+            List::ShiftTapTimeout => "shift_tap_timeout_ms",
+            List::CapsLock => "caps_lock",
+            List::ModeSwitchComposition => "mode_switch_composition",
+            List::ModeScope => "mode_scope",
+            List::DefaultMode => "default_mode",
+            List::CodeModeEntry => "code_mode_entry",
+            List::PunctuationToggleKey => "punctuation_toggle_key",
+            List::FontScale => "font_scale",
+            List::Preset => "preset",
+            List::ZhuyinLayout => "zhuyin_layout",
+            List::PunctuationPreset => "punctuation_preset",
+            List::SelectKeys => "candidate_select_keys",
+            List::CandidateAnchor => "candidate_anchor",
+            List::CursorAfterChoose => "cursor_after_choose",
+            List::BareInitial => "bare_initial",
+            List::EnglishMinChars => "english_min_chars",
+            List::EnglishCaseVariants => "english_case_variants",
+            List::EnglishSelectAppendSpace => "english_select_append_space",
         }
     }
 }
@@ -668,6 +717,25 @@ impl Value {
 }
 
 impl Check {
+    /// The setting's name in the file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Check::SwitchNotice => "switch_notice",
+            Check::ChinesePunctuation => "chinese_punctuation",
+            Check::CtrlPunctuation => "ctrl_punctuation",
+            Check::Learning => "learning",
+            Check::EnglishLearning => "english_learning",
+            Check::SmartEnglish => "smart_english",
+            Check::EnglishCandidates => "english_candidates",
+            Check::EnglishAutocomplete => "english_autocomplete",
+            Check::EnglishPopupAuto => "english_popup_auto",
+            Check::EnglishInEnglishMode => "english_in_english_mode",
+            Check::CodeModeAutoIde => "code_mode_auto_ide",
+            Check::CodeVimMode => "code_vim_mode",
+            Check::GameModeAuto => "game_mode_auto",
+        }
+    }
+
     pub fn get(self, settings: &Settings) -> bool {
         match self {
             Check::SwitchNotice => settings.switch_notice,
@@ -1102,6 +1170,38 @@ mod tests {
     }
 
     #[test]
+    fn lists_and_checks_name_the_setting_they_change() {
+        let settings = Settings::defaults(Platform::Windows);
+        let changes: Vec<(&str, Settings)> = PAGES
+            .iter()
+            .flat_map(|page| page.rows)
+            .filter_map(|row| match row {
+                Row::List(_, list) => {
+                    let entries = list.entries_with_custom(&settings, &[]);
+                    let other = (entries.selected + 1) % entries.values.len();
+                    let mut changed = settings.clone();
+                    entries.values[other].apply(&mut changed);
+                    Some((list.key(), changed))
+                }
+                Row::Check(_, check) | Row::CheckAndButton(_, check, _, _) => {
+                    let mut changed = settings.clone();
+                    check.set(&mut changed, !check.get(&settings));
+                    Some((check.key(), changed))
+                }
+                _ => None,
+            })
+            .collect();
+        for (key, changed) in &changes {
+            let differing: Vec<&str> = changes
+                .iter()
+                .map(|(key, _)| *key)
+                .filter(|key| settings.value(key) != changed.value(key))
+                .collect();
+            assert_eq!(differing, [*key]);
+        }
+    }
+
+    #[test]
     fn mnemonics_are_unique_on_each_page() {
         let mnemonic = |label: &str| {
             label
@@ -1117,10 +1217,15 @@ mod tests {
                     Row::List(label, _) | Row::Check(label, _) | Row::Button(label, _) => {
                         vec![*label]
                     }
+                    Row::CheckAndButton(check, _, button, _) => vec![*check, *button],
+                    Row::Buttons(buttons) => {
+                        assert!(buttons.len() <= MAX_BUTTONS);
+                        buttons.iter().map(|(label, _)| *label).collect()
+                    }
                     Row::Update => vec![CHECK_UPDATE, OPEN_RELEASE, UPDATE_PLUGINS],
                     _ => Vec::new(),
                 })
-                .chain([OPEN_FILE, APPLY, PROBLEMS_BUTTON]);
+                .chain([OPEN_FILE, GUIDE, APPLY, PROBLEMS_BUTTON]);
             let mut seen = Vec::new();
             for label in labels {
                 let key = mnemonic(label);

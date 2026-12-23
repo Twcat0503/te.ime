@@ -17,14 +17,20 @@ mod choices;
 #[cfg(windows)]
 mod code_apps;
 #[cfg(windows)]
+mod controls;
+#[cfg(windows)]
 mod dialogs;
 #[cfg(windows)]
 mod file;
+#[cfg(windows)]
+mod focus;
 /// Keys turn into events as the text service reads them, so a recorded key is the one typing
 /// gets (docs/adr/0036-settings-tabs-and-shortcut-recording.md decision 4).
 #[cfg(windows)]
 #[path = "../../src/keymap.rs"]
 mod keymap;
+#[cfg(windows)]
+mod modal;
 #[cfg(windows)]
 mod record;
 mod sync_client;

@@ -52,9 +52,9 @@
 | `core/te-core/src/english.rs` | 英文候選的詞表 `EnglishWords`（ADR-0038）：一行一個「層級數字＋詞」，依比對鍵（小寫、去掉撇號）、層級、詞排序，原地二分搜尋前綴範圍；`from_tiers` 從常用到少用的詞表建立，`from_stored` 驗證建置時產生的詞表；`candidates` 依決策 2 合併同一個字的寫法、比較長的字與大小寫變化（`CaseVariants`），最多 `MAX_ENGLISH_CANDIDATES` 個；`first` 只找第一個候選，給英文補全用 |
 | `core/te-core/src/wordlist.rs` | 英文詞表 `WordList`：小寫、排序、每行一字的文字，原地二分搜尋、查詢不分大小寫；`from_text` 整理任意文字，`from_static` 驗證建置時產生的詞表（ADR-0019） |
 | `core/te-core/src/convert.rs` | 音節 → 詞的最佳切分（unigram 動態規劃，查不到的音節保留注音；`convert_with` 保留使用者選定的詞；`convert_with_user` 結合使用者詞庫衰減權重與上下文覆寫，ADR-0025、ADR-0033；多音節使用者詞／資料包片語以左文脈詞對路徑比較，資料包只補內建詞庫沒有的讀音，ADR-0027）；詞庫有詞對或使用者有上下文覆寫時走每段前 16 個詞的詞圖（ADR-0031）；`convert_with_neighbours` 把前後的數字當成第一個詞之前、最後一個詞之後的詞（ADR-0045），英文後面比對 `<ENG>` 記住的詞（ADR-0046）；記住的單字和詞庫一起比較、後面的字吻合時加分（ADR-0049）；`Lattice` 與 `Conversions` 讓引擎的轉換接著上一次的結果算（ISSUE-0018） |
-| `core/te-core/src/user_dict.rs` | 使用者詞庫 `UserDictionary`（ADR-0025）：一般記住的詞與上下文覆寫 `(prev, reading)`（合計上限 10,000 筆；英文後面的 `<ENG>` 只記上下文，ADR-0046；後面的字 `<NEXT>`，ADR-0049）、二次邏輯時鐘衰減權重、`add_custom`（就地加自訂詞）與 `forget_word`（`count = 0` 墓碑；ADR-0033）、兩階段無關順序合併、自訂詞檔與記住的詞檔格式（向下相容 `# te.ime user dictionary 1`）、`open`／`refresh`／`compact`；資料包載入與開關（ADR-0027）；給設定程式與同步外掛的 `forget_learned`、`read_learned_state`、`import_learned`（ADR-0026、ADR-0028） |
+| `core/te-core/src/user_dict.rs` | 使用者詞庫 `UserDictionary`（ADR-0025）：一般記住的詞與上下文覆寫 `(prev, reading)`（合計上限 10,000 筆；英文後面的 `<ENG>` 只記上下文，ADR-0046；後面的字 `<NEXT>`，ADR-0049）、二次邏輯時鐘衰減權重、`add_custom`（就地加自訂詞）與 `forget_word`（`count = 0` 墓碑；ADR-0033）、兩階段無關順序合併、自訂詞檔與記住的詞檔格式（向下相容 `# te.ime user dictionary 1`）、`open`／`refresh`／`compact`；資料包載入與開關（ADR-0027）；給設定程式與同步外掛的 `forget_learned`、`read_learned_state`、`import_learned`（ADR-0026、ADR-0028）；設定視窗開啟的自訂詞檔 `CustomWordsFile`（建立附說明的檔案、列出沒讀到的行號） |
 | `core/te-core/src/user_files.rs` | 使用者詞庫在 te.ime 資料夾裡的檔案（ADR-0025 決策 8）：各行程紀錄 `learned/journal-<行程 ID>.txt` 的附加、`append_custom` 附加 `user-phrases.txt`（ADR-0033）、`learned/lock` 檔案鎖（`hold` 也給設定檔的鎖用）、變更偵測、`words.txt` 取代與 `learned/reset` 讀寫（ADR-0026） |
-| `core/te-core/src/settings.rs` | 使用者設定（ADR-0023）：`Settings`（含 `disabled_plugins`、`half_width_punctuation`、`punctuation_toggle_key`、`preset`、`key.*`、候選窗與切換選項、`zhuyin_layout`／`punctuation_preset`／`punct.*`／`mod_punct.*`（ADR-0037、ADR-0041）與開發者 Code 模式的五個 `code_*` 設定（ADR-0042）；各平台預設值）、`settings.ini` 的解析與保留註解的寫回、`SettingsFile`、`reset_*`、`Section`、`Engine::apply_settings`、供 `te-sync` 使用的本機欄位驗證／保留合併／正規化雜湊輔助函式（`is_valid_key`、`merge_local_keys`、`normalize_for_sync_hash`） |
+| `core/te-core/src/settings.rs` | 使用者設定（ADR-0023）：`Settings`（含 `disabled_plugins`、`half_width_punctuation`、`punctuation_toggle_key`、`preset`、`key.*`、候選窗與切換選項、`zhuyin_layout`／`punctuation_preset`／`punct.*`／`mod_punct.*`（ADR-0037、ADR-0041）與開發者 Code 模式的五個 `code_*` 設定（ADR-0042）；各平台預設值）、`settings.ini` 的解析與保留註解的寫回、`SettingsFile`、`reset_*`、`Section`、`Engine::apply_settings`、設定在目前的其他設定下有沒有作用 `Settings::applies`（ADR-0036 決策 9）、供 `te-sync` 使用的本機欄位驗證／保留合併／正規化雜湊輔助函式（`is_valid_key`、`merge_local_keys`、`normalize_for_sync_hash`） |
 | `core/te-core/src/settings/transfer.rs` | 設定的匯出與匯入（ADR-0036 決策 7）：`Settings::export`（`# te.ime settings 1`、平台與部分的註解行，所選部分的每一個設定）、`preview_import`（會改變的設定、略過的行、新出現的按鍵問題、其他平台的 `super`、較新的格式）、在鎖內備份後只寫入有變設定的 `import`；設定視窗共用的匯出部分 `export_sections` 與匯入前詢問的文字（`import_question`、`ImportPreview::summary`） |
 | `core/te-core/src/plugins.rs` | 外掛（ADR-0027）：列出 te.ime 資料夾 `plugins/` 裡的外掛、解析描述檔 `plugin.ini`（id、種類、檔名與最低版本的檢查）、不能用的原因；測試也讀 repo 裡 `plugins/` 的範例 |
 | `core/te-core/src/log_target.rs` | runtime log 分類名稱 |
@@ -78,6 +78,7 @@
 | `core/te-data/tests/eval.rs` | 兩個評測集對內建詞庫：讀音都列在詞庫裡、準確度不低於記錄的數字（中英混打依類別） |
 | `core/te-data/tests/learning.rs` | 學習評測：修正過的句子再打一次、其他句子、連續使用三輪的錯句數不比記錄的數字差，選最長的候選與只改一個字各跑一次（ADR-0049、ADR-0050） |
 | `core/te-data/tests/dev_terms.rs` | `plugins/dev-terms` 資料包對內建資料的檢查：每個字單獨打與夾在中文之間都保持英文；標準、倚天 41、IBM 配置裡沒有字或開頭吃掉讀音；裝了之後兩個評測集不變差（ADR-0047） |
+| `core/te-data/tests/applies.rs` | `Settings::applies` 對照引擎：以固定順序的隨機設定與按鍵，確認視窗變灰的設定改了也不影響打字（ADR-0036 決策 9） |
 | `core/te-data/benches/typing.rs` | `cargo bench -p te-data`：release 建置的準確度、轉錯的句子、中英混打各類別的結果、每鍵延遲（一般句子、100 音節長組字、掛 10,000 個記住的詞與 10,000 個資料包詞的長組字、所有 1～2 個字母的英文段按 ↓，以及逐鍵打這些英文連同補全再按 Tab），P99 超過 5 ms 就失敗 |
 | `core/te-capi/Cargo.toml` | C ABI crate（staticlib `te_ime`） |
 | `core/te-capi/cbindgen.toml` | header 產生設定 |
@@ -129,7 +130,7 @@
 | `frontends/linux/settings/catalog_dialog.h` | Linux 設定視窗「外掛目錄…」Modal 對話框進入點（`te_catalog_dialog_show`），以及要執行的 `te-plugin`（`te_plugin_program`） |
 | `frontends/linux/settings/catalog_dialog.c` | GTK 4 外掛目錄對話框：非同步 `GSubprocess`＋`GCancellable` 呼叫 `te-plugin`、官方與自訂目錄、安裝與更新前的確認、第三方來源先檢視再以同一個 SHA-256 安裝；release 建置只執行和設定程式裝在一起的 `te-plugin`（ADR-0043） |
 | `frontends/linux/settings/key_rows.h` | 「按鍵」分頁每個動作一列的介面：建立、掛上視窗、停止錄製、更新顯示 |
-| `frontends/linux/settings/key_rows.c` | 按鍵列（ADR-0036 決策 2～4）：核心的標籤與檢查結果、錄製（視窗 capture 階段的按鍵、按住的鍵等放開才結束）、「其他…」選單、還原、加入前的詢問、被取代的下拉選單不能選 |
+| `frontends/linux/settings/key_rows.c` | 按鍵列（ADR-0036 決策 2～4）：核心的標籤與檢查結果、錄製（視窗 capture 階段的按鍵、按住的鍵等放開才結束）、「其他…」選單、改過才顯示的還原、加入前的詢問 |
 | `frontends/linux/settings/transfer.h` | 「匯出…」與「匯入…」的進入點（`te_export_settings`、`te_import_settings`） |
 | `frontends/linux/settings/transfer.c` | 匯出與匯入設定（ADR-0036 決策 7）：選擇匯出內容的視窗、非同步的 `GtkFileDialog`、匯入前的詢問（內容可以捲動，由檢查過檔案的那個編輯器匯入） |
 | `frontends/linux/settings/update_rows.h` | 「更新」區塊的介面：版本列、檢查結果、外掛更新後重新整理 |
@@ -207,8 +208,11 @@
 | `frontends/windows/settings/te-settings.manifest` | common controls 6、Windows 10 相容性、per-monitor DPI v2 |
 | `frontends/windows/settings/src/main.rs` | 程式進入點（不開主控台視窗）；以 `#[path]` 共用 DLL 的 `src/keymap.rs`（錄製按鍵和打字時的轉換相同） |
 | `frontends/windows/settings/src/choices.rs` | 設定視窗的文字、五個分頁與每一列（ADR-0036 決策 1）、選項和 `Settings` 的對應、按鍵列的標籤與檢查結果的文字、加入按鍵前詢問的文字（判斷在核心的 `keyedit.rs`）、設定問題的文字（匯入摘要的文字在核心的 `transfer.rs`）、按鈕的命令、外掛勾選框／執行檔驗證與 `disabled_plugins` 的對應與測試（不依賴 Win32） |
-| `frontends/windows/settings/src/dialogs.rs` | 自製對話框的位置（疊在設定視窗中央、不超出工作區）；系統對話框：選擇匯出內容的 task dialog、`IFileSaveDialog`／`IFileOpenDialog`（設定檔、外掛／同步資料夾與 `.exe`/`.lnk` 選擇）、按鍵列「其他…」的選單（ADR-0036 決策 3、7） |
-| `frontends/windows/settings/src/code_apps.rs` | Windows 設定程式「應用程式清單…」Modal 對話框，Code 模式與遊戲模式共用：結構化規則清單、執行中視窗清單、`.exe`/`.lnk` 選擇與內建清單檢視（ADR-0042、ADR-0048） |
+| `frontends/windows/settings/src/controls.rs` | 設定視窗與對話框共用的控制項操作：縮放、讀寫文字、勾選、顯示與啟用 |
+| `frontends/windows/settings/src/modal.rs` | 自製對話框共用的部分（ADR-0036 決策 9）：建立視窗與控制項、字型與縮放、邊界與間距、輔助使用名稱、訊息迴圈、高對比佈景的文字色與底色、訊息框與詢問 |
+| `frontends/windows/settings/src/focus.rs` | 記住視窗裡最後的鍵盤焦點，切回來、關掉對話框或控制項不能用時還原（ADR-0036 決策 9） |
+| `frontends/windows/settings/src/dialogs.rs` | 自製對話框的位置（疊在設定視窗中央、不超出工作區）；用預設的應用程式開啟檔案、資料夾與網頁；系統對話框：選擇匯出內容的 task dialog、`IFileSaveDialog`／`IFileOpenDialog`（設定檔、外掛／同步資料夾與 `.exe`/`.lnk` 選擇）、按鍵列「其他…」的選單（ADR-0036 決策 3、7） |
+| `frontends/windows/settings/src/code_apps.rs` | Windows 設定程式「應用程式清單…」Modal 對話框，Code 模式與遊戲模式共用：結構化規則清單、執行中視窗清單、`.exe`/`.lnk` 選擇、名稱的檢查與內建清單檢視（ADR-0042、ADR-0048） |
 | `frontends/windows/settings/src/sync_client.rs` | `te-sync --json` 平台中立 JSON 解析、快速／進階 `local_settings` 拆分與驗證合併、單元測試及 Windows `CREATE_NO_WINDOW` 子行程呼叫器 |
 | `frontends/windows/settings/src/sync_dialog.rs` | Windows 設定程式「設定同步…」Modal 對話框：背景執行緒＋`WM_APP + 1`、遮罩密碼輸入、資料夾／自架 hub 精靈、4 項同步開關、6 項快速與進階 `local_settings`、排程設定與停止同步的確認 |
 | `frontends/windows/settings/src/catalog_client.rs` | `te-plugin --json` 的平台中立 JSON 解析、目錄列與安裝確認文字、更新檢查結果的文字、單元測試，以及 Windows 上以 `CREATE_NO_WINDOW` 呼叫和設定程式放在一起的 `te-plugin.exe`（release 建置不讀 `TE_PLUGIN_BIN`） |

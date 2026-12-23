@@ -197,7 +197,6 @@ struct SettingsView: View {
         Form {
             Section {
                 picker("單按 Shift", SettingKey.shiftToggle, SettingsChoices.shiftToggles)
-                    .disabled(replaced(SettingKey.shiftToggle))
                 picker(
                     "單按時限", SettingKey.shiftTapTimeout,
                     SettingsChoices.shiftTapTimeouts(current: value(SettingKey.shiftTapTimeout)))
@@ -249,6 +248,9 @@ struct SettingsView: View {
                     }
                     button("開啟設定檔") { store.openSettingsFile() }
                     button("全部重設…") { confirming = .resetAll }
+                    Spacer(minLength: 0)
+                    HelpButton(label: "設定說明") { store.openPage(SettingsText.guideURL) }
+                        .fixedSize()
                 }
             } header: {
                 Text(verbatim: "設定檔")
@@ -281,7 +283,7 @@ struct SettingsView: View {
                     .textSelection(.enabled)
                 Spacer(minLength: 8)
                 if let page = updates.downloadPage {
-                    button("開啟下載頁") { store.openDownloadPage(page) }
+                    button("開啟下載頁") { store.openPage(page) }
                 }
             }
         }
@@ -370,7 +372,6 @@ struct SettingsView: View {
                     "全形／半形切換鍵", SettingKey.punctuationToggleKey,
                     SettingsChoices.punctuationToggleKeys(
                         current: value(SettingKey.punctuationToggleKey), label: store.keyLabel))
-                .disabled(replaced(SettingKey.punctuationToggleKey))
                 toggle("Control＋符號鍵打全形標點", SettingKey.ctrlPunctuation)
             }
         }
@@ -385,6 +386,19 @@ struct SettingsView: View {
                 button("清除記住的詞…") { confirming = .forget }
             } header: {
                 Text(verbatim: "記住的詞")
+            }
+            Section {
+                HStack(spacing: 8) {
+                    button("開啟自訂詞檔") { store.openCustomWords(english: false) }
+                    button("開啟自訂英文詞檔") { store.openCustomWords(english: true) }
+                }
+                if !store.wordsProblems.isEmpty {
+                    Text(verbatim: store.wordsProblems)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+            } header: {
+                Text(verbatim: "自訂詞")
             }
             Section {
                 toggle("自動判斷英文", SettingKey.smartEnglish)
@@ -565,7 +579,9 @@ struct SettingsView: View {
         button("還原") { store.restoreKeys(action.id) }
             .controlSize(.small)
             .disabled(!action.isCustom)
+            .opacity(action.isCustom ? 1 : 0)
             .accessibilityLabel(Text(verbatim: SettingsText.restoreName(action.label)))
+            .accessibilityHidden(!action.isCustom)
     }
 
     private var problemBar: some View {
@@ -603,10 +619,6 @@ struct SettingsView: View {
 
     private var keyQuestionShown: Binding<Bool> {
         Binding(get: { store.keyQuestion != nil }, set: { if !$0 { store.keyQuestion = nil } })
-    }
-
-    private func replaced(_ setting: String) -> Bool {
-        SettingsChoices.isReplaced(setting, by: Set(store.actions.filter(\.isCustom).map(\.id)))
     }
 
     private var messageShown: Binding<Bool> {
@@ -745,6 +757,8 @@ struct SettingsView: View {
         guard !trimmed.isEmpty else { return }
         if store.setCodeAppRule(trimmed, actionKey: actionKey) {
             newCodeAppPattern = ""
+        } else {
+            store.message = SettingsStore.Message(title: "Bundle ID 不正確")
         }
     }
 
@@ -874,11 +888,13 @@ struct SettingsView: View {
         } label: {
             Text(verbatim: title)
         }
+        .disabled(store.idle.contains(key))
     }
 
     private func toggle(_ title: String, _ key: String) -> some View {
         Toggle(isOn: store.flag(key)) {
             Text(verbatim: title)
         }
+        .disabled(store.idle.contains(key))
     }
 }

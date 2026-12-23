@@ -1,3 +1,5 @@
+import Foundation
+
 /// What the settings window offers for each setting: the text of each entry and the value it
 /// writes into the settings file (docs/settings.md). The core checks every value it is given.
 public struct Choice: Equatable, Hashable, Sendable {
@@ -74,17 +76,6 @@ public enum SettingsPage: String, CaseIterable, Sendable {
 }
 
 public enum SettingsChoices {
-    /// Menus whose setting is not used once its action has keys of its own, by setting name.
-    static let replacingActions = [
-        SettingKey.shiftToggle: "key.global.toggle_mode",
-        SettingKey.punctuationToggleKey: "key.global.toggle_punctuation",
-    ]
-
-    /// Whether one of `customActions`, settings names of actions, took over `setting`.
-    public static func isReplaced(_ setting: String, by customActions: Set<String>) -> Bool {
-        replacingActions[setting].map(customActions.contains) ?? false
-    }
-
     public static let shiftToggles = [
         Choice("both", "左右皆可"),
         Choice("left", "左 Shift"),
@@ -267,6 +258,9 @@ public enum SettingsText {
     /// By `TeKeyFinding::level`, worst first.
     static let levels = ["不能用", "衝突", "系統保留", "注意"]
     static let problemsListed = 15
+    /// What the settings do, for the browser.
+    public static let guideURL = URL(
+        string: "https://github.com/Twcat0503/te.ime/blob/main/docs/settings.md")!
 
     public static func finding(level: Int, keyLabel: String?, description: String) -> String {
         let name = levels.indices.contains(level) ? levels[level] : levels[levels.count - 1]

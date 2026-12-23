@@ -120,6 +120,11 @@ final class SettingsStore: ObservableObject {
     }
 
     @Published private(set) var values: [String: String] = [:]
+    /// The lines of the custom words files that are not read, one text per file; empty when all
+    /// are.
+    @Published private(set) var wordsProblems = ""
+    /// Settings that change nothing with the others as they are; the window disables them.
+    @Published private(set) var idle: Set<String> = []
     @Published private(set) var actions: [KeyAction] = []
     /// The lines of the settings file that were not used, as the core describes them.
     @Published private(set) var problems: [String] = []
@@ -189,9 +194,12 @@ final class SettingsStore: ObservableObject {
         readDerived()
     }
 
-    /// What any change or save may alter besides the setting itself: the keys of each action,
-    /// what the checks find about them, active marks/custom layouts, and unused lines.
+    /// What any change or save may alter besides the setting itself: which settings change
+    /// nothing, the keys of each action, what the checks find about them, active marks/custom
+    /// layouts, and unused lines.
     private func readDerived() {
+        idle = Set(SettingKey.all.filter { !editor.applies($0) })
+        wordsProblems = editor.customWordsProblems()
         marks = editor.readMarks()
         customZhuyinLayouts = editor.customLayouts()
         recentApps = editor.recentApps()
@@ -452,6 +460,21 @@ final class SettingsStore: ObservableObject {
         if !FileManager.default.fileExists(atPath: url.path), !save() {
             return
         }
+        openInTextEdit(url)
+    }
+
+    /// The core makes the file with an example when there is none.
+    func openCustomWords(english: Bool) {
+        guard let path = editor.customWordsFile(english: english) else {
+            message = Message(
+                title: english ? "無法開啟自訂英文詞檔" : "無法開啟自訂詞檔",
+                detail: imeDirURL?.path ?? "找不到設定資料夾")
+            return
+        }
+        openInTextEdit(URL(fileURLWithPath: path))
+    }
+
+    private func openInTextEdit(_ url: URL) {
         let workspace = NSWorkspace.shared
         guard let textEdit = workspace.urlForApplication(withBundleIdentifier: "com.apple.TextEdit") else {
             workspace.open(url)
@@ -510,7 +533,7 @@ final class SettingsStore: ObservableObject {
         }
     }
 
-    func openDownloadPage(_ url: URL) {
+    func openPage(_ url: URL) {
         if !NSWorkspace.shared.open(url) {
             message = Message(title: "無法開啟瀏覽器", detail: url.absoluteString)
         }
@@ -553,6 +576,18 @@ private final class SettingsEditor {
 
     func set(_ key: String, _ value: String) -> Bool {
         te_settings_editor_set(handle, key, value)
+    }
+
+    func customWordsFile(english: Bool) -> String? {
+        te_settings_editor_custom_words_file(handle, english).map { String(cString: $0) }
+    }
+
+    func customWordsProblems() -> String {
+        te_settings_editor_custom_words_problems(handle).map { String(cString: $0) } ?? ""
+    }
+
+    func applies(_ key: String) -> Bool {
+        te_settings_editor_applies(handle, key)
     }
 
     func save() -> Bool {

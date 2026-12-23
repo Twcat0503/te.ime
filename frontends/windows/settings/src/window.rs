@@ -14,7 +14,7 @@ use te_core::keyedit::Adding;
 use te_core::keymap::{Action as KeyAction, Bindings, KeyTrigger, list_label};
 use te_core::plugins::{self, PLUGINS_DIR};
 use te_core::settings::{self as core_settings, Section};
-use te_core::user_dict::{self, LEARNED_DIR};
+use te_core::user_dict::{self, CustomWordsFile, LEARNED_DIR};
 use te_core::zhuyin::KEYMAPS_DIR;
 use te_core::{Platform, Settings, SettingsFile, ZhuyinLayout};
 use windows::Win32::Foundation::{
@@ -37,49 +37,50 @@ use windows::Win32::System::SystemServices::{SS_CENTERIMAGE, SS_ENDELLIPSIS, SS_
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Accessibility::NotifyWinEvent;
 use windows::Win32::UI::Controls::{
-    BST_CHECKED, BST_UNCHECKED, ICC_STANDARD_CLASSES, ICC_TAB_CLASSES, INITCOMMONCONTROLSEX,
-    InitCommonControlsEx, NMHDR, SetScrollInfo, TCIF_TEXT, TCITEMW, TCM_ADJUSTRECT, TCM_GETCURSEL,
-    TCM_INSERTITEMW, TCM_SETCURSEL, TCN_SELCHANGE, WC_TABCONTROLW,
+    ICC_STANDARD_CLASSES, ICC_TAB_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, NMHDR,
+    SetScrollInfo, TCIF_TEXT, TCITEMW, TCM_GETCURSEL, TCM_GETITEMRECT, TCM_INSERTITEMW,
+    TCM_SETCURSEL, TCN_SELCHANGE, WC_TABCONTROLW,
 };
 use windows::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForWindow, GetSystemMetricsForDpi, SystemParametersInfoForDpi,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetFocus, GetKeyState, SetFocus, VK_CONTROL, VK_NEXT, VK_PRIOR, VK_SHIFT, VK_TAB,
+    GetFocus, GetKeyState, SetFocus, VK_CONTROL, VK_F1, VK_NEXT, VK_PRIOR, VK_SHIFT, VK_TAB,
 };
-use windows::Win32::UI::Shell::{
-    DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, ShellExecuteW,
-};
+use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BM_GETCHECK, BM_SETCHECK, BN_CLICKED, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON,
-    CB_ADDSTRING, CB_GETCURSEL, CB_GETDROPPEDSTATE, CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE,
-    CBS_DROPDOWNLIST, CHILDID_SELF, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-    DispatchMessageW, EVENT_OBJECT_LIVEREGIONCHANGED, FindWindowW, GWL_STYLE, GWLP_ID,
-    GetClientRect, GetDlgCtrlID, GetDlgItem, GetMessageW, GetParent, GetScrollInfo,
-    GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, HICON, HMENU, HWND_TOP,
-    IDC_ARROW, IDYES, IMAGE_ICON, IsChild, IsDialogMessageW, KillTimer, LR_DEFAULTCOLOR,
-    LoadCursorW, LoadIconW, LoadImageW, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION,
-    MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO, MESSAGEBOX_STYLE, MSG, MessageBoxW,
-    MoveWindow, NONCLIENTMETRICSW, OBJID_CLIENT, PostQuitMessage, RegisterClassExW, SB_BOTTOM,
-    SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION, SB_THUMBTRACK, SB_TOP,
-    SB_VERT, SCROLLINFO, SIF_ALL, SIF_PAGE, SIF_POS, SIF_RANGE, SM_CXSMICON, SM_CXVSCROLL,
-    SM_CYSMICON, SPI_GETNONCLIENTMETRICS, SPI_GETWHEELSCROLLLINES, SW_ERASE, SW_HIDE,
-    SW_INVALIDATE, SW_RESTORE, SW_SCROLLCHILDREN, SW_SHOW, SW_SHOWNORMAL, SWP_NOACTIVATE,
-    SWP_NOZORDER, ScrollWindowEx, SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
-    SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW, TranslateMessage, WA_INACTIVE,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLORSTATIC,
-    WM_DESTROY, WM_DPICHANGED, WM_KEYDOWN, WM_KEYFIRST, WM_KEYLAST, WM_MOUSEWHEEL, WM_NCDESTROY,
-    WM_NOTIFY, WM_PAINT, WM_SETFONT, WM_TIMER, WM_VSCROLL, WNDCLASSEXW, WS_CAPTION, WS_CHILD,
-    WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_DISABLED, WS_EX_CONTROLPARENT, WS_MINIMIZEBOX,
-    WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    BN_CLICKED, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CB_ADDSTRING, CB_GETCURSEL,
+    CB_GETDROPPEDSTATE, CB_RESETCONTENT, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST,
+    CHILDID_SELF, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+    EVENT_OBJECT_LIVEREGIONCHANGED, FindWindowW, GWL_STYLE, GWLP_ID, GetClientRect, GetDlgCtrlID,
+    GetDlgItem, GetMessageW, GetParent, GetScrollInfo, GetSystemMetrics, GetWindowLongPtrW,
+    GetWindowRect, GetWindowTextW, HICON, HMENU, HWND_TOP, IDC_ARROW, IDYES, IMAGE_ICON, IsChild,
+    IsDialogMessageW, KillTimer, LR_DEFAULTCOLOR, LoadCursorW, LoadIconW, LoadImageW,
+    MB_DEFBUTTON2, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK,
+    MB_YESNO, MESSAGEBOX_STYLE, MSG, MessageBoxW, MoveWindow, NONCLIENTMETRICSW, OBJID_CLIENT,
+    PostQuitMessage, RegisterClassExW, SB_BOTTOM, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP,
+    SB_THUMBPOSITION, SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_ALL, SIF_PAGE, SIF_POS,
+    SIF_RANGE, SM_CXSMICON, SM_CXVSCROLL, SM_CYSMICON, SPI_GETNONCLIENTMETRICS,
+    SPI_GETWHEELSCROLLLINES, SW_ERASE, SW_INVALIDATE, SW_RESTORE, SW_SCROLLCHILDREN, SW_SHOWNORMAL,
+    SWP_NOACTIVATE, SWP_NOZORDER, ScrollWindowEx, SendMessageW, SetForegroundWindow, SetTimer,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage,
+    WA_INACTIVE, WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_COMMAND, WM_CTLCOLORBTN,
+    WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_KEYDOWN, WM_KEYFIRST, WM_KEYLAST,
+    WM_MOUSEWHEEL, WM_NCDESTROY, WM_NOTIFY, WM_PAINT, WM_SETFOCUS, WM_SETFONT, WM_TIMER,
+    WM_VSCROLL, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_DISABLED,
+    WS_EX_CONTROLPARENT, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    WS_VSCROLL,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
 use crate::catalog_client::{self, UpdateCheck};
-use crate::choices::{self, AppList, Check, Command, List, PAGES, PluginCheck, Row, Value};
+use crate::choices::{
+    self, AppList, Check, Command, List, MAX_BUTTONS, PAGES, PluginCheck, Row, Value,
+};
 use crate::code_apps;
+use crate::controls::{checked, enable, scale, send, set_check, set_text, show};
 use crate::dialogs::{self, MenuItem};
-use crate::{file, record};
+use crate::{file, focus, record};
 
 const CLASS: PCWSTR = w!("te.ime.settings");
 const PANEL_CLASS: PCWSTR = w!("te.ime.settings.panel");
@@ -97,6 +98,8 @@ const ID_NOTE: u16 = 102;
 /// The problem bar, in the colors of tooltips.
 const ID_BAR: u16 = 103;
 const ID_BAR_BUTTON: u16 = 104;
+const ID_TABS: u16 = 105;
+const ID_GUIDE: u16 = 106;
 /// Other controls are numbered from here, for the dialog manager.
 const FIRST_ID: u16 = 1000;
 
@@ -116,12 +119,12 @@ const EX_STYLE: WINDOW_EX_STYLE = WS_EX_CONTROLPARENT;
 
 // Layout in pixels at 96 DPI.
 const MARGIN: i32 = 20;
-const LABEL_WIDTH: i32 = 232;
-const GAP: i32 = 12;
-const FIELD_WIDTH: i32 = 300;
 const CONTENT_WIDTH: i32 = 572;
-/// A key row: the action, its keys, then three buttons.
-const ACTION_WIDTH: i32 = 190;
+/// Every page has the same two columns: labels, then the lists, values and keys.
+const LABEL_WIDTH: i32 = 190;
+const FIELD_LEFT: i32 = LABEL_WIDTH + BUTTON_GAP;
+const FIELD_WIDTH: i32 = CONTENT_WIDTH - FIELD_LEFT;
+/// The keys of a key row; three small buttons fill the rest of the column.
 const KEYS_WIDTH: i32 = 170;
 const SMALL_BUTTON_WIDTH: i32 = 60;
 const SYNC_BUTTON_WIDTH: i32 = 92;
@@ -142,13 +145,11 @@ const MIN_ROWS_SHOWN: i32 = 4;
 const BUTTON_HEIGHT: i32 = 28;
 const BUTTON_WIDTH: i32 = 84;
 const WIDE_BUTTON_WIDTH: i32 = 120;
-/// Buttons among the settings, which have longer labels than those of the footer.
-const ROW_BUTTON_WIDTH: i32 = 200;
+const GUIDE_BUTTON_WIDTH: i32 = 104;
 const BUTTON_GAP: i32 = 8;
-
-fn scale(value: i32, dpi: u32) -> i32 {
-    value * i32::try_from(dpi).unwrap_or(96) / 96
-}
+/// Buttons among the settings, which have longer labels than those of the footer.
+const ROW_BUTTON_WIDTH: i32 =
+    (CONTENT_WIDTH - BUTTON_GAP * (MAX_BUTTONS as i32 - 1)) / MAX_BUTTONS as i32;
 
 /// The client height for `content` between `frame` (the bar, tabs and footer), within
 /// `available` (the work area less the window frame) but never below `minimum`; content
@@ -289,10 +290,16 @@ enum Item {
     Check {
         control: HWND,
         check: Check,
+        /// A button of the same row follows.
+        more: bool,
     },
     Button {
         control: HWND,
         command: Command,
+        /// 0 for the first of its row; `None` for one in the column of the lists.
+        column: Option<usize>,
+        /// Another button of the same row follows.
+        more: bool,
     },
     Marks {
         /// Each mark's key and check box.
@@ -304,6 +311,8 @@ enum Item {
     },
     Keys(KeyRow),
     Update(UpdateRow),
+    /// Lines of the custom words files that are not read; hidden when there are none.
+    WordsProblems(HWND),
 }
 
 struct Page {
@@ -333,6 +342,7 @@ struct App {
     /// The keys actions have of their own, as the window shows them.
     keys: Bindings,
     open_file: HWND,
+    guide: HWND,
     ok: HWND,
     cancel: HWND,
     apply: HWND,
@@ -340,6 +350,8 @@ struct App {
     /// The answer of a running update check.
     checking: Option<Receiver<UpdateCheck>>,
     update: Option<UpdateCheck>,
+    /// What `Item::WordsProblems` shows.
+    words_problems: String,
     /// The controls differ from the file.
     dirty: bool,
 }
@@ -381,42 +393,11 @@ pub fn recording_left(focus: HWND) {
     with_app(|app| app.focus_left(focus));
 }
 
-fn send(window: HWND, message: u32, wparam: usize, lparam: isize) -> isize {
-    // SAFETY: messages to this thread's own controls with by-value arguments, or pointers that
-    // outlive the call.
-    unsafe { SendMessageW(window, message, Some(WPARAM(wparam)), Some(LPARAM(lparam))) }.0
-}
-
-fn set_text(window: HWND, text: &str) {
-    let text = HSTRING::from(text);
-    // SAFETY: our own control; the string outlives the call.
-    let _ = unsafe { SetWindowTextW(window, &text) };
-}
-
-fn show(window: HWND, shown: bool) {
-    // SAFETY: our own control.
-    let _ = unsafe { ShowWindow(window, if shown { SW_SHOW } else { SW_HIDE }) };
-}
-
 /// Whether the control itself is shown: unlike `IsWindowVisible`, also before the window is.
 fn is_shown(window: HWND) -> bool {
     // SAFETY: our own control.
     let style = unsafe { GetWindowLongPtrW(window, GWL_STYLE) };
     style as u32 & WS_VISIBLE.0 != 0
-}
-
-fn enable(window: HWND, enabled: bool) {
-    // SAFETY: our own control.
-    let _ = unsafe { EnableWindow(window, enabled) };
-}
-
-fn set_check(control: HWND, on: bool) {
-    let state = if on { BST_CHECKED } else { BST_UNCHECKED };
-    send(control, BM_SETCHECK, state.0 as usize, 0);
-}
-
-fn checked(control: HWND) -> bool {
-    send(control, BM_GETCHECK, 0, 0) == BST_CHECKED.0 as isize
 }
 
 fn child(parent: HWND, class: PCWSTR, text: &str, style: u32, id: u16) -> HWND {
@@ -560,7 +541,7 @@ impl App {
             WC_TABCONTROLW,
             "",
             WS_TABSTOP.0 | WS_CLIPSIBLINGS.0,
-            ids.next(),
+            ID_TABS,
         );
         let mut pages = Vec::new();
         for (index, page) in PAGES.iter().enumerate() {
@@ -595,6 +576,7 @@ impl App {
             child(window, w!("BUTTON"), text, WS_TABSTOP.0 | style as u32, id)
         };
         let open_file = button(choices::OPEN_FILE, BS_PUSHBUTTON, ID_OPEN_FILE);
+        let guide = button(choices::GUIDE, BS_PUSHBUTTON, ID_GUIDE);
         let ok = button(choices::OK, BS_DEFPUSHBUTTON, ID_OK);
         let cancel = button(choices::CANCEL, BS_PUSHBUTTON, ID_CANCEL);
         let apply = child(
@@ -622,17 +604,20 @@ impl App {
             ids,
             keys: Bindings::default(),
             open_file,
+            guide,
             ok,
             cancel,
             apply,
             fonts: None,
             checking: None,
             update: None,
+            words_problems: String::new(),
             dirty: false,
         };
         app.show(&app.file.settings().clone());
         app.set_dirty(false);
         app.show_problems();
+        app.show_words_problems();
         app
     }
 
@@ -667,9 +652,13 @@ impl App {
                     send(*control, CB_SETCURSEL, entries.selected, 0);
                     *values = entries.values;
                 }
-                Item::Check { control, check } => set_check(*control, check.get(settings)),
+                Item::Check { control, check, .. } => set_check(*control, check.get(settings)),
                 Item::Marks { .. } | Item::Plugins { .. } => {}
-                Item::Heading(_) | Item::Button { .. } | Item::Keys(_) | Item::Update(_) => {}
+                Item::Heading(_)
+                | Item::Button { .. }
+                | Item::Keys(_)
+                | Item::Update(_)
+                | Item::WordsProblems(_) => {}
             }
         }
         self.show_keys();
@@ -814,7 +803,7 @@ impl App {
                         value.apply(&mut settings);
                     }
                 }
-                Item::Check { control, check } => check.set(&mut settings, checked(*control)),
+                Item::Check { control, check, .. } => check.set(&mut settings, checked(*control)),
                 Item::Marks { marks } => {
                     for (key, control) in marks {
                         choices::set_mark_full_width(&mut settings, *key, checked(*control));
@@ -825,7 +814,11 @@ impl App {
                         row.check.set(&mut settings, checked(row.control));
                     }
                 }
-                Item::Heading(_) | Item::Button { .. } | Item::Keys(_) | Item::Update(_) => {}
+                Item::Heading(_)
+                | Item::Button { .. }
+                | Item::Keys(_)
+                | Item::Update(_)
+                | Item::WordsProblems(_) => {}
             }
         }
         settings.keys = self.keys.clone();
@@ -836,35 +829,65 @@ impl App {
         settings
     }
 
-    /// Shows each action's keys and what the checks find, and greys out the lists that a key
-    /// of the action's own overrides.
+    /// Shows each action's keys and what the checks find.
     fn show_keys(&mut self) {
         let settings = self.read();
         let keymap = settings.keymap();
         let findings = settings.key_findings(Platform::Windows);
         for item in self.items() {
-            match item {
-                Item::Keys(row) => {
-                    set_text(
-                        row.keys,
-                        &list_label(keymap.keys(row.action), Platform::Windows),
-                    );
-                    let (text, serious) = choices::findings_text(&findings, row.action);
-                    set_text(row.note, &text);
-                    let id = if serious { 0 } else { ID_NOTE };
-                    // SAFETY: our own control; the ID only picks its text color.
-                    unsafe { SetWindowLongPtrW(row.note, GWLP_ID, id as isize) };
-                    enable(row.restore, self.keys.get(row.action).is_some());
+            let Item::Keys(row) = item else {
+                continue;
+            };
+            set_text(
+                row.keys,
+                &list_label(keymap.keys(row.action), Platform::Windows),
+            );
+            let (text, serious) = choices::findings_text(&findings, row.action);
+            set_text(row.note, &text);
+            let id = if serious { 0 } else { ID_NOTE };
+            // SAFETY: our own control; the ID only picks its text color.
+            unsafe { SetWindowLongPtrW(row.note, GWLP_ID, id as isize) };
+            let custom = self.keys.get(row.action).is_some();
+            // SAFETY: only queried, then our own control gets the focus: a hidden
+            // button cannot keep it.
+            unsafe {
+                if !custom && GetFocus() == row.restore {
+                    let _ = SetFocus(Some(row.record));
                 }
-                Item::List { control, list, .. } => {
-                    if let Some(action) = list.overridden_by() {
-                        enable(*control, self.keys.get(action).is_none());
-                    }
-                }
-                _ => {}
             }
+            // A hidden button that is not disabled still answers the keyboard.
+            enable(row.restore, custom);
+            show(row.restore, custom);
         }
         self.relayout_keys();
+        self.show_applying(&settings);
+    }
+
+    /// Greys out the settings that change nothing with the others as they are.
+    fn show_applying(&self, settings: &Settings) {
+        for item in self.items() {
+            let (key, controls) = match item {
+                Item::List {
+                    label,
+                    control,
+                    list,
+                    ..
+                } => (list.key(), [Some(*control), Some(*label)]),
+                Item::Check { control, check, .. } => (check.key(), [Some(*control), None]),
+                _ => continue,
+            };
+            let applies = settings.applies(key);
+            // SAFETY: only queried, then our own control gets the focus: a disabled one
+            // cannot keep it.
+            unsafe {
+                if !applies && controls[0] == Some(GetFocus()) {
+                    let _ = SetFocus(Some(self.tabs));
+                }
+            }
+            for control in controls.into_iter().flatten() {
+                enable(control, applies);
+            }
+        }
     }
 
     fn update_row(&self) -> Option<&UpdateRow> {
@@ -1003,23 +1026,19 @@ impl App {
         let Some(page) = self.update.as_ref().and_then(UpdateCheck::page) else {
             return Ok(());
         };
-        let target = HSTRING::from(page);
-        // SAFETY: the strings outlive the call; our own window owns any error UI.
-        let opened = unsafe {
-            ShellExecuteW(
-                Some(self.window),
-                w!("open"),
-                &target,
-                None,
-                None,
-                SW_SHOWNORMAL,
-            )
-        };
-        // ShellExecute reports success as a value above 32.
-        if opened.0 as usize > 32 {
+        if dialogs::shell_open(self.window, page, None) {
             Ok(())
         } else {
             Err(format!("無法開啟下載頁：\n{page}"))
+        }
+    }
+
+    fn open_guide(&self) -> Result<(), String> {
+        let page = choices::GUIDE_URL;
+        if dialogs::shell_open(self.window, page, None) {
+            Ok(())
+        } else {
+            Err(format!("無法開啟瀏覽器：\n{page}"))
         }
     }
 
@@ -1055,13 +1074,40 @@ impl App {
         let count = self.file.problems().len();
         let was_shown = is_shown(self.bar);
         if count > 0 {
-            set_text(self.bar, &format!("　{}", choices::problems_summary(count)));
+            set_text(self.bar, &choices::problems_summary(count));
         }
         show(self.bar, count > 0);
         show(self.bar_button, count > 0);
         if was_shown != (count > 0) && self.fonts.is_some() {
             self.relayout_window();
         }
+    }
+
+    /// Shows which lines of the custom words files are not read, as they are now.
+    fn show_words_problems(&mut self) {
+        let Some(control) = self.items().find_map(|item| match item {
+            Item::WordsProblems(control) => Some(*control),
+            _ => None,
+        }) else {
+            return;
+        };
+        let problems: Vec<String> = self
+            .dir()
+            .map(|dir| {
+                [CustomWordsFile::Phrases, CustomWordsFile::English]
+                    .into_iter()
+                    .filter_map(|file| file.problem(&dir))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let text = problems.join("\n");
+        if text == self.words_problems {
+            return;
+        }
+        set_text(control, &text);
+        show(control, !text.is_empty());
+        self.relayout_in_place(if text.is_empty() { self.tabs } else { control });
+        self.words_problems = text;
     }
 
     fn relayout_window(&mut self) {
@@ -1082,7 +1128,7 @@ impl App {
             let _ = unsafe { MoveWindow(window, x, y, width, height, true) };
         };
         let left = px(MARGIN);
-        let field_left = left + px(LABEL_WIDTH + GAP);
+        let field_left = left + px(FIELD_LEFT);
         let width = px(CONTENT_WIDTH);
         let button_top = |y| y + (px(ROW_HEIGHT) - px(BUTTON_HEIGHT)) / 2;
         let mut y = px(MARGIN) / 2;
@@ -1112,9 +1158,12 @@ impl App {
                     );
                     y += px(ROW_HEIGHT);
                 }
-                Item::Check { control, .. } => {
+                Item::Check { control, more, .. } => {
+                    let width = if *more { px(LABEL_WIDTH) } else { width };
                     place(*control, left, y, width, px(ROW_HEIGHT));
-                    y += px(ROW_HEIGHT);
+                    if !more {
+                        y += px(ROW_HEIGHT);
+                    }
                 }
                 Item::Plugins { empty_note, rows } => {
                     // The buttons above act on the whole page, not on the first plugin.
@@ -1159,15 +1208,34 @@ impl App {
                         }
                     }
                 }
-                Item::Button { control, .. } => {
+                Item::Button {
+                    control,
+                    column,
+                    more,
+                    ..
+                } => {
+                    let x = match column {
+                        Some(column) => left + px((ROW_BUTTON_WIDTH + BUTTON_GAP) * *column as i32),
+                        None => field_left,
+                    };
                     place(
                         *control,
-                        left,
+                        x,
                         button_top(y),
                         px(ROW_BUTTON_WIDTH),
                         px(BUTTON_HEIGHT),
                     );
-                    y += px(ROW_HEIGHT);
+                    if !more {
+                        y += px(ROW_HEIGHT);
+                    }
+                }
+                Item::WordsProblems(control) => {
+                    if is_shown(*control) {
+                        y += px(NOTE_GAP);
+                        let height = text_height(*control, fonts.text, width);
+                        place(*control, left, y, width, height);
+                        y += height + px(NOTE_GAP);
+                    }
                 }
                 Item::Marks { marks } => {
                     let column_width = width / MARK_COLUMNS as i32;
@@ -1202,7 +1270,7 @@ impl App {
                         }
                         let with_button = button == row.check || is_shown(button);
                         let text_width = if with_button {
-                            px(FIELD_WIDTH - GAP) - button_width
+                            px(FIELD_WIDTH - BUTTON_GAP) - button_width
                         } else {
                             px(FIELD_WIDTH)
                         };
@@ -1219,8 +1287,8 @@ impl App {
                     }
                 }
                 Item::Keys(row) => {
-                    place(row.label, left, y, px(ACTION_WIDTH), px(ROW_HEIGHT));
-                    let mut x = left + px(ACTION_WIDTH + BUTTON_GAP);
+                    place(row.label, left, y, px(LABEL_WIDTH), px(ROW_HEIGHT));
+                    let mut x = field_left;
                     place(row.keys, x, y, px(KEYS_WIDTH), px(ROW_HEIGHT));
                     x += px(KEYS_WIDTH + BUTTON_GAP);
                     for button in [row.record, row.more, row.restore] {
@@ -1234,11 +1302,9 @@ impl App {
                         x += px(SMALL_BUTTON_WIDTH + BUTTON_GAP);
                     }
                     y += px(ROW_HEIGHT);
-                    let note_left = left + px(ACTION_WIDTH + BUTTON_GAP);
-                    let note_width = width - px(ACTION_WIDTH + BUTTON_GAP);
-                    let height = text_height(row.note, fonts.text, note_width);
+                    let height = text_height(row.note, fonts.text, px(FIELD_WIDTH));
                     show(row.note, height > 0);
-                    place(row.note, note_left, y, note_width, height);
+                    place(row.note, field_left, y, px(FIELD_WIDTH), height);
                     if height > 0 {
                         y += height + px(NOTE_GAP);
                     }
@@ -1291,14 +1357,10 @@ impl App {
         } else {
             0
         };
-        let mut strip = RECT {
-            right: px(CONTENT_WIDTH),
-            bottom: px(LIST_HEIGHT),
-            ..Default::default()
-        };
-        // The tab control's display area within its window: above it, the tabs.
-        send(self.tabs, TCM_ADJUSTRECT, 0, &raw mut strip as isize);
-        let tabs = strip.top.max(px(ROW_HEIGHT));
+        let mut tab = RECT::default();
+        send(self.tabs, TCM_GETITEMRECT, 0, &raw mut tab as isize);
+        // Only the tabs themselves: the panel below stands for the page the control would frame.
+        let tabs = tab.bottom;
         let header = bar + px(TABS_GAP) + tabs;
         let footer = px(FOOTER_HEIGHT);
         let mut frame = RECT::default();
@@ -1332,8 +1394,14 @@ impl App {
             // SAFETY: our own control.
             let _ = unsafe { MoveWindow(window, x, y, width, height, true) };
         };
-        place(self.bar, 0, 0, width, bar);
         let bar_button_width = px(WIDE_BUTTON_WIDTH);
+        place(
+            self.bar,
+            px(MARGIN),
+            0,
+            px(CONTENT_WIDTH) - bar_button_width,
+            bar,
+        );
         place(
             self.bar_button,
             width - px(MARGIN) - bar_button_width,
@@ -1362,13 +1430,14 @@ impl App {
             place(button, x, button_top, px(BUTTON_WIDTH), px(BUTTON_HEIGHT));
             x -= px(BUTTON_GAP);
         }
-        place(
-            self.open_file,
-            px(MARGIN),
-            button_top,
-            px(WIDE_BUTTON_WIDTH),
-            px(BUTTON_HEIGHT),
-        );
+        let mut x = px(MARGIN);
+        for (button, width) in [
+            (self.open_file, WIDE_BUTTON_WIDTH),
+            (self.guide, GUIDE_BUTTON_WIDTH),
+        ] {
+            place(button, x, button_top, px(width), px(BUTTON_HEIGHT));
+            x += px(width + BUTTON_GAP);
+        }
         // The old fonts go only now that no control uses them.
         self.fonts = Some(fonts);
 
@@ -1410,6 +1479,7 @@ impl App {
             self.tabs,
             self.recorder,
             self.open_file,
+            self.guide,
             self.ok,
             self.cancel,
             self.apply,
@@ -1419,6 +1489,7 @@ impl App {
         for item in self.items() {
             match item {
                 Item::Heading(control) => set(*control, fonts.heading),
+                Item::WordsProblems(control) => set(*control, fonts.text),
                 Item::List { label, control, .. } => {
                     set(*label, fonts.text);
                     set(*control, fonts.text);
@@ -1548,6 +1619,7 @@ impl App {
             ID_OK | ID_CANCEL => return Outcome::Close,
             ID_APPLY => self.save(),
             ID_OPEN_FILE => self.open_file(),
+            ID_GUIDE => self.open_guide(),
             ID_BAR_BUTTON => {
                 self.problem_details();
                 Ok(())
@@ -1577,7 +1649,7 @@ impl App {
                     Item::Marks { marks } => marks.iter().any(|(_, c)| *c == control),
                     Item::Keys(row) => [row.record, row.more, row.restore].contains(&control),
                     Item::Update(row) => [row.check, row.open, row.catalog].contains(&control),
-                    Item::Heading(_) => false,
+                    Item::Heading(_) | Item::WordsProblems(_) => false,
                 };
                 if hit {
                     found = Some((page, index));
@@ -1609,6 +1681,7 @@ impl App {
             }
             Item::Check { .. } | Item::Marks { .. } if code == BN_CLICKED => {
                 self.set_dirty(true);
+                self.show_applying(&self.read());
                 Ok(())
             }
             Item::Plugins { rows, .. } if code == BN_CLICKED => {
@@ -1679,6 +1752,10 @@ impl App {
                 let settings = self.read();
                 self.rebuild_plugins(&settings);
                 Ok(())
+            }
+            Command::OpenPhrases => self.open_custom_words(CustomWordsFile::Phrases, "自訂詞檔"),
+            Command::OpenEnglishWords => {
+                self.open_custom_words(CustomWordsFile::English, "自訂英文詞檔")
             }
             Command::OpenPlugins => self.open_subfolder(PLUGINS_DIR, "外掛資料夾"),
             Command::OpenKeymaps => self.open_subfolder(KEYMAPS_DIR, "鍵位資料夾"),
@@ -2109,20 +2186,7 @@ impl App {
         let folder = self.dir()?.join(subfolder);
         std::fs::create_dir_all(&folder)
             .map_err(|error| format!("無法建立{name}：\n{}\n\n{error}", folder.display()))?;
-        let target = HSTRING::from(folder.as_os_str());
-        // SAFETY: the strings outlive the call; our own window owns any error UI.
-        let opened = unsafe {
-            ShellExecuteW(
-                Some(self.window),
-                w!("open"),
-                &target,
-                None,
-                None,
-                SW_SHOWNORMAL,
-            )
-        };
-        // ShellExecute reports success as a value above 32.
-        if opened.0 as usize > 32 {
+        if dialogs::shell_open(self.window, &folder, None) {
             Ok(())
         } else {
             Err(format!("無法開啟{name}：\n{}", folder.display()))
@@ -2139,39 +2203,29 @@ impl App {
                 .map_err(|error| format!("無法建立設定檔：\n{}\n\n{error}", path.display()))?;
             self.file.refresh();
         }
-        let target = HSTRING::from(path.as_os_str());
-        // SAFETY: the strings outlive the call; our own window owns any error UI.
-        let opened = unsafe {
-            ShellExecuteW(
-                Some(self.window),
-                w!("open"),
-                &target,
-                None,
-                None,
-                SW_SHOWNORMAL,
-            )
-        };
-        // ShellExecute reports success as a value above 32.
-        if opened.0 as usize > 32 {
-            return Ok(());
-        }
-        // No program is associated with .ini files; Notepad is always there.
-        let argument = HSTRING::from(format!("\"{}\"", path.display()));
-        // SAFETY: as above.
-        let opened = unsafe {
-            ShellExecuteW(
-                Some(self.window),
-                w!("open"),
-                w!("notepad.exe"),
-                &argument,
-                None,
-                SW_SHOWNORMAL,
-            )
-        };
-        if opened.0 as usize > 32 {
+        self.open_in_editor(&path, "設定檔")
+    }
+
+    /// The user's own words with readings, or their own English words.
+    fn open_custom_words(&self, file: CustomWordsFile, name: &str) -> Result<(), String> {
+        let dir = self.dir()?;
+        let path = file
+            .made_in(&dir)
+            .map_err(|error| format!("無法建立{name}：\n{}\n\n{error}", dir.display()))?;
+        share_folder(&dir);
+        self.open_in_editor(&path, name)
+    }
+
+    /// Opens a text file with the program its type opens with; without one, with Notepad, which
+    /// is always there.
+    fn open_in_editor(&self, path: &Path, name: &str) -> Result<(), String> {
+        let argument = format!("\"{}\"", path.display());
+        if dialogs::shell_open(self.window, path, None)
+            || dialogs::shell_open(self.window, "notepad.exe", Some(&argument))
+        {
             Ok(())
         } else {
-            Err(format!("無法開啟設定檔：\n{}", path.display()))
+            Err(format!("無法開啟{name}：\n{}", path.display()))
         }
     }
 
@@ -2183,6 +2237,7 @@ impl App {
             self.show(&settings);
         }
         self.show_problems();
+        self.show_words_problems();
     }
 }
 
@@ -2215,11 +2270,42 @@ fn create_row(panel: HWND, row: Row, ids: &mut Ids, items: &mut Vec<Item>) {
         Row::Check(text, check) => items.push(Item::Check {
             control: button(text, BS_AUTOCHECKBOX, ids.next()),
             check,
+            more: false,
         }),
+        Row::CheckAndButton(text, check, button_text, command) => items.extend([
+            Item::Check {
+                control: button(text, BS_AUTOCHECKBOX, ids.next()),
+                check,
+                more: true,
+            },
+            Item::Button {
+                control: button(button_text, BS_PUSHBUTTON, ids.next()),
+                command,
+                column: None,
+                more: false,
+            },
+        ]),
         Row::Button(text, command) => items.push(Item::Button {
             control: button(text, BS_PUSHBUTTON, ids.next()),
             command,
+            column: None,
+            more: false,
         }),
+        Row::Buttons(buttons) => {
+            for (column, &(text, command)) in buttons.iter().enumerate() {
+                items.push(Item::Button {
+                    control: button(text, BS_PUSHBUTTON, ids.next()),
+                    command,
+                    column: Some(column),
+                    more: column + 1 < buttons.len(),
+                });
+            }
+        }
+        Row::WordsProblems => {
+            let control = child(panel, w!("STATIC"), "", SS_NOPREFIX.0, 0);
+            show(control, false);
+            items.push(Item::WordsProblems(control));
+        }
         Row::Marks => items.push(Item::Marks { marks: Vec::new() }),
         Row::Update => {
             let text = |text| child(panel, w!("STATIC"), text, SS_NOPREFIX.0, 0);
@@ -2454,6 +2540,20 @@ fn paint(window: HWND) {
             ..client
         };
         FillRect(dc, &footer, GetSysColorBrush(COLOR_3DFACE));
+        if let Ok(tabs) = GetDlgItem(Some(window), i32::from(ID_TABS)) {
+            let mut shown = RECT::default();
+            let _ = GetClientRect(tabs, &mut shown);
+            let mut end = [POINT {
+                x: 0,
+                y: shown.bottom,
+            }];
+            MapWindowPoints(Some(tabs), Some(window), &mut end);
+            let header = RECT {
+                bottom: end[0].y,
+                ..client
+            };
+            FillRect(dc, &header, GetSysColorBrush(COLOR_3DFACE));
+        }
         if let Ok(bar) = GetDlgItem(Some(window), i32::from(ID_BAR))
             && is_shown(bar)
         {
@@ -2506,9 +2606,15 @@ unsafe extern "system" fn window_proc(
         WM_ACTIVATE => {
             if (wparam.0 & 0xffff) as u32 != WA_INACTIVE {
                 with_app(App::reload_if_changed);
+            } else {
+                focus::remember(window);
             }
-            // SAFETY: default handling restores the focus to the last focused control.
+            // SAFETY: default handling, which gives the window itself the focus.
             unsafe { DefWindowProcW(window, message, wparam, lparam) }
+        }
+        WM_SETFOCUS => {
+            focus::restore(window);
+            LRESULT(0)
         }
         WM_DPICHANGED => {
             let dpi = (wparam.0 & 0xffff) as u32;
@@ -2542,7 +2648,7 @@ unsafe extern "system" fn window_proc(
             // `panel_proc`; its ID is only read.
             let id = unsafe { GetDlgCtrlID(HWND(lparam.0 as *mut c_void)) };
             let color = match u16::try_from(id) {
-                Ok(ID_OK | ID_CANCEL | ID_APPLY | ID_OPEN_FILE) => COLOR_3DFACE,
+                Ok(ID_OK | ID_CANCEL | ID_APPLY | ID_OPEN_FILE | ID_GUIDE) => COLOR_3DFACE,
                 Ok(ID_BAR_BUTTON) => COLOR_INFOBK,
                 _ => COLOR_WINDOW,
             };
@@ -2565,6 +2671,7 @@ unsafe extern "system" fn window_proc(
             LRESULT(0)
         }
         WM_DESTROY => {
+            focus::forget(window);
             // SAFETY: no preconditions.
             unsafe { PostQuitMessage(0) };
             LRESULT(0)
@@ -2724,6 +2831,10 @@ pub fn run() {
                 continue;
             }
             if turns_page(&message) {
+                continue;
+            }
+            if message.message == WM_KEYDOWN && message.wParam.0 == usize::from(VK_F1.0) {
+                let _ = SendMessageW(window, WM_COMMAND, Some(WPARAM(ID_GUIDE.into())), None);
                 continue;
             }
             if !IsDialogMessageW(window, &message).as_bool() {

@@ -4,37 +4,33 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::sync::Once;
 
 use te_core::CodeModeEntry;
 use te_core::code_mode::CodeAppRuleAction;
 use te_core::settings::Settings;
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::Graphics::Gdi::{HBRUSH, HFONT};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::Graphics::Gdi::HFONT;
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetActiveWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW, DestroyWindow,
-    DispatchMessageW, ES_AUTOHSCROLL, EnumWindows, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW,
-    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, HMENU, IDC_ARROW, IDCANCEL,
-    IDOK, IsDialogMessageW, IsWindowVisible, LB_ADDSTRING, LB_ERR, LB_GETCURSEL, LB_RESETCONTENT,
-    LB_SETCURSEL, LBN_SELCHANGE, LBS_NOTIFY, LoadCursorW, MB_ICONINFORMATION, MB_OK, MSG,
-    MessageBoxW, RegisterClassExW, SW_SHOW, SendMessageW, SetWindowLongPtrW, SetWindowTextW,
-    ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_SETFONT,
-    WNDCLASSEXW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME, WS_POPUP, WS_SYSMENU,
-    WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    BS_DEFPUSHBUTTON, BS_PUSHBUTTON, ES_AUTOHSCROLL, EnumWindows, GetWindowTextLengthW,
+    GetWindowTextW, GetWindowThreadProcessId, IDCANCEL, IDOK, IsWindowVisible, LB_ADDSTRING,
+    LB_ERR, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL, LBN_SELCHANGE, LBS_NOINTEGRALHEIGHT,
+    LBS_NOTIFY, MB_ICONINFORMATION, MB_ICONWARNING, WM_CLOSE, WM_COMMAND, WS_BORDER, WS_TABSTOP,
+    WS_VSCROLL,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR, w};
 
 use crate::choices::{self, AppList, CodeAppRow};
+use crate::controls::{enable, send, set_text, text};
 use crate::dialogs::{self, MenuItem};
+use crate::focus;
+use crate::modal::{
+    self, BUTTON_HEIGHT, BUTTON_WIDTH, FIELD_DROP, FIELD_HEIGHT, GAP, MARGIN, Modal,
+};
 
 const CLASS: PCWSTR = w!("te.ime.settings.code_apps");
-static REGISTER: Once = Once::new();
 
 const ID_LIST: i32 = 100;
 const ID_FOLLOW: i32 = 101;
@@ -62,64 +58,6 @@ struct DialogState {
     accepted: bool,
 }
 
-fn scale(px: i32, dpi: u32) -> i32 {
-    (px * dpi as i32 + 48) / 96
-}
-
-fn send(window: HWND, msg: u32, wparam: usize, lparam: isize) -> isize {
-    // SAFETY: `window` is a live child control owned by this modal dialog.
-    unsafe { SendMessageW(window, msg, Some(WPARAM(wparam)), Some(LPARAM(lparam))) }.0
-}
-
-fn control_text(hwnd: HWND) -> String {
-    // SAFETY: `hwnd` is a valid EDIT control owned by this thread.
-    let len = unsafe { GetWindowTextLengthW(hwnd) };
-    if len <= 0 {
-        return String::new();
-    }
-    let mut buf = vec![0u16; len as usize + 1];
-    // SAFETY: buffer is writable for `buf.len()` wide chars.
-    let read = unsafe { GetWindowTextW(hwnd, &mut buf) };
-    if read <= 0 {
-        return String::new();
-    }
-    String::from_utf16_lossy(&buf[..read as usize])
-}
-
-struct ControlBuilder {
-    parent: HWND,
-    font: Option<HFONT>,
-}
-
-impl ControlBuilder {
-    fn add(&self, class: PCWSTR, text: &str, style: u32, id: i32, rect: [i32; 4]) -> HWND {
-        let [x, y, w_px, h_px] = rect;
-        let text = HSTRING::from(text);
-        // SAFETY: valid parent HWND and HMENU control ID cast.
-        let ctrl = unsafe {
-            CreateWindowExW(
-                WINDOW_EX_STYLE::default(),
-                class,
-                &text,
-                WS_CHILD | WS_VISIBLE | WINDOW_STYLE(style),
-                x,
-                y,
-                w_px,
-                h_px,
-                Some(self.parent),
-                Some(HMENU(id as isize as *mut _)),
-                None,
-                None,
-            )
-        }
-        .unwrap_or_default();
-        if let Some(font) = self.font {
-            send(ctrl, WM_SETFONT, font.0 as usize, 1);
-        }
-        ctrl
-    }
-}
-
 fn refresh_rows(state: &mut DialogState) {
     let prev = send(state.list, LB_GETCURSEL, 0, 0);
     send(state.list, LB_RESETCONTENT, 0, 0);
@@ -138,8 +76,7 @@ fn refresh_rows(state: &mut DialogState) {
 fn update_selection_buttons(state: &DialogState) {
     let has_sel = send(state.list, LB_GETCURSEL, 0, 0) != LB_ERR as isize;
     for &btn in &state.row_buttons {
-        // SAFETY: live child button handles.
-        let _ = unsafe { EnableWindow(btn, has_sel) };
+        enable(btn, has_sel);
     }
 }
 
@@ -260,12 +197,7 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
             };
             let windows = visible_window_exes();
             if windows.is_empty() {
-                let text = HSTRING::from("沒有其他開啟的視窗");
-                let title = HSTRING::from(kind.title());
-                // SAFETY: live modal dialog owner.
-                unsafe {
-                    MessageBoxW(Some(hwnd), &text, &title, MB_OK | MB_ICONINFORMATION);
-                }
+                modal::tell(hwnd, kind.title(), "沒有其他開啟的視窗", MB_ICONINFORMATION);
                 return;
             }
             let items: Vec<Option<MenuItem>> = windows
@@ -291,23 +223,25 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
             let Ok(kind) = cell.try_borrow().map(|state| state.kind) else {
                 return;
             };
-            let text = HSTRING::from(kind.builtin_text());
-            let title = HSTRING::from(kind.title());
-            // SAFETY: live modal dialog owner.
-            unsafe {
-                MessageBoxW(Some(hwnd), &text, &title, MB_OK | MB_ICONINFORMATION);
-            }
+            modal::tell(hwnd, kind.title(), &kind.builtin_text(), MB_ICONINFORMATION);
         }
-        x => {
+        ID_ADD | ID_ADD_EXCLUDE => add_typed(hwnd, id == ID_ADD_EXCLUDE, cell),
+        _ => {
             let Ok(mut state) = cell.try_borrow_mut() else {
                 return;
             };
-            match x {
-                _ if x == IDOK.0 => {
+            match id {
+                _ if id == IDOK.0 => {
+                    // Enter on a name typed but not added yet; the button itself has the focus.
+                    if focus::current(hwnd) == Some(state.edit) && !text(state.edit).is_empty() {
+                        drop(state);
+                        add_typed(hwnd, false, cell);
+                        return;
+                    }
                     state.accepted = true;
                     state.done = true;
                 }
-                _ if x == IDCANCEL.0 => {
+                _ if id == IDCANCEL.0 => {
                     state.accepted = false;
                     state.done = true;
                 }
@@ -325,25 +259,41 @@ fn handle_command(hwnd: HWND, id: i32, notify: u16, cell: &RefCell<DialogState>)
                     let kind = state.kind;
                     if kind.apply(&mut state.settings, &pattern, action) {
                         refresh_rows(&mut state);
-                    }
-                }
-                ID_ADD | ID_ADD_EXCLUDE => {
-                    let text = control_text(state.edit);
-                    let action = if id == ID_ADD_EXCLUDE {
-                        CodeAppRuleAction::Exclude
-                    } else {
-                        CodeAppRuleAction::Include(None)
-                    };
-                    let kind = state.kind;
-                    if kind.apply(&mut state.settings, &text, action) {
-                        // SAFETY: live EDIT child control.
-                        let _ = unsafe { SetWindowTextW(state.edit, w!("")) };
-                        refresh_rows(&mut state);
+                        // Without a row left its buttons are disabled, the one just pressed too.
+                        focus::restore(hwnd);
                     }
                 }
                 _ => {}
             }
         }
+    }
+}
+
+/// Adds a rule for the name in the edit box.
+fn add_typed(hwnd: HWND, exclude: bool, cell: &RefCell<DialogState>) {
+    let Ok(mut state) = cell.try_borrow_mut() else {
+        return;
+    };
+    let action = if exclude {
+        CodeAppRuleAction::Exclude
+    } else {
+        CodeAppRuleAction::Include(None)
+    };
+    let (kind, edit) = (state.kind, state.edit);
+    let name = text(edit);
+    if kind.apply(&mut state.settings, &name, action) {
+        set_text(edit, "");
+        refresh_rows(&mut state);
+    } else {
+        // The message box sends messages here while it is up.
+        drop(state);
+        let problem = if name.trim().is_empty() {
+            "請輸入執行檔名稱"
+        } else {
+            "執行檔名稱不正確"
+        };
+        modal::tell(hwnd, kind.title(), problem, MB_ICONWARNING);
+        focus::set(edit);
     }
 }
 
@@ -358,200 +308,152 @@ unsafe extern "system" fn dialog_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    if msg == WM_CLOSE {
-        // SAFETY: `GWLP_USERDATA` holds `&RefCell<DialogState>` while `show` is active.
-        let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const RefCell<DialogState>;
-        // SAFETY: `ptr` is null or points to the live `RefCell<DialogState>` on `show`'s stack.
-        if let Some(cell) = unsafe { ptr.as_ref() }
-            && let Ok(mut st) = cell.try_borrow_mut()
-        {
-            st.accepted = false;
-            st.done = true;
-        }
-        return LRESULT(0);
-    }
-    if msg == WM_COMMAND {
-        let id = (wparam.0 & 0xffff) as u16 as i32;
-        let notify = ((wparam.0 >> 16) & 0xffff) as u16;
-        // SAFETY: `GWLP_USERDATA` holds `&RefCell<DialogState>` while `show` is active.
-        let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const RefCell<DialogState>;
-        // SAFETY: `ptr` is null or points to the live `RefCell<DialogState>` on `show`'s stack.
-        if let Some(cell) = unsafe { ptr.as_ref() } {
+    if msg == WM_CLOSE || msg == WM_COMMAND {
+        let (id, notify) = if msg == WM_CLOSE {
+            (IDCANCEL.0, 0)
+        } else {
+            (
+                (wparam.0 & 0xffff) as u16 as i32,
+                (wparam.0 >> 16 & 0xffff) as u16,
+            )
+        };
+        // SAFETY: `show` runs this dialog with a `RefCell<DialogState>`.
+        if let Some(cell) = unsafe { modal::state(hwnd) } {
             handle_command(hwnd, id, notify, cell);
             return LRESULT(0);
         }
     }
-    // SAFETY: standard fallback for unhandled window messages.
-    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    modal::default_proc(hwnd, msg, wparam, lparam)
 }
 
 /// Shows a modal dialog to manage the application rules of `kind`. Returns `true` when the user
 /// accepts changes; a rule of one mode may have removed one of the other's, so both lists of
 /// both modes are copied back.
 pub fn show(owner: HWND, font: Option<HFONT>, settings: &mut Settings, kind: AppList) -> bool {
-    REGISTER.call_once(|| {
-        // SAFETY: current process instance and shared system arrow cursor.
-        let (instance, cursor) = unsafe {
-            (
-                GetModuleHandleW(None).unwrap_or_default(),
-                LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            )
-        };
-        let wc = WNDCLASSEXW {
-            cbSize: size_of::<WNDCLASSEXW>() as u32,
-            lpfnWndProc: Some(dialog_proc),
-            hInstance: instance.into(),
-            hCursor: cursor,
-            hbrBackground: HBRUSH(std::ptr::without_provenance_mut(6)),
-            lpszClassName: CLASS,
-            ..Default::default()
-        };
-        // SAFETY: complete `WNDCLASSEXW`; procedure lives for process lifetime.
-        unsafe { RegisterClassExW(&wc) };
-    });
+    const WIDTH: i32 = 520;
+    const LIST: [i32; 2] = [390, 200];
+    const SIDE: i32 = MARGIN + LIST[0] + GAP;
+    const SIDE_WIDTH: i32 = WIDTH - LIST[0] - GAP;
+    const ADD_TOP: i32 = MARGIN + LIST[1] + 10;
+    const TOOLS_TOP: i32 = ADD_TOP + BUTTON_HEIGHT + GAP;
+    const FOOTER_TOP: i32 = TOOLS_TOP + BUTTON_HEIGHT + MARGIN;
+    const HEIGHT: i32 = FOOTER_TOP + BUTTON_HEIGHT + MARGIN;
+    const RIGHT: i32 = MARGIN + WIDTH - BUTTON_WIDTH;
 
-    // SAFETY: `owner` is a live top-level window on this thread.
-    let dpi = unsafe { GetDpiForWindow(owner) }.max(96);
-    let s = |px| scale(px, dpi);
-    let width = s(520);
-    let height = s(400);
-    let (x, y) = dialogs::place_over(owner, width, height);
-    let title = HSTRING::from(kind.title());
-    // SAFETY: registered window class and valid owner HWND.
-    let Ok(dialog) = (unsafe {
-        CreateWindowExW(
-            WS_EX_DLGMODALFRAME,
-            CLASS,
-            &title,
-            WS_POPUP | WS_CAPTION | WS_SYSMENU,
-            x,
-            y,
-            width,
-            height,
-            Some(owner),
-            None,
-            None,
-            None,
-        )
-    }) else {
+    let Some(mut ui) = Modal::new(
+        owner,
+        font,
+        CLASS,
+        Some(dialog_proc),
+        kind.title(),
+        [WIDTH + 2 * MARGIN, HEIGHT],
+    ) else {
         return false;
     };
-
-    let ui = ControlBuilder {
-        parent: dialog,
-        font,
+    let button = |ui: &Modal, label: &str, id: i32, rect: [i32; 4]| {
+        let style = if id == IDOK.0 {
+            BS_DEFPUSHBUTTON
+        } else {
+            BS_PUSHBUTTON
+        };
+        ui.add(w!("BUTTON"), label, WS_TABSTOP.0 | style as u32, id, rect)
     };
-    let m = s(12);
-    let list_w = s(370);
-    let list_h = s(200);
+
     let list = ui.add(
         w!("LISTBOX"),
         "",
-        WS_TABSTOP.0 | WS_VSCROLL.0 | WS_BORDER.0 | LBS_NOTIFY as u32,
+        WS_TABSTOP.0 | WS_VSCROLL.0 | WS_BORDER.0 | LBS_NOTIFY as u32 | LBS_NOINTEGRALHEIGHT as u32,
         ID_LIST,
-        [m, m, list_w, list_h],
+        [MARGIN, MARGIN, LIST[0], LIST[1]],
     );
-    let rx = m + list_w + s(8);
-    let rw = s(108);
-    let rh = s(26);
+    ui.name(list, kind.title());
     // Game mode has no starting mode to pick: a row is used or not.
     let (row_actions, exclude_label): (&[(&str, i32)], &str) = match kind {
         AppList::Code => (
             &[
-                ("預設", ID_FOLLOW),
-                ("智慧注音", ID_SMART),
-                ("英文", ID_ENGLISH),
-                ("排除", ID_EXCLUDE),
+                ("預設(&D)", ID_FOLLOW),
+                ("智慧注音(&S)", ID_SMART),
+                ("英文(&E)", ID_ENGLISH),
+                ("排除(&X)", ID_EXCLUDE),
             ],
-            "排除",
+            "排除(&N)",
         ),
-        AppList::Game => (&[("使用", ID_FOLLOW), ("不使用", ID_EXCLUDE)], "不使用"),
+        AppList::Game => (
+            &[("使用(&D)", ID_FOLLOW), ("不使用(&X)", ID_EXCLUDE)],
+            "不使用(&N)",
+        ),
     };
     let mut row_buttons: Vec<HWND> = row_actions
         .iter()
         .zip(0..)
         .map(|(&(label, id), i)| {
-            ui.add(
-                w!("BUTTON"),
-                label,
-                WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
-                id,
-                [rx, m + s(32 * i), rw, rh],
-            )
+            let top = MARGIN + (BUTTON_HEIGHT + 6) * i;
+            button(&ui, label, id, [SIDE, top, SIDE_WIDTH, BUTTON_HEIGHT])
         })
         .collect();
-    let remove_y = m + s(32 * row_actions.len() as i32 + 6);
-    row_buttons.push(ui.add(
-        w!("BUTTON"),
-        "移除",
-        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+    row_buttons.push(button(
+        &ui,
+        "移除(&R)",
         ID_REMOVE,
-        [rx, remove_y, rw, rh],
+        [
+            SIDE,
+            MARGIN + LIST[1] - BUTTON_HEIGHT,
+            SIDE_WIDTH,
+            BUTTON_HEIGHT,
+        ],
     ));
 
-    let y_edit = m + list_h + s(10);
-    let edit_w = s(310);
     let edit = ui.add(
         w!("EDIT"),
         "",
         WS_TABSTOP.0 | WS_BORDER.0 | ES_AUTOHSCROLL as u32,
         ID_EDIT,
-        [m, y_edit, edit_w, s(24)],
+        [
+            MARGIN,
+            ADD_TOP + FIELD_DROP,
+            WIDTH - 2 * (BUTTON_WIDTH + GAP),
+            FIELD_HEIGHT,
+        ],
     );
     dialogs::set_cue(edit, "執行檔名稱，可用 *");
-    ui.add(
-        w!("BUTTON"),
-        "加入",
-        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
-        ID_ADD,
-        [m + edit_w + s(8), y_edit, s(80), s(24)],
-    );
-    ui.add(
-        w!("BUTTON"),
-        exclude_label,
-        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
-        ID_ADD_EXCLUDE,
-        [m + edit_w + s(96), y_edit, s(80), s(24)],
-    );
+    ui.name(edit, "執行檔名稱");
+    for (label, id, left) in [
+        ("加入(&A)", ID_ADD, RIGHT - BUTTON_WIDTH - GAP),
+        (exclude_label, ID_ADD_EXCLUDE, RIGHT),
+    ] {
+        button(&ui, label, id, [left, ADD_TOP, BUTTON_WIDTH, BUTTON_HEIGHT]);
+    }
 
-    let y_tools = y_edit + s(34);
-    ui.add(
-        w!("BUTTON"),
-        "瀏覽…",
-        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+    button(
+        &ui,
+        "瀏覽(&B)…",
         ID_BROWSE,
-        [m, y_tools, s(110), rh],
+        [MARGIN, TOOLS_TOP, 100, BUTTON_HEIGHT],
     );
-    let btn_pick = ui.add(
-        w!("BUTTON"),
-        "從視窗選擇…",
-        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+    let btn_pick = button(
+        &ui,
+        "從視窗選擇(&W)…",
         ID_PICK_WINDOW,
-        [m + s(118), y_tools, s(155), rh],
+        [MARGIN + 100 + GAP, TOOLS_TOP, 140, BUTTON_HEIGHT],
     );
-    ui.add(
-        w!("BUTTON"),
-        "內建清單…",
-        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+    button(
+        &ui,
+        "內建清單(&L)…",
         ID_VIEW_BUILTIN,
-        [m + s(281), y_tools, s(130), rh],
+        [MARGIN + 240 + 2 * GAP, TOOLS_TOP, 130, BUTTON_HEIGHT],
     );
 
-    let y_footer = y_tools + s(46);
-    ui.add(
-        w!("BUTTON"),
-        choices::OK,
-        WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32,
-        IDOK.0,
-        [width - m - s(180), y_footer, s(84), rh],
-    );
-    ui.add(
-        w!("BUTTON"),
-        choices::CANCEL,
-        WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
-        IDCANCEL.0,
-        [width - m - s(88), y_footer, s(84), rh],
-    );
+    for (label, id, left) in [
+        (choices::OK, IDOK.0, RIGHT - BUTTON_WIDTH - GAP),
+        (choices::CANCEL, IDCANCEL.0, RIGHT),
+    ] {
+        button(
+            &ui,
+            label,
+            id,
+            [left, FOOTER_TOP, BUTTON_WIDTH, BUTTON_HEIGHT],
+        );
+    }
 
     let state = RefCell::new(DialogState {
         kind,
@@ -565,25 +467,12 @@ pub fn show(owner: HWND, font: Option<HFONT>, settings: &mut Settings, kind: App
         accepted: false,
     });
     refresh_rows(&mut state.borrow_mut());
-
-    // SAFETY: `state` outlives the modal loop below and is cleared before returning.
-    unsafe {
-        SetWindowLongPtrW(dialog, GWLP_USERDATA, &raw const state as isize);
-        let _ = EnableWindow(owner, false);
-        let _ = ShowWindow(dialog, SW_SHOW);
-        let _ = SetActiveWindow(dialog);
-        let mut msg = MSG::default();
-        while !state.borrow().done && GetMessageW(&mut msg, None, 0, 0).0 > 0 {
-            if !IsDialogMessageW(dialog, &msg).as_bool() {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-        }
-        SetWindowLongPtrW(dialog, GWLP_USERDATA, 0);
-        let _ = EnableWindow(owner, true);
-        let _ = SetActiveWindow(owner);
-        let _ = DestroyWindow(dialog);
-    }
+    let first = if state.borrow().rows.is_empty() {
+        edit
+    } else {
+        list
+    };
+    ui.run(&state, Some(first), || {}, |state| state.done);
 
     let final_state = state.into_inner();
     if final_state.accepted {

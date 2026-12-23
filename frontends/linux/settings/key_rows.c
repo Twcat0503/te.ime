@@ -364,7 +364,7 @@ static void on_restore_clicked(GtkButton *button, gpointer user_data) {
     State *state = open_state(window);
     if (state == NULL || !te_settings_editor_reset(state->editor, row->name))
         return;
-    /* The button turns insensitive, which would drop the focus. */
+    /* The button goes away, which would drop the focus. */
     gtk_widget_grab_focus(row->record);
     save(window);
 }
@@ -467,11 +467,15 @@ GtkWidget *te_key_row_new(const TeAction *action) {
     set_accessible_name(restore, name);
     g_object_set_data_full(G_OBJECT(restore), "te-restore", g_strdup(action->name), g_free);
     g_signal_connect(restore, "clicked", G_CALLBACK(on_restore_clicked), row);
+    /* Its room stays, so that the buttons before it line up in every row. */
+    GtkWidget *restore_slot = gtk_stack_new();
+    gtk_stack_add_child(GTK_STACK(restore_slot), gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0));
+    gtk_stack_add_child(GTK_STACK(restore_slot), restore);
 
     GtkWidget *idle = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_widget_set_halign(idle, GTK_ALIGN_END);
     gtk_box_append(GTK_BOX(idle), keys);
-    GtkWidget *buttons[] = {row->record, more, restore};
+    GtkWidget *buttons[] = {row->record, more, restore_slot};
     for (size_t i = 0; i < G_N_ELEMENTS(buttons); i++) {
         gtk_widget_set_valign(buttons[i], GTK_ALIGN_CENTER);
         gtk_box_append(GTK_BOX(idle), buttons[i]);
@@ -552,11 +556,14 @@ void te_key_rows_show(GtkWidget *widget, TeSettingsEditor *editor) {
     } else if (findings_of != NULL) {
         show_findings(widget, editor, findings_of);
     } else if (restore_of != NULL) {
-        gtk_widget_set_sensitive(widget, te_settings_editor_action_is_custom(editor, restore_of));
-    } else if (GTK_IS_DROP_DOWN(widget) && setting != NULL) {
-        const char *action = te_replacing_action(setting);
-        gtk_widget_set_sensitive(
-            widget, action == NULL || !te_settings_editor_action_is_custom(editor, action));
+        GtkWidget *slot = gtk_widget_get_parent(widget);
+        gboolean custom = te_settings_editor_action_is_custom(editor, restore_of);
+        gtk_stack_set_visible_child(GTK_STACK(slot),
+                                    custom ? widget : gtk_widget_get_first_child(slot));
+    } else if (setting != NULL) {
+        /* The row, so its label greys out too. */
+        gtk_widget_set_sensitive(gtk_widget_get_parent(widget),
+                                 te_settings_editor_applies(editor, setting));
     } else {
         for (GtkWidget *child = gtk_widget_get_first_child(widget); child != NULL;
              child = gtk_widget_get_next_sibling(child))

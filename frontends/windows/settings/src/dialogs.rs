@@ -1,6 +1,7 @@
 //! The system's dialogs: choosing what to export, the file dialogs and the menu of a key row
 //! (docs/adr/0036-settings-tabs-and-shortcut-recording.md decision 7).
 
+use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use te_core::settings::{Section, export_sections};
@@ -14,11 +15,12 @@ use windows::Win32::UI::Controls::{
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog,
-    IFileDialog, IFileOpenDialog, IFileSaveDialog, SIGDN_FILESYSPATH,
+    IFileDialog, IFileOpenDialog, IFileSaveDialog, SIGDN_FILESYSPATH, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, GetWindowRect, MF_GRAYED, MF_SEPARATOR, MF_STRING,
-    SendMessageW, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_TOPALIGN, TrackPopupMenu,
+    SW_SHOWNORMAL, SendMessageW, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_TOPALIGN,
+    TrackPopupMenu,
 };
 use windows::core::{BOOL, HSTRING, Interface, PCWSTR, w};
 
@@ -27,6 +29,29 @@ use crate::{choices, window};
 const IDOK: i32 = 1;
 const RADIO_ALL: i32 = 100;
 const RADIO_KEYS: i32 = 101;
+
+/// Opens a file, a folder or a page with the program the system has for it, or starts a program
+/// with `arguments`; whether that worked.
+pub fn shell_open(owner: HWND, target: impl AsRef<OsStr>, arguments: Option<&str>) -> bool {
+    let target = HSTRING::from(target.as_ref());
+    let arguments = arguments.map(HSTRING::from);
+    let arguments = arguments
+        .as_ref()
+        .map_or(PCWSTR::null(), |text| PCWSTR(text.as_ptr()));
+    // SAFETY: the strings outlive the call; our own window owns any error UI.
+    let opened = unsafe {
+        ShellExecuteW(
+            Some(owner),
+            w!("open"),
+            &target,
+            arguments,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    // Up to 32 is an error code.
+    opened.0 as usize > 32
+}
 
 /// Where a dialog of this size goes: centred on `owner`, inside the work area of its monitor.
 pub fn place_over(owner: HWND, width: i32, height: i32) -> (i32, i32) {

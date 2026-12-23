@@ -22,15 +22,10 @@ final class SettingsChoicesTests: XCTestCase {
         XCTAssertEqual(SettingsChoices.cursorsAfterChoose.first?.value, "stay")
     }
 
-    func testKeysOfItsOwnReplaceTheMenuOfAnAction() {
-        let custom: Set = ["key.global.toggle_mode"]
-        XCTAssertTrue(SettingsChoices.isReplaced(SettingKey.shiftToggle, by: custom))
-        XCTAssertFalse(SettingsChoices.isReplaced(SettingKey.punctuationToggleKey, by: custom))
-        XCTAssertTrue(
-            SettingsChoices.isReplaced(
-                SettingKey.punctuationToggleKey, by: ["key.global.toggle_punctuation"]))
-        XCTAssertFalse(SettingsChoices.isReplaced(SettingKey.capsLock, by: custom))
-        XCTAssertFalse(SettingsChoices.isReplaced(SettingKey.shiftToggle, by: []))
+    func testGuideURL() {
+        XCTAssertEqual(
+            SettingsText.guideURL.absoluteString,
+            "https://github.com/Twcat0503/te.ime/blob/main/docs/settings.md")
     }
 
     func testKeyRowTexts() {

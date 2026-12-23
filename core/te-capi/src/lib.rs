@@ -45,6 +45,7 @@ use te_core::keymap::{self, Action, Context, KeyTrigger, Preset, Recorded, Recor
 use te_core::plugins::{self, InstallError, Kind, Listed, Plugin};
 use te_core::punctuation::MARKS;
 use te_core::settings::{Problem, ProblemKind};
+use te_core::user_dict::CustomWordsFile;
 use te_core::{
     BuiltInLayout, CapsLockCase, Engine, Key, KeyEvent, Mode, ModeScope, Modifiers, Platform,
     PunctuationPreset, Settings, SettingsFile, ShiftToggle, Side, UserDictionary, ZhuyinLayout,
@@ -1776,6 +1777,26 @@ pub unsafe extern "C" fn te_settings_editor_set(
     }
 }
 
+/// Whether setting `name` changes anything while the others are as the editor has them, e.g.
+/// the smallest number of letters without completion or a list that opens by itself: settings
+/// windows grey out one that does not. True for a name the file does not have, text that is not
+/// UTF-8, or NULL.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`; `name` NULL or a
+/// NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_applies(
+    editor: *const TeSettingsEditor,
+    name: *const c_char,
+) -> bool {
+    // SAFETY: guaranteed by the caller contract above.
+    let (Some(editor), Some(name)) = (unsafe { editor.as_ref() }, unsafe { c_text(name) }) else {
+        return true;
+    };
+    editor.settings.applies(name)
+}
+
 /// Writes the settings changed since the editor read or last saved the file into it, creating
 /// it and its folder if needed; the other settings stay as the file has them now, e.g. the
 /// width of punctuation the toggle key saved meanwhile (docs/adr/0034-punctuation-width.md).
@@ -3052,6 +3073,69 @@ pub unsafe extern "C" fn te_settings_editor_action_is_custom(
     Action::named(name).is_some_and(|action| editor.settings.keys.get(action).is_some())
 }
 
+/// Path of the file the user writes words of their own in: with readings, or English words with
+/// `english`. Made with comments on how to write it when there is none, to be opened in an
+/// editor. NULL when it cannot be made (the reason goes to the log) or for NULL. Valid until the
+/// next call with this editor.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_custom_words_file(
+    editor: *mut TeSettingsEditor,
+    english: bool,
+) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(editor) = (unsafe { editor.as_mut() }) else {
+        return std::ptr::null();
+    };
+    let Some(dir) = editor.path.as_deref().and_then(Path::parent) else {
+        return std::ptr::null();
+    };
+    let file = if english {
+        CustomWordsFile::English
+    } else {
+        CustomWordsFile::Phrases
+    };
+    match file.made_in(dir) {
+        Ok(path) => {
+            editor.value = to_c_string(&path.to_string_lossy());
+            editor.value.as_ptr()
+        }
+        Err(error) => {
+            log::warn!(target: log_target::DICT, "custom words file not made: {}", error.kind());
+            std::ptr::null()
+        }
+    }
+}
+
+/// What of the user's own words files is not read now, one line per file: which lines are not
+/// written as they should be, or that a file is too large or not UTF-8. Empty when all is read.
+/// NULL for NULL. Valid until the next call with this editor.
+///
+/// # Safety
+/// `editor` must be NULL or a live pointer from `te_settings_editor_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn te_settings_editor_custom_words_problems(
+    editor: *mut TeSettingsEditor,
+) -> *const c_char {
+    // SAFETY: guaranteed by the caller contract above.
+    let Some(editor) = (unsafe { editor.as_mut() }) else {
+        return std::ptr::null();
+    };
+    let dir = editor.path.as_deref().and_then(Path::parent);
+    let problems: Vec<String> = dir
+        .map(|dir| {
+            [CustomWordsFile::Phrases, CustomWordsFile::English]
+                .into_iter()
+                .filter_map(|file| file.problem(dir))
+                .collect()
+        })
+        .unwrap_or_default();
+    editor.value = to_c_string(&problems.join("\n"));
+    editor.value.as_ptr()
+}
+
 /// Number of lines the settings file had that were not used, as the editor read it, last
 /// saved it or reset it all; 0 for NULL.
 ///
@@ -3942,6 +4026,30 @@ mod tests {
             assert_eq!(get(c"shift_toggle").as_deref(), Some("left"));
             assert_eq!(get(c"caps_lock").as_deref(), Some("lower"));
             assert_eq!(get(c"zoom"), None);
+            for (english, name) in [(false, "user-phrases.txt"), (true, "user-english.txt")] {
+                let made = read(te_settings_editor_custom_words_file(editor, english));
+                assert_eq!(made.as_deref(), dir.join(name).to_str());
+            }
+            let problems = || read(te_settings_editor_custom_words_problems(editor));
+            assert_eq!(problems().as_deref(), Some(""));
+            std::fs::write(dir.join("user-phrases.txt"), "伊班 ㄧ ㄅㄢ\n").unwrap();
+            std::fs::write(dir.join("user-english.txt"), "ok\na b\n").unwrap();
+            assert_eq!(
+                problems().as_deref(),
+                Some("user-phrases.txt 第 1 行格式不正確\nuser-english.txt 第 2 行格式不正確")
+            );
+            let applies = |name: &CStr| te_settings_editor_applies(editor, name.as_ptr());
+            assert!(applies(c"bare_initial"));
+            assert!(applies(c"zoom"));
+            assert!(te_settings_editor_applies(editor, std::ptr::null()));
+            for (value, expected) in [(c"off", false), (c"on", true)] {
+                assert!(te_settings_editor_set(
+                    editor,
+                    c"smart_english".as_ptr(),
+                    value.as_ptr()
+                ));
+                assert_eq!(applies(c"bare_initial"), expected);
+            }
             assert!(te_settings_editor_set(
                 editor,
                 c"font_scale".as_ptr(),
@@ -4017,6 +4125,9 @@ mod tests {
         unsafe {
             let null = std::ptr::null_mut();
             assert!(te_settings_editor_get(null, c"font_scale".as_ptr()).is_null());
+            assert!(te_settings_editor_applies(null, c"font_scale".as_ptr()));
+            assert!(te_settings_editor_custom_words_file(null, false).is_null());
+            assert!(te_settings_editor_custom_words_problems(null).is_null());
             assert!(!te_settings_editor_set(
                 null,
                 c"font_scale".as_ptr(),

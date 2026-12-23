@@ -12,6 +12,7 @@
 
 #define STATE_KEY "te-state"
 #define MAX_PROBLEMS_LISTED 15
+#define GUIDE_URL "https://github.com/Twcat0503/te.ime/blob/main/docs/settings.md"
 
 static void state_free(gpointer data) {
     State *state = data;
@@ -178,6 +179,28 @@ static void on_launched(GObject *source, GAsyncResult *result, gpointer user_dat
     g_object_unref(window);
 }
 
+static void on_page_opened(GObject *source, GAsyncResult *result, gpointer user_data) {
+    GtkWindow *window = user_data;
+    GError *error = NULL;
+    if (!gtk_uri_launcher_launch_finish(GTK_URI_LAUNCHER(source), result, &error)) {
+        if (!g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED)) {
+            char *detail = g_strdup_printf(
+                "%s\n%s", gtk_uri_launcher_get_uri(GTK_URI_LAUNCHER(source)), error->message);
+            show_message(window, g_object_get_data(source, "te-title"), detail);
+            g_free(detail);
+        }
+        g_error_free(error);
+    }
+    g_object_unref(window);
+}
+
+void open_page(GtkWindow *window, const char *url, const char *title) {
+    GtkUriLauncher *launcher = gtk_uri_launcher_new(url);
+    g_object_set_data(G_OBJECT(launcher), "te-title", (gpointer)title);
+    gtk_uri_launcher_launch(launcher, window, NULL, on_page_opened, g_object_ref(window));
+    g_object_unref(launcher);
+}
+
 /* With the user's default application: a text editor for the file, a file manager for a
  * folder. */
 static void launch(GtkWindow *window, const char *path) {
@@ -203,6 +226,32 @@ static void open_file(GtkWindow *window) {
 static void on_open_file_clicked(GtkButton *button, gpointer user_data) {
     (void)user_data;
     open_file(window_of(GTK_WIDGET(button)));
+}
+
+static void open_words(GtkButton *button, bool english) {
+    GtkWindow *window = window_of(GTK_WIDGET(button));
+    const char *path =
+        te_settings_editor_custom_words_file(state_of(window)->editor, english);
+    if (path != NULL)
+        launch(window, path);
+    else
+        show_message(window, english ? "無法開啟自訂英文詞檔" : "無法開啟自訂詞檔",
+                     te_settings_path());
+}
+
+static void on_open_phrases_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    open_words(button, false);
+}
+
+static void on_open_english_words_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    open_words(button, true);
+}
+
+static void on_guide_clicked(GtkButton *button, gpointer user_data) {
+    (void)user_data;
+    open_page(window_of(GTK_WIDGET(button)), GUIDE_URL, "無法開啟瀏覽器");
 }
 
 static void open_subfolder(GtkButton *button, const char *folder, const char *open_err,
@@ -404,9 +453,26 @@ static GtkWidget *button_new(const char *label, GCallback clicked) {
     return button;
 }
 
-/* A button on a row of its own. */
-static void add_button(GtkWidget *section, const char *label, GCallback clicked) {
-    section_add(section, row_new(NULL, NULL, button_new(label, clicked)));
+/* Beside the buttons in `buttons`, or on a row of its own where that is NULL. Returns the box
+ * the next one can go into. */
+static GtkWidget *add_button(GtkWidget *section, GtkWidget *buttons, const char *label,
+                             GCallback clicked) {
+    if (buttons == NULL) {
+        buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        section_add(section, row_new(NULL, NULL, buttons));
+    }
+    gtk_box_append(GTK_BOX(buttons), button_new(label, clicked));
+    return buttons;
+}
+
+/* With its own separator, which comes and goes with it. */
+static void add_words_problems(State *state, GtkWidget *section) {
+    state->words_problems = wrapped_label("");
+    state->words_problems_row = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    GtkBox *box = GTK_BOX(state->words_problems_row);
+    gtk_box_append(box, gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
+    gtk_box_append(box, row_new(NULL, NULL, state->words_problems));
+    gtk_box_append(GTK_BOX(section), state->words_problems_row);
 }
 
 static gboolean same_entries(const TeEntries *a, const TeEntries *b) {
@@ -597,7 +663,11 @@ static void add_manual_code_app(GtkWidget *anchor, uint32_t action) {
     if (te_settings_editor_set_code_app_rule(state->editor, text, action)) {
         gtk_editable_set_text(GTK_EDITABLE(state->code_app_entry), "");
         save(window_of(anchor));
+        return;
     }
+    gboolean empty = text[strspn(text, " \t")] == '\0';
+    show_message(window_of(anchor), empty ? "請輸入執行檔名稱" : "執行檔名稱不正確", NULL);
+    gtk_widget_grab_focus(state->code_app_entry);
 }
 
 static void on_code_app_add_clicked(GtkButton *button, gpointer user_data) {
@@ -869,6 +939,9 @@ static void show_derived(GtkWindow *window) {
         te_settings_editor_check_all(state->editor);
         te_key_rows_show(root, state->editor);
     }
+    const char *words = te_settings_editor_custom_words_problems(state->editor);
+    gtk_label_set_text(GTK_LABEL(state->words_problems), words);
+    gtk_widget_set_visible(state->words_problems_row, words[0] != '\0');
     size_t count = te_settings_editor_problem_count(state->editor);
     if (count > 0) {
         char *summary = problems_summary(count);
@@ -1177,11 +1250,14 @@ static void add_pages(State *state) {
     const TeRow *rows = te_settings_rows(state->framework, &count);
     GtkWidget *content = NULL;
     GtkWidget *section = NULL;
+    GtkWidget *buttons = NULL;
     for (size_t i = 0; i < count; i++) {
         const TeRow *row = &rows[i];
+        GCallback clicked = NULL;
         if (row->kind == TE_ROW_PAGE) {
             content = page_new(state->stack, row);
             section = NULL;
+            buttons = NULL;
             continue;
         }
         if (content == NULL)
@@ -1204,7 +1280,7 @@ static void add_pages(State *state) {
             section_add(section, row_new(row->label, NULL, list_new(state, row)));
             break;
         case TE_ROW_OPEN_KEYMAPS:
-            add_button(section, row->label, G_CALLBACK(on_open_keymaps_clicked));
+            clicked = G_CALLBACK(on_open_keymaps_clicked);
             break;
         case TE_ROW_MARKS:
             section_add(section, marks_new(state));
@@ -1216,25 +1292,37 @@ static void add_pages(State *state) {
             section_add(section, code_apps_new(state));
             break;
         case TE_ROW_FORGET:
-            add_button(section, row->label, G_CALLBACK(on_forget_clicked));
+            clicked = G_CALLBACK(on_forget_clicked);
             break;
         case TE_ROW_RESET_KEYS:
-            add_button(section, row->label, G_CALLBACK(on_reset_keys_clicked));
+            clicked = G_CALLBACK(on_reset_keys_clicked);
             break;
         case TE_ROW_UPDATE:
             add_update(state, section);
             break;
         case TE_ROW_EXPORT:
-            add_button(section, row->label, G_CALLBACK(on_export_clicked));
+            clicked = G_CALLBACK(on_export_clicked);
             break;
         case TE_ROW_IMPORT:
-            add_button(section, row->label, G_CALLBACK(on_import_clicked));
+            clicked = G_CALLBACK(on_import_clicked);
             break;
         case TE_ROW_RESET_ALL:
-            add_button(section, row->label, G_CALLBACK(on_reset_all_clicked));
+            clicked = G_CALLBACK(on_reset_all_clicked);
             break;
         case TE_ROW_OPEN_FILE:
-            add_button(section, row->label, G_CALLBACK(on_open_file_clicked));
+            clicked = G_CALLBACK(on_open_file_clicked);
+            break;
+        case TE_ROW_GUIDE:
+            clicked = G_CALLBACK(on_guide_clicked);
+            break;
+        case TE_ROW_OPEN_PHRASES:
+            clicked = G_CALLBACK(on_open_phrases_clicked);
+            break;
+        case TE_ROW_OPEN_ENGLISH_WORDS:
+            clicked = G_CALLBACK(on_open_english_words_clicked);
+            break;
+        case TE_ROW_WORDS_PROBLEMS:
+            add_words_problems(state, section);
             break;
         case TE_ROW_KEYS:
             for (size_t a = 0; a < te_action_count(); a++) {
@@ -1247,6 +1335,11 @@ static void add_pages(State *state) {
             add_plugins(state, content, row->label);
             break;
         }
+        /* All five of the settings file would be wider than the smallest window. */
+        if (clicked == NULL || row->kind == TE_ROW_OPEN_FILE)
+            buttons = NULL;
+        if (clicked != NULL)
+            buttons = add_button(section, buttons, row->label, clicked);
     }
 }
 
