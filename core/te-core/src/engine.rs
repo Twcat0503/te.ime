@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::code_line::{CodeLine, NumberAfter};
 use crate::convert::{Conversions, Fixed, Neighbours};
 use crate::dict::{Before, Dictionary, START_TEXT};
 use crate::english::{CaseVariants, EnglishWords, MAX_ENGLISH_CANDIDATES};
@@ -382,6 +383,8 @@ pub struct Engine {
     text_before: [Option<char>; TEXT_BEFORE],
     /// The single quotes in the text before the composition.
     single_quote: SingleQuote,
+    /// The line of code the same text ends.
+    code_line: CodeLine,
 }
 
 impl Engine {
@@ -1280,6 +1283,7 @@ impl Engine {
     fn forget_text_before(&mut self) {
         self.text_before = [None; TEXT_BEFORE];
         self.single_quote = SingleQuote::None;
+        self.code_line = CodeLine::default();
     }
 
     /// Keeps [`Engine::text_before`] while nothing is composed: a composition keeps what it
@@ -1292,19 +1296,33 @@ impl Engine {
             _ if handled || event.modifiers.has_shortcut_modifier() => None,
             Key::Char(c) => Some(c),
             Key::Space => Some(' '),
-            _ => {
+            Key::Backspace if self.code_mode && self.text_before[0].is_some() => {
+                let deleted = self.text_before[0].take();
+                self.text_before.rotate_left(1);
+                self.single_quote = SingleQuote::None;
+                if let Some(c) = deleted {
+                    self.code_line.delete(&self.text_before, c);
+                }
+                return;
+            }
+            key => {
+                let code_line = self.code_line.after_key(key);
                 self.forget_text_before();
+                self.code_line = code_line;
                 return;
             }
         };
         if typed.is_none() && self.commit.is_none() {
             if !handled {
+                let code_line = self.code_line.after_key(event.key);
                 self.forget_text_before();
+                self.code_line = code_line;
             }
             return;
         }
         for c in self.commit.as_deref().unwrap_or("").chars().chain(typed) {
             self.single_quote = self.single_quote.after(self.text_before[0], c);
+            self.code_line.note(&self.text_before, c);
             self.text_before.rotate_right(1);
             self.text_before[0] = Some(c);
         }
@@ -1393,7 +1411,7 @@ impl Engine {
                 match self.behavior.mode_switch_composition {
                     ModeSwitchComposition::Keep => {}
                     ModeSwitchComposition::Commit => {
-                        self.flush();
+                        self.flush_in_place();
                     }
                     ModeSwitchComposition::Clear => self.clear_composition(),
                 }
@@ -1483,7 +1501,7 @@ impl Engine {
                 self.behavior.commit_on_shortcut
             };
             if commit {
-                self.flush();
+                self.flush_in_place();
             }
             return false;
         }
@@ -1653,7 +1671,7 @@ impl Engine {
         let last = self.units.len();
         match action {
             Action::Commit => {
-                self.flush();
+                self.flush_in_place();
             }
             Action::CommitRaw => {
                 self.commit_raw();
@@ -2459,7 +2477,7 @@ impl Engine {
             if !self.reading.has_phonetic() {
                 return self.input_latin(c);
             }
-            if self.starts_abbreviation(c) {
+            if self.starts_abbreviation(c) || self.is_code_number(c) {
                 self.keys.push(c);
                 self.become_english();
                 return true;
@@ -2527,7 +2545,8 @@ impl Engine {
             }
             let english = (self.behavior.bare_initial == BareInitial::English
                 && self.reading.is_bare_initial())
-                || (self.code_mode && (self.is_lone_symbol_key() || self.is_letter_name()));
+                || (self.code_mode && (self.is_lone_symbol_key() || self.is_letter_name()))
+                || self.is_code_number_before_space();
             if !english && !self.keys_are_abbreviation() && self.completes(Tone::First) {
                 self.keys.push(' ');
                 self.complete_reading(Tone::First);
@@ -3271,6 +3290,70 @@ impl Engine {
         }
     }
 
+    /// Whether the unfinished keys and `next`, a key that would complete a reading, are a number
+    /// of code (docs/issues/0029-code-mode-number-after-operator.md).
+    fn is_code_number(&self, next: char) -> bool {
+        // A tone key of another kind (IBM) shows that the keys are Zhuyin.
+        if !self.code_mode || !self.units.is_empty() || !next.is_ascii_digit() {
+            return false;
+        }
+        let keys = format!("{}{next}", self.keys);
+        match (keys.chars().next(), self.text_before[0]) {
+            // `=` is a Zhuyin key in ETen: `x>=2`.
+            (Some('='), Some(_)) if self.code_line.takes_equals(&self.text_before) => {
+                is_digits(&keys[1..])
+            }
+            // The mark before the number is itself still a Zhuyin key: `f(x)-4`, `("a",4)`. An
+            // initial, as `,` is in ETen, more often starts a word there.
+            (Some(mark @ ('-' | '=' | ',')), Some(c @ (')' | ']' | '}' | '"' | '\'')))
+                if is_digits(&keys[1..]) && !self.reading.has_initial() =>
+            {
+                !self.code_line.is_text() && (mark == ',' || matches!(c, ')' | ']'))
+            }
+            // The first digits went to the application: `x = 3-4`, `f(3,4)`.
+            (_, Some(c)) if c.is_ascii_digit() => {
+                keys.chars()
+                    .all(|c| c.is_ascii_digit() || matches!(c, '-' | '.' | '/' | ',' | ';'))
+                    && self.number_after().is_some()
+            }
+            (Some(c), _) if c.is_ascii_digit() || matches!(c, '-' | '.') => {
+                self.number_after().is_some_and(|after| after.takes(&keys))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the unfinished keys are the end of a number of code that Space would make a
+    /// syllable of the first tone: `x = 5; `, and in ETen `x = 1.0 `. Digits alone show as a
+    /// number already, unless they start a word (docs/adr/0044-numbers-in-smart-mode.md).
+    fn is_code_number_before_space(&self) -> bool {
+        if !self.code_mode || !self.units.is_empty() {
+            return false;
+        }
+        if let Some(number) = self.keys.strip_suffix(';') {
+            return is_digits(number)
+                && matches!(
+                    self.number_after(),
+                    Some(NumberAfter::Operator | NumberAfter::ArrayBracket)
+                );
+        }
+        self.text_before[0].is_some_and(|c| c.is_ascii_digit())
+            && self
+                .keys
+                .strip_prefix('.')
+                .is_some_and(|decimals| !decimals.is_empty() && is_digits(decimals))
+            && self.number_after().is_some()
+    }
+
+    /// What a number is expected after where the composition starts, maybe with the first
+    /// digits of it, or with numbers and semicolons (`[94;84`), already typed.
+    fn number_after(&self) -> Option<NumberAfter> {
+        let before: String = self.text_before.iter().map_while(|&c| c).collect();
+        let before =
+            before.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | '_' | ';'));
+        self.code_line.number_after(before)
+    }
+
     /// When the keys of the whole composition may be names of one letter, some of them read as
     /// syllables (`n `, `m, n `): how many, and what follows them and a space. `None` where a
     /// chosen character or a moved cursor shows that it is Chinese text.
@@ -3322,10 +3405,17 @@ impl Engine {
         false
     }
 
+    /// [`Engine::flush`] for a key that leaves the caret after the text.
+    fn flush_in_place(&mut self) {
+        let code_line = self.code_line;
+        self.flush();
+        self.code_line = code_line;
+    }
+
     /// [`Engine::flush`] for a key that types on after the text, inside the same quotes.
     fn flush_in_line(&mut self) {
         let (text_before, single_quote) = (self.text_before, self.single_quote);
-        self.flush();
+        self.flush_in_place();
         self.single_quote = single_quote;
         if self.code_mode {
             self.text_before = text_before;
@@ -3548,6 +3638,10 @@ impl SingleQuote {
 const SYLLABLE: char = '中';
 /// Unfinished keys that are a reading: Chinese still to come.
 const READING: char = '\u{E000}';
+
+fn is_digits(keys: &str) -> bool {
+    keys.chars().all(|c| c.is_ascii_digit())
+}
 
 /// The keys of a syllable typed with number keys only (`194` 拜, `10` and Space 班), Space
 /// included.

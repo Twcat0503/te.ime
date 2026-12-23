@@ -100,7 +100,8 @@
   - [ ] 智慧模式的英文誤切（[ISSUE-0028](docs/issues/0028-english-split-takes-a-longer-word.md)）
     - [x] `standup` 加空白：加進自訂英文詞或資料包的字不再被切開（2026-12-23）
     - [ ] `Mac工作`：比較不同切法，要先量切對與誤切的比例
-  - [ ] Code 模式在運算子後面的數字變成中文，例如 `user_id = 284`（[ISSUE-0029](docs/issues/0029-code-mode-number-after-operator.md)，等維護者決定做法）
+  - [x] Code 模式在運算子、左括號、逗號後面的數字變成中文，例如 `user_id = 284`（[ISSUE-0029](docs/issues/0029-code-mode-number-after-operator.md)，2026-12-23）
+  - [ ] Code 模式其餘會變成中文的：數字後面的單字母（`2 * n`）、`return`、`:`、`; ` 後面的數字、帶字母的數字（`1u64`）；要不要做由維護者決定（ISSUE-0029 的「還沒處理的」）
 
 ## M3 以後
 

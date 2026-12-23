@@ -3329,6 +3329,232 @@ fn golden_code_mode_single_letter_names() {
 }
 
 #[test]
+fn golden_code_mode_numbers_after_operators() {
+    // The built-in dictionary has these readings, whose keys in code are a number.
+    let mut builder = Builder::new();
+    builder
+        .add_source(
+            "大\tㄉㄚˋ\t9\n愛\tㄞˋ\t9\n班\tㄅㄢ\t9\n安\tㄢ\t9\n知\tㄓ\t9\n二\tㄦˋ\t9\n鬥\tㄉㄡˋ\t9\n\
+             正\tㄓㄥˋ\t9\n張\tㄓㄤ\t9\n帳\tㄓㄤˋ\t9\n幫\tㄅㄤ\t9\n誒\tㄝˋ\t9\n的\tㄉㄜ˙\t9\n家\tㄐㄧㄚ\t9\n\
+             岸\tㄢˋ\t9\n赤\tㄔˋ\t9\n昌\tㄔㄤ\t9\n是\tㄕˋ\t9\n刀\tㄉㄠ\t9\n到\tㄉㄠˋ\t9\n至\tㄓˋ\t9\n知道\tㄓ ㄉㄠˋ\t9\n大家\tㄉㄚˋ ㄐㄧㄚ\t9\n好\tㄏㄠˇ\t9\n",
+        )
+        .expect("source parses");
+    let bytes = builder.build().expect("dictionary builds");
+    let dictionary = Arc::new(Dictionary::from_bytes(bytes).expect("dictionary loads"));
+    let engine = |settings: &str, code_mode: bool| {
+        let mut engine = english_engine();
+        engine.set_dictionary(Some(Arc::clone(&dictionary)));
+        engine.apply_settings(&Settings::parse(settings, Platform::Windows).settings);
+        engine.set_code_mode(code_mode);
+        engine
+    };
+    let shifted = |code: &str| -> String {
+        code.chars()
+            .map(|c| match c {
+                '(' | ')' | '+' | '<' | '>' | '*' | '!' | '&' | '{' | '}' | '"' | '%' | '^'
+                | '|' | ':' | '#' | '?' | '_' => format!("{{S-{c}}}"),
+                c => c.to_string(),
+            })
+            .collect()
+    };
+    let typed = |engine: Engine, keys: &str| {
+        let (doc, end) = run_on(engine, keys);
+        format!("{doc}{}", end.preedit())
+    };
+    // docs/issues/0029-code-mode-number-after-operator.md
+    for code in [
+        "user_id = 284",
+        "user_id = 284;",
+        "x=284",
+        "x == 284 ",
+        "x += 284",
+        "x => 284",
+        "x >= 284",
+        "x > 284",
+        "x>284",
+        "x ** 284",
+        "x**284",
+        "1 << 284",
+        "flags |= 284",
+        "x **= 284",
+        "x ?? 284",
+        "x ?= 284",
+        "x %% 284",
+        "x <- 284",
+        "id <> 284",
+        "n' = 284",
+        "get(&94)",
+        "x = +94",
+        "f(a, &94)",
+        "y .* 94",
+        "y.^2; ",
+        "x ? 284 : 94",
+        "if (i<n && j>94)",
+        "f(284)",
+        "f(a, 284, 94)",
+        "f(x=284)",
+        "(284 + 94) * 94",
+        "a[94]",
+        "[284, 94]",
+        "{284, 94}",
+        // What ends a number does not make it a syllable.
+        "for (let idx = 1; idx < 5; idx++)",
+        "count = 5; ",
+        "count = 31; ",
+        "x = [1; 5]",
+        "vec![1; 5]",
+        "[94;84]",
+        "\"-\"*84",
+        "if(i<n){if(c>94)",
+        "int *p = f(n*94)",
+        "sum(94;84)",
+        // Neither do its sign and the marks inside it.
+        "x = -4",
+        "x = 3-4",
+        "f(-4, 94)",
+        "x = 2.4",
+        "x = 4_94",
+        "x = 5/4",
+        "f(3,4)",
+        "f(a)-4",
+        "a[0]-34",
+        "f(a[0],4)",
+        "('ab',4)",
+        // The quotes before it are closed.
+        "f(\"a b\", 284)",
+        "f('ab', 284)",
+        "x = \"\" + 284",
+        "f(\"a//b\", 284)",
+        "f(\"a\\\"b\", 284)",
+        "f('\"', 284)",
+        "f(f'{a}', 284)",
+        "f(`a`, 284)",
+        // Nor is it in a comment.
+        "/* n */ x = 284",
+        "#define n (284)",
+        "https://a.b/c?d=284",
+    ] {
+        assert_eq!(typed(engine("", true), &shifted(code)), code);
+    }
+    // Text has no operator there: nothing or Chinese before it, a list or a quote of Markdown,
+    // emphasis, a tag, a comment and what is in quotes.
+    for (before, keys) in [
+        ("", ""),
+        ("foo ", "foo "),
+        ("- ", "- "),
+        ("* ", "{S-*} "),
+        ("> ", "{S->} "),
+        ("foo **", "foo {S-*}{S-*}"),
+        ("<b>", "{S-<}b{S->}"),
+        ("<b a=\"c\">", "{S-<}b a={S-\"}c{S-\"}{S->}"),
+        ("| ", "{S-|} "),
+        ("fix: ", "fix{S-:} "),
+        ("C++ ", "{S-C}{S-+}{S-+} "),
+        ("// x = ", "// x = "),
+        ("# x = ", "{S-#} x = "),
+        ("// foo of the longer bar = ", "// foo of the longer bar = "),
+        (
+            "/* foo of the longer bar, ",
+            "/{S-*} foo of the longer bar, ",
+        ),
+        ("好(", "cl3{S-(}"),
+        ("/**\n * @a b - ", "/{S-*}{S-*}{enter} {S-*} {S-@}a b - "),
+        ("\"\"\"\na, ", "{S-\"}{S-\"}{S-\"}{enter}a, "),
+        ("<!-- a, ", "{S-<}{S-!}-- a, "),
+        ("-- a, ", "-- a, "),
+        ("> - ", "{S->} - "),
+        ("**foo** ", "{S-*}{S-*}foo{S-*}{S-*} "),
+        ("**foo**", "{S-*}{S-*}foo{S-*}{S-*}"),
+        ("(**", "{S-(}{S-*}{S-*}"),
+        ("100% ", "100{S-%} "),
+        ("100%", "100{S-%}"),
+        ("<foo of-the-longer bar>", "{S-<}foo of-the-longer bar{S->}"),
+        ("<a b=\"c\" >", "{S-<}a b={S-\"}c{S-\"} {S->}"),
+        ("`a, ", "`a, "),
+        ("`\na, ", "`{enter}a, "),
+        ("(N'a, ", "{S-(}{S-N}'a, "),
+        ("好 `a`, ", "cl3{enter} `a`, "),
+        (
+            "<b a={() => c && d} e>",
+            "{S-<}b a={S-{}{S-(}{S-)} ={S->} c {S-&}{S-&} d{S-}} e{S->}",
+        ),
+        ("f(f'{a}, ", "f{S-(}f'{S-{}a{S-}}, "),
+        ("f('don't, ", "f{S-(}'don't, "),
+        ("f(\"a \\\"b, ", "f{S-(}{S-\"}a \\{S-\"}b, "),
+        ("x = \"", "x = {S-\"}"),
+        ("f(\"OK, ", "f{S-(}{S-\"}{S-O}{S-K}, "),
+        ("f('OK, ", "f{S-(}'{S-O}{S-K}, "),
+    ] {
+        assert_eq!(
+            typed(engine("", true), &format!("{keys}284")),
+            format!("{before}大"),
+            "keys: {keys}"
+        );
+    }
+    // Correcting a comment or a string, pasting into it and committing with Enter do not end
+    // it; the arrow keys may leave a string.
+    for (keys, expected) in [
+        ("// cl3{enter} a, 284", "// 好 a, 大"),
+        ("{S-\"}foo{enter}, 284", "\"foo, 大"),
+        ("/{S-*} foo{enter}{enter}a, 284", "/* foo\na, 大"),
+        ("// foo {C-v} a, 284", "// foo  a, 大"),
+        ("// foox {bs}{bs} a, 284", "// foox  a, 大"),
+        ("'{bs}{S-\"}a{S-\"}, 284", "'\"a\", 284"),
+        ("x = 3{bs}284", "x = 3284"),
+        (
+            "{S-\"}{S-\"}{S-\"}foo{enter}{enter}{S-\"}{S-\"}{S-\"}{enter}x = 284",
+            "\"\"\"foo\n\"\"\"\nx = 284",
+        ),
+        ("// foo{left}{right} a, 284", "// foo a, 大"),
+        ("{S-\"}foo {bs} a, 284", "\"foo  a, 大"),
+        ("f{S-(}{S-\"}a {right} b, 284", "f(\"a  b, 284"),
+    ] {
+        assert_eq!(typed(engine("", true), keys), expected, "keys: {keys}");
+    }
+    // A bracket may end text as well as an operand.
+    assert_eq!(
+        typed(engine("", true), "cl3{enter} f{S-(}x{S-)}-4"),
+        "好 f(x)二"
+    );
+    // A key of letters shows that it is Chinese, and Space still ends the first tone of a word.
+    for (keys, expected) in [
+        ("title = 2k7", "title = 的"),
+        ("title = 5 2l4", "title = 知道"),
+        // After a comma so do the marks of other numbers.
+        ("{S-O}{S-K}, 5/4", "OK, 正"),
+        ("{S-O}{S-K}, 1; ", "OK, 幫"),
+        ("[5;4]", "[帳]"),
+        ("title = 5;4", "title = 帳"),
+        ("x = 10 ", "x = 10 "),
+    ] {
+        assert_eq!(typed(engine("", true), keys), expected, "keys: {keys}");
+    }
+    // It goes by the keys, not the layout: in ETen `84` is ㄢˋ and `/4` ㄕˋ, in IBM `5;` is ㄉㄠ
+    // and its tones are marks.
+    let eten = "zhuyin_layout = eten41";
+    assert_eq!(typed(engine(eten, true), "x = 84"), "x = 84");
+    assert_eq!(typed(engine(eten, true), "x = /4"), "x = 是");
+    for code in ["x>=2", "x!=3", "x+=24"] {
+        assert_eq!(typed(engine(eten, true), &shifted(code)), code);
+    }
+    assert_eq!(
+        typed(engine(eten, true), "{S-<}b{S->}=4"),
+        "<b>二",
+        "the end of a tag"
+    );
+    assert_eq!(typed(engine(eten, true), "a{S-)},4"), "a)至");
+    assert_eq!(typed(engine(eten, true), "x = -5.4"), "x = -5.4");
+    assert_eq!(typed(engine(eten, true), "x = 1.0 "), "x = 1.0 ");
+    let ibm = "zhuyin_layout = ibm";
+    assert_eq!(typed(engine(ibm, true), "x = 5; "), "x = 5; ");
+    assert_eq!(typed(engine(ibm, true), "x = 5;."), "x = 到");
+    // Outside Code mode and without Smart English they are Zhuyin.
+    assert_eq!(typed(engine("", false), "x = 284"), "x = 大");
+    let chinese_only = "smart_english = off";
+    assert!(typed(engine(chinese_only, true), "x = 284").ends_with('大'));
+}
+
+#[test]
 fn golden_code_vim_mode_and_toggle() {
     let mut engine = english_engine();
     engine.apply_settings(

@@ -5,6 +5,7 @@
 //! [`Engine::commit_text`]. All input behaviour lives here so every platform behaves the same.
 //! With a [`Dictionary`] attached, completed Zhuyin readings convert to text ([`convert`]).
 
+mod code_line;
 pub mod code_mode;
 pub mod convert;
 pub mod dict;
