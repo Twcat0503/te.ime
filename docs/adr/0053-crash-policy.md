@@ -1,6 +1,6 @@
 # ADR-0053: 當機處理：不讓 panic 穿過邊界、資訊只留本機
 
-- 狀態：提議中
+- 狀態：已接受
 - 日期：2026-12-23
 - 範圍：infra
 - 取代：—
@@ -22,6 +22,8 @@ TODO 與[研究 12](../research/12-advanced-features-reference.md) 第七節留�
 
 ## 決策
 
+維護者 2026-12-23 接受。
+
 1. **panic 不穿過邊界**：Windows 維持現在的做法。C ABI 改成同樣攔截：`release` 改用 unwind，`te_engine_*` 的進入點攔下 panic 後回傳「沒有處理這個按鍵」。
 2. **攔下之後從乾淨的狀態開始**：四個前端都丟掉組字中的內容並重設引擎，這個按鍵交給應用程式。已經送出的文字與記住的詞不受影響。
 3. **只記位置，不記訊息**：紀錄寫 `panic at 檔案:行號`。這是既有隱私規則的修正，已先實作（`te_core::log_panics`），四個前端都掛上；debug 建置另外照舊印出訊息。
@@ -38,6 +40,18 @@ TODO 與[研究 12](../research/12-advanced-features-reference.md) 第七節留�
 
 ## 後果
 
-- 決策 3 已實作並有測試（`core/te-core/tests/panics.rs`）；決策 1、2、6 等維護者接受後再做，決策 4 要補文件，決策 5 是現在的行為。
-- unwind 會讓 Linux 與 macOS 的檔案變大，還沒有量。
+- unwind 會讓檔案變大。在 Ubuntu 24.04 容器以同一份程式比較：`libteime.so` 13,880,048 → 14,019,952 位元組、`ibus-engine-teime` 13,814,464 → 13,962,560（都約 1%）；設定程式多 109 KB，`te-plugin` 多 46 KB。macOS 沒有量。
 - 引擎從乾淨的狀態開始時，組字中的字會不見。這比留著可能不一致的狀態、每個按鍵都再出錯一次好。
+
+## 實作（2026-12-23）
+
+- **核心**：`Engine::recover` 丟掉組字並計次，保留模式、設定與記住的詞；第 3 次起 `process_key` 一律回答「沒有處理」。
+- **C ABI**：會執行核心的 `te_engine_*` 都經過 `with_engine`（只讀的經過 `read_engine`），`te_settings_refresh` 也攔。出錯時回答和傳入 NULL 時相同，沒有要送出的文字，組字區是空的。`te_engine_new` 出錯時回傳 NULL。
+- **前端要配合的一點**：放開按鍵與點候選字時，前端原本只在有改變時才重畫。出錯時組字已經不見，所以組字區顯示著、`te_engine_preedit` 卻變成空的時候也要重畫。IBus、Fcitx5 已改；macOS 還沒有，`CoreEngine.swift` 也還不能接受 `te_engine_new` 回傳 NULL。
+- **Windows**：不經 C ABI，`tip.rs` 的 `on_engine` 做同樣的事，並把文件裡的組字區清掉。IMM32 應用程式收不到回答「沒有處理」的按鍵，由 `replay` 補送。
+- **建置**：四個平台都用 `release`，`release-windows` 移除。`te-sync` 的 hub 改用解構子扣連線數，執行緒出錯時才不會一直佔著名額。
+- **沒有攔的**：`te_settings_editor_*` 等設定視窗用的函式，出錯時照舊結束行程。macOS 的設定視窗和輸入法在同一個行程，所以那裡出錯仍會讓輸入法結束。
+- **驗證**：
+  - 注入錯誤的單元測試：核心、C ABI（組字中、候選開著、連續三次、其他引擎不受影響）與 Windows 前端（**已驗證**）。
+  - Windows 實機：另外建置一份故意出錯的 DLL，不安裝，只在測試視窗載入。`TextBox`（IMM32）與 `RichEdit`（TSF）都丟掉組字、收到那個按鍵、之後可以繼續打，第 3 次之後按鍵直接輸入（**已驗證**，10 個案例）。
+  - **未驗證**：IBus、Fcitx5、macOS 實際出錯時的畫面；Windows 點候選字與放開按鍵時出錯。

@@ -77,7 +77,7 @@ Windows 前端直接使用 `te-core` 的 `Engine`（每個 TSF 執行緒一個�
 - 組字文字就在文件裡（edit session 寫入 composition range）。失焦（`ITfThreadMgrEventSink::OnSetFocus`）與停用時結束組字，文字留下；app 終止組字（`OnCompositionTerminated`）時只清空引擎。
 - 模式以 TSF global compartment 跨 app 共用；`te-capi` 的程序內全域值只涵蓋單一行程。
 
-DLL 跑在每個 app 的行程裡：COM 方法以 `com::guard` 攔下 panic，release 建置用 `release-windows` profile（`panic = "unwind"`）。
+DLL 跑在每個 app 的行程裡：COM 方法以 `com::guard` 攔下 panic。C ABI 的 `te_engine_*` 也會攔下（`with_engine`），所以每個平台的 release 建置都用 `panic = "unwind"`。攔下之後引擎丟掉組字、從乾淨的狀態開始，按鍵交給應用程式；同一個引擎攔下三次後只做直通（`Engine::recover`，[ADR-0053](../adr/0053-crash-policy.md)）。設定視窗用的 `te_settings_editor_*` 等函式沒有攔，出錯時照舊結束行程。
 
 ## 核心狀態機
 
@@ -122,7 +122,7 @@ Enter → 送出看到的內容（或於 `Shift+←/→` 標記片段時將詞�
 | 核心（任何 OS） | `cargo test --workspace` | — | rustup（Windows 需要 MSVC）或 Docker 容器／Ubuntu |
 | Linux | 根目錄 `CMakeLists.txt` + Corrosion v0.6.1 | `ibus-engine-teime`、`libteime.so`、GTK 4 設定程式、SVG 圖示、`.deb` | `docker compose run --rm linux`（桌面實機未驗證） |
 | macOS | `frontends/macos/build.sh`（cargo → SwiftPM → .app → ad-hoc 簽章）、`package.sh` | `dist/macos/TeIME.app`、`.pkg` | `swift test` 與一台 Mac 部分實機；`.pkg` 在 CI 與一台 Mac（beta.11、beta.12）安裝過 |
-| Windows | `frontends/windows/build.ps1`（cargo，MSVC，`release-windows` profile，x64 與 x86）、`package.ps1` | `dist/windows/<arch>/teime.dll`、`te-settings.exe`、發佈 zip | `cargo test` 與一台 Windows 部分實機；發佈 zip 在 CI 與一台 Windows（beta.11）安裝過 |
+| Windows | `frontends/windows/build.ps1`（cargo，MSVC，x64 與 x86）、`package.ps1` | `dist/windows/<arch>/teime.dll`、`te-settings.exe`、發佈 zip | `cargo test` 與一台 Windows 部分實機；發佈 zip 在 CI 與一台 Windows（beta.11）安裝過 |
 
 版本固定：Rust 1.100.1（`rust-toolchain.toml`）、cbindgen 0.29.4、Corrosion v0.6.1、windows-rs 0.101.0、最低 Windows 10 22H2、Ubuntu 24.04、macOS 13。
 

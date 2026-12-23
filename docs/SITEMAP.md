@@ -81,6 +81,7 @@
 | `core/te-data/eval/mixed.tsv` | 中英混打評測集：專案自寫的英文、中英夾雜、數字、標點共 213 行（`類別<TAB>輸入`，中文寫成 `{文字\|讀音}`，標點以按鍵輸入；ADR-0017、ADR-0020） |
 | `core/te-data/tests/eval.rs` | 兩個評測集對內建詞庫：讀音都列在詞庫裡、準確度不低於記錄的數字（中英混打依類別） |
 | `core/te-data/tests/learning.rs` | 學習評測：修正過的句子再打一次、其他句子、連續使用三輪的錯句數不比記錄的數字差，選最長的候選與只改一個字各跑一次（ADR-0049、ADR-0050） |
+| `core/te-data/tests/user_words.rs` | 以內建詞庫檢查自訂英文詞（只有字母）：打完按 Space 不切開、混打評測集沒有變差（ISSUE-0028） |
 | `core/te-data/tests/invariants.rs` | 以隨機按鍵、設定與切換打內建詞庫，檢查顯示、游標、候選與送出的文字前後一致，沒有吃字或當機；回合數與種子同 `damage/mod.rs` |
 | `core/te-data/tests/dev_terms.rs` | `plugins/dev-terms` 資料包對內建資料的檢查：每個字單獨打與夾在中文之間都保持英文；標準、倚天 41、IBM 配置裡沒有字或開頭吃掉讀音；裝了之後兩個評測集不變差（ADR-0047） |
 | `core/te-data/tests/applies.rs` | `Settings::applies` 對照引擎：以固定順序的隨機設定與按鍵，確認視窗變灰的設定改了也不影響打字（ADR-0036 決策 9） |

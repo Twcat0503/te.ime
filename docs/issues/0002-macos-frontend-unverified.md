@@ -307,3 +307,8 @@
   - 其他（**已驗證**）：視窗寬 560 時「設定檔」那一列沒有被壓縮；兩個「?」的網址正確而且連得到，沒有真的開啟瀏覽器；Bundle ID 填 `*` 時顯示「Bundle ID 不正確」，輸入的字還在。五個分頁在淺色與深色下，對齊、間距與變灰的文字都正常。
   - Tab 順序（**已驗證**）：維護者同意後暫時打開系統的「鍵盤導覽」（測完已關回），在「按鍵」分頁以模擬的 Tab 走 52 步。每一列依序是「錄製」「其他…」，改過的動作才停在「還原」，沒改過的直接到下一列；焦點框看得到，超出畫面時自動捲動。
   - **未驗證**：以鍵盤按「還原」、按鈕隱藏之後的焦點，VoiceOver 實際朗讀、系統的「增加對比」、安裝後從輸入法選單開啟的設定視窗、實體鍵盤錄製。
+- 2026-12-23（`30ec7fa`，Mac 端回報，macOS 27.2，沒有安裝）：`cargo test --workspace` 508 個、`build.sh`（增量建置，沒有警告，`codesign` 通過）、Swift 測試 65 個通過（**已驗證**）。
+  - 維護者同意後以模擬按鍵打字，設定與記住的詞用暫存資料夾：測試視窗的 ADR-0052 16 句、VS Code 的 Code 模式 31 項、Chrome 測試頁的符號 3 項，以及終端機的 `user_id 你好`、`echo "你好"`、`ls -la | grep x` 與讀音提示框，都通過（**已驗證**）。細節在 [ISSUE-0024](0024-one-choice-spoils-other-sentences.md)、[ISSUE-0026](0026-code-mode-closing-pair.md)、[ISSUE-0027](0027-code-mode-symbol-keys-as-zhuyin.md)。
+  - 這次登入重新啟動 `TeIME` 兩次，沒有 app 被停用；測完換回安裝的 v0.1.0-beta.12，維護者的 25 個檔案雜湊不變。
+  - 同日安裝到維護者的 Mac：以 `build.sh` 與 `package.sh` 在本機打包（沒有上傳），先移除 v0.1.0-beta.12，再以安裝程式裝到 `/Library/Input Methods` 並重新登入。13 個檔案和打字測試用的建置相同，`codesign --verify --deep --strict` 通過；執行的是新版，記住的詞與設定有載入，沒有當機報告，維護者的資料逐檔雜湊不變（**已驗證**）。不用 `build.sh --install`，因為 `.pkg` 裝在 `/Library`，那樣會在 `~/Library` 多一份 bundle ID 相同的副本。版本號仍是 0.1.0-beta.12，要用檔案雜湊分辨。
+  - **未驗證**：安裝後的打字、實體鍵盤、Safari、Xcode、JetBrains、其他以 Electron 做的編輯器，以及設定視窗的 VoiceOver、增加對比、以鍵盤按「還原」後的焦點。

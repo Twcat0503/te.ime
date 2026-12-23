@@ -10,7 +10,7 @@
 - `te-plugin check-update`：在命令列做同樣的檢查。
 - 設定視窗「詞庫與英文」分頁加上「自訂詞」區塊：可以直接開啟自訂詞檔與自訂英文詞檔，還沒有檔案時會先建立一份附寫法說明的檔案。有格式不正確的行時會列出行號（[設定說明](docs/settings.md)）。
 - 設定視窗加上「設定說明」，以瀏覽器開啟[說明文件](docs/settings.md)；Windows 也可以按 F1。
-- C ABI：`te_settings_editor_applies`、`te_settings_editor_custom_words_file`、`te_settings_editor_custom_words_problems`。
+- C ABI：`te_settings_editor_applies`、`te_settings_editor_custom_words_file`、`te_settings_editor_custom_words_problems`。`te_engine_new` 在內部出錯時可能回傳 NULL。
 
 ### Changed
 
@@ -36,6 +36,8 @@
 - 記住的詞檔裡有損壞的時間時，之後選的詞不會再全部失效；損壞的那一行會略過。
 - `te-plugin`：收到異常的回應時顯示錯誤，不會直接結束。
 - 跨裝置同步：hub 網址的 IPv6 位址後面漏打冒號時會說網址不正確，以前會連到預設的埠。要更新同步外掛才有效。
+- 自訂英文詞與資料包的英文詞：智慧注音不會再把它們切成中文。例如把 `standup` 加進自訂英文詞之後，打 `standup` 加空白就是 `standup`，以前仍會變成「stand因」（[ISSUE-0028](docs/issues/0028-english-split-takes-a-longer-word.md)、[ADR-0047](docs/adr/0047-developer-abbreviations-with-digits.md)）。
+- 程式內部出錯時，輸入法不會整個停掉：組字中的內容會不見，那個按鍵交給應用程式，之後可以繼續打。以前在 macOS 與 Linux 會結束輸入法（Fcitx5 連其他輸入法一起停），在 Windows 可能每個按鍵都再出錯一次。同一個引擎出錯三次後不再處理按鍵，直到應用程式或輸入法重新啟動（[ADR-0053](docs/adr/0053-crash-policy.md)、[設定說明](docs/settings.md)）。
 - 紀錄：程式出錯時只寫發生的位置，不寫可能帶有輸入內容的訊息。
 
 ## [0.1.0-beta.12] - 2026-12-23

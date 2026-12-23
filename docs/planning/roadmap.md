@@ -60,7 +60,7 @@
 ## M5 發佈
 
 - Linux：.deb（PPA）、AUR；macOS：Developer ID 簽章 + 公證的 .pkg、Universal Binary、Homebrew cask；Windows：程式碼簽章（評估 SignPath.io 等開源方案）的安裝程式（x64、x86 與 Windows on Arm ARM64）、winget
-- 當機處理與安全模式政策 ADR
+- 當機處理政策（[ADR-0053](../adr/0053-crash-policy.md) 已接受，2026-12-23 實作；剩 macOS 前端的配合與 IBus、Fcitx5 的實機確認）
 - 更新 te.ime 與外掛：在設定視窗檢查與安裝、背景下載、外掛自動更新，分三期；夜間安裝等 Windows 有程式碼簽章或 macOS 改變安裝位置（[ADR-0051](../adr/0051-automatic-updates.md) 已接受）
 - `te-core` 編譯為 WebAssembly 提供 GitHub Pages 線上試打 Demo 與重現沙盒
 - 使用者詞庫跨 app 寫入時，評估 Windows 改為行程外伺服器（ADR-0008 的考慮選項）

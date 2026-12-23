@@ -21,7 +21,7 @@ Windows 8 以後第三方輸入法必須是 TSF text input processor：COM 行�
 - **鍵位**：virtual-key 一律以 US 配置解讀（profile 為 0x0404，系統配置就是 US）；左右 Shift 以掃描碼區分；時間用 `GetTickCount64` 截成 32 位元（核心比較可溢位的毫秒數）。
 - **組字**：TSF 的組字文字就在文件裡。失焦（`OnSetFocus`）、停用（`Deactivate`）時結束組字、文字留在原處；app 終止組字（`OnCompositionTerminated`）時只清空引擎。這就是 ADR-0003 的「看到什麼送什麼、送一次」。
 - **模式全域共用**：用 TSF global compartment（跨行程），值與 `TE_MODE_*` 相同（0 智慧、1 英文）。`te-capi` 的程序內全域值在 Windows 只涵蓋單一 app，不使用。
-- **panic**：DLL 跑在別人的 app 裡。新增 `release-windows` profile（`panic = "unwind"`），每個 COM 方法以 `catch_unwind` 包住，panic 轉成 `E_UNEXPECTED`。其他平台維持 `panic = "abort"`。
+- **panic**：DLL 跑在別人的 app 裡。新增 `release-windows` profile（`panic = "unwind"`），每個 COM 方法以 `catch_unwind` 包住，panic 轉成 `E_UNEXPECTED`。其他平台維持 `panic = "abort"`。（2026-12-23：[ADR-0053](0053-crash-policy.md) 讓所有平台的 `release` 都用 unwind，`release-windows` 因此移除。）
 - **執行緒**：註冊為 `ThreadingModel=Apartment`，COM 物件宣告 `Agile = false`（不實作 `IAgileObject`），apartment 內的狀態以註明理由的 `Apartment<T>` 包裝滿足 windows-rs 的 `Send + Sync` 要求。
 - **架構與安裝**：同時建置 x64 與 x86 DLL（32 位元 app 載入 x86 版），安裝到 `Program Files\te.ime\<arch>\`（app container 預設可讀），以 `regsvr32` 註冊 COM 伺服器、`RegisterProfile` 與類別（`GUID_TFCAT_TIP_KEYBOARD`、`GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT`、`GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT`）。ARM64 之後再加。
 - **工具鏈**：Windows 開發改用 MSVC（Visual Studio Build Tools，與 CI 的 windows-2025 相同）。GNU 工具鏈編不出 windows-rs 0.101（[研究 09](../research/09-windows-tsf.md)）。

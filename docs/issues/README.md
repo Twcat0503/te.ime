@@ -38,5 +38,6 @@
 | [ISSUE-0025](0025-fcitx5-normalized-keys.md) | Fcitx5 上 Shift 加字母打不出大寫，Caps Lock 的設定沒有作用 | 已解決 | fcitx5 | 中 | 2026-12-22 |
 | [ISSUE-0026](0026-code-mode-closing-pair.md) | Code 模式組字中打右引號或右括號，編輯器多出一個配對的符號 | 處理中 | macos, core | 中 | 2026-12-23 |
 | [ISSUE-0027](0027-code-mode-symbol-keys-as-zhuyin.md) | Code 模式單獨打逗號、分號、減號再按空白，會變成注音 | 處理中 | core | 高 | 2026-12-23 |
-| [ISSUE-0028](0028-english-split-takes-a-longer-word.md) | 智慧模式把英文切在錯的地方：standup 加空白、Mac工作 | 未處理 | core | 中 | 2026-12-23 |
+| [ISSUE-0028](0028-english-split-takes-a-longer-word.md) | 智慧模式把英文切在錯的地方：standup 加空白、Mac工作 | 處理中 | core | 中 | 2026-12-23 |
+| [ISSUE-0029](0029-code-mode-number-after-operator.md) | Code 模式在運算子後面打數字，可能變成中文 | 未處理 | core | 中 | 2026-12-23 |
 <!-- logtool:index:end -->

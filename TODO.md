@@ -97,7 +97,10 @@
 - [ ] 基礎編輯鍵（`Delete`／`Home`／`End`／`PageUp`／`PageDown`）、候選雙向翻頁（`Shift+Space`）與左文脈候選排序（2026-12-13，[ADR-0032](docs/adr/0032-editing-keys-and-candidate-navigation.md) 已接受、[ISSUE-0016](docs/issues/0016-editing-keys-and-candidate-paging.md) 已解決；核心、C ABI、`te_ime.h`、四個前端按鍵對應與測試通過，Windows／Linux 建置驗證通過；2026-12-14 macOS 在 Mac 上編譯通過，在「文字編輯」實際按過組字中的 Home／End／Delete 與候選窗的 PageDown、Shift＋Space；PageUp、候選窗的 Home／End／Delete、Mac 筆電的 Fn＋↑↓，以及 Windows、IBus、Fcitx5 的實機按鍵未驗證）
 - [x] 每鍵效能優化（[ISSUE-0018](docs/issues/0018-per-key-double-render-and-wants-key-clone.md)）：2026-12-13 `Engine::preedit_with_cursor` 每鍵只轉換一次；2026-12-19 量測後改成讓轉換接著上一次算（`wants_key` 的拷貝 P99 只有 13 µs，不改）。100 音節 P99 729 → 20.5 µs、加學習詞與資料包 1.77 ms → 35.3 µs，評測不變（Windows 與 Linux 容器的測試通過；Windows 記事本實機打長組字和改之前逐字相同，macOS、IBus、Fcitx5 未在實機打過）
 - [x] 擴充轉換與混打評測集至 500+ 句，加入不變式與損壞檔案的隨機測試（[研究 17](docs/research/17-project-review-and-ime-landscape.md)；2026-12-23：轉換 420 句、混打 213 句，數字在 [ADR-0015](docs/adr/0015-conversion-evaluation-and-latency.md)；隨機測試用標準函式庫自己寫，沒有加 `proptest` 與 `cargo-fuzz`，一般的 `cargo test` 就會跑）
-  - [ ] 智慧模式的英文誤切：`standup` 加空白、`Mac工作`（[ISSUE-0028](docs/issues/0028-english-split-takes-a-longer-word.md)）
+  - [ ] 智慧模式的英文誤切（[ISSUE-0028](docs/issues/0028-english-split-takes-a-longer-word.md)）
+    - [x] `standup` 加空白：加進自訂英文詞或資料包的字不再被切開（2026-12-23）
+    - [ ] `Mac工作`：比較不同切法，要先量切對與誤切的比例
+  - [ ] Code 模式在運算子後面的數字變成中文，例如 `user_id = 284`（[ISSUE-0029](docs/issues/0029-code-mode-number-after-operator.md)，等維護者決定做法）
 
 ## M3 以後
 
@@ -265,7 +268,8 @@
   - [ ] 第 2 期：在設定視窗下載並安裝（Windows、macOS）、Linux 的 apt 套件庫
   - [ ] 第 3 期：第一次開啟時詢問、背景檢查、通知、自動下載、外掛自動更新
   - [ ] 之後：夜間安裝（等 Windows 有程式碼簽章，或 macOS 改變安裝位置）
-- [ ] 當機處理政策（M5；[ADR-0053](docs/adr/0053-crash-policy.md) 提議中，等維護者決定）
+- [ ] 當機處理政策（M5；[ADR-0053](docs/adr/0053-crash-policy.md) 已接受）
   - [x] panic 只記位置、不記訊息（2026-12-23）
-  - [ ] C ABI 攔截 panic、攔下後重設引擎、連續出錯時只做直通、當機資訊的說明文件
+  - [x] C ABI 與 Windows 前端攔下 panic 後重設引擎、連續出錯時只做直通、當機資訊的說明文件（2026-12-23）
+  - [ ] macOS 前端：放開按鍵與點候選字時出錯也要重畫、`te_engine_new` 回傳 NULL
 - [x] 安裝與發佈時附上 `LICENSE`、`NOTICE` 與資料的授權檔（`data/mcbopomofo/LICENSE.txt`、`data/scowl/Copyright`、`data/bigram/LICENSE.txt`；ADR-0013 的 MIT 標示義務）：`install.ps1`、CMake install、`build.sh` 都附上，release workflow 安裝 Windows zip、兩個 `.deb` 與 macOS `.pkg` 後逐一檢查這五個檔（beta.1 起）

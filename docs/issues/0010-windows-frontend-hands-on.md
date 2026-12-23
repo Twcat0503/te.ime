@@ -289,3 +289,11 @@ Windows TSF 前端骨架（[ADR-0008](../adr/0008-windows-tsf-frontend.md)）已
   - 只用鍵盤操作：底線快速鍵、輸入框的 Enter、Esc、移除最後一列後的焦點、關閉對話框與切回視窗後的焦點、執行中的焦點。
   - 同日以 `install.ps1` 安裝 `98a26e5` 的程式，裝好的設定視窗開得起來（**已驗證**）。
   - **未驗證**：安裝後的操作、按「開啟自訂詞檔」真的開啟記事本、按「設定說明」與 F1 真的開啟瀏覽器、高對比佈景主題的實際畫面、NVDA／朗讀程式、真的 100% 與 150% 縮放的螢幕。
+- 2026-12-23（安裝後的 `30ec7fa`）：以 `SendInput` 在自己的測試視窗與另外開的 VS Code 打字，設定與記住的詞用暫存資料夾。
+  - `TextBox`（IMM32）與 `RichEdit`（TSF）：x64 與 32 位元各 101 個案例都正確（**已驗證**），包括中英混打、標點、Code 模式，以及 [ISSUE-0024](0024-one-choice-spoils-other-sentences.md)、[ISSUE-0026](0026-code-mode-closing-pair.md)、[ISSUE-0027](0027-code-mode-symbol-keys-as-zhuyin.md) 的例子。其中 46 個在 `387b78c` 會得到不同的結果，用來確認測到的是新版。
+  - VS Code 1.151.1：`editor.editContext` 開與關各 43 個案例都正確（**已驗證**）。
+  - **未驗證**：實體鍵盤、記事本、瀏覽器、Word。
+- 2026-12-23（ADR-0053 與 ISSUE-0028 的修改，**沒有安裝**）：測試視窗以隔離的方式直接載入 `dist/windows` 的 DLL（資訊清單裡的 COM 註冊），設定與記住的詞用暫存資料夾。
+  - 上一項的 101 個案例在 x64 與 32 位元都再跑一次，全部正確（**已驗證**）。
+  - 自訂英文詞 `standup` 的案例記在 [ISSUE-0028](0028-english-split-takes-a-longer-word.md)，故意出錯的案例記在 [ADR-0053](../adr/0053-crash-policy.md)（**已驗證**）。
+  - **未驗證**：安裝後的版本、VS Code 與其他真的應用程式、實體鍵盤。
