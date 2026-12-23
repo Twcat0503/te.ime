@@ -295,8 +295,9 @@
 | `scripts/update-index.py` | 更新索引 `update.ini`（發行版與開發版）的產生、暫停、恢復與簽章（呼叫 `openssl`），印出公鑰與開發版的版本號，自我測試（可以用 debug 建置的 `te-plugin` 讀回） |
 | `.githooks/pre-commit` | 選用的 commit 前檢查（`git config core.hooksPath .githooks`） |
 | `.github/workflows/ci.yml` | CI：文件檢查、外掛封裝與更新索引自我測試、授權檢查（`reuse lint`、`cargo deny`，advisories 不擋合併）、三平台核心測試、同步外掛的 Worker 測試、三平台 bench（不擋合併，結果在 job summary）、Linux 前端、macOS 前端、Windows 前端（建置與註冊） |
-| `.github/workflows/release.yml` | 發佈：`v*` tag 時檢查版本、release notes 與 CHANGELOG，建置三平台安裝檔與標準外掛 `.zip` 並各自測試，再發佈 GitHub Release（附 `SHA256SUMS`）；手動執行時只建置與測試（ADR-0016、ADR-0043）；設定 `UPDATE_SIGNING` 變數後，最後呼叫 `update-index.yml` |
-| `.github/workflows/update-index.yml` | 更新索引：簽章（受保護的 environment `update-signing`）、以 `te-plugin` 驗證後推到 `updates` 分支；手動執行可以暫停或恢復某一版（ADR-0051） |
+| `.github/workflows/release.yml` | 發佈：`v*` tag 時檢查版本、release notes 與 CHANGELOG，建置三平台安裝檔與標準外掛 `.zip` 並各自測試，再發佈 GitHub Release（附 `SHA256SUMS`）；手動執行時只建置與測試（ADR-0016、ADR-0043）；設定 `UPDATE_SIGNING` 變數後，最後呼叫 `update-index.yml`；`dev.yml` 呼叫時只建置 Windows 與 macOS 的開發版 |
+| `.github/workflows/update-index.yml` | 更新索引：簽章（發行版用受保護的 environment `update-signing`，開發版用 `update-signing-dev`）、以 `te-plugin` 驗證後推到 `updates` 或 `updates-dev` 分支；手動執行可以暫停或恢復某一版（ADR-0051） |
+| `.github/workflows/dev.yml` | 開發版：每次 push 到 `main` 時建置 Windows 與 macOS 安裝檔，等同一個 commit 的 `ci.yml` 通過後，發佈到 `dev` pre-release 並更新 `updates-dev` 分支的索引；設定 `UPDATE_SIGNING_DEV` 變數後才執行（ADR-0051） |
 | `.github/ISSUE_TEMPLATE/` | GitHub issue 表單（問題回報、功能建議）與聯絡連結（安全漏洞、開發準則） |
 | `.github/pull_request_template.md` | PR 範本：做了什麼、驗證狀態、未驗證項目、檢查清單 |
 | `.vscode/extensions.json` | 建議的 VS Code 擴充套件 |

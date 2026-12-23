@@ -1,0 +1,131 @@
+name: dev
+
+# Publishes a Windows and macOS development build of each push to main that passed CI, signed
+# with the dev key and without approval (docs/adr/0051-automatic-updates.md). Off until the
+# maintainer has created that key and its environment, and set the repository variable.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev
+  cancel-in-progress: false
+
+jobs:
+  packages:
+    name: packages
+    if: vars.UPDATE_SIGNING_DEV == 'on'
+    # release.yml's publish jobs run for tags only, but GitHub rejects the file unless what
+    # they ask for is granted here.
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      dev: true
+
+  # Built alongside CI rather than after it, and published only once it passed.
+  ci:
+    name: wait for ci
+    needs: packages
+    if: needs.packages.outputs.version != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    outputs:
+      passed: ${{ steps.wait.outputs.passed }}
+    steps:
+      - id: wait
+        name: wait for the ci run of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          limit=$((SECONDS + 45 * 60))
+          while true; do
+            conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push" \
+              --jq '.workflow_runs[0] | select(.status == "completed") | .conclusion') || conclusion=
+            case "$conclusion" in
+              success)
+                echo "passed=yes" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+              cancelled)
+                echo "::notice::ci was cancelled: a newer push replaced this one"
+                echo "passed=no" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+              '')
+                if [ "$SECONDS" -ge "$limit" ]; then
+                  echo "::error::ci did not complete within 45 minutes"
+                  exit 1
+                fi
+                sleep 20
+                ;;
+              *)
+                echo "::error::ci ended with $conclusion"
+                exit 1
+                ;;
+            esac
+          done
+
+  publish:
+    name: publish
+    needs: [packages, ci]
+    if: needs.ci.outputs.passed == 'yes'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.packages.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v8
+        with:
+          path: assets
+          merge-multiple: true
+      - name: create the dev pre-release
+        run: |
+          if ! gh release view dev > /dev/null 2>&1; then
+            gh release create dev --target "$GITHUB_SHA" --prerelease --title 'te.ime 開發版' \
+              --notes '每次推送到 main 後自動建置，未經實機測試。要接收開發版，在「設定 → 一般 → 更新來源」選擇開發版。'
+          fi
+      # Left by failed runs, or by versions that dropped out of the index.
+      - name: delete the files the index does not name
+        run: |
+          : > named
+          status=0
+          git ls-remote --exit-code origin refs/heads/updates-dev > /dev/null || status=$?
+          if [ "$status" = 0 ]; then
+            git fetch --depth 1 origin refs/heads/updates-dev
+            git show FETCH_HEAD:update.ini > update.ini
+            sed -n 's|^url\..*/download/dev/||p' update.ini > named
+          elif [ "$status" != 2 ]; then
+            exit "$status"
+          fi
+          files=$(gh release view dev --json assets --jq '.assets[].name')
+          for file in $files; do
+            if ! grep -qxF -- "$file" named; then
+              gh release delete-asset dev "$file" --yes
+            fi
+          done
+      # Without --clobber: a name that is already there fails the job.
+      - name: upload this version
+        run: |
+          for name in "te.ime-$VERSION-windows.zip" "te.ime-$VERSION-macos.pkg"; do
+            gh release upload dev "$(find assets -type f -name "$name")"
+          done
+
+  index:
+    name: update index
+    needs: [packages, publish]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/update-index.yml
+    with:
+      action: add
+      version: ${{ needs.packages.outputs.version }}
+      channel: dev
+    secrets: inherit

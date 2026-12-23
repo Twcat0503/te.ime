@@ -1,8 +1,9 @@
 name: update-index
 
-# Signs the update index and publishes it on the `updates` branch, where te-plugin reads it
-# (docs/adr/0051-automatic-updates.md). The release workflow adds each new version; run by hand
-# to pause a version that turned out broken, or to resume it.
+# Signs an update index and publishes it on its branch (`updates`, or `updates-dev` for
+# development builds), where te-plugin reads it (docs/adr/0051-automatic-updates.md). The release
+# and dev workflows add each new version; run by hand to pause a version that turned out broken,
+# or to resume it.
 on:
   workflow_call:
     inputs:
@@ -12,6 +13,9 @@ on:
       version:
         type: string
         required: true
+      channel:
+        type: string
+        default: release
   workflow_dispatch:
     inputs:
       action:
@@ -22,20 +26,26 @@ on:
         description: for example 0.1.0-beta.13
         type: string
         required: true
+      channel:
+        type: choice
+        options: [release, dev]
+        default: release
 
 permissions:
   contents: read
 
 jobs:
-  # The only job that sees the private key: it waits for the maintainer's approval, runs no
-  # third-party code and cannot write to the repository.
+  # The only job that sees a private key: it runs no third-party code and cannot write to the
+  # repository. The release key also waits for the maintainer's approval; the dev key does not.
   sign:
     name: sign the index
     runs-on: ubuntu-24.04
-    environment: update-signing
+    environment: ${{ inputs.channel == 'dev' && 'update-signing-dev' || 'update-signing' }}
     env:
       ACTION: ${{ inputs.action }}
       VERSION: ${{ inputs.version }}
+      CHANNEL: ${{ inputs.channel }}
+      BRANCH: ${{ inputs.channel == 'dev' && 'updates-dev' || 'updates' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v8
@@ -46,9 +56,9 @@ jobs:
       - name: build the index
         run: |
           mkdir out
-          args=()
-          if git ls-remote --exit-code origin refs/heads/updates > /dev/null; then
-            git fetch --depth 1 origin refs/heads/updates
+          args=(--channel "$CHANNEL")
+          if git ls-remote --exit-code origin "refs/heads/$BRANCH" > /dev/null; then
+            git fetch --depth 1 origin "refs/heads/$BRANCH"
             git rev-parse FETCH_HEAD > out/base
             git show FETCH_HEAD:update.ini > previous.ini
             args+=(--index previous.ini)
@@ -57,13 +67,16 @@ jobs:
             mkdir flat
             find assets -type f \( -name '*.zip' -o -name '*.pkg' -o -name '*.deb' \) -exec mv -n -t flat {} +
             args+=(--assets flat)
+            if [ "$CHANNEL" = dev ]; then
+              args+=(--commit "$GITHUB_SHA")
+            fi
           fi
           python3 scripts/update-index.py "$ACTION" --version "$VERSION" "${args[@]}" --out body.ini
           cat body.ini
       - name: sign
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-        run: python3 scripts/update-index.py sign --body body.ini --out out/update.ini
+        run: python3 scripts/update-index.py sign --channel "$CHANNEL" --body body.ini --out out/update.ini
       - uses: actions/upload-artifact@v7
         with:
           name: update-index
@@ -79,6 +92,8 @@ jobs:
     env:
       ACTION: ${{ inputs.action }}
       VERSION: ${{ inputs.version }}
+      CHANNEL: ${{ inputs.channel }}
+      BRANCH: ${{ inputs.channel == 'dev' && 'updates-dev' || 'updates' }}
     steps:
       - uses: actions/checkout@v5
       - run: rustup toolchain install
@@ -87,10 +102,10 @@ jobs:
           name: update-index
           path: index
       - name: read the index as an installed te-plugin does
-        run: cargo run --release -p te-plugin -- verify-update-index index/update.ini
+        run: cargo run --release -p te-plugin -- verify-update-index index/update.ini --channel "$CHANNEL"
       # The commit goes on the version the index was built from, so the push is refused when
       # another run published in between.
-      - name: push to the updates branch
+      - name: push to the index branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -98,8 +113,8 @@ jobs:
           tree=$(printf '100644 blob %s\tupdate.ini\n' "$blob" | git mktree)
           parent=()
           if [ -f index/base ]; then
-            git fetch --depth 1 origin refs/heads/updates
+            git fetch --depth 1 origin "refs/heads/$BRANCH"
             parent=(-p "$(cat index/base)")
           fi
           commit=$(git commit-tree "$tree" "${parent[@]}" -m "chore: $ACTION $VERSION in the update index")
-          git push origin "$commit:refs/heads/updates"
+          git push origin "$commit:refs/heads/$BRANCH"

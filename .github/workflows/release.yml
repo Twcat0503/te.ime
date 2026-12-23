@@ -2,11 +2,21 @@ name: release
 
 # A tag vX.Y.Z[-pre] builds every package, installs each one on its platform and publishes a
 # GitHub release (a pre-release when the version has a suffix). Run by hand to build and
-# check the packages without releasing (docs/adr/0016-beta-release-packaging.md).
+# check the packages without releasing (docs/adr/0016-beta-release-packaging.md). dev.yml calls it
+# with dev: true for the Windows and macOS development builds (docs/adr/0051-automatic-updates.md).
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      dev:
+        type: boolean
+        default: false
+    outputs:
+      version:
+        description: empty when a development build is not needed
+        value: ${{ jobs.version.outputs.version }}
 
 permissions:
   contents: read
@@ -16,11 +26,15 @@ jobs:
     name: version
     runs-on: ubuntu-24.04
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      version: ${{ steps.version.outputs.version || steps.dev.outputs.version }}
     steps:
       - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - name: check that Cargo.lock matches the manifests
+        run: cargo metadata --locked --format-version 1 > /dev/null
       - id: version
         name: read the version and check the tag, notes and changelog
+        if: ${{ !inputs.dev }}
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -37,14 +51,63 @@ jobs:
             echo "::error::CHANGELOG.md has no [$version] section"
             exit 1
           fi
+      # Leaves the version empty when there is nothing to build.
+      - id: dev
+        name: decide on a development build
+        if: inputs.dev
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          # ls-remote exits with 2 when there is no such ref, anything else is a real error.
+          status=0
+          git ls-remote --exit-code origin "refs/tags/v$version" > /dev/null || status=$?
+          if [ "$status" = 2 ]; then
+            echo "::notice::no tag v$version yet: the version is being released"
+            exit 0
+          fi
+          [ "$status" = 0 ] || exit "$status"
+          built=
+          status=0
+          git ls-remote --exit-code origin refs/heads/updates-dev > /dev/null || status=$?
+          if [ "$status" = 0 ]; then
+            git fetch --depth 1 origin refs/heads/updates-dev
+            git show FETCH_HEAD:update.ini > "$RUNNER_TEMP/update.ini"
+            built=$(sed -n 's/^commit = \([0-9a-f]\{40\}\)$/\1/p' "$RUNNER_TEMP/update.ini" | head -n 1)
+          elif [ "$status" != 2 ]; then
+            exit "$status"
+          fi
+          if [ -n "$built" ]; then
+            git fetch --depth 1 origin "$built"
+            if git diff --quiet "$built" HEAD -- . ':(exclude)docs' ':(exclude)*.md'; then
+              echo "::notice::nothing but documents changed since $built"
+              exit 0
+            fi
+          fi
+          dev=$(python3 scripts/update-index.py dev-version --base "$version" --run "$GITHUB_RUN_NUMBER")
+          echo "version=$dev" >> "$GITHUB_OUTPUT"
+          echo "version $dev"
 
   windows:
     name: windows / zip
     needs: version
+    if: needs.version.outputs.version != ''
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v5
       - run: rustup toolchain install
+      - name: set the development version
+        if: inputs.dev
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          sed -i.bak "s/^version = \"[^\"]*\"/version = \"$VERSION\"/" Cargo.toml
+          rm Cargo.toml.bak
+          cargo update --workspace
+          other=$(git status --porcelain | grep -Ev '^ M Cargo\.(toml|lock)$' || true)
+          if [ -n "$other" ]; then
+            echo "::error::setting the version changed other files: $other"
+            exit 1
+          fi
       - run: ./frontends/windows/build.ps1
       - run: ./frontends/windows/package.ps1
       - name: install from the zip and uninstall (runner is elevated)
@@ -65,6 +128,7 @@ jobs:
           & (Join-Path $package 'install.ps1') -Uninstall
           if (Test-Path $tip) { throw 'TSF profile was not removed' }
       - name: package and verify te-sync plugin
+        if: ${{ !inputs.dev }}
         run: |
           cargo build --release -p te-sync
           python scripts/package-plugins.py sync --target windows-x64
@@ -86,6 +150,7 @@ jobs:
   linux:
     name: linux / deb
     needs: version
+    if: ${{ !inputs.dev }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -128,15 +193,45 @@ jobs:
   macos:
     name: macos / pkg
     needs: version
+    if: needs.version.outputs.version != ''
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
       - run: rustup toolchain install
+      - name: set the development version
+        if: inputs.dev
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          sed -i.bak "s/^version = \"[^\"]*\"/version = \"$VERSION\"/" Cargo.toml
+          rm Cargo.toml.bak
+          cargo update --workspace
+          other=$(git status --porcelain | grep -Ev '^ M Cargo\.(toml|lock)$' || true)
+          if [ -n "$other" ]; then
+            echo "::error::setting the version changed other files: $other"
+            exit 1
+          fi
+      # package.sh wants the numbers of Info.plist to match; after a final version they do not.
+      - name: match Info.plist to the development version
+        if: inputs.dev
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: plutil -replace CFBundleShortVersionString -string "${VERSION%%-*}" frontends/macos/Resources/Info.plist
       - run: sh frontends/macos/build.sh
       - run: sh frontends/macos/package.sh
       - name: install the package and remove it
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          sudo installer -pkg "dist/te.ime-${{ needs.version.outputs.version }}-macos.pkg" -target /
+          # As install-update.sh does: from a folder only root can open, with its umask, and
+          # then again over the first.
+          folder=$(sudo mktemp -d /private/var/root/te.ime-update.XXXXXX)
+          sudo cp "dist/te.ime-$VERSION-macos.pkg" "$folder/te.ime.pkg"
+          sudo sh -c 'umask 077; installer -pkg "$1" -target / && installer -pkg "$1" -target /' \
+            sh "$folder/te.ime.pkg"
+          sudo rm -rf "$folder"
+          test "$(stat -f '%Su %Lp' "/Library/Input Methods/TeIME.app")" = 'root 755'
           codesign --verify --deep --verbose "/Library/Input Methods/TeIME.app"
           "/Library/Input Methods/TeIME.app/Contents/Helpers/te-plugin" --version
           test -s "/Library/Input Methods/TeIME.app/Contents/Resources/LICENSE"
@@ -144,8 +239,17 @@ jobs:
           test -s "/Library/Input Methods/TeIME.app/Contents/Resources/data/mcbopomofo/LICENSE.txt"
           test -s "/Library/Input Methods/TeIME.app/Contents/Resources/data/scowl/Copyright"
           test -s "/Library/Input Methods/TeIME.app/Contents/Resources/data/bigram/LICENSE.txt"
+          updater="/Library/Input Methods/TeIME.app/Contents/Resources/install-update.sh"
+          test -f "$updater"
+          # dist has no signed index, so the update must be refused and change nothing.
+          if sudo sh "$updater" "$PWD/dist" dev; then
+            echo "::error::install-update.sh installed without a signed index"
+            exit 1
+          fi
+          codesign --verify --deep "/Library/Input Methods/TeIME.app"
           sudo rm -rf "/Library/Input Methods/TeIME.app"
       - name: package and verify macOS te-sync plugin
+        if: ${{ !inputs.dev }}
         run: |
           cargo build --release -p te-sync
           python3 scripts/package-plugins.py sync --target macos-arm64
