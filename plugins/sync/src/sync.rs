@@ -252,6 +252,21 @@ pub fn sync_once(paths: &Paths, state: &mut State) -> Result<Report, String> {
             .get(name)
             .is_none_or(|t| best.beats(t.version, &t.author));
         if wins {
+            // Written before the group's file first came here, or at the same time as it.
+            let own_words = is_custom_words(name)
+                && state.files.get(name).is_none_or(|tracked| {
+                    tracked.author == state.device && tracked.version == best.version
+                });
+            let merged = if own_words {
+                keep_own_words(&paths.ime.join(name), best.content.as_deref(), *max)
+                    .map_err(|e| fail(&format!("無法備份 {name}"), e))?
+            } else {
+                None
+            };
+            let (version, author) = match &merged {
+                Some(_) => (best.version + 1, state.device.clone()),
+                None => (best.version, best.author.clone()),
+            };
             // Under the lock te.ime's saves take, so a settings window or a shortcut saving at
             // the same moment is neither undone halfway nor read half written
             // (docs/adr/0034-punctuation-width.md decision 5).
@@ -268,15 +283,15 @@ pub fn sync_once(paths: &Paths, state: &mut State) -> Result<Report, String> {
                     best.content.as_deref(),
                     &state.options.local_settings,
                 ),
-                _ => best.content.clone(),
+                _ => merged.or_else(|| best.content.clone()),
             };
             apply_file(&paths.ime, name, content.as_deref())
                 .map_err(|e| fail(&format!("無法更新 {name}"), e))?;
             state.files.insert(
                 name.clone(),
                 Tracked {
-                    version: best.version,
-                    author: best.author.clone(),
+                    version,
+                    author,
                     hash: content
                         .as_deref()
                         .map(|bytes| file_change_hash(name, bytes, &state.options)),
@@ -389,10 +404,52 @@ fn collect_sync_targets(ime: &Path, state: &State, remotes: &[Snapshot]) -> Vec<
     out
 }
 
+fn is_custom_words(name: &str) -> bool {
+    matches!(name, "user-phrases.txt" | "user-english.txt")
+}
+
+/// The group's custom words with this device's own at `path` after them, when it has any the
+/// group does not: unlike settings, they would be gone for good
+/// (docs/adr/0028-sync-plugin.md decision 6). A file that cannot be merged is kept beside it,
+/// since the group's is about to replace it.
+fn keep_own_words(path: &Path, group: Option<&[u8]>, max: usize) -> io::Result<Option<Vec<u8>>> {
+    let own = match read_file(path, max) {
+        Ok(None) => return Ok(None),
+        own => own.ok().flatten(),
+    };
+    let group = group.unwrap_or_default();
+    match own.and_then(|own| with_own_words(group, &own, max)) {
+        Some(merged) => Ok((merged != group).then_some(merged)),
+        None => {
+            fs::copy(path, path.with_extension("txt.bak"))?;
+            Ok(None)
+        }
+    }
+}
+
+/// `None` when either is not UTF-8, or both together are larger than `max`.
+fn with_own_words(group: &[u8], own: &[u8], max: usize) -> Option<Vec<u8>> {
+    let group = str::from_utf8(group).ok()?;
+    let own = str::from_utf8(own).ok()?;
+    let mut known: BTreeSet<&str> = group.lines().map(str::trim).collect();
+    let mut merged = group.to_owned();
+    for line in own.trim_start_matches('\u{feff}').lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') || !known.insert(line) {
+            continue;
+        }
+        if !merged.is_empty() && !merged.ends_with('\n') {
+            merged.push('\n');
+        }
+        merged.push_str(line);
+        merged.push('\n');
+    }
+    (merged.len() <= max).then(|| merged.into_bytes())
+}
+
 fn file_enabled(name: &str, options: &SyncOptions) -> bool {
     match name {
         SETTINGS_FILE => options.settings,
-        "user-phrases.txt" | "user-english.txt" => options.custom_words,
+        name if is_custom_words(name) => options.custom_words,
         other if is_keymap_file(other) => options.keymaps,
         _ => false,
     }
@@ -855,7 +912,7 @@ mod tests {
         );
         assert!(a.read("keymaps/custom.ini").is_some());
 
-        // Re-enabling custom_words on B pulls A's copy cleanly.
+        // Re-enabling custom_words on B pulls A's copy and keeps what B wrote meanwhile.
         {
             let mut st = State::load(&b.paths.state).unwrap().unwrap();
             st.options.custom_words = true;
@@ -865,7 +922,7 @@ mod tests {
         assert_eq!(report_b2.files, ["user-phrases.txt"]);
         assert_eq!(
             b.read("user-phrases.txt").as_deref(),
-            Some("伊班\tㄧ ㄅㄢ\n")
+            Some("伊班\tㄧ ㄅㄢ\n自己\tㄗˋ ㄐㄧˇ\n")
         );
         let _ = fs::remove_dir_all(&root);
     }
@@ -1037,6 +1094,107 @@ mod tests {
         assert!(!a.sync().uploaded);
         assert!(!b.sync().uploaded);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_joining_device_keeps_its_own_custom_words() {
+        let root = root("own-words");
+        let backend = Backend::Folder(root.join("drive"));
+        let a = Device::new(&root, "a");
+        let b = Device::new(&root, "b");
+        // A settings window made the first file, which has no words yet.
+        a.write("user-phrases.txt", "# how to write it\n");
+        a.write("user-english.txt", "OpenAI\nGPT4");
+        b.write(
+            "user-phrases.txt",
+            "\u{feff}# mine\r\n伊班\tㄧ ㄅㄢ\r\n\r\n伊犁\tㄧ ㄌㄧˊ\r\n",
+        );
+        b.write("user-english.txt", "GPT4\nk8s\n");
+        a.setup(&backend).unwrap();
+        a.sync();
+        b.setup(&backend).unwrap();
+        assert_eq!(b.sync().files, ["user-phrases.txt", "user-english.txt"]);
+        let phrases = "# how to write it\n伊班\tㄧ ㄅㄢ\n伊犁\tㄧ ㄌㄧˊ\n";
+        let english = "OpenAI\nGPT4\nk8s\n";
+        for device in [&b, &a] {
+            device.sync();
+            assert_eq!(device.read("user-phrases.txt").as_deref(), Some(phrases));
+            assert_eq!(device.read("user-english.txt").as_deref(), Some(english));
+        }
+        // From then on the latest edit wins, so a word can be taken out.
+        a.write("user-phrases.txt", "伊班\tㄧ ㄅㄢ\n");
+        a.sync();
+        b.sync();
+        assert_eq!(
+            b.read("user-phrases.txt").as_deref(),
+            Some("伊班\tㄧ ㄅㄢ\n")
+        );
+        assert!(!a.sync().uploaded);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn devices_that_join_at_once_keep_the_words_of_both() {
+        let root = root("join-at-once");
+        let backend = Backend::Folder(root.join("drive"));
+        let a = Device::new(&root, "a");
+        let b = Device::new(&root, "b");
+        a.setup(&backend).unwrap();
+        b.setup(&backend).unwrap();
+        // Neither has seen the other's file when it writes its first.
+        a.write("user-english.txt", "k8s\n");
+        b.write("user-english.txt", "GPT4\n");
+        a.sync();
+        let hidden = root.join("a-not-there-yet");
+        let snapshot = format!(
+            "{}{SNAPSHOT_EXTENSION}",
+            State::load(&a.paths.state).unwrap().unwrap().device
+        );
+        fs::rename(root.join("drive").join(&snapshot), &hidden).unwrap();
+        b.sync();
+        fs::rename(&hidden, root.join("drive").join(&snapshot)).unwrap();
+        for device in [&a, &b, &a, &b] {
+            device.sync();
+        }
+        let words = a.read("user-english.txt").unwrap();
+        assert_eq!(b.read("user-english.txt").as_deref(), Some(words.as_str()));
+        let mut lines: Vec<&str> = words.lines().collect();
+        lines.sort_unstable();
+        assert_eq!(lines, ["GPT4", "k8s"]);
+        assert!(!a.sync().uploaded && !b.sync().uploaded);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn custom_words_that_cannot_be_merged_are_kept_beside_the_groups() {
+        let root = root("unmerged-words");
+        let backend = Backend::Folder(root.join("drive"));
+        let a = Device::new(&root, "a");
+        let b = Device::new(&root, "b");
+        a.write("user-phrases.txt", "伊班\tㄧ ㄅㄢ\n");
+        a.write("user-english.txt", "k8s\n");
+        a.setup(&backend).unwrap();
+        a.sync();
+        let not_utf8 = [0xff, 0xfe, 0x0a, 0x4f];
+        fs::write(b.paths.ime.join("user-phrases.txt"), not_utf8).unwrap();
+        let too_large = "word\n".repeat(file_size_limit("user-english.txt").unwrap() / 5 + 1);
+        b.write("user-english.txt", &too_large);
+        b.setup(&backend).unwrap();
+        b.sync();
+        assert_eq!(
+            b.read("user-phrases.txt").as_deref(),
+            Some("伊班\tㄧ ㄅㄢ\n")
+        );
+        assert_eq!(b.read("user-english.txt").as_deref(), Some("k8s\n"));
+        assert_eq!(
+            fs::read(b.paths.ime.join("user-phrases.txt.bak")).unwrap(),
+            not_utf8
+        );
+        assert_eq!(
+            b.read("user-english.txt.bak").as_deref(),
+            Some(too_large.as_str())
+        );
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
