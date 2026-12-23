@@ -59,6 +59,8 @@ swift test --package-path frontends/macos -Xlinker -L"$PWD/target/release"   # H
 
 安裝後到「系統設定 → 鍵盤 → 輸入方式」加入 te.ime（可能需要登出再登入）。查看 log 的方式見 [logging.md](docs/architecture/logging.md)，實機檢查清單見 [ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)。
 
+測試時不要反覆強制結束 `TeIME`（例如 `pkill TeIME`）：macOS 會當成輸入法當掉，在當時開著的 app 裡停用它。症狀是在那些 app 裡打不出中文、只出現原始按鍵，也可能打不開設定，而新開的 app 正常。重新開啟那些 app，或登出再登入就會恢復。
+
 ### Windows
 
 Windows 前端是 TSF 輸入法（`frontends/windows/`，[ADR-0008](docs/adr/0008-windows-tsf-frontend.md)），Linux 前端照樣交給 Docker。

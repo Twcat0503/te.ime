@@ -25,37 +25,37 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 - [ ] 鍵盤硬體：台灣販售的 Mac 鍵盤是哪種配置（ANSI／ISO／JIS）；ISO／JIS 硬體在 `overrideKeyboard` 指定 US 後，`` ` `` 與 `§` 的字元與 keyCode
 - [x] 大千鍵位：37 個注音符號與 4 個聲調鍵逐一打出，確認與 golden 測試一致（2026-12-22 在 beta.11 的 `.pkg` 以模擬按鍵打 5 個句子，涵蓋全部的鍵；實體鍵盤未驗證）
 - [ ] 單按 Shift：左、右各自切換；⌘⇧3／4／5 截圖、⌘⇧Z、⇧+滑鼠點擊延伸選取、⇧+觸控板捲動、按住 ⇧ 數秒再放開，是否誤切
-- [ ] 左右 Shift 同時按住再依序放開
+- [x] 左右 Shift 同時按住再依序放開（2026-12-23 在 beta.12 以模擬按鍵確認：先放左、先放右都沒有切換；實體鍵盤未驗證）
 - [ ] Caps Lock：「使用大寫鎖定鍵切換 ABC」關閉時，開啟 Caps Lock 後打字是否一律英文、小寫，⇧+字母為大寫；與 Apple 內建注音比對；開啟該設定時短按是否直接切到 ABC（te.ime 收不到）
-- [ ] 按住 ⇧ 超過 250 ms 再放開、⇧+滑鼠點擊：不應切換模式
+- [x] 按住 ⇧ 超過 250 ms 再放開、⇧+滑鼠點擊：不應切換模式（2026-12-23 在 beta.12 以模擬按鍵確認：0.3、1、3 秒與點擊延伸選取都沒有切換；實體鍵盤未驗證）
 - [ ] 組字區顯示原始按鍵（`5k`）、聲調後顯示注音；Enter 送出看到的內容
 - [ ] 讀音提示框：打 `5k` 時組字區下方出現「ㄓㄜ」，打完聲調後消失；不搶焦點（打字照常進 app）；深色模式、增加對比時看得清楚；TextEdit、Safari、Chrome、終端機、Spotlight 裡的位置
 - [ ] 組字游標：←→ 移動時組字區的游標跟著移動，含 emoji 等兩個 UTF-16 單位的字
 - [ ] 就地加詞的標記段（[ADR-0033](../adr/0033-context-override-and-decay-learning.md) 決策 3）：`su3cl3` 後按 ⇧←，「好」換成粗底線、「你」變淡；再按一次 ⇧← 擴大到「你好」，⇧→ 縮回「好」；Esc 只清除標記，組字還在。TextEdit、Safari、Chrome 各看一次。標記時按 Enter 會把詞寫進 `user-phrases.txt`，只看顯示時不要按
 - [ ] 候選窗：↓ 打開，1–9 選字、Space 翻頁（右側的捲動指示跟著移動）、↑↓←→ 移動、Enter 選、Esc 關閉；滑鼠點一列會選字、拖到別列放開不選，點完 app 沒有失焦；靠近螢幕下緣時改到文字上方
 - [x] 英文後接注音（[ADR-0021](../adr/0021-zhuyin-after-english.md)）：打以 ⇧+`s` 開頭的 `Session1u/4`，組字是「Session並」；打 `session1u/4` 是「session並」，Backspace 刪掉「並」、剩下 `session`，再打 `1u/4` 又是「session並」（2026-12-10 維護者在開發版上回報刪回 `session` 重打仍是英文，原因是 Backspace 還原後這一段不再切；改版後維護者確認）
-- [ ] 英文段的讀音提示：打 `session1u` 時提示框顯示「ㄅㄧ」，再打 `/` 顯示「ㄅㄧㄥ」，打 `4` 後提示框消失；一般英文字（`hello`）打到一半偶爾閃出提示是預期的，約每 16 個字 1 個（2026-12-10 維護者確認打到 `/` 時顯示「ㄅㄧㄥ」；「ㄅㄧ」與打 `4` 後消失沒有另外回報）
-- [ ] 大寫開頭的字與 Enter：`Hi`（⇧+`h` 開頭）加 Enter 只送出 `Hi`、不換行（再按一次 Enter 才換行），加 Space 送出 `Hi` 與空白；`gpt4` 切成 `gp` 加「赤」時，Backspace 刪掉「赤」，單按 Shift 切到英文模式再打 `t4` 得到 `gpt4`（2026-12-10 維護者確認 `Hi` 加 Enter 只送出 `Hi`、不換行；再按 Enter、加 Space 與 `gpt4` 沒有另外回報）
+- [x] 英文段的讀音提示：打 `session1u` 時提示框顯示「ㄅㄧ」，再打 `/` 顯示「ㄅㄧㄥ」，打 `4` 後提示框消失；一般英文字（`hello`）打到一半偶爾閃出提示是預期的，約每 16 個字 1 個（2026-12-10 維護者確認打到 `/` 時顯示「ㄅㄧㄥ」；「ㄅㄧ」與打 `4` 後消失沒有另外回報）（2026-12-23 在 beta.12 以模擬按鍵確認「ㄅㄧ」「ㄅㄧㄥ」與打 `4` 後消失）
+- [x] 大寫開頭的字與 Enter：`Hi`（⇧+`h` 開頭）加 Enter 只送出 `Hi`、不換行（再按一次 Enter 才換行），加 Space 送出 `Hi` 與空白；`gpt4` 切成 `gp` 加「赤」時，Backspace 刪掉「赤」，單按 Shift 切到英文模式再打 `t4` 得到 `gpt4`（2026-12-10 維護者確認 `Hi` 加 Enter 只送出 `Hi`、不換行；再按 Enter、加 Space 與 `gpt4` 沒有另外回報）（2026-12-23 在 beta.12 以模擬按鍵確認全部的情況）
 - [ ] 含數字的縮寫（[ADR-0047](../adr/0047-developer-abbreviations-with-digits.md)；beta.9 沒有）：沒裝資料包時 `gpt4` 是「gp赤」；在設定視窗「外掛」分頁用「從資料夾安裝…」裝原始碼的 `plugins/dev-terms`，切換 app 後 `gpt4`、`gpt4o` 保持英文、加 Space 送出英文與空白，`su3gpt4cl3` 是「你gpt4好」，`su3cl3` 仍是「你好」；停用資料包後 `gpt4` 回到「gp赤」
-- [ ] 裸聲母加 Space（[ADR-0019](../adr/0019-split-english-before-zhuyin.md) 決策 8，2026-12-15）：`a` 加 Space 送出 `a` 與空白、`this is a book` 照樣打出來；`t` 加 Space 仍是「吃」
+- [x] 裸聲母加 Space（[ADR-0019](../adr/0019-split-english-before-zhuyin.md) 決策 8，2026-12-15）：`a` 加 Space 送出 `a` 與空白、`this is a book` 照樣打出來；`t` 加 Space 仍是「吃」（2026-12-23 在 beta.12 以模擬按鍵確認）
 - [x] ⇧+字母與 ⇧+符號：⇧+`s` 開頭打 `ession` 是 `Session`（大寫），⇧+`,` 是「，」、⇧+`1` 是「！」（2026-12-10 `KeyMapper` 修正後維護者確認）
 - [ ] 單按 Shift：游標下方出現強調色的「中」或「英」徽章，約 1.2 秒後淡出；讀音提示框或候選窗在下方時改到游標上方
 - [ ] 原生樣式：候選窗、讀音提示框和 Apple 內建注音並排比較（毛玻璃、圓角、陰影、字級、膠囊與分隔線、捲動指示）；淡入淡出；開啟「減少動態效果」時直接出現與消失（2026-12-10 維護者確認候選窗與提示框正常；減少動態效果沒有回報）
 - [ ] 切到別的 app 或輸入法時，提示框與候選窗會收起來
 - [x] 組字中按 ⌘A 一次：按下 ⌘ 時組字就照原樣送出、虛線消失，按 A 後整份文件反白；接著 Backspace 刪掉（2026-12-10 的第二次修正，維護者確認）
-- [ ] 組字中單按 ⌘ 再放開：組字照原樣送出（一按下 ⌘ 就送出的代價）；單按 ⌃、⌥ 不送出
-- [ ] 組字中按 ⌘C／⌘V／⌘Z／⌘S、⌥+字母、⌃+字母（Mac 鍵盤風格的 ⌃ 編輯鍵除外，見下一項）：組字先照原樣送出，再由 app 處理快捷鍵
+- [x] 組字中單按 ⌘ 再放開：組字照原樣送出（一按下 ⌘ 就送出的代價）；單按 ⌃、⌥ 不送出（2026-12-23 在 beta.12 以模擬按鍵確認；實體鍵盤未驗證）
+- [x] 組字中按 ⌘C／⌘V／⌘Z／⌘S、⌥+字母、⌃+字母（Mac 鍵盤風格的 ⌃ 編輯鍵除外，見下一項）：組字先照原樣送出，再由 app 處理快捷鍵（2026-12-23 在 beta.12 以模擬按鍵確認四個 ⌘ 鍵、⌥G、⌃K；實體鍵盤未驗證）
 - [ ] Mac 鍵盤的風格（[ADR-0040](../adr/0040-mac-keyboard-preset.md)，macOS 的預設）：組字時 ⌃A／⌃E 到開頭／結尾、⌃B／⌃F 左右移、⌃H／⌃D 刪除游標前／後的字、⌃N 開候選窗，組字不送出；候選窗 ⌃N／⌃F 下一個、⌃P／⌃B 上一個、⌃A／⌃E 第一個／最後一個、⌃V 下一頁、⌃H／⌃D 關閉、⇧⌫ 忘詞；MacBook 的 Fn＋←→↑↓ 是 Home／End／PageUp／PageDown、Fn＋⌫ 是 ⌦（[研究 19](../research/19-mac-keyboard-keys.md)：鍵碼要實機確認）；設定視窗選回「PC 鍵盤」後，⌃A 等照舊先送出組字再交給 app（2026-12-16 Mac 上的 session 以模擬按鍵實測：⌃ 鍵、⇧⌫、Home／End／PageUp／PageDown／⌦ 的鍵、設定檔寫 `preset = pc` 後的 ⌃A 都通過；實際按 Fn 組合與設定視窗的選單未驗證，見 [ISSUE-0002](0002-macos-frontend-unverified.md)）
-- [ ] 選取文字後按 ⌘C（確認不會刪掉選取內容）
+- [x] 選取文字後按 ⌘C（確認不會刪掉選取內容）（2026-12-23 在 beta.12 以模擬按鍵確認：選取範圍與文字都沒有改變）
 - [ ] ⌃Space／⌃⌥Space／🌐 切換輸入來源時，組字是否送出、有沒有重複
-- [ ] 數字鍵盤（需外接）：組字中、未組字時按 keypad 數字，應只輸出數字
+- [ ] 數字鍵盤（需外接）：組字中、未組字時按 keypad 數字，應只輸出數字（2026-12-23 在 beta.12 以模擬按鍵確認數字鍵盤的鍵碼，組字中與未組字都只輸出數字；外接鍵盤未驗證）
 - [ ] 在 A app 單按 Shift 切到英文，切到 B app 後應同樣是英文（模式全域共用）
 - [ ] 密碼欄位（Secure Input）、Spotlight、開啟／儲存對話框、選單開啟時的行為
 - [ ] 輸入方式的名稱與圖示：系統設定的清單、選單列、輸入方式選單、⌃Space 切換浮層都是「te.ime 注音」與「te」徽章，深色模式也看得清楚（2026-12-10 維護者確認選單列與系統設定；⌃Space 浮層與深色模式沒有回報）
 - [ ] 選單列圖示與 Sonoma 起的游標旁指示器，是否反映 te.ime 的內部模式
 - [ ] 同時加入 ABC 與 te.ime，或移除 ABC 時的體驗
 - [ ] Apple 內建注音的全形標點與切換（[ADR-0041](../adr/0041-mac-punctuation-preset-and-letter-tone-protection.md)，`macOS` 預設 `punctuation_preset = mac`）：`\` 打 `、`、`'` 與 `"` 保留給英文／app、`⌥;` 打 `；`、`⌥-` 打 `—`、`⌥⇧,`／`⌥⇧.` 打 `《》`；在 JIS／ISO 實體鍵盤上確認 `[ ] \ ' ; - =` 與上述標點不因 `overrideKeyboard` 錯位；設定視窗切換 `zhuyin_layout`、`punctuation_preset` 與 `alt+shift+h` 快捷鍵；切回 `punctuation_preset = standard` 時恢復 `'`→`、`、`"`→`；`（2026-12-22 在 beta.11 的 `.pkg` 以模擬按鍵確認 `\`、`'`、`"`、四個 ⌥ 標點與 `alt+shift+h`；JIS／ISO 鍵盤、設定視窗的切換與切回 `standard` 未驗證）
-- [ ] 41 鍵注音配置與 IBM 字母聲調鍵保護（[ADR-0037](../adr/0037-zhuyin-layouts-and-punctuation-maps.md)、[ADR-0041](../adr/0041-mac-punctuation-preset-and-letter-tone-protection.md)）：倚天 41 鍵（`ne3hz3`→「你好」、`'`→`ㄘ`）、IBM（`small`/`smart`/`optimism` 維持英文、`am` 接著打英文字母時維持英文而 `am`＋Space 是「移」、`usm` 先顯 `ㄖㄨˊ` 再於 Space/Enter 成「如」）與 `custom:<名稱>`（`keymaps/` 資料夾按鈕與載入）（2026-12-22 在 beta.11 的 `.pkg` 以模擬按鍵確認倚天 41 與 IBM 的「你好」、IBM 的 `smart`；其他未驗證）
+- [ ] 41 鍵注音配置與 IBM 字母聲調鍵保護（[ADR-0037](../adr/0037-zhuyin-layouts-and-punctuation-maps.md)、[ADR-0041](../adr/0041-mac-punctuation-preset-and-letter-tone-protection.md)）：倚天 41 鍵（`ne3hz3`→「你好」、`'`→`ㄘ`）、IBM（`small`/`smart`/`optimism` 維持英文、`am` 接著打英文字母時維持英文而 `am`＋Space 是「一」加空白（ㄧˊ 在內建詞庫的第一個字）、`usm` 先顯 `ㄖㄨˊ` 再於 Space/Enter 成「如」）與 `custom:<名稱>`（`keymaps/` 資料夾按鈕與載入）（2026-12-22 在 beta.11 的 `.pkg` 以模擬按鍵確認倚天 41 與 IBM 的「你好」、IBM 的 `smart`；其他未驗證）
 - [ ] 參考比較：Apple 內建注音、McBopomofo、vChewing 對上述項目的行為
 
 ## 分析
@@ -107,3 +107,14 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 - 2026-12-15（裸聲母加 Space）：核心改成讀音只有一個裸聲母就按 Space 時是英文（ADR-0019 決策 8，維護者決定），「中英混打」加上 `a` 加 Space；這一版還沒安裝，實機未驗證。
 - 2026-12-16：維護者要求 Mac 鍵盤的按鍵對照，macOS 預設、可以選。[研究 19](../research/19-mac-keyboard-keys.md) 查證 Apple 支援文件、小麥注音與威注音的按鍵；[ADR-0040](../adr/0040-mac-keyboard-preset.md) 把 `default` 改名 `pc`，加上 `mac`（`pc` 的鍵再加 macOS 文字欄位的 Control 編輯鍵與 ⇧⌫），macOS 預設 `mac`。檢查清單加上一項；組字中的 ⌃ 編輯鍵不再先送出組字（上面「組字中的 ⌘／⌥／⌃ 組合」）。實機未驗證。
 - 2026-12-16（實測）：Mac 上的 session 安裝這一版，在「文字編輯」以模擬按鍵照 ISSUE-0002 的「Mac 鍵盤的風格」實測：組字與候選窗的 ⌃ 鍵、⇧⌫ 忘詞、沒有組字時 ⌃A／⌃E 交給 app、⌃K 先送出組字、`preset = pc` 後 ⌃A 先送出組字都**已驗證**。實際按 MacBook 的 Fn 組合送到輸入法的鍵碼、設定視窗的「按鍵的風格」選單**未驗證**。
+- 2026-12-23（v0.1.0-beta.12，Mac 端回報，模擬按鍵）：單按 Shift、快速鍵、候選窗、切換視窗與輸入方式、對話框與密碼欄、IBM 與倚天 41 鍵盤在測試視窗都符合預期，Chrome、Edge 與終端機也正常；結果在 [ISSUE-0002](0002-macos-frontend-unverified.md) 的同一天。Mac 端逐項對照後，每個條件都測到的 8 項打勾。只測到一部分、沒有打勾的：
+  - 單按 Shift：左右切換、⌘⇧Z、點擊、久按正常；⌘⇧3／4／5 截圖與觸控板捲動未測。徽章的出現、消失與淡入淡出正常；約 1.2 秒與改到游標上方沒有量。
+  - 組字區顯示原始按鍵：`5k`、`5k4` 成「這」正常；Enter 是用「你好」測的。
+  - 讀音提示框：「文字編輯」、Chrome、Edge、終端機正常；Safari、Spotlight、深色模式、增加對比未測。
+  - 就地加詞的標記段：測試視窗、「文字編輯」、Chrome 正常；Safari 未測。
+  - 候選窗：↓、Esc、方向鍵加 Enter、點選、拖曳、焦點、靠近下緣正常；捲動指示沒有檢查。
+  - 切到別的 app 或輸入法：切到同一個程式的另一個視窗與 ABC 正常；切到別的 app 未測。
+  - 含數字的縮寫：結果都符合，但資料包是直接複製進資料夾，沒有用「從資料夾安裝…」。
+  - 密碼欄位、Spotlight、對話框、選單：只測了密碼欄與對話框裡的文字欄。
+  - 全形標點：設定檔寫 `standard` 時 `'` 是「、」、`"` 是「；」；JIS／ISO 鍵盤與設定視窗的切換未測。
+  - 41 鍵與 IBM：倚天 41、`small`／`smart`／`optimism`、`usm`、自訂鍵盤正常；資料夾按鈕未測。`am`＋Space 得到「一」加空白，清單原本寫的「移」不正確，以核心實跑確認後更正。

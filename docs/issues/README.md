@@ -36,4 +36,5 @@
 | [ISSUE-0023](0023-sync-connection-and-window.md) | 同步的連線錯誤看不出怎麼修，同步視窗的鍵盤操作會卡住 | 處理中 | windows、macos、ibus、fcitx5 | 中 | 2026-12-22 |
 | [ISSUE-0024](0024-one-choice-spoils-other-sentences.md) | 選過一次的字帶壞其他句子，改過的又記不住 | 處理中 | core | 高 | 2026-12-22 |
 | [ISSUE-0025](0025-fcitx5-normalized-keys.md) | Fcitx5 上 Shift 加字母打不出大寫，Caps Lock 的設定沒有作用 | 已解決 | fcitx5 | 中 | 2026-12-22 |
+| [ISSUE-0026](0026-code-mode-closing-pair.md) | Code 模式組字中打右引號或右括號，編輯器多出一個配對的符號 | 未處理 | macos, core | 中 | 2026-12-23 |
 <!-- logtool:index:end -->
