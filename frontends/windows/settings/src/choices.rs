@@ -27,6 +27,11 @@ pub const PROBLEMS_BUTTON: &str = "查看(&V)…";
 pub const NO_PLUGINS: &str = "還沒有外掛";
 pub const CONFIGURE_SYNC: &str = "設定同步…";
 pub const REMOVE_PLUGIN: &str = "移除…";
+pub const VERSION: &str = "版本：";
+pub const CHECK_UPDATE: &str = "檢查更新(&H)";
+pub const CHECKING_UPDATE: &str = "檢查中…";
+pub const OPEN_RELEASE: &str = "開啟下載頁(&W)";
+pub const UPDATE_PLUGINS: &str = "外掛目錄(&Q)…";
 pub const FORGET_QUESTION: &str = "清除所有記住的詞？\n\n無法復原，同步的其他裝置也會清除。";
 pub const RESET_ALL_QUESTION: &str = "重設所有設定？\n\n會先備份成 settings.ini.bak。";
 pub const DISCARD_QUESTION: &str = "捨棄沒套用的改動並匯入？";
@@ -251,6 +256,8 @@ pub enum Row {
     Marks,
     /// A check box per installed plugin, and a note when there are none or too many.
     Plugins,
+    /// The version, the button that checks for a new one, and what the check found.
+    Update,
     /// A row per action of the context: its keys, the buttons and what the checks find.
     Keys(Context),
 }
@@ -306,6 +313,8 @@ pub const PAGES: [Page; 5] = [
             Row::Button("應用程式清單(&J)…", Command::ManageGameApps),
             Row::Heading("外觀"),
             Row::List("字級(&F)：", List::FontScale),
+            Row::Heading("更新"),
+            Row::Update,
             Row::Heading("設定檔"),
             Row::Button("匯出(&E)…", Command::Export),
             Row::Button("匯入(&I)…", Command::Import),
@@ -1104,11 +1113,12 @@ mod tests {
             let labels = page
                 .rows
                 .iter()
-                .filter_map(|row| match row {
+                .flat_map(|row| match row {
                     Row::List(label, _) | Row::Check(label, _) | Row::Button(label, _) => {
-                        Some(*label)
+                        vec![*label]
                     }
-                    _ => None,
+                    Row::Update => vec![CHECK_UPDATE, OPEN_RELEASE, UPDATE_PLUGINS],
+                    _ => Vec::new(),
                 })
                 .chain([OPEN_FILE, APPLY, PROBLEMS_BUTTON]);
             let mut seen = Vec::new();

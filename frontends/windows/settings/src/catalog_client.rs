@@ -57,6 +57,75 @@ pub struct InspectSourceResult {
     pub installed: bool,
 }
 
+/// The only pages the window opens for a new version, whatever the reply says.
+const RELEASE_PAGES: &str = "https://github.com/Twcat0503/te.ime/releases/";
+
+/// What `te-plugin check-update` found (docs/adr/0051-automatic-updates.md). te.ime and the
+/// plugins are checked apart: one can fail while the other answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateCheck {
+    /// The newer version, if there is one.
+    pub release: Result<Option<NewRelease>, String>,
+    pub plugins: Result<Vec<PluginUpdate>, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewRelease {
+    pub version: String,
+    pub page: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginUpdate {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+}
+
+impl UpdateCheck {
+    pub fn failed(error: String) -> Self {
+        Self {
+            release: Err(error),
+            plugins: Ok(Vec::new()),
+        }
+    }
+
+    pub fn release_text(&self) -> String {
+        match &self.release {
+            Ok(None) => "已是最新版本".to_owned(),
+            Ok(Some(release)) => format!("有新版 {}", release.version),
+            Err(error) => format!("無法檢查更新：{error}"),
+        }
+    }
+
+    pub fn page(&self) -> Option<&str> {
+        self.release.as_ref().ok()?.as_ref()?.page.as_deref()
+    }
+
+    /// Nothing when no plugin has a new version.
+    pub fn plugins_text(&self) -> Option<String> {
+        match &self.plugins {
+            Ok(plugins) if plugins.is_empty() => None,
+            Ok(plugins) => {
+                let names: Vec<&str> = plugins.iter().map(|plugin| plugin.name.as_str()).collect();
+                Some(format!("外掛有新版：{}", names.join("、")))
+            }
+            Err(error) => Some(format!("無法檢查外掛：{error}")),
+        }
+    }
+
+    /// Drops the plugins that `installed` (ID and version) now has at the version found.
+    pub fn forget_updated_plugins(&mut self, installed: &[(String, String)]) {
+        if let Ok(plugins) = &mut self.plugins {
+            plugins.retain(|plugin| {
+                !installed
+                    .iter()
+                    .any(|(id, version)| *id == plugin.id && *version == plugin.version)
+            });
+        }
+    }
+}
+
 /// Said beside every plugin that is not from te.ime's own catalog.
 const UNREVIEWED: &str = "未經 te.ime 審核，請確認你信任發布者。";
 
@@ -296,6 +365,39 @@ pub fn parse_inspect_source_json(text: &str) -> Result<InspectSourceResult, Stri
         sha256: get_str(&root, "sha256").unwrap_or_default(),
         installed: get_bool(&root, "installed").unwrap_or(false),
     })
+}
+
+pub fn parse_update_json(text: &str) -> Result<UpdateCheck, String> {
+    let root = parse_root_object(text)?;
+    let release = match get_opt_str(&root, "update_error") {
+        Some(error) => Err(error),
+        None if get_bool(&root, "update_available").unwrap_or(false) => {
+            let version = get_opt_str(&root, "version").ok_or("te-plugin 的回應無法解析")?;
+            Ok(Some(NewRelease {
+                version,
+                page: get_opt_str(&root, "page_url").filter(|url| url.starts_with(RELEASE_PAGES)),
+            }))
+        }
+        None => Ok(None),
+    };
+    let plugins = match (get_opt_str(&root, "plugins_error"), root.get("plugins")) {
+        (Some(error), _) => Err(error),
+        (None, Some(Json::Array(list))) => Ok(list
+            .iter()
+            .filter_map(|item| {
+                let Json::Object(map) = item else {
+                    return None;
+                };
+                Some(PluginUpdate {
+                    id: get_opt_str(map, "id")?,
+                    name: get_opt_str(map, "name")?,
+                    version: get_opt_str(map, "version")?,
+                })
+            })
+            .collect()),
+        (None, _) => Ok(Vec::new()),
+    };
+    Ok(UpdateCheck { release, plugins })
 }
 
 // --- Minimal zero-dependency JSON parser matching te-plugin CLI outputs ---
@@ -618,6 +720,75 @@ mod tests {
             parse_catalog_json("{\"ok\":false}").unwrap_err(),
             "te-plugin 執行失敗"
         );
+    }
+
+    fn update_reply(release: &str, plugins: &str) -> UpdateCheck {
+        parse_update_json(&format!(
+            r#"{{"ok":true,"current_version":"0.1.0-beta.12",{release},{plugins}}}"#
+        ))
+        .unwrap()
+    }
+
+    const NO_RELEASE: &str = r#""update_available":false,"version":null,"prerelease":false,"date":null,"page_url":null,"update_error":null"#;
+    const NO_PLUGIN: &str = r#""plugins":[],"plugins_error":null"#;
+
+    #[test]
+    fn a_new_version_shows_its_number_and_only_its_own_page() {
+        let release = |page: &str| {
+            format!(
+                r#""update_available":true,"version":"0.1.0-beta.13","prerelease":true,"date":"2026-12-24","page_url":"{page}","update_error":null"#
+            )
+        };
+        let page = "https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.13";
+        let check = update_reply(&release(page), NO_PLUGIN);
+        assert_eq!(check.release_text(), "有新版 0.1.0-beta.13");
+        assert_eq!(check.page(), Some(page));
+        assert_eq!(check.plugins_text(), None);
+
+        for page in ["https://example.com/", "file:///c:/windows/notepad.exe"] {
+            let check = update_reply(&release(page), NO_PLUGIN);
+            assert_eq!(check.release_text(), "有新版 0.1.0-beta.13");
+            assert_eq!(check.page(), None);
+        }
+    }
+
+    #[test]
+    fn te_ime_and_the_plugins_report_apart() {
+        let check = update_reply(NO_RELEASE, NO_PLUGIN);
+        assert_eq!(check.release_text(), "已是最新版本");
+        assert_eq!((check.page(), check.plugins_text()), (None, None));
+
+        let failed = NO_RELEASE.replace(
+            r#""update_error":null"#,
+            r#""update_error":"這個版本還不能檢查更新""#,
+        );
+        let plugins = r#""plugins":[{"id":"sync","name":"設定同步","installed_version":"0.1.0-beta.10","version":"0.1.0-beta.12"},{"id":"dev","name":"縮寫","installed_version":"1.0","version":"1.1"}],"plugins_error":null"#;
+        let mut check = update_reply(&failed, plugins);
+        assert_eq!(check.release_text(), "無法檢查更新：這個版本還不能檢查更新");
+        assert_eq!(
+            check.plugins_text().as_deref(),
+            Some("外掛有新版：設定同步、縮寫")
+        );
+        let installed = |version: &str| [("sync".to_owned(), version.to_owned())];
+        check.forget_updated_plugins(&installed("0.1.0-beta.10"));
+        assert_eq!(
+            check.plugins_text().as_deref(),
+            Some("外掛有新版：設定同步、縮寫")
+        );
+        check.forget_updated_plugins(&installed("0.1.0-beta.12"));
+        assert_eq!(check.plugins_text().as_deref(), Some("外掛有新版：縮寫"));
+
+        let check = update_reply(NO_RELEASE, r#""plugins":[],"plugins_error":"無法連線""#);
+        assert_eq!(check.release_text(), "已是最新版本");
+        assert_eq!(
+            check.plugins_text().as_deref(),
+            Some("無法檢查外掛：無法連線")
+        );
+
+        let error = parse_update_json(r#"{"ok":false,"error":"無法連線"}"#).unwrap_err();
+        let check = UpdateCheck::failed(error);
+        assert_eq!(check.release_text(), "無法檢查更新：無法連線");
+        assert_eq!(check.plugins_text(), None);
     }
 
     #[test]
