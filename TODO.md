@@ -254,7 +254,7 @@
   - [x] 維護者決定四項：預設關閉並在第一次開啟設定視窗時詢問、Windows 先不簽章、macOS 留在 `/Library`、私鑰放在 GitHub 並手動核准（2026-12-23）
   - [ ] 第 1 期：簽章的更新索引、三個平台的「檢查更新」
     - [x] `te-plugin check-update`、`scripts/update-index.py`、`update-index.yml`，Windows 與 Linux 的設定視窗（2026-12-23）
-    - [ ] macOS 的設定視窗（2026-12-23 已在 Mac 寫好並測過，還沒合併）
+    - [x] macOS 的設定視窗（2026-12-23 合併，PR #3；安裝後的操作未驗證）
     - [ ] 維護者產生主要與備用金鑰、設定 environment 與變數（[CONTRIBUTING](CONTRIBUTING.md) 的「更新索引的金鑰」）；公鑰放進程式之前，「檢查更新」顯示「這個版本還不能檢查更新」
     - [ ] 第一次以 workflow 簽章並推到 `updates` 分支後，從安裝的版本實際檢查一次
   - [ ] 第 2 期：在設定視窗下載並安裝（Windows、macOS）、Linux 的 apt 套件庫
