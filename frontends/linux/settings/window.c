@@ -3,6 +3,7 @@
 #include "key_rows.h"
 #include "sync_dialog.h"
 #include "transfer.h"
+#include "update_rows.h"
 #include "window_internal.h"
 
 #include <string.h>
@@ -1040,6 +1041,7 @@ static void on_catalog_dialog_closed(GtkWindow *window) {
     state->showing = TRUE;
     populate_plugins(state);
     state->showing = was;
+    te_update_plugins_changed(state->version_row, state->editor);
 }
 
 static void on_browse_catalog_clicked(GtkButton *button, gpointer user_data) {
@@ -1110,7 +1112,6 @@ static void populate_plugins(State *state) {
         gtk_widget_set_sensitive(toggle, info.problem == NULL);
         g_object_set_data_full(G_OBJECT(toggle), "te-plugin", g_strdup(info.id), g_free);
         g_signal_connect(toggle, "notify::active", G_CALLBACK(on_plugin_changed), NULL);
-        gtk_box_append(GTK_BOX(controls), toggle);
         if (strcmp(info.id, "sync") == 0 && info.problem == NULL) {
             const char *prog = te_settings_editor_plugin_program_path(state->editor, info.id);
             if (prog != NULL && *prog != '\0') {
@@ -1121,6 +1122,8 @@ static void populate_plugins(State *state) {
                 gtk_box_append(GTK_BOX(controls), sync_btn);
             }
         }
+        /* After the button that only one row has, so the switches line up. */
+        gtk_box_append(GTK_BOX(controls), toggle);
         GtkWidget *remove_btn = button_new("移除…", G_CALLBACK(on_plugin_remove_clicked));
         g_object_set_data_full(G_OBJECT(remove_btn), "te-plugin-id", g_strdup(info.id), g_free);
         g_object_set_data_full(G_OBJECT(remove_btn), "te-plugin-name",
@@ -1145,6 +1148,14 @@ static void add_plugins(State *state, GtkWidget *content, const char *open_label
 
     state->plugins_list = section_new(content, NULL);
     populate_plugins(state);
+}
+
+static void add_update(State *state, GtkWidget *section) {
+    char *dir = ime_dir();
+    state->version_row = te_update_version_row_new(dir, G_CALLBACK(on_browse_catalog_clicked));
+    g_free(dir);
+    section_add(section, state->version_row);
+    gtk_box_append(GTK_BOX(section), te_update_results_new(state->version_row));
 }
 
 static GtkWidget *page_new(GtkWidget *stack, const TeRow *row) {
@@ -1210,6 +1221,9 @@ static void add_pages(State *state) {
         case TE_ROW_RESET_KEYS:
             add_button(section, row->label, G_CALLBACK(on_reset_keys_clicked));
             break;
+        case TE_ROW_UPDATE:
+            add_update(state, section);
+            break;
         case TE_ROW_EXPORT:
             add_button(section, row->label, G_CALLBACK(on_export_clicked));
             break;
@@ -1218,6 +1232,9 @@ static void add_pages(State *state) {
             break;
         case TE_ROW_RESET_ALL:
             add_button(section, row->label, G_CALLBACK(on_reset_all_clicked));
+            break;
+        case TE_ROW_OPEN_FILE:
+            add_button(section, row->label, G_CALLBACK(on_open_file_clicked));
             break;
         case TE_ROW_KEYS:
             for (size_t a = 0; a < te_action_count(); a++) {
@@ -1254,17 +1271,6 @@ static GtkWidget *problem_bar_new(State *state) {
     return bar;
 }
 
-static GtkWidget *footer_new(void) {
-    GtkWidget *footer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
-    gtk_widget_set_margin_start(footer, 12);
-    gtk_widget_set_margin_end(footer, 12);
-    gtk_widget_set_margin_top(footer, 8);
-    gtk_widget_set_margin_bottom(footer, 8);
-    gtk_widget_set_halign(footer, GTK_ALIGN_END);
-    gtk_box_append(GTK_BOX(footer), button_new("開啟設定檔", G_CALLBACK(on_open_file_clicked)));
-    return footer;
-}
-
 static void on_page_changed(GObject *object, GParamSpec *pspec, gpointer user_data) {
     (void)pspec;
     (void)user_data;
@@ -1287,8 +1293,6 @@ static GtkWidget *contents_new(State *state) {
     gtk_box_append(GTK_BOX(body), gtk_separator_new(GTK_ORIENTATION_VERTICAL));
     gtk_box_append(GTK_BOX(body), state->stack);
     gtk_box_append(GTK_BOX(root), body);
-    gtk_box_append(GTK_BOX(root), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
-    gtk_box_append(GTK_BOX(root), footer_new());
     add_pages(state);
     g_signal_connect(state->stack, "notify::visible-child", G_CALLBACK(on_page_changed), NULL);
     return root;

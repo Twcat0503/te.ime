@@ -62,7 +62,7 @@ static void dlg_unref(CatalogDialog *dlg) {
 
 /* Released (NDEBUG) builds run only the helper installed beside the settings program; the
  * environment override and the PATH search are for development builds. */
-static char *find_te_plugin_bin(void) {
+char *te_plugin_program(void) {
 #ifndef NDEBUG
     const char *env = g_getenv("TE_PLUGIN_BIN");
     if (env != NULL && *env != '\0' && g_file_test(env, G_FILE_TEST_IS_EXECUTABLE))
@@ -561,7 +561,7 @@ void te_catalog_dialog_show(GtkWindow *parent, const char *ime_dir,
     dlg->on_closed = on_closed;
     if (parent != NULL)
         g_object_add_weak_pointer(G_OBJECT(parent), (gpointer *)&dlg->parent);
-    dlg->program_path = find_te_plugin_bin();
+    dlg->program_path = te_plugin_program();
     dlg->ime_dir = g_strdup(ime_dir);
     dlg->cancellable = g_cancellable_new();
 

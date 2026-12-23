@@ -3,6 +3,9 @@
 #include <stdio.h>
 #include <string.h>
 
+/* The only pages the window opens for a new version, whatever the reply says. */
+#define RELEASE_PAGES "https://github.com/Twcat0503/te.ime/releases/"
+
 static void copy_str(char *dst, size_t cap, const char *src) {
     if (dst == NULL || cap == 0)
         return;
@@ -433,6 +436,34 @@ static bool parse_catalog_plugin_obj(const char **pp, TeCatalogPlugin *out) {
     }
 }
 
+/* An array of plugins; those past TE_CATALOG_MAX_PLUGINS are dropped. */
+static bool parse_plugin_list(const char **pp, TeCatalogPlugin *plugins, size_t *count) {
+    const char *p = skip_ws(*pp);
+    if (*p != '[')
+        return false;
+    p = skip_ws(p + 1);
+    if (*p == ']') {
+        *pp = p + 1;
+        return true;
+    }
+    for (;;) {
+        TeCatalogPlugin item;
+        if (!parse_catalog_plugin_obj(&p, &item))
+            return false;
+        if (*count < TE_CATALOG_MAX_PLUGINS)
+            plugins[(*count)++] = item;
+        p = skip_ws(p);
+        if (*p == ',') {
+            p = skip_ws(p + 1);
+            continue;
+        }
+        if (*p != ']')
+            return false;
+        *pp = p + 1;
+        return true;
+    }
+}
+
 static bool parse_response(const char *json, TeCatalogResponse *out, char *err, size_t err_cap) {
     memset(out, 0, sizeof(*out));
     if (!extract_root_meta(json, err, err_cap))
@@ -455,35 +486,10 @@ static bool parse_response(const char *json, TeCatalogResponse *out, char *err, 
             ok = parse_json_bool(&p, &out->official);
         else if (strcmp(key, "catalog_url") == 0)
             ok = parse_json_string(&p, out->catalog_url, sizeof(out->catalog_url));
-        else if (strcmp(key, "plugins") == 0) {
-            const char *arr = skip_ws(p);
-            if (*arr != '[')
-                return false;
-            p = skip_ws(arr + 1);
-            if (*p != ']') {
-                for (;;) {
-                    TeCatalogPlugin item;
-                    if (!parse_catalog_plugin_obj(&p, &item))
-                        return false;
-                    if (out->count < TE_CATALOG_MAX_PLUGINS)
-                        out->plugins[out->count++] = item;
-                    p = skip_ws(p);
-                    if (*p == ',') {
-                        p = skip_ws(p + 1);
-                        continue;
-                    }
-                    if (*p == ']') {
-                        p++;
-                        break;
-                    }
-                    return false;
-                }
-            } else {
-                p++;
-            }
-        } else {
+        else if (strcmp(key, "plugins") == 0)
+            ok = parse_plugin_list(&p, out->plugins, &out->count);
+        else
             ok = skip_json_value(&p);
-        }
         if (!ok)
             return false;
         p = skip_ws(p);
@@ -588,6 +594,54 @@ static bool parse_inspect(const char *json, TePluginInspectResult *out, char *er
     return true;
 }
 
+static bool parse_update(const char *json, TeUpdateCheck *out, char *err, size_t err_cap) {
+    memset(out, 0, sizeof(*out));
+    if (!extract_root_meta(json, err, err_cap))
+        return false;
+    bool available = false;
+    const char *p = skip_ws(json);
+    p = skip_ws(p + 1);
+    char key[64];
+    for (;;) {
+        if (!parse_json_string(&p, key, sizeof(key)))
+            return false;
+        p = skip_ws(p);
+        if (*p != ':')
+            return false;
+        p = skip_ws(p + 1);
+        bool ok = true;
+        if (strcmp(key, "update_available") == 0)
+            ok = parse_json_bool(&p, &available);
+        else if (strcmp(key, "version") == 0)
+            ok = parse_json_opt_string(&p, out->version, sizeof(out->version));
+        else if (strcmp(key, "page_url") == 0)
+            ok = parse_json_opt_string(&p, out->page_url, sizeof(out->page_url));
+        else if (strcmp(key, "update_error") == 0)
+            ok = parse_json_opt_string(&p, out->error, sizeof(out->error));
+        else if (strcmp(key, "plugins") == 0)
+            ok = parse_plugin_list(&p, out->plugins, &out->plugin_count);
+        else if (strcmp(key, "plugins_error") == 0)
+            ok = parse_json_opt_string(&p, out->plugins_error, sizeof(out->plugins_error));
+        else
+            ok = skip_json_value(&p);
+        if (!ok)
+            return false;
+        p = skip_ws(p);
+        if (*p == ',') {
+            p = skip_ws(p + 1);
+            continue;
+        }
+        if (*p == '}')
+            break;
+        return false;
+    }
+    if (!available)
+        out->version[0] = '\0';
+    if (!available || strncmp(out->page_url, RELEASE_PAGES, strlen(RELEASE_PAGES)) != 0)
+        out->page_url[0] = '\0';
+    return !available || out->version[0] != '\0';
+}
+
 /* Every reply that cannot be read gets one message; only an `error` text that te-plugin itself
  * sent is shown as it is. */
 static bool parsed(bool ok, char *err, size_t err_cap) {
@@ -617,6 +671,49 @@ bool te_catalog_parse_inspect_json(const char *json, TePluginInspectResult *out,
                                    size_t err_cap) {
     clear_text(err, err_cap);
     return parsed(parse_inspect(json, out, err, err_cap), err, err_cap);
+}
+
+bool te_update_parse_json(const char *json, TeUpdateCheck *out, char *err, size_t err_cap) {
+    clear_text(err, err_cap);
+    return parsed(parse_update(json, out, err, err_cap), err, err_cap);
+}
+
+void te_update_release_text(const TeUpdateCheck *check, char *out, size_t out_cap) {
+    if (check->error[0] != '\0')
+        snprintf(out, out_cap, "無法檢查更新：%s", check->error);
+    else if (check->version[0] != '\0')
+        snprintf(out, out_cap, "有新版 %s", check->version);
+    else
+        snprintf(out, out_cap, "已是最新版本");
+}
+
+void te_update_plugins_text(const TeUpdateCheck *check, char *out, size_t out_cap) {
+    if (check->plugins_error[0] != '\0') {
+        snprintf(out, out_cap, "無法檢查外掛：%s", check->plugins_error);
+        return;
+    }
+    out[0] = '\0';
+    for (size_t i = 0; i < check->plugin_count; i++) {
+        const char *before = i == 0 ? "外掛有新版：" : "、";
+        const char *name = check->plugins[i].name;
+        if (strlen(out) + strlen(before) + strlen(name) + sizeof("…") > out_cap) {
+            append_str(out, out_cap, "…");
+            return;
+        }
+        append_str(out, out_cap, before);
+        append_str(out, out_cap, name);
+    }
+}
+
+void te_update_forget_plugin(TeUpdateCheck *check, const char *id, const char *version) {
+    for (size_t i = 0; i < check->plugin_count; i++) {
+        TeCatalogPlugin *plugin = &check->plugins[i];
+        if (strcmp(plugin->id, id) != 0 || strcmp(plugin->version, version) != 0)
+            continue;
+        check->plugin_count--;
+        memmove(plugin, plugin + 1, (check->plugin_count - i) * sizeof(*plugin));
+        return;
+    }
 }
 
 const char *te_catalog_trust_label(const char *trust) {

@@ -48,10 +48,14 @@ typedef enum {
     TE_ROW_RESET_ALL,
     /* A switch per installed plugin, and the button that opens their folder. */
     TE_ROW_PLUGINS,
+    /* The version, the button that checks for a new one, and what the check found. */
+    TE_ROW_UPDATE,
     /* Writes settings to a file the user names, after asking which. */
     TE_ROW_EXPORT,
     /* Reads settings from a file, after saying what they would change. */
     TE_ROW_IMPORT,
+    /* Opens the settings file in the user's editor. */
+    TE_ROW_OPEN_FILE,
 } TeRowKind;
 
 typedef struct {

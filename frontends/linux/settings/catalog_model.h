@@ -52,6 +52,29 @@ typedef struct {
     bool installed;
 } TePluginInspectResult;
 
+/* What `te-plugin check-update` found (docs/adr/0051-automatic-updates.md). te.ime and the
+ * plugins are checked apart: one can fail while the other answers. */
+typedef struct {
+    /* Empty when there is no newer version. */
+    char version[64];
+    /* Empty unless it is a release page of te.ime. */
+    char page_url[512];
+    char error[512];
+    TeCatalogPlugin plugins[TE_CATALOG_MAX_PLUGINS];
+    size_t plugin_count;
+    char plugins_error[512];
+} TeUpdateCheck;
+
+/* Long enough for any of the texts below. */
+#define TE_UPDATE_TEXT_MAX 1024
+
+bool te_update_parse_json(const char *json, TeUpdateCheck *out, char *err, size_t err_cap);
+void te_update_release_text(const TeUpdateCheck *check, char *out, size_t out_cap);
+/* Empty when no plugin has a new version. */
+void te_update_plugins_text(const TeUpdateCheck *check, char *out, size_t out_cap);
+/* Drops plugin `id` when `version` is the one the check found. */
+void te_update_forget_plugin(TeUpdateCheck *check, const char *id, const char *version);
+
 bool te_catalog_parse_response_json(const char *json, TeCatalogResponse *out, char *err,
                                     size_t err_cap);
 bool te_catalog_parse_install_json(const char *json, TePluginInstallResult *out, char *err,

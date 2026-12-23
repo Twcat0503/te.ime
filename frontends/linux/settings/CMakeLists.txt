@@ -6,7 +6,7 @@ target_link_libraries(teime_settings_choices PUBLIC teime_core)
 target_compile_options(teime_settings_choices PRIVATE -Wall -Wextra)
 
 add_executable(te-ime-settings main.c window.c key_rows.c sync_dialog.c catalog_dialog.c
-    transfer.c)
+    transfer.c update_rows.c)
 target_link_libraries(te-ime-settings PRIVATE teime_settings_choices teime_key_event
     PkgConfig::GTK4)
 target_compile_definitions(te-ime-settings PRIVATE G_LOG_DOMAIN="teime-settings")

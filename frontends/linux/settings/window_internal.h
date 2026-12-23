@@ -19,6 +19,7 @@ typedef struct {
     GtkWidget *code_apps_list;
     GtkWidget *code_app_entry;
     GtkWidget *plugins_list;
+    GtkWidget *version_row;
 } State;
 
 State *state_of(GtkWindow *window);

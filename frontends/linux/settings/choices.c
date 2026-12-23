@@ -107,10 +107,13 @@ static const long DEFAULT_SHIFT_TAP_TIMEOUT = 250;
         LIST("起始模式", "code_mode_entry", CODE_MODE_ENTRIES),                                   \
         ROW(TE_ROW_SWITCH, "Esc 切回英文", "code_vim_mode"),                                      \
         ROW(TE_ROW_CODE_APPS, NULL, NULL),                                                        \
+        HEADING("更新"),                                                                          \
+        ROW(TE_ROW_UPDATE, NULL, NULL),                                                           \
         HEADING("設定檔"),                                                                        \
         ROW(TE_ROW_EXPORT, "匯出…", NULL),                                                        \
         ROW(TE_ROW_IMPORT, "匯入…", NULL),                                                        \
         ROW(TE_ROW_RESET_ALL, "全部重設…", NULL),                                                 \
+        ROW(TE_ROW_OPEN_FILE, "開啟設定檔", NULL),                                                \
         PAGE("按鍵", "keys"),                                                                     \
         HEADING(NULL),                                                                            \
         {TE_ROW_PRESET, "按鍵風格", "preset", NULL, 0, 0},                                        \

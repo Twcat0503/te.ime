@@ -239,6 +239,7 @@ static void the_settings_file_rows_are_in_order(TeFramework framework) {
         {TE_ROW_EXPORT, "匯出…"},
         {TE_ROW_IMPORT, "匯入…"},
         {TE_ROW_RESET_ALL, "全部重設…"},
+        {TE_ROW_OPEN_FILE, "開啟設定檔"},
     };
     size_t count = 0;
     const TeRow *rows = te_settings_rows(framework, &count);
@@ -258,6 +259,21 @@ static void the_settings_file_rows_are_in_order(TeFramework framework) {
         CHECK(r < count && rows[r].kind == EXPECTED[i].kind &&
                   strcmp(rows[r].label, EXPECTED[i].label) == 0,
               "row %zu after the heading is not %s", i + 1, EXPECTED[i].label);
+    }
+}
+
+static void the_update_row_is_above_the_settings_file(TeFramework framework) {
+    size_t count = 0;
+    const TeRow *rows = te_settings_rows(framework, &count);
+    size_t r = 0;
+    while (r < count && rows[r].kind != TE_ROW_UPDATE)
+        r++;
+    CHECK(r > 0 && r + 1 < count, "no update row");
+    if (r > 0 && r + 1 < count) {
+        CHECK(rows[r - 1].kind == TE_ROW_HEADING && strcmp(rows[r - 1].label, "更新") == 0,
+              "the update row has no heading");
+        CHECK(rows[r + 1].kind == TE_ROW_HEADING && strcmp(rows[r + 1].label, "設定檔") == 0,
+              "the settings file does not follow");
     }
 }
 
@@ -556,6 +572,70 @@ static void catalog_model_parses_json_and_formats_labels(void) {
     CHECK(strcmp(err, "te-plugin 的回應無法解析") == 0, "not json message: %s", err);
 }
 
+#define UPDATE_PAGE "https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.13"
+
+/* `error` and `plugins_error` are JSON: a string or null. */
+static void parse_update(TeUpdateCheck *check, bool available, const char *page, const char *error,
+                         const char *plugins, const char *plugins_error) {
+    char json[2048];
+    snprintf(json, sizeof(json),
+             "{\"ok\":true,\"current_version\":\"0.1.0-beta.12\",\"update_available\":%s,"
+             "\"version\":%s,\"prerelease\":%s,\"date\":null,\"page_url\":\"%s\","
+             "\"update_error\":%s,\"plugins\":[%s],\"plugins_error\":%s}",
+             available ? "true" : "false", available ? "\"0.1.0-beta.13\"" : "null",
+             available ? "true" : "false", page, error, plugins, plugins_error);
+    char err[256] = "";
+    CHECK(te_update_parse_json(json, check, err, sizeof(err)), "update: %s", err);
+}
+
+static void update_checks_report_te_ime_and_the_plugins_apart(void) {
+    static TeUpdateCheck check;
+    char text[TE_UPDATE_TEXT_MAX];
+
+    parse_update(&check, false, "", "null", "", "null");
+    te_update_release_text(&check, text, sizeof(text));
+    CHECK(strcmp(text, "已是最新版本") == 0, "latest: %s", text);
+    te_update_plugins_text(&check, text, sizeof(text));
+    CHECK(text[0] == '\0', "no plugin: %s", text);
+
+    parse_update(&check, true, UPDATE_PAGE, "null", "", "\"無法連線\"");
+    te_update_release_text(&check, text, sizeof(text));
+    CHECK(strcmp(text, "有新版 0.1.0-beta.13") == 0, "new: %s", text);
+    CHECK(strcmp(check.page_url, UPDATE_PAGE) == 0, "page: %s", check.page_url);
+    te_update_plugins_text(&check, text, sizeof(text));
+    CHECK(strcmp(text, "無法檢查外掛：無法連線") == 0, "plugins error: %s", text);
+
+    parse_update(&check, true, "https://example.com/", "null", "", "null");
+    CHECK(check.page_url[0] == '\0' && check.version[0] != '\0', "a page that is not te.ime's");
+
+    parse_update(&check, false, "", "\"這個版本還不能檢查更新\"",
+                 "{\"id\":\"sync\",\"name\":\"設定同步\",\"installed_version\":\"1.0\","
+                 "\"version\":\"1.1\"},{\"id\":\"dev\",\"name\":\"縮寫\","
+                 "\"installed_version\":\"2.0\",\"version\":\"2.1\"}",
+                 "null");
+    te_update_release_text(&check, text, sizeof(text));
+    CHECK(strcmp(text, "無法檢查更新：這個版本還不能檢查更新") == 0, "error: %s", text);
+    te_update_plugins_text(&check, text, sizeof(text));
+    CHECK(strcmp(text, "外掛有新版：設定同步、縮寫") == 0, "plugins: %s", text);
+    te_update_plugins_text(&check, text, sizeof("外掛有新版：設定同步…"));
+    CHECK(strcmp(text, "外掛有新版：設定同步…") == 0, "plugins cut: %s", text);
+    te_update_forget_plugin(&check, "sync", "1.0");
+    CHECK(check.plugin_count == 2, "still the old version");
+    te_update_forget_plugin(&check, "sync", "1.1");
+    te_update_plugins_text(&check, text, sizeof(text));
+    CHECK(strcmp(text, "外掛有新版：縮寫") == 0, "plugins after an update: %s", text);
+
+    char err[256] = "";
+    CHECK(!te_update_parse_json("{\"ok\":false,\"error\":\"無法連線\"}", &check, err,
+                                sizeof(err)) &&
+              strcmp(err, "無法連線") == 0,
+          "failed check: %s", err);
+    CHECK(!te_update_parse_json("{\"ok\":true,\"update_available\":true}", &check, err,
+                                sizeof(err)) &&
+              strcmp(err, "te-plugin 的回應無法解析") == 0,
+          "a new version without its number: %s", err);
+}
+
 /* A name longer than its field ends on a character boundary, with nothing after the cut. */
 static void catalog_model_cuts_long_text_between_characters(void) {
     char name[512] = "a";
@@ -670,6 +750,8 @@ int main(void) {
     pages_follow_the_sections(TE_FRAMEWORK_FCITX5);
     the_settings_file_rows_are_in_order(TE_FRAMEWORK_IBUS);
     the_settings_file_rows_are_in_order(TE_FRAMEWORK_FCITX5);
+    the_update_row_is_above_the_settings_file(TE_FRAMEWORK_IBUS);
+    the_update_row_is_above_the_settings_file(TE_FRAMEWORK_FCITX5);
     findings_are_shown_with_their_level();
     problems_are_listed_by_line();
     marks_are_kept_half_width();
@@ -678,6 +760,7 @@ int main(void) {
     sync_model_parses_json_and_local_settings();
     catalog_model_parses_json_and_formats_labels();
     catalog_model_cuts_long_text_between_characters();
+    update_checks_report_te_ime_and_the_plugins_apart();
     size_t all_count = 0;
     const TeRow *all_rows = te_settings_rows(TE_FRAMEWORK_FCITX5, &all_count);
     int found_code_apps = 0;

@@ -117,21 +117,23 @@
 | `frontends/linux/keys/key_event.c` | X keysym 對照表（具名鍵、F 鍵、數字鍵盤、左右修飾鍵、`ISO_Left_Tab`） |
 | `frontends/linux/keys/key_event_test.c` | 對照表的測試 |
 | `frontends/linux/settings/CMakeLists.txt` | Linux 設定程式（GTK ≥ 4.10）、選項、同步與外掛目錄模型的靜態函式庫（含 `sync_model.c`、`catalog_model.c`）與測試（`add_test`）；IBus 套件裝成 `libexec/ibus-setup-teime` 加上 `ibus-setup-teime.desktop` 與 `libexec/ibus-teime-plugin`，Fcitx5 套件裝成 `libexec/te-ime-fcitx5-settings` 與 `libexec/te-ime-fcitx5-plugin`（`te-plugin` 改名；ADR-0030、ADR-0043） |
-| `frontends/linux/settings/choices.h` | 選項表的介面：列的種類（分頁、標題、清單、按鍵列、匯出與匯入、重設等）、選項、`te_settings_rows`、`te_row_entries`、`te_finding_text`、`te_problem_line`、`te_plugin_title` |
+| `frontends/linux/settings/choices.h` | 選項表的介面：列的種類（分頁、標題、清單、按鍵列、匯出與匯入、重設、更新等）、選項、`te_settings_rows`、`te_row_entries`、`te_finding_text`、`te_problem_line`、`te_plugin_title` |
 | `frontends/linux/settings/choices.c` | 五個分頁的選項表（同 Windows、macOS，沒有字級；IBus 的「每個輸入框分開」）、自訂的毫秒數插在正確位置、核心產生的按鍵名稱、按鍵風格與選字鍵、檢查結果與設定問題的文字、外掛標題；不依賴 GTK 與 GLib（ADR-0036） |
-| `frontends/linux/settings/choices_test.c` | 選項表、`sync_model` 與 `catalog_model` 的測試：每個值核心都接受、核心列出的按鍵風格（`pc`、`mac`）、自訂數字與選字鍵的位置、按鍵名稱、分頁對應核心的部分、「設定檔」三個按鈕的順序、IBus 的說法、檢查結果與設定問題的文字、外掛標題、`te_sync_parse_*_json` 與 `local_settings` 拆分／合併檢查、`te_catalog_parse_*_json` 與過長文字在字元邊界截斷（暫存的 `XDG_CONFIG_HOME`） |
+| `frontends/linux/settings/choices_test.c` | 選項表、`sync_model` 與 `catalog_model` 的測試：每個值核心都接受、核心列出的按鍵風格（`pc`、`mac`）、自訂數字與選字鍵的位置、按鍵名稱、分頁對應核心的部分、「設定檔」四個按鈕的順序、「更新」的位置、IBus 的說法、檢查結果與設定問題的文字、外掛標題、`te_sync_parse_*_json` 與 `local_settings` 拆分／合併檢查、`te_catalog_parse_*_json` 與過長文字在字元邊界截斷（暫存的 `XDG_CONFIG_HOME`） |
 | `frontends/linux/settings/sync_model.h` | Linux 設定程式的 `te-sync` JSON 資料結構、本機欄位快速清單／排程選項與純 C 解析介面（不依賴 GTK／GLib） |
 | `frontends/linux/settings/sync_model.c` | `te-sync --json` 各回應的純 C JSON 解析、`local_settings` 拆分／驗證合併與摘要文字格式化（零第三方依賴） |
 | `frontends/linux/settings/sync_dialog.h` | Linux 設定視窗「設定同步…」Modal 對話框進入點（`te_sync_dialog_show`） |
 | `frontends/linux/settings/sync_dialog.c` | GTK 4「設定同步…」Modal 對話框：非同步 `GSubprocess`＋`GCancellable`、停用提示、共用資料夾／自架 hub 設定精靈、同步開關、6 項快速與進階 `local_settings` 勾選及開關、`autostart` 排程與停止同步的確認 |
-| `frontends/linux/settings/catalog_model.h` | Linux 設定程式的 `te-plugin --json` 資料結構（目錄、安裝結果、第三方來源的檢視）、官方目錄網址與純 C 解析介面（不依賴 GTK／GLib） |
-| `frontends/linux/settings/catalog_model.c` | `te-plugin --json` 回應的純 C JSON 解析（固定長度欄位只在字元邊界截斷）、來源／種類／狀態標籤、目錄列與詳細資料的文字 |
-| `frontends/linux/settings/catalog_dialog.h` | Linux 設定視窗「外掛目錄…」Modal 對話框進入點（`te_catalog_dialog_show`） |
+| `frontends/linux/settings/catalog_model.h` | Linux 設定程式的 `te-plugin --json` 資料結構（目錄、安裝結果、第三方來源的檢視、更新檢查）、官方目錄網址與純 C 解析介面（不依賴 GTK／GLib） |
+| `frontends/linux/settings/catalog_model.c` | `te-plugin --json` 回應的純 C JSON 解析（固定長度欄位只在字元邊界截斷）、來源／種類／狀態標籤、目錄列與詳細資料的文字、更新檢查結果的文字 |
+| `frontends/linux/settings/catalog_dialog.h` | Linux 設定視窗「外掛目錄…」Modal 對話框進入點（`te_catalog_dialog_show`），以及要執行的 `te-plugin`（`te_plugin_program`） |
 | `frontends/linux/settings/catalog_dialog.c` | GTK 4 外掛目錄對話框：非同步 `GSubprocess`＋`GCancellable` 呼叫 `te-plugin`、官方與自訂目錄、安裝與更新前的確認、第三方來源先檢視再以同一個 SHA-256 安裝；release 建置只執行和設定程式裝在一起的 `te-plugin`（ADR-0043） |
 | `frontends/linux/settings/key_rows.h` | 「按鍵」分頁每個動作一列的介面：建立、掛上視窗、停止錄製、更新顯示 |
 | `frontends/linux/settings/key_rows.c` | 按鍵列（ADR-0036 決策 2～4）：核心的標籤與檢查結果、錄製（視窗 capture 階段的按鍵、按住的鍵等放開才結束）、「其他…」選單、還原、加入前的詢問、被取代的下拉選單不能選 |
 | `frontends/linux/settings/transfer.h` | 「匯出…」與「匯入…」的進入點（`te_export_settings`、`te_import_settings`） |
 | `frontends/linux/settings/transfer.c` | 匯出與匯入設定（ADR-0036 決策 7）：選擇匯出內容的視窗、非同步的 `GtkFileDialog`、匯入前的詢問（內容可以捲動，由檢查過檔案的那個編輯器匯入） |
+| `frontends/linux/settings/update_rows.h` | 「更新」區塊的介面：版本列、檢查結果、外掛更新後重新整理 |
+| `frontends/linux/settings/update_rows.c` | 「更新」區塊：按下才非同步執行 `te-plugin check-update`、結果列與「開啟下載頁」「外掛目錄…」、檢查後把焦點還給按鈕、GTK 4.14 起通知螢幕報讀（ADR-0051） |
 | `frontends/linux/settings/window.h` | 設定視窗的介面：`te_settings_window_present` |
 | `frontends/linux/settings/window_internal.h` | `window.c`、`key_rows.c` 與 `transfer.c` 共用的視窗狀態、存檔、重讀、訊息與詢問對話框 |
 | `frontends/linux/settings/window.c` | GTK 4 設定視窗：`GtkStack` 與側欄的五個分頁、分組的列、下拉選單與開關（改了就經 `te_settings_editor_*` 存檔）、設定問題的提示列、「匯出…」「匯入…」（`transfer.c`）、重設按鍵與全部重設的確認、清除記住的詞的確認、外掛開關與 `sync` 外掛「設定同步…」按鈕、「外掛目錄…」按鈕（兩者關閉後都重讀設定檔）、以預設的應用程式開啟設定檔與外掛資料夾；視窗變成作用中時重讀設定檔、就地更新控制項（ADR-0034、ADR-0036、ADR-0043） |
