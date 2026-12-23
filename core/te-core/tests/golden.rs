@@ -3173,6 +3173,135 @@ fn golden_code_mode_single_quotes() {
 }
 
 #[test]
+fn golden_code_mode_single_letter_names() {
+    // The built-in dictionary has these readings, which one or two keys of code type.
+    let mut builder = Builder::new();
+    builder
+        .add_source(
+            "資\tㄗ\t9\n姿\tㄗ\t1\n思\tㄙ\t9\n吃\tㄔ\t9\n一\tㄧ\t9\n喔\tㄛ\t9\n屋\tㄨ\t9\n\
+             阿\tㄜ\t9\n日\tㄖ\t9\n桑\tㄙㄤ\t9\n幫\tㄅㄤ\t9\n料\tㄌㄧㄠˋ\t9\n個\tㄍㄜ˙\t9\n\
+             你\tㄋㄧˇ\t9\n約\tㄩㄝ\t9\n耶\tㄧㄝ\t9\n",
+        )
+        .expect("source parses");
+    let bytes = builder.build().expect("dictionary builds");
+    let dictionary = Arc::new(Dictionary::from_bytes(bytes).expect("dictionary loads"));
+    let engine = |settings: &str, code_mode: bool| {
+        let mut engine = english_engine();
+        engine.set_dictionary(Some(Arc::clone(&dictionary)));
+        engine.apply_settings(&Settings::parse(settings, Platform::Windows).settings);
+        engine.set_code_mode(code_mode);
+        engine
+    };
+    // docs/issues/0027-code-mode-symbol-keys-as-zhuyin.md
+    for keys in [
+        // Readings that Chinese text hardly starts with are letters.
+        "i ",
+        "for i in k ",
+        "i, j, k ",
+        "let b = 1; ",
+        "i += 1; ",
+        // The others are where a name or a bracket and an operator come before them.
+        "x, y ",
+        "x, y, n ",
+        "f(a) + y ",
+        "a[0] = n ",
+        "let x = y ",
+        "x + y ",
+        "x - y ",
+        "x == y ",
+        "x != y ",
+        "x => y ",
+        "x && y ",
+        "for (let i = 0; i < n; i++) ",
+        // An operator after one shows that it was a name.
+        "y = foo; ",
+        "y == foo; ",
+        "(y + foo) ",
+        "n += foo; ",
+        "n -= foo; ",
+        "n != foo; ",
+        "if n < foo; ",
+        "return n * f(n - x); ",
+        "n / foo; ",
+        "for n in foo ",
+        "return n if foo ",
+        // So does what ends a list of names, of which `m,` and `u,` are syllables too.
+        "m, n = foo; ",
+        "for u, v in foo ",
+        "(u, v) ",
+        "(m, n, k) ",
+    ] {
+        let typed: String = keys
+            .chars()
+            .map(|c| match c {
+                '(' | ')' | '+' | '<' | '>' | '*' | '!' | '&' => format!("{{S-{c}}}"),
+                c => c.to_string(),
+            })
+            .collect();
+        let (doc, end) = run_on(engine("", true), &typed);
+        assert_eq!(doc, keys, "keys: {keys}");
+        assert_eq!(end.preedit(), "", "keys: {keys}");
+    }
+    // Chinese text still starts with these syllables.
+    for (keys, expected) in [
+        ("y xul4", "資料"),
+        ("u ek7", "一個"),
+        ("// y xul4", "// 資料"),
+        ("// x, y xul4", "// x, 資料"),
+        ("// i ", "// 喔"),
+        ("{S-#} x = y xul4", "# x = 資料"),
+        ("- y xul4", "- 資料"),
+        ("fix{S-:} y xul4", "fix: 資料"),
+        ("foo y xul4", "foo 資料"),
+        ("foo, y xul4", "foo, 資料"),
+        ("title = y xul4", "title = 資料"),
+        ("{S-O}{S-K}, y xul4", "OK, 資料"),
+        ("{S-A} - y xul4", "A - 資料"),
+        ("{S-|} x {S-|} y xul4", "| x | 資料"),
+        ("su3{enter}i ", "你喔"),
+        ("su3i ", "你喔"),
+        ("f{S-(}su3{S-)}, y xul4", "f(你), 資料"),
+        ("f{S-(}x{S-)}, y xul4", "f(x), 資料"),
+        ("m, y xul4", "約資料"),
+        ("{S-(}m, {S-)}", "(約)"),
+        ("t foo ", "吃foo "),
+        ("{S-|}u {S-|}", "|一|"),
+        ("{S-*}{S-*}u {S-*}{S-*}", "**一**"),
+        ("{S-<}b{S->}u {S-<}/b{S->}", "<b>一</b>"),
+        ("t {S-?}", "吃?"),
+        ("t , ", "吃, "),
+        ("y xul4=", "資料="),
+    ] {
+        let (doc, end) = run_on(engine("", true), keys);
+        assert_eq!(format!("{doc}{}", end.preedit()), expected, "keys: {keys}");
+    }
+    // A chosen character is not a letter.
+    let (doc, end) = run_on(engine("", true), "y {down}2=");
+    assert_eq!(format!("{doc}{}", end.preedit()), "姿=");
+    assert_eq!(run_on(engine("", true), "y =").0, "y =");
+    // The key goes to the editor, after the letter.
+    let (_, mut end) = run_on(engine("", true), "y ");
+    assert_eq!(end.preedit(), "資");
+    let event = KeyEvent::press(Key::Char('='));
+    assert!(end.wants_key(event));
+    assert!(!end.process_key(event));
+    assert_eq!(end.commit_text(), Some("y "));
+    assert_eq!(end.preedit(), "");
+    // It goes by the reading, not the letter: in ETen `e` is 一 and `x` is 屋.
+    let eten = "zhuyin_layout = eten41";
+    assert_eq!(run_on(engine(eten, true), "e ").1.preedit(), "一");
+    assert_eq!(run_on(engine(eten, true), "e = ").0, "e = ");
+    assert_eq!(run_on(engine(eten, true), "x ").0, "x ");
+    // Outside Code mode they are Zhuyin.
+    assert_eq!(run_on(engine("", false), "i ").1.preedit(), "喔");
+    assert_eq!(run_on(engine("", false), "x, y ").1.preedit(), "資");
+    assert_eq!(run_on(engine("", false), "y =").0, "資=");
+    // Without Smart English a letter is always Zhuyin.
+    let chinese_only = "smart_english = off";
+    assert_eq!(run_on(engine(chinese_only, true), "i ").1.preedit(), "喔");
+}
+
+#[test]
 fn golden_code_vim_mode_and_toggle() {
     let mut engine = english_engine();
     engine.apply_settings(

@@ -1502,6 +1502,10 @@ impl Engine {
             }
             Key::Space if english_mode_composing => self.commit_with(' '),
             Key::Char(c) if literal => self.input_english(c, event.modifiers),
+            Key::Char(c) if self.follows_letter_names(c) => {
+                self.commit_raw();
+                false
+            }
             Key::Char(c) if event.modifiers.contains(Modifiers::SHIFT) => {
                 self.input_shifted(c, event.modifiers)
             }
@@ -2475,6 +2479,13 @@ impl Engine {
     /// the space; otherwise the space joins the composition at the cursor.
     fn input_space(&mut self) -> bool {
         self.pending_space_at = None;
+        if self.typed_letter_names().is_some_and(|(_, next)| {
+            matches!(next.as_str(), "-" | "/") || KEYWORDS_AFTER_NAME.contains(&next.as_str())
+        }) {
+            self.commit_raw();
+            self.commit.get_or_insert_default().push(' ');
+            return true;
+        }
         if !self.keys.is_empty() && !self.english {
             if !self.behavior.smart_english {
                 if self.completes(Tone::First) {
@@ -2489,7 +2500,7 @@ impl Engine {
             }
             let english = (self.behavior.bare_initial == BareInitial::English
                 && self.reading.is_bare_initial())
-                || (self.code_mode && self.is_lone_symbol_key());
+                || (self.code_mode && (self.is_lone_symbol_key() || self.is_letter_name()));
             if !english && !self.keys_are_abbreviation() && self.completes(Tone::First) {
                 self.keys.push(' ');
                 self.complete_reading(Tone::First);
@@ -3168,6 +3179,116 @@ impl Engine {
             && (!self.reading.has_initial() || !self.has_chinese_syllable())
     }
 
+    /// Whether the unfinished reading is a name of one letter: `i`, or `y` and `n;` after
+    /// `x, ` and `i < `. Chinese text starts with the readings of some letters, so those need
+    /// an operand before them (docs/issues/0027-code-mode-symbol-keys-as-zhuyin.md).
+    fn is_letter_name(&self) -> bool {
+        if !self.units.is_empty() || self.in_comment() {
+            return false;
+        }
+        let mut keys = self.keys.chars();
+        match (keys.next(), keys.as_str()) {
+            (Some(c), "") if c.is_ascii_alphabetic() => {
+                let after_chinese = self
+                    .text_before
+                    .iter()
+                    .flatten()
+                    .find(|&&c| c != ' ')
+                    .is_some_and(|c| !c.is_ascii());
+                (!self.reading.starts_common_words() && !after_chinese)
+                    || self.after_short_operand()
+            }
+            (Some(c), "," | ";") if c.is_ascii_alphanumeric() => self.after_short_operand(),
+            _ => false,
+        }
+    }
+
+    /// Whether the text before the composition has a comment opener.
+    fn in_comment(&self) -> bool {
+        self.text_before.contains(&Some('#'))
+            || self
+                .text_before
+                .windows(2)
+                .any(|pair| pair == [Some('/'), Some('/')])
+    }
+
+    /// Whether the text before the composition ends with a name of one letter and a comma
+    /// (`x, `), or with one or a closing bracket and an operator between spaces (`i < `,
+    /// `f(a) + `). Longer names are left out, since text such as `title = ` goes on in Chinese
+    /// as well.
+    fn after_short_operand(&self) -> bool {
+        let before: String = self.text_before.iter().map_while(|&c| c).collect();
+        if !before.is_ascii() {
+            return false;
+        }
+        let Some(before) = before.strip_prefix(' ') else {
+            return false;
+        };
+        let (operand, bracket) = match (before.strip_prefix(','), before.split_once(' ')) {
+            (Some(operand), _) => (operand, false),
+            (None, Some((operator, operand)))
+                if OPERATORS
+                    .iter()
+                    .any(|o| o.chars().rev().eq(operator.chars())) =>
+            {
+                (operand, true)
+            }
+            _ => return false,
+        };
+        let mut operand = operand.chars();
+        match operand.next() {
+            Some(')' | ']') => bracket,
+            Some(c) if c.is_ascii_lowercase() => operand
+                .next()
+                .is_none_or(|c| !c.is_ascii_alphanumeric() && c != '_'),
+            _ => false,
+        }
+    }
+
+    /// When the keys of the whole composition may be names of one letter, some of them read as
+    /// syllables (`n `, `m, n `): how many, and what follows them and a space. `None` where a
+    /// chosen character or a moved cursor shows that it is Chinese text.
+    fn typed_letter_names(&self) -> Option<(usize, String)> {
+        if !self.code_mode
+            || !self.behavior.smart_english
+            || !self.choices.is_empty()
+            || self.cursor != self.units.len()
+            || !self.has_chinese_syllable()
+        {
+            return None;
+        }
+        let raw = self.raw_text();
+        let mut names = 0;
+        let mut rest = raw.as_str();
+        loop {
+            rest = rest.strip_prefix(|c: char| c.is_ascii_alphabetic())?;
+            names += 1;
+            match rest.strip_prefix(", ") {
+                Some(next) => rest = next,
+                None if rest.is_empty() => return Some((names, String::new())),
+                None => return Some((names, rest.strip_prefix(' ')?.to_owned())),
+            }
+        }
+    }
+
+    /// Whether `c` shows that the syllables were names of one letter, being an operator or the
+    /// end of a list of them: `y =`, `n !=`, `n -=`, `(u, v)`. The other half of a pair around
+    /// a character does not: `**一**`, `<b>一</b>`.
+    fn follows_letter_names(&self, c: char) -> bool {
+        let opener = if c == '<' { '>' } else { c };
+        self.text_before[0] != Some(opener)
+            && self
+                .typed_letter_names()
+                .is_some_and(|(names, next)| match next.as_str() {
+                    "" => {
+                        matches!(c, '=' | '+' | '*' | '%' | '<' | '>' | '&' | '|' | '^')
+                            || (names > 1 && matches!(c, ')' | ']' | '}'))
+                    }
+                    "!" | "-" | "/" => c == '=',
+                    _ => false,
+                })
+    }
+
     /// Commits the composition and hands the key back, for keys the application acts on
     /// itself, such as the brackets an IDE closes (docs/adr/0042-code-mode.md).
     fn commit_and_pass_through(&mut self) -> bool {
@@ -3177,9 +3298,12 @@ impl Engine {
 
     /// [`Engine::flush`] for a key that types on after the text, inside the same quotes.
     fn flush_in_line(&mut self) {
-        let single_quote = self.single_quote;
+        let (text_before, single_quote) = (self.text_before, self.single_quote);
         self.flush();
         self.single_quote = single_quote;
+        if self.code_mode {
+            self.text_before = text_before;
+        }
     }
 
     /// Commits every unit and unfinished key in the composition using its original typed ASCII
@@ -3188,6 +3312,13 @@ impl Engine {
         if !self.is_composing() {
             return;
         }
+        let text = self.raw_text();
+        self.clear_composition();
+        self.commit = Some(text);
+    }
+
+    /// The composition as the keys that typed it.
+    fn raw_text(&self) -> String {
         let mut text = String::new();
         for unit in &self.units {
             match unit {
@@ -3196,8 +3327,7 @@ impl Engine {
             }
         }
         text.push_str(&self.keys);
-        self.clear_composition();
-        self.commit = Some(text);
+        text
     }
 
     /// The number keys `len` syllables from `start` were typed with, Space included, when
@@ -3346,6 +3476,16 @@ impl Engine {
 
 /// Marks between digits that keep them one number: `3:30`, `1.5`, `1,000`, `12/25`, `2-1`.
 const NUMBER_JOINERS: &str = ":.,/-";
+
+/// Operators a name of one letter may follow in Code mode. `|` is left out, since it also
+/// separates the cells of a Markdown table.
+const OPERATORS: &[&str] = &[
+    "=", "+", "-", "*", "/", "%", "<", ">", "&", "^", "==", "!=", "<=", ">=", "&&", "||", "+=",
+    "-=", "*=", "/=", "%=", ":=", "=>", "->", "**", "===", "!==",
+];
+
+/// Words that follow a name of one letter in Code mode: `for n in`, `return n if`.
+const KEYWORDS_AFTER_NAME: &[&str] = &["in", "of", "if", "else", "and", "or", "is", "not"];
 
 /// Characters kept of what a composition starts after.
 const TEXT_BEFORE: usize = 16;

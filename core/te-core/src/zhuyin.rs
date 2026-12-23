@@ -612,6 +612,17 @@ impl Syllable {
                 .is_some_and(|c| !matches!(c, 'ㄓ' | 'ㄔ' | 'ㄕ' | 'ㄖ' | 'ㄗ' | 'ㄘ' | 'ㄙ'))
     }
 
+    /// Whether it is a single symbol that common words start with in the first tone: 之前,
+    /// 吃飯, 失敗, 資料, 思考, 一個, 安裝.
+    pub fn starts_common_words(&self) -> bool {
+        matches!(
+            (self.initial, self.medial, self.rime),
+            (Some('ㄓ' | 'ㄔ' | 'ㄕ' | 'ㄗ' | 'ㄙ'), None, None)
+                | (None, Some('ㄧ'), None)
+                | (None, None, Some('ㄢ'))
+        )
+    }
+
     /// Puts `symbol` in its slot, replacing whatever is there.
     pub fn push(&mut self, symbol: Symbol) {
         match symbol {
