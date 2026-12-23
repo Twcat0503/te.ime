@@ -86,6 +86,22 @@ pub fn download_bytes(
     accept: Option<&str>,
     policy: &FetchPolicy,
 ) -> Result<Vec<u8>, String> {
+    download(url, accept, None, policy)
+}
+
+/// An installer of `size` bytes. A slow line may take far longer than the other downloads, so
+/// only a stalled transfer or half an hour ends it.
+pub fn download_installer(url: &str, size: u64, policy: &FetchPolicy) -> Result<Vec<u8>, String> {
+    download(url, None, Some(size), policy)
+}
+
+fn download(
+    url: &str,
+    accept: Option<&str>,
+    installer_size: Option<u64>,
+    policy: &FetchPolicy,
+) -> Result<Vec<u8>, String> {
+    let max_bytes = installer_size.unwrap_or(MAX_DOWNLOAD_BYTES);
     let loopback_http = policy.allow_url(url)?;
     let dir =
         PrivateDir::new("te-plugin-dl").map_err(|e| format!("無法建立暫存下載資料夾：{e}"))?;
@@ -107,12 +123,18 @@ pub fn download_bytes(
         "location".to_owned(),
         "max-redirs = 5".to_owned(),
         "connect-timeout = 15".to_owned(),
-        "max-time = 120".to_owned(),
-        format!("max-filesize = {MAX_DOWNLOAD_BYTES}"),
+        format!("max-filesize = {max_bytes}"),
         "fail".to_owned(),
         "silent".to_owned(),
         "show-error".to_owned(),
     ];
+    if installer_size.is_some() {
+        cfg.push("speed-limit = 1024".to_owned());
+        cfg.push("speed-time = 30".to_owned());
+        cfg.push("max-time = 1800".to_owned());
+    } else {
+        cfg.push("max-time = 120".to_owned());
+    }
     if let Some(acc) = accept {
         cfg.push(format!("header = {}", quote_cfg(&format!("Accept: {acc}"))));
     }
@@ -155,8 +177,12 @@ pub fn download_bytes(
     }
 
     let meta = fs::symlink_metadata(&tmp).map_err(|e| format!("無法讀取暫存下載檔：{e}"))?;
-    if meta.len() > MAX_DOWNLOAD_BYTES {
-        return Err("檔案超過 68 MiB".to_owned());
+    if meta.len() > max_bytes {
+        return Err(if installer_size.is_some() {
+            "檔案超過預期的大小".to_owned()
+        } else {
+            "檔案超過 68 MiB".to_owned()
+        });
     }
     fs::read(&tmp).map_err(|e| format!("無法讀取下載內容：{e}"))
 }

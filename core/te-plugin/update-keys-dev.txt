@@ -1,0 +1,4 @@
+# Ed25519 public keys allowed to sign the update index of development builds, one per line as
+# 64 hex digits (docs/adr/0051-automatic-updates.md). Built into te-plugin and read by
+# scripts/update-index.py. They must differ from the keys in update-keys.txt.
+# While no key is listed, te-plugin cannot check for development builds.

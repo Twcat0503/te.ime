@@ -12,19 +12,48 @@ use crate::fetch::{self, FetchPolicy};
 use crate::sha256::is_valid_sha256_hex;
 
 const INDEX_URL: &str = "https://raw.githubusercontent.com/Twcat0503/te.ime/updates/update.ini";
+const DEV_INDEX_URL: &str =
+    "https://raw.githubusercontent.com/Twcat0503/te.ime/updates-dev/update.ini";
 /// The settings windows open a release's page, so only pages of te.ime's own releases pass.
 const RELEASE_PAGES: &str = "https://github.com/Twcat0503/te.ime/releases/";
 const INDEX_FORMAT: &str = "1";
-const MAX_INDEX_BYTES: usize = 64 * 1024;
+pub const MAX_INDEX_BYTES: usize = 64 * 1024;
 const SIGNATURE_LINE: &str = "signature = ";
 const KEYS: &str = include_str!("../update-keys.txt");
+const DEV_KEYS: &str = include_str!("../update-keys-dev.txt");
 
 const ENV_UPDATE_URL: &str = "TE_PLUGIN_UPDATE_URL";
 const ENV_UPDATE_KEY: &str = "TE_PLUGIN_UPDATE_KEY";
 
+/// Which builds a device follows. Each channel reads only its own index with its own keys.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Channel {
+    #[default]
+    Release,
+    Dev,
+}
+
+impl Channel {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "release" => Some(Self::Release),
+            "dev" => Some(Self::Dev),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Release => "release",
+            Self::Dev => "dev",
+        }
+    }
+}
+
 /// Where the index comes from and which keys may sign it.
 #[derive(Debug, Clone)]
 pub struct Source {
+    pub channel: Channel,
     pub url: String,
     pub keys: Vec<PublicKey>,
 }
@@ -32,16 +61,21 @@ pub struct Source {
 impl Source {
     /// The overrides are read only in debug builds, so a released `te-plugin` trusts nothing
     /// but the keys built into it.
-    pub fn from_env() -> Result<Self, String> {
+    pub fn from_env(channel: Channel) -> Result<Self, String> {
         let over = |name: &str| {
             cfg!(debug_assertions)
                 .then(|| std::env::var(name).ok())
                 .flatten()
                 .filter(|value| !value.is_empty())
         };
+        let (url, keys) = match channel {
+            Channel::Release => (INDEX_URL, KEYS),
+            Channel::Dev => (DEV_INDEX_URL, DEV_KEYS),
+        };
         Ok(Self {
-            url: over(ENV_UPDATE_URL).unwrap_or_else(|| INDEX_URL.to_owned()),
-            keys: parse_keys(over(ENV_UPDATE_KEY).as_deref().unwrap_or(KEYS))?,
+            channel,
+            url: over(ENV_UPDATE_URL).unwrap_or_else(|| url.to_owned()),
+            keys: parse_keys(over(ENV_UPDATE_KEY).as_deref().unwrap_or(keys))?,
         })
     }
 }
@@ -74,6 +108,22 @@ fn is_prerelease(version: &str) -> bool {
     version.split('+').next().unwrap_or("").contains('-')
 }
 
+/// A development build says so in its pre-release part: `0.1.0-beta.12.dev.45`.
+fn is_dev(version: &str) -> bool {
+    let version = version.split('+').next().unwrap_or("");
+    version
+        .split_once('-')
+        .is_some_and(|(_, pre)| pre.split('.').any(|part| part == "dev"))
+}
+
+/// What a signed index holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Index {
+    /// Only ever grows, so an index older than one already read can be told apart.
+    pub serial: u64,
+    pub releases: Vec<Release>,
+}
+
 fn parse_keys(text: &str) -> Result<Vec<PublicKey>, String> {
     text.lines()
         .map(str::trim)
@@ -97,7 +147,8 @@ fn hex_bytes(text: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-pub fn fetch_index(source: &Source, policy: &FetchPolicy) -> Result<Vec<Release>, String> {
+/// The index of `source`, with the bytes it was read from.
+pub fn fetch_index(source: &Source, policy: &FetchPolicy) -> Result<(Vec<u8>, Index), String> {
     if source.keys.is_empty() {
         return Err("這個版本還不能檢查更新".to_owned());
     }
@@ -108,21 +159,23 @@ pub fn fetch_index(source: &Source, policy: &FetchPolicy) -> Result<Vec<Release>
             err
         }
     })?;
-    read_index(&bytes, &source.keys, policy)
+    let index = read_index(&bytes, source.channel, &source.keys, policy)?;
+    Ok((bytes, index))
 }
 
-/// The releases of an index signed by one of `keys`.
+/// An index of `channel` signed by one of `keys`.
 pub fn read_index(
     bytes: &[u8],
+    channel: Channel,
     keys: &[PublicKey],
     policy: &FetchPolicy,
-) -> Result<Vec<Release>, String> {
+) -> Result<Index, String> {
     if bytes.len() > MAX_INDEX_BYTES {
         return Err("更新資訊超過 64 KiB".to_owned());
     }
     let body = signed_body(bytes, keys).ok_or_else(|| "更新資訊的簽章不正確".to_owned())?;
     let text = std::str::from_utf8(body).map_err(|_| "更新資訊不是有效的 UTF-8".to_owned())?;
-    parse_index(text, policy)
+    parse_index(text, channel, policy)
 }
 
 fn signed_body<'a>(bytes: &'a [u8], keys: &[PublicKey]) -> Option<&'a [u8]> {
@@ -139,7 +192,7 @@ fn signed_body<'a>(bytes: &'a [u8], keys: &[PublicKey]) -> Option<&'a [u8]> {
 
 /// Keys and sections this version does not know are skipped: installed versions keep reading
 /// the index for years, and only a new `format` may break them.
-fn parse_index(text: &str, policy: &FetchPolicy) -> Result<Vec<Release>, String> {
+fn parse_index(text: &str, channel: Channel, policy: &FetchPolicy) -> Result<Index, String> {
     let mut top = BTreeMap::new();
     let mut sections: Vec<(&str, BTreeMap<&str, &str>)> = Vec::new();
     for (index, raw) in text.lines().enumerate() {
@@ -164,6 +217,13 @@ fn parse_index(text: &str, policy: &FetchPolicy) -> Result<Vec<Release>, String>
         Some(_) => return Err("更新資訊是較新的格式，請到下載頁更新 te.ime".to_owned()),
         None => return Err("更新資訊缺少 format".to_owned()),
     }
+    let serial = top.get("serial").ok_or("更新資訊缺少 serial")?;
+    let serial = serial
+        .bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| serial.parse().ok())
+        .flatten()
+        .ok_or("更新資訊的 serial 不正確")?;
 
     let mut seen = BTreeSet::new();
     let mut releases = Vec::new();
@@ -174,9 +234,12 @@ fn parse_index(text: &str, policy: &FetchPolicy) -> Result<Vec<Release>, String>
         if compare_versions(version, version).is_none() || !seen.insert(version) {
             return Err(format!("更新資訊的版本不正確或重複：{version}"));
         }
-        releases.push(parse_release(version, map, policy)?);
+        if is_dev(version) != (channel == Channel::Dev) {
+            return Err(format!("更新資訊的版本不屬於這個更新來源：{version}"));
+        }
+        releases.push(parse_release(version, map, channel, policy)?);
     }
-    Ok(releases)
+    Ok(Index { serial, releases })
 }
 
 /// A page below `RELEASE_PAGES` that a browser cannot be led out of with `..`, an escape or a
@@ -193,6 +256,7 @@ fn valid_page(url: &str) -> bool {
 fn parse_release(
     version: &str,
     map: &BTreeMap<&str, &str>,
+    channel: Channel,
     policy: &FetchPolicy,
 ) -> Result<Release, String> {
     let bad = |key: &str| format!("更新資訊 {version} 的 {key} 不正確");
@@ -205,6 +269,10 @@ fn parse_release(
         Some("yes") => true,
         Some(_) => return Err(bad("paused")),
     };
+    let folder = match channel {
+        Channel::Release => format!("{RELEASE_PAGES}download/v{version}/"),
+        Channel::Dev => format!("{RELEASE_PAGES}download/dev/"),
+    };
     let mut assets = BTreeMap::new();
     for (key, url) in map {
         let Some(target) = key.strip_prefix("url.") else {
@@ -214,7 +282,10 @@ fn parse_release(
             let key = format!("{name}.{target}");
             map.get(key.as_str()).copied().ok_or_else(|| bad(&key))
         };
-        if !valid_asset_url(url, policy.allow_loopback_http) {
+        let loopback = policy.allow_loopback_http && fetch::is_loopback_http_url(url);
+        if !valid_asset_url(url, policy.allow_loopback_http)
+            || !(loopback || url.starts_with(&folder) && valid_page(url))
+        {
             return Err(bad(key));
         }
         let sha256 = field("sha256")?;
@@ -242,17 +313,21 @@ fn parse_release(
     })
 }
 
-/// The latest release `target` can move to from `current`. Pre-releases are offered only to
-/// someone already on one, and an older index never offers an older version.
+/// The latest release `target` can move to from `current`. On the release channel,
+/// pre-releases are offered only to someone already on one; an older index never offers an
+/// older version.
 pub fn newer_release<'a>(
     releases: &'a [Release],
+    channel: Channel,
     current: &str,
     target: &str,
 ) -> Option<&'a Release> {
     releases
         .iter()
         .filter(|release| !release.paused && release.runs_on(target))
-        .filter(|release| !release.is_prerelease() || is_prerelease(current))
+        .filter(|release| {
+            channel == Channel::Dev || !release.is_prerelease() || is_prerelease(current)
+        })
         .filter(|release| is_newer(&release.version, current))
         .max_by(|a, b| {
             compare_versions(&a.version, &b.version).unwrap_or(std::cmp::Ordering::Equal)
@@ -281,49 +356,66 @@ pub mod tests {
     }
 
     pub fn release(version: &str, targets: &[&str], extra: &str) -> String {
+        let tag = if is_dev(version) {
+            "dev".to_owned()
+        } else {
+            format!("v{version}")
+        };
         let mut out = format!(
-            "[release.{version}]\ndate = 2026-12-24\npage = {RELEASE_PAGES}tag/v{version}\n{extra}"
+            "[release.{version}]\ndate = 2026-12-24\npage = {RELEASE_PAGES}tag/{tag}\n{extra}"
         );
         for target in targets {
             out.push_str(&format!(
-                "url.{target} = {RELEASE_PAGES}download/v{version}/{target}\n\
+                "url.{target} = {RELEASE_PAGES}download/{tag}/{target}\n\
                  sha256.{target} = {SHA}\nsize.{target} = 10\n"
             ));
         }
         out
     }
 
-    fn read(body: &str) -> Result<Vec<Release>, String> {
+    const HEAD: &str = "format = 1\nserial = 1\n";
+
+    fn read_on(channel: Channel, body: &str) -> Result<Index, String> {
         let key = test_key();
-        read_index(&sign(body, &key), &[key.pk], &FetchPolicy::default())
+        let signed = sign(body, &key);
+        read_index(&signed, channel, &[key.pk], &FetchPolicy::default())
+    }
+
+    fn read(body: &str) -> Result<Vec<Release>, String> {
+        read_on(Channel::Release, body).map(|index| index.releases)
     }
 
     fn offered(body: &str, current: &str, target: &str) -> Option<String> {
-        newer_release(&read(body).unwrap(), current, target).map(|r| r.version.clone())
+        newer_release(&read(body).unwrap(), Channel::Release, current, target)
+            .map(|r| r.version.clone())
     }
 
     #[test]
     fn damaged_indexes_are_refused_or_offer_only_newer_versions() {
         let targets = ["windows-x64", "linux-x64"];
         let body = format!(
-            "format = 1\n{}{}",
+            "{HEAD}{}{}",
             release("0.2.0", &targets, "paused = no\n"),
             release("0.3.0-beta.1", &targets, "")
         );
         let policy = FetchPolicy::default();
         crate::damage::over_damaged_text(&[&body], |text| {
-            let Ok(releases) = parse_index(text, &policy) else {
+            let Ok(index) = parse_index(text, Channel::Release, &policy) else {
                 return;
             };
-            if let Some(release) = newer_release(&releases, "0.1.0", "windows-x64") {
+            let found = newer_release(&index.releases, Channel::Release, "0.1.0", "windows-x64");
+            if let Some(release) = found {
                 let order = compare_versions(&release.version, "0.1.0");
                 assert_eq!(order, Some(std::cmp::Ordering::Greater));
                 assert!(release.page.starts_with(RELEASE_PAGES));
+                let folder = format!("{RELEASE_PAGES}download/v{}/", release.version);
+                let assets = &mut release.assets.values();
+                assert!(assets.all(|asset| asset.url.starts_with(&folder)));
             }
         });
         let signed = sign(&body, &test_key());
         crate::damage::over_damaged(&[&signed], |bytes| {
-            if read_index(bytes, &[test_key().pk], &policy).is_ok() {
+            if read_index(bytes, Channel::Release, &[test_key().pk], &policy).is_ok() {
                 assert!(bytes.ends_with(format!("\n{body}").as_bytes()));
             }
         });
@@ -339,8 +431,14 @@ pub mod tests {
         let index = "signature = 80260f10dbde5110c51054b9710b24910b5b35941033dc74dd57dde8b40bdd2a\
                      a59c041bee5268a4ceb88a9fa838acacf7a9f247d1183b5c0981608138bfef03\n\
                      format = 1\n";
-        let policy = FetchPolicy::default();
-        assert_eq!(read_index(index.as_bytes(), &keys, &policy), Ok(vec![]));
+        // The signature holds, so what is missing from this body is what gets reported.
+        let read = read_index(
+            index.as_bytes(),
+            Channel::Release,
+            &keys,
+            &FetchPolicy::default(),
+        );
+        assert_eq!(read, Err("更新資訊缺少 serial".to_owned()));
     }
 
     #[test]
@@ -348,13 +446,13 @@ pub mod tests {
         let policy = FetchPolicy::default();
         let key = test_key();
         let other = KeyPair::from_seed(Seed::from_slice(&[8; 32]).unwrap());
-        let body = format!("format = 1\n{}", release("0.2.0", &["windows-x64"], ""));
+        let body = format!("{HEAD}{}", release("0.2.0", &["windows-x64"], ""));
         let good = sign(&body, &key);
-        assert!(read_index(&good, &[other.pk, key.pk], &policy).is_ok());
+        assert!(read_index(&good, Channel::Release, &[other.pk, key.pk], &policy).is_ok());
 
         let refused = |bytes: &[u8], keys: &[PublicKey]| {
             assert_eq!(
-                read_index(bytes, keys, &policy),
+                read_index(bytes, Channel::Release, keys, &policy),
                 Err("更新資訊的簽章不正確".to_owned())
             );
         };
@@ -376,7 +474,7 @@ pub mod tests {
     #[test]
     fn offers_the_latest_release_that_applies() {
         let body = [
-            "format = 1\nlater_key = ignored\n".to_owned(),
+            format!("{HEAD}later_key = ignored\n"),
             release("0.1.0-beta.13", &["windows-x64", "macos-arm64"], ""),
             release("0.1.0-beta.14", &["linux-x64-ibus", "linux-x64-fcitx5"], ""),
             release("0.1.0-beta.9", &["windows-x64"], ""),
@@ -400,7 +498,7 @@ pub mod tests {
     #[test]
     fn a_stable_version_is_not_offered_a_pre_release() {
         let body = [
-            "format = 1\n".to_owned(),
+            HEAD.to_owned(),
             release("1.0.0", &["windows-x64"], ""),
             release("1.1.0-beta.1", &["windows-x64"], ""),
         ]
@@ -419,7 +517,7 @@ pub mod tests {
     #[test]
     fn a_paused_release_falls_back_to_the_one_before() {
         let body = [
-            "format = 1\n".to_owned(),
+            HEAD.to_owned(),
             release("0.1.0-beta.14", &["windows-x64"], "paused = yes\n"),
             release("0.1.0-beta.13", &["windows-x64"], "paused = no\n"),
         ]
@@ -434,7 +532,7 @@ pub mod tests {
     #[test]
     fn a_signed_index_still_has_to_be_well_formed() {
         let good = release("0.2.0", &["windows-x64"], "");
-        assert!(read(&format!("format = 1\n{good}")).is_ok());
+        assert!(read(&format!("{HEAD}{good}")).is_ok());
         assert!(read(&good).is_err());
         assert!(
             read(&format!("format = 2\n{good}"))
@@ -459,14 +557,124 @@ pub mod tests {
         ] {
             let bad = good.replace(from, to);
             assert_ne!(bad, good, "{from}");
-            assert!(read(&format!("format = 1\n{bad}")).is_err(), "{to}");
+            assert!(read(&format!("{HEAD}{bad}")).is_err(), "{to}");
         }
-        assert!(read(&format!("format = 1\n{good}{good}")).is_err());
+        assert!(read(&format!("{HEAD}{good}{good}")).is_err());
+    }
+
+    #[test]
+    fn the_serial_is_required_and_a_number() {
+        let read = |head: &str| read_on(Channel::Release, head).map(|index| index.serial);
+        let max = u64::MAX;
+        assert_eq!(read(&format!("format = 1\nserial = {max}\n")), Ok(max));
+        assert!(read("format = 1\n").unwrap_err().contains("serial"));
+        for bad in ["", "-1", "+1", "1.5", "0x10", "18446744073709551616"] {
+            let head = format!("format = 1\nserial = {bad}\n");
+            assert!(read(&head).unwrap_err().contains("serial"), "{bad}");
+        }
+    }
+
+    #[test]
+    fn each_channel_takes_only_its_own_versions_and_files() {
+        let stable = release("0.1.0-beta.13", &["windows-x64"], "");
+        let dev = release("0.1.0-beta.12.dev.45", &["windows-x64"], "");
+        let on = |channel, section: &str| read_on(channel, &format!("{HEAD}{section}"));
+        assert!(on(Channel::Release, &stable).is_ok());
+        assert!(on(Channel::Dev, &dev).is_ok());
+        assert!(on(Channel::Release, &dev).unwrap_err().contains("更新來源"));
+        assert!(on(Channel::Dev, &stable).unwrap_err().contains("更新來源"));
+
+        for (channel, good, from, to) in [
+            (
+                Channel::Release,
+                &stable,
+                "download/v0.1.0-beta.13/",
+                "download/dev/",
+            ),
+            (
+                Channel::Release,
+                &stable,
+                "download/v0.1.0-beta.13/",
+                "download/v0.1.0/",
+            ),
+            (
+                Channel::Dev,
+                &dev,
+                "download/dev/",
+                "download/v0.1.0-beta.12.dev.45/",
+            ),
+            (Channel::Dev, &dev, "download/dev/", "download/dev/../"),
+            (Channel::Dev, &dev, "download/dev/", "download/dev/%2e%2e/"),
+            (Channel::Dev, &dev, "download/dev/", "download/dev/?x="),
+            (
+                Channel::Dev,
+                &dev,
+                "github.com/Twcat0503",
+                "example.com/Twcat0503",
+            ),
+            (
+                Channel::Dev,
+                &dev,
+                "url.windows-x64 = https://github.com/",
+                "url.windows-x64 = http://127.0.0.1/",
+            ),
+        ] {
+            let bad = good.replace(from, to);
+            assert_ne!(&bad, good, "{from}");
+            assert!(on(channel, &bad).is_err(), "{to}");
+        }
+    }
+
+    #[test]
+    fn an_index_signed_for_the_other_channel_is_refused() {
+        let release_key = test_key();
+        let dev_key = KeyPair::from_seed(Seed::from_slice(&[9; 32]).unwrap());
+        let policy = FetchPolicy::default();
+        for (channel, own, other) in [
+            (Channel::Release, &release_key, &dev_key),
+            (Channel::Dev, &dev_key, &release_key),
+        ] {
+            let signed = sign(HEAD, own);
+            assert!(read_index(&signed, channel, &[own.pk], &policy).is_ok());
+            assert_eq!(
+                read_index(&signed, channel, &[other.pk], &policy),
+                Err("更新資訊的簽章不正確".to_owned())
+            );
+        }
+    }
+
+    #[test]
+    fn development_versions_sort_between_releases() {
+        let order = [
+            "0.1.0-beta.12",
+            "0.1.0-beta.12.dev.9",
+            "0.1.0-beta.12.dev.45",
+            "0.1.0-beta.13",
+            "0.1.0-beta.13.dev.1",
+            "0.1.0",
+            "0.1.1-0.dev.1",
+            "0.1.1-beta.1",
+        ];
+        for pair in order.windows(2) {
+            let found = compare_versions(pair[0], pair[1]);
+            assert_eq!(found, Some(std::cmp::Ordering::Less), "{pair:?}");
+        }
+        assert!(is_dev("0.1.1-0.dev.7"));
+        assert!(!is_dev("0.1.0-beta.12"));
+        assert!(!is_dev("0.1.0+dev"));
+
+        // Unlike the release channel, a stable build on the dev channel moves on to one.
+        let body = format!("{HEAD}{}", release("0.1.1-0.dev.1", &["windows-x64"], ""));
+        let index = read_on(Channel::Dev, &body).unwrap();
+        let found = newer_release(&index.releases, Channel::Dev, "0.1.0", "windows-x64");
+        assert_eq!(found.map(|r| r.version.as_str()), Some("0.1.1-0.dev.1"));
     }
 
     #[test]
     fn the_keys_in_the_repository_are_valid() {
-        parse_keys(KEYS).unwrap();
+        let release = parse_keys(KEYS).unwrap();
+        let dev = parse_keys(DEV_KEYS).unwrap();
+        assert!(dev.iter().all(|key| !release.contains(key)));
         assert!(parse_keys("abcd").is_err());
         assert!(parse_keys(&"zz".repeat(32)).is_err());
     }

@@ -54,6 +54,21 @@ impl Drop for PrivateDir {
     }
 }
 
+/// Creates `path` with its missing parents; on Unix only their owner can open the new ones.
+#[cfg(unix)]
+pub fn create_private_all(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)
+}
+
+#[cfg(not(unix))]
+pub fn create_private_all(path: &Path) -> io::Result<()> {
+    fs::create_dir_all(path)
+}
+
 #[cfg(unix)]
 fn create_private(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;

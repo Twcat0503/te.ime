@@ -4,11 +4,14 @@
 Uses only the Python 3.11+ standard library and the `openssl` command (3.0 or later).
 
 Subcommands:
-  add --version <v> --assets <dir> [--index <signed>] --out <body>
+  add --version <v> --assets <dir> [--index <signed>] [--commit <sha>] --out <body>
   pause|resume --version <v> --index <signed> --out <body>
   sign --body <body> --out <signed>        the private key, PEM, is in $UPDATE_SIGNING_KEY
-  public-key --key <pem>                   the line for core/te-plugin/update-keys.txt
+  public-key --key <pem>                   the line for core/te-plugin/update-keys*.txt
+  dev-version --base <v> --run <n>         the version of a development build
   self-test [--te-plugin <path>]           a debug build of te-plugin reads the result too
+
+add, pause, resume and sign take --channel release|dev (default release); --commit is for dev.
 """
 
 from __future__ import annotations
@@ -22,9 +25,14 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parent.parent
-KEYS_FILE = ROOT / "core" / "te-plugin" / "update-keys.txt"
+# A channel trusts only its own keys, so the unattended dev key cannot sign a release.
+KEYS_FILES = {
+    "release": ROOT / "core" / "te-plugin" / "update-keys.txt",
+    "dev": ROOT / "core" / "te-plugin" / "update-keys-dev.txt",
+}
 RELEASES = "https://github.com/Twcat0503/te.ime/releases"
 SIGNATURE_LINE = "signature = "
 # Enough to fall back past a paused release.
@@ -35,6 +43,7 @@ FILES = {
     "linux-x64-ibus": "te-ime-ibus_{version}_amd64.deb",
     "linux-x64-fcitx5": "te-ime-fcitx5_{version}_amd64.deb",
 }
+DEV_TARGETS = ("windows-x64", "macos-arm64")
 VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*))?")
 # What precedes the 32 bytes of an Ed25519 public key in DER.
 DER_PREFIX = bytes.fromhex("302a300506032b6570032100")
@@ -57,40 +66,74 @@ def version_order(version: str) -> tuple:
     return (*(int(match[i]) for i in (1, 2, 3)), pre is None, parts)
 
 
-def parse(body: str) -> Releases:
+def check_channel(version: str, channel: str) -> None:
+    version_order(version)
+    pre = VERSION_RE.fullmatch(version)[4] or ""
+    if ("dev" in pre.split(".")) != (channel == "dev"):
+        raise IndexProblem(f"{version} does not belong in the {channel} index")
+
+
+def dev_version(base: str, run: int) -> str:
+    version_order(base)
+    if "-" in base:
+        return f"{base}.dev.{run}"
+    # Nothing sorts after a final version and still belongs to it.
+    major, minor, patch = base.split(".")
+    return f"{major}.{minor}.{int(patch) + 1}-0.dev.{run}"
+
+
+def next_serial(previous: int) -> int:
+    # The time keeps it growing even when the branch, and the previous serial with it, is lost.
+    return max(previous + 1, int(time.time()))
+
+
+def parse(body: str, channel: str) -> tuple[int, Releases]:
+    serial: int | None = None
     releases: Releases = {}
     current: dict[str, str] | None = None
     for line in body.splitlines():
         if line.startswith("[release.") and line.endswith("]"):
             version = line[len("[release.") : -1]
-            version_order(version)
+            check_channel(version, channel)
             current = releases.setdefault(version, {})
         elif " = " in line and current is not None:
             key, value = line.split(" = ", 1)
             current[key] = value
+        elif line.startswith("serial = ") and current is None:
+            serial = int(line.removeprefix("serial = "))
         elif line and line != "format = 1":
             raise IndexProblem(f"unexpected line: {line!r}")
-    return releases
+    if serial is None:
+        raise IndexProblem("the index has no serial")
+    return serial, releases
 
 
-def render(releases: Releases) -> str:
-    lines = ["format = 1"]
+def render(releases: Releases, serial: int) -> str:
+    lines = ["format = 1", f"serial = {serial}"]
     for version in sorted(releases, key=version_order, reverse=True)[:KEPT_RELEASES]:
         lines += ["", f"[release.{version}]"]
         lines += [f"{key} = {value}" for key, value in releases[version].items()]
     return "\n".join(lines) + "\n"
 
 
-def new_release(version: str, assets: Path, date: str) -> dict[str, str]:
-    version_order(version)
-    release = {"date": date, "page": f"{RELEASES}/tag/v{version}", "paused": "no"}
-    for target, pattern in FILES.items():
-        name = pattern.format(version=version)
+def new_release(
+    version: str, assets: Path, date: str, channel: str = "release", commit: str | None = None
+) -> dict[str, str]:
+    check_channel(version, channel)
+    tag = "dev" if channel == "dev" else f"v{version}"
+    release = {"date": date, "page": f"{RELEASES}/tag/{tag}", "paused": "no"}
+    if channel == "dev":
+        # The next build is skipped when nothing it is made of changed since this commit.
+        if not commit or not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise IndexProblem("a development build needs --commit <sha>")
+        release["commit"] = commit
+    for target in DEV_TARGETS if channel == "dev" else FILES:
+        name = FILES[target].format(version=version)
         file = assets / name
         if not file.is_file():
             raise IndexProblem(f"missing release file: {name}")
         data = file.read_bytes()
-        release[f"url.{target}"] = f"{RELEASES}/download/v{version}/{name}"
+        release[f"url.{target}"] = f"{RELEASES}/download/{tag}/{name}"
         release[f"sha256.{target}"] = hashlib.sha256(data).hexdigest()
         release[f"size.{target}"] = str(len(data))
     return release
@@ -182,7 +225,20 @@ def self_test(te_plugin: Path | None) -> None:
     assert sorted(reversed(order), key=version_order) == order
     for bad in ("1.0", "v1.0.0", "1.0.0-", "1.0.0\n", "1.0.0 ; x"):
         refused(lambda bad=bad: version_order(bad))
-    read_keys(KEYS_FILE.read_text(encoding="utf-8"))
+    for keys_file in KEYS_FILES.values():
+        read_keys(keys_file.read_text(encoding="utf-8"))
+
+    assert dev_version("0.1.0-beta.12", 45) == "0.1.0-beta.12.dev.45"
+    assert dev_version("0.1.0", 7) == "0.1.1-0.dev.7"
+    order = [
+        "0.1.0-beta.12", "0.1.0-beta.12.dev.9", "0.1.0-beta.12.dev.45", "0.1.0-beta.13",
+        "0.1.0", "0.1.1-0.dev.7", "0.1.1-beta.1", "0.1.1-beta.1.dev.8", "0.1.1",
+    ]  # fmt: skip
+    assert sorted(reversed(order), key=version_order) == order
+    now = int(time.time())
+    assert next_serial(0) >= now
+    assert next_serial(now + 1000) == now + 1001
+    refused(lambda: parse("format = 1\n", "release"))
 
     with tempfile.TemporaryDirectory(prefix="te-update-index-test-") as tmp:
         folder = Path(tmp)
@@ -197,73 +253,112 @@ def self_test(te_plugin: Path | None) -> None:
             for pattern in FILES.values():
                 (folder / pattern.format(version=version)).write_bytes(version.encode())
             releases[version] = new_release(version, folder, "2026-12-24")
-            releases = parse(render(releases))
+            releases = parse(render(releases, beta), "release")[1]
         assert list(releases) == [f"0.1.0-beta.{beta}" for beta in range(7, 2, -1)]
         refused(lambda: new_release("0.1.0-beta.8", folder, "2026-12-24"))
         refused(lambda: set_paused(releases, "0.1.0-beta.1", True))
         set_paused(releases, "0.1.0-beta.7", True)
 
-        body = render(releases).encode()
+        body = render(releases, 8).encode()
         signed = sign(body, folder / "key", keys)
         assert verified_body(signed, [keys[1], keys[0]]) == body
-        assert parse(body.decode()) == releases
+        assert parse(body.decode(), "release") == (8, releases)
+        refused(lambda: parse(body.decode(), "dev"))
         refused(lambda: verified_body(signed, [keys[1]]))
         refused(lambda: verified_body(signed + b"\n", keys))
         refused(lambda: verified_body(body, keys))
         refused(lambda: sign(body, folder / "key", [keys[1]]))
 
+        dev = "0.1.0-beta.7.dev.45"
+        for target in DEV_TARGETS:
+            (folder / FILES[target].format(version=dev)).write_bytes(dev.encode())
+        commit = "0123456789abcdef" * 2 + "01234567"
+        release = new_release(dev, folder, "2026-12-24", "dev", commit)
+        assert release["commit"] == commit and release["page"] == f"{RELEASES}/tag/dev"
+        assert [key for key in release if key.startswith("url.")] == [
+            f"url.{target}" for target in DEV_TARGETS
+        ]
+        assert release["url.macos-arm64"].startswith(f"{RELEASES}/download/dev/")
+        dev_body = render({dev: release}, 9).encode()
+        assert parse(dev_body.decode(), "dev") == (9, {dev: release})
+        refused(lambda: parse(dev_body.decode(), "release"))
+        refused(lambda: new_release(dev, folder, "2026-12-24"))
+        refused(lambda: new_release("0.1.0-beta.7", folder, "2026-12-24", "dev", commit))
+        refused(lambda: new_release(dev, folder, "2026-12-24", "dev"))
+
         if te_plugin:
             file = folder / "update.ini"
-            file.write_bytes(signed)
-            for key, accepted in ((keys[0], True), (keys[1], False)):
-                done = subprocess.run(
-                    [str(te_plugin), "verify-update-index", str(file)],
+
+            def verify(key: bytes, *options: str) -> subprocess.CompletedProcess:
+                return subprocess.run(
+                    [str(te_plugin), "verify-update-index", str(file), *options],
                     env={**os.environ, "TE_PLUGIN_UPDATE_KEY": key.hex()},
                     capture_output=True,
                     check=False,
                 )
+
+            file.write_bytes(signed)
+            for key, accepted in ((keys[0], True), (keys[1], False)):
+                done = verify(key)
                 assert (done.returncode == 0) == accepted, done.stderr.decode()
                 if accepted:
                     text = done.stdout.decode()
                     assert "0.1.0-beta.7（暫停）" in text and "0.1.0-beta.3" in text, text
+            file.write_bytes(sign(dev_body, folder / "key", keys))
+            done = verify(keys[0], "--channel", "dev")
+            assert done.returncode == 0 and dev in done.stdout.decode(), done.stderr.decode()
+            assert verify(keys[0]).returncode != 0, "a dev index passed as a release index"
     print("update-index self-test: OK")
 
 
 def run(args: argparse.Namespace) -> None:
-    keys = read_keys(KEYS_FILE.read_text(encoding="utf-8"))
     if args.cmd == "self-test":
         self_test(args.te_plugin)
     elif args.cmd == "public-key":
         print(public_key(args.key).hex())
-    elif args.cmd == "sign":
-        args.out.write_bytes(sign_with_env(args.body.read_bytes(), keys))
+    elif args.cmd == "dev-version":
+        print(dev_version(args.base, args.run))
     else:
-        releases: Releases = {}
+        keys = read_keys(KEYS_FILES[args.channel].read_text(encoding="utf-8"))
+        if args.cmd == "sign":
+            args.out.write_bytes(sign_with_env(args.body.read_bytes(), keys))
+            return
+        serial, releases = 0, {}
         if args.index:
-            releases = parse(verified_body(args.index.read_bytes(), keys).decode("utf-8"))
+            body = verified_body(args.index.read_bytes(), keys).decode("utf-8")
+            serial, releases = parse(body, args.channel)
         if args.cmd == "add":
             today = datetime.datetime.now(datetime.UTC).date().isoformat()
-            releases[args.version] = new_release(args.version, args.assets, today)
+            releases[args.version] = new_release(
+                args.version, args.assets, today, args.channel, args.commit
+            )
         else:
             set_paused(releases, args.version, args.cmd == "pause")
-        args.out.write_text(render(releases), encoding="utf-8", newline="\n")
+        body = render(releases, next_serial(serial))
+        args.out.write_text(body, encoding="utf-8", newline="\n")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build and sign the te.ime update index.")
     sub = parser.add_subparsers(dest="cmd", required=True)
+    channel = argparse.ArgumentParser(add_help=False)
+    channel.add_argument("--channel", choices=list(KEYS_FILES), default="release")
     for name in ("add", "pause", "resume"):
-        command = sub.add_parser(name)
+        command = sub.add_parser(name, parents=[channel])
         command.add_argument("--version", required=True)
         command.add_argument("--index", type=Path, required=name != "add")
         command.add_argument("--out", type=Path, required=True)
         if name == "add":
             command.add_argument("--assets", type=Path, required=True)
-    command = sub.add_parser("sign")
+            command.add_argument("--commit")
+    command = sub.add_parser("sign", parents=[channel])
     command.add_argument("--body", type=Path, required=True)
     command.add_argument("--out", type=Path, required=True)
     command = sub.add_parser("public-key")
     command.add_argument("--key", type=Path, required=True)
+    command = sub.add_parser("dev-version")
+    command.add_argument("--base", required=True)
+    command.add_argument("--run", type=int, required=True)
     command = sub.add_parser("self-test")
     command.add_argument("--te-plugin", type=Path)
     try:

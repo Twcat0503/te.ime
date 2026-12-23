@@ -11,7 +11,9 @@ mod catalog;
 #[path = "../../te-core/tests/damage/mod.rs"]
 mod damage;
 mod fetch;
+mod installer;
 mod sha256;
+mod state;
 mod temp;
 mod update;
 mod zip;
@@ -27,7 +29,8 @@ use te_core::settings;
 use crate::catalog::{Catalog, CatalogEntry, OFFICIAL_CATALOG_URL, current_target};
 use crate::fetch::FetchPolicy;
 use crate::sha256::sha256_hex;
-use crate::update::Release;
+use crate::state::State;
+use crate::update::{Channel, Release};
 
 const ENV_CATALOG_URL: &str = "TE_PLUGIN_CATALOG_URL";
 
@@ -40,8 +43,11 @@ const USAGE: &str = "te-plugin：安裝與管理 te.ime 外掛
   te-plugin install-source <github:owner/repo[@tag]|https://...zip> [--sha256 <hex>] [--overwrite] [--json]
   te-plugin list [--json]
   te-plugin validate-catalog <catalog.ini> [--json]
+  te-plugin update-channel [release|dev] [--json]
   te-plugin check-update [--json]
-  te-plugin verify-update-index <update.ini>
+  te-plugin download-update [--json]
+  te-plugin verify-update <資料夾> --channel release|dev [--json]
+  te-plugin verify-update-index <update.ini> [--channel release|dev]
   te-plugin --version";
 
 fn main() -> ExitCode {
@@ -94,6 +100,7 @@ struct Options {
     ime_dir: Option<PathBuf>,
     catalog_url: Option<String>,
     sha256: Option<String>,
+    channel: Option<Channel>,
     overwrite: bool,
     json: bool,
     positional: Vec<String>,
@@ -104,6 +111,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         ime_dir: None,
         catalog_url: None,
         sha256: None,
+        channel: None,
         overwrite: false,
         json: false,
         positional: Vec::new(),
@@ -127,6 +135,11 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                     .get(i)
                     .ok_or_else(|| "--sha256 缺少雜湊值".to_owned())?;
                 opts.sha256 = Some(val.clone());
+            }
+            "--channel" => {
+                i += 1;
+                let val = args.get(i).and_then(|val| Channel::parse(val));
+                opts.channel = Some(val.ok_or_else(|| "--channel 要是 release 或 dev".to_owned())?);
             }
             "--overwrite" => opts.overwrite = true,
             "--json" => opts.json = true,
@@ -316,13 +329,35 @@ fn run_with_policy(args: &[String], policy: &FetchPolicy, target: &str) -> Resul
                 ))
             }
         }
+        "update-channel" => {
+            let ime_dir = match &opts.ime_dir {
+                Some(d) => d.clone(),
+                None => default_ime_dir()?,
+            };
+            let mut state = State::load(&ime_dir);
+            if let Some(value) = opts.positional.get(1) {
+                state.channel = Channel::parse(value)
+                    .ok_or_else(|| "更新來源要是 release 或 dev".to_owned())?;
+                // Every later check would say that nothing is newer.
+                if state.channel == Channel::Dev && target.starts_with("linux-") {
+                    return Err("這個平台沒有開發版".to_owned());
+                }
+                state.save(&ime_dir)?;
+            }
+            let channel = state.channel.as_str();
+            Ok(if opts.json {
+                format!("{{\"ok\":true,\"channel\":\"{channel}\"}}")
+            } else {
+                channel.to_owned()
+            })
+        }
         "check-update" => {
             let ime_dir = match &opts.ime_dir {
                 Some(d) => d.clone(),
                 None => default_ime_dir()?,
             };
             let url = opts.catalog_url.unwrap_or_else(default_catalog_url);
-            let source = update::Source::from_env()?;
+            let source = update::Source::from_env(State::load(&ime_dir).channel)?;
             let current = env!("CARGO_PKG_VERSION");
             let found = check_updates(&ime_dir, &source, &url, policy, target, current)?;
             Ok(if opts.json {
@@ -331,15 +366,69 @@ fn run_with_policy(args: &[String], policy: &FetchPolicy, target: &str) -> Resul
                 found.to_text()
             })
         }
+        "download-update" => {
+            let ime_dir = match &opts.ime_dir {
+                Some(d) => d.clone(),
+                None => default_ime_dir()?,
+            };
+            let source = update::Source::from_env(State::load(&ime_dir).channel)?;
+            let parent = installer::updates_dir()?;
+            let current = env!("CARGO_PKG_VERSION");
+            let found = installer::download(&ime_dir, &parent, &source, policy, target, current)?;
+            let package = found.package.to_string_lossy();
+            Ok(if opts.json {
+                let folder = found
+                    .package
+                    .parent()
+                    .map(|folder| folder.to_string_lossy());
+                format!(
+                    "{{\"ok\":true,\"version\":{},\"folder\":{},\"package\":{}}}",
+                    json_opt(Some(&found.version)),
+                    json_opt(folder.as_deref()),
+                    json_opt(Some(&package)),
+                )
+            } else {
+                format!("已下載 te.ime {}：{package}", found.version)
+            })
+        }
+        "verify-update" => {
+            let folder = opts
+                .positional
+                .get(1)
+                .ok_or_else(|| "請指定要驗證的下載資料夾".to_owned())?;
+            let channel = opts
+                .channel
+                .ok_or_else(|| "請以 --channel 指定 release 或 dev".to_owned())?;
+            let source = update::Source::from_env(channel)?;
+            let found = installer::verify(
+                Path::new(folder),
+                channel,
+                &source.keys,
+                policy,
+                target,
+                env!("CARGO_PKG_VERSION"),
+            )?;
+            let package = found.package.to_string_lossy();
+            Ok(if opts.json {
+                format!(
+                    "{{\"ok\":true,\"version\":{},\"package\":{}}}",
+                    json_opt(Some(&found.version)),
+                    json_opt(Some(&package)),
+                )
+            } else {
+                format!("安裝檔驗證通過：te.ime {}", found.version)
+            })
+        }
         "verify-update-index" => {
             let path = opts
                 .positional
                 .get(1)
                 .ok_or_else(|| "請指定要驗證的 update.ini 檔案路徑".to_owned())?;
             let bytes = std::fs::read(path).map_err(|e| format!("無法讀取 {path}：{e}"))?;
-            let source = update::Source::from_env()?;
-            let releases = update::read_index(&bytes, &source.keys, policy)?;
-            Ok(format_index_text(&releases))
+            let channel = opts.channel.unwrap_or_default();
+            let source = update::Source::from_env(channel)?;
+            let index = update::read_index(&bytes, channel, &source.keys, policy)?;
+            Ok(format_index_text(&index.releases))
         }
         other => Err(format!("不認得的指令：{other}")),
     }
@@ -349,6 +438,7 @@ fn run_with_policy(args: &[String], policy: &FetchPolicy, target: &str) -> Resul
 /// fail while the other still has something to show.
 struct Updates {
     current: String,
+    channel: Channel,
     te_ime: Result<Option<Release>, String>,
     plugins: Result<Vec<PluginUpdate>, String>,
 }
@@ -377,8 +467,11 @@ fn check_updates(
             let cat = fetch_catalog(catalog_url, policy)?;
             Ok(plugin_updates(&cat, target, current, &installed))
         });
-        let te_ime = update::fetch_index(source, policy)
-            .map(|releases| update::newer_release(&releases, current, target).cloned());
+        let te_ime = update::fetch_index(source, policy).and_then(|(_, index)| {
+            state::accept_serial(ime_dir, source.channel, index.serial)?;
+            let found = update::newer_release(&index.releases, source.channel, current, target);
+            Ok(found.cloned())
+        });
         let plugins = plugins
             .join()
             .unwrap_or_else(|_| Err("無法讀取外掛目錄".to_owned()));
@@ -388,6 +481,7 @@ fn check_updates(
         (Err(err), Err(_)) => Err(err),
         (te_ime, plugins) => Ok(Updates {
             current: current.to_owned(),
+            channel: source.channel,
             te_ime,
             plugins,
         }),
@@ -459,10 +553,12 @@ impl Updates {
             })
             .collect();
         format!(
-            "{{\"ok\":true,\"current_version\":{},\"update_available\":{},\"version\":{},\
+            "{{\"ok\":true,\"current_version\":{},\"channel\":\"{}\",\
+             \"update_available\":{},\"version\":{},\
              \"prerelease\":{},\"date\":{},\"page_url\":{},\"update_error\":{},\
              \"plugins\":[{}],\"plugins_error\":{}}}",
             json_opt(Some(&self.current)),
+            self.channel.as_str(),
             release.is_some(),
             json_opt(release.map(|r| r.version.as_str())),
             release.is_some_and(Release::is_prerelease),
@@ -809,6 +905,7 @@ mod tests {
     use std::collections::HashMap;
     use std::io::{Read, Write};
     use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
 
     fn make_stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
         let mut out = Vec::new();
@@ -867,6 +964,18 @@ mod tests {
     }
 
     fn start_http(routes: HashMap<String, Vec<u8>>) -> String {
+        start_logged_http(routes).0
+    }
+
+    type Served = Arc<Mutex<HashMap<String, Vec<u8>>>>;
+    type Requested = Arc<Mutex<Vec<String>>>;
+
+    /// A server whose files can be changed and which records the paths asked for. Under
+    /// `/cut/` the connection closes before the announced length has arrived.
+    fn start_logged_http(routes: HashMap<String, Vec<u8>>) -> (String, Served, Requested) {
+        let routes: Served = Arc::new(Mutex::new(routes));
+        let requested = Requested::default();
+        let (served, log) = (routes.clone(), requested.clone());
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         std::thread::spawn(move || {
@@ -879,10 +988,12 @@ mod tests {
                     .next()
                     .and_then(|l| l.split_whitespace().nth(1))
                     .unwrap_or("/");
-                if let Some(body) = routes.get(path) {
+                log.lock().unwrap().push(path.to_owned());
+                if let Some(body) = served.lock().unwrap().get(path) {
+                    let missing = if path.starts_with("/cut/") { 10 } else { 0 };
                     let head = format!(
                         "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                        body.len()
+                        body.len() + missing
                     );
                     let _ = stream.write_all(head.as_bytes());
                     let _ = stream.write_all(body);
@@ -893,7 +1004,8 @@ mod tests {
                 }
             }
         });
-        format!("http://127.0.0.1:{}", addr.port())
+        let base = format!("http://127.0.0.1:{}", addr.port());
+        (base, routes, requested)
     }
 
     #[test]
@@ -1097,7 +1209,7 @@ mod tests {
 
         let key = test_key();
         let index = format!(
-            "format = 1\n{}",
+            "format = 1\nserial = 3\n{}",
             release("0.1.0-beta.13", &["windows-x64"], "")
         );
         let entry = |id: &str, version: &str| {
@@ -1115,6 +1227,10 @@ mod tests {
         );
         let base = start_http(HashMap::from([
             ("/update.ini".to_owned(), sign(&index, &key)),
+            (
+                "/older.ini".to_owned(),
+                sign(&index.replace("serial = 3", "serial = 2"), &key),
+            ),
             ("/catalog.ini".to_owned(), catalog.into_bytes()),
         ]));
         let policy = FetchPolicy {
@@ -1123,6 +1239,7 @@ mod tests {
         };
         let check = |index: &str, catalog: &str, current: &str| {
             let source = update::Source {
+                channel: Channel::Release,
                 url: format!("{base}{index}"),
                 keys: vec![key.pk],
             };
@@ -1139,7 +1256,8 @@ mod tests {
         let found = check("/update.ini", "/catalog.ini", "0.1.0-beta.12").unwrap();
         assert_eq!(
             found.to_json(),
-            "{\"ok\":true,\"current_version\":\"0.1.0-beta.12\",\"update_available\":true,\
+            "{\"ok\":true,\"current_version\":\"0.1.0-beta.12\",\"channel\":\"release\",\
+             \"update_available\":true,\
              \"version\":\"0.1.0-beta.13\",\"prerelease\":true,\"date\":\"2026-12-24\",\
              \"page_url\":\"https://github.com/Twcat0503/te.ime/releases/tag/v0.1.0-beta.13\",\
              \"update_error\":null,\"plugins\":[{\"id\":\"tech-terms\",\"name\":\"「tech-terms」\",\
@@ -1165,6 +1283,227 @@ mod tests {
         assert!(json.contains("\"id\":\"tech-terms\""), "{json}");
 
         assert!(check("/missing", "/missing", "0.1.0-beta.12").is_err());
+
+        let older = check("/older.ini", "/catalog.ini", "0.1.0-beta.12").unwrap();
+        let json = older.to_json();
+        assert!(json.contains("\"update_available\":false"), "{json}");
+        assert!(json.contains("比上次讀到的舊"), "{json}");
+    }
+
+    #[test]
+    fn the_channel_is_release_until_another_is_stored() {
+        let ime_dir = temp::PrivateDir::new("te-plugin-channel").unwrap();
+        let channel_on = |target: &str, value: &[&str]| {
+            let mut args = vec!["update-channel".to_owned()];
+            args.extend(value.iter().map(|v| (*v).to_owned()));
+            args.push("--json".to_owned());
+            args.push("--ime-dir".to_owned());
+            args.push(ime_dir.path().to_string_lossy().into());
+            run_with_policy(&args, &FetchPolicy::default(), target)
+        };
+        let channel = |value: &[&str]| channel_on("macos-arm64", value);
+        let is = |name: &str| Ok(format!("{{\"ok\":true,\"channel\":\"{name}\"}}"));
+        assert_eq!(channel(&[]), is("release"));
+        assert_eq!(channel(&["dev"]), is("dev"));
+        assert_eq!(channel(&[]), is("dev"));
+        assert!(channel(&["beta"]).is_err());
+        assert_eq!(channel(&["release"]), is("release"));
+
+        // There are no development builds for Linux.
+        assert!(channel_on("linux-x64", &["dev"]).is_err());
+        assert_eq!(channel_on("linux-x64", &["release"]), is("release"));
+    }
+
+    /// An index on the loopback server that offers `package` as `version` for macOS.
+    fn offer(base: &str, serial: u64, version: &str, path: &str, package: &[u8]) -> Vec<u8> {
+        use crate::update::tests::{sign, test_key};
+
+        let body = format!(
+            "format = 1\nserial = {serial}\n[release.{version}]\n\
+             page = https://github.com/Twcat0503/te.ime/releases/tag/v{version}\n\
+             url.macos-arm64 = {base}{path}\nsha256.macos-arm64 = {}\nsize.macos-arm64 = {}\n",
+            sha256_hex(package),
+            package.len()
+        );
+        sign(&body, &test_key())
+    }
+
+    #[test]
+    fn downloads_verifies_and_replaces_the_installer() {
+        use crate::update::tests::test_key;
+
+        let dir = temp::PrivateDir::new("te-plugin-download").unwrap();
+        let ime_dir = dir.path().join("te.ime");
+        let parent = dir.path().join("cache/updates");
+        let (base, routes, requested) = start_logged_http(HashMap::new());
+        let serve = |path: &str, body: &[u8]| {
+            let mut routes = routes.lock().unwrap();
+            routes.insert(path.to_owned(), body.to_vec());
+        };
+        let policy = FetchPolicy {
+            allow_loopback_http: true,
+            github_api_base: None,
+        };
+        let source = update::Source {
+            channel: Channel::Release,
+            url: format!("{base}/update.ini"),
+            keys: vec![test_key().pk],
+        };
+        let download = |current: &str| {
+            installer::download(&ime_dir, &parent, &source, &policy, "macos-arm64", current)
+        };
+        let ready = parent.join("ready");
+        let entries = |path: &Path| {
+            let mut names: Vec<String> = std::fs::read_dir(path)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        };
+
+        let first = b"the first installer";
+        serve("/first.pkg", first);
+        let index = offer(&base, 1, "0.1.0-beta.13", "/first.pkg", first);
+        serve("/update.ini", &index);
+        temp::create_private_all(&parent.join("te-update-1-0-abc")).unwrap();
+        temp::create_private_all(&parent.join("someone-else")).unwrap();
+        let found = download("0.1.0-beta.12").unwrap();
+        assert_eq!(found.version, "0.1.0-beta.13");
+        assert_eq!(found.package, ready.join("te.ime.pkg"));
+        assert_eq!(std::fs::read(&found.package).unwrap(), first);
+        assert_eq!(std::fs::read(ready.join("update.ini")).unwrap(), index);
+        assert_eq!(entries(&parent), ["ready", "someone-else"]);
+        assert_eq!(entries(&ready), ["te.ime.pkg", "update.ini"]);
+        #[cfg(unix)]
+        for folder in [&parent, &ready] {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(folder).unwrap().permissions().mode();
+            assert_eq!(mode & 0o077, 0, "{mode:o}");
+        }
+
+        download("0.1.0-beta.12").unwrap();
+        let asked = |path: &str| {
+            let requested = requested.lock().unwrap();
+            requested.iter().filter(|asked| *asked == path).count()
+        };
+        assert_eq!(asked("/first.pkg"), 1);
+        assert_eq!(download("0.1.0-beta.13").unwrap_err(), "已是最新版本");
+
+        // None of these may touch what is ready.
+        let second = b"the second installer";
+        let longer = b"the second installer and more";
+        let wrong = b"the second installeR";
+        for (serial, path, served, reason) in [
+            (2, "/hash.pkg", Some(&wrong[..]), "SHA-256"),
+            (3, "/short.pkg", Some(&second[..5]), "大小不符"),
+            (4, "/long.pkg", Some(&longer[..]), "無法下載"),
+            (5, "/cut/second.pkg", Some(&second[..]), "無法下載"),
+            (6, "/missing.pkg", None, "404"),
+        ] {
+            if let Some(served) = served {
+                serve(path, served);
+            }
+            serve(
+                "/update.ini",
+                &offer(&base, serial, "0.1.0-beta.14", path, second),
+            );
+            let err = download("0.1.0-beta.12").unwrap_err();
+            assert!(err.contains(reason), "{path}: {err}");
+            assert_eq!(std::fs::read(ready.join("te.ime.pkg")).unwrap(), first);
+            assert_eq!(entries(&parent), ["ready", "someone-else"]);
+        }
+
+        serve("/second.pkg", second);
+        serve(
+            "/update.ini",
+            &offer(&base, 7, "0.1.0-beta.14", "/second.pkg", second),
+        );
+        assert_eq!(download("0.1.0-beta.12").unwrap().version, "0.1.0-beta.14");
+        assert_eq!(std::fs::read(ready.join("te.ime.pkg")).unwrap(), second);
+
+        serve("/update.ini", &index);
+        assert!(download("0.1.0-beta.12").unwrap_err().contains("比上次"));
+
+        let linux = installer::download(
+            &ime_dir,
+            &parent,
+            &source,
+            &policy,
+            "linux-x64",
+            "0.1.0-beta.12",
+        );
+        assert!(linux.is_err());
+    }
+
+    #[test]
+    fn a_downloaded_folder_is_checked_again_before_installing() {
+        use crate::update::tests::test_key;
+
+        let dir = temp::PrivateDir::new("te-plugin-verify").unwrap();
+        let folder = dir.path();
+        let policy = FetchPolicy {
+            allow_loopback_http: true,
+            github_api_base: None,
+        };
+        let package = b"an installer";
+        let index = offer("http://127.0.0.1:9", 1, "0.1.0-beta.13", "/p", package);
+        let index_file = folder.join("update.ini");
+        let package_file = folder.join("te.ime.pkg");
+        std::fs::write(&index_file, &index).unwrap();
+        std::fs::write(&package_file, package).unwrap();
+        let verify = |current: &str| {
+            installer::verify(
+                folder,
+                Channel::Release,
+                &[test_key().pk],
+                &policy,
+                "macos-arm64",
+                current,
+            )
+        };
+        assert_eq!(verify("0.1.0-beta.12").unwrap().version, "0.1.0-beta.13");
+        assert!(verify("0.1.0-beta.13").is_err());
+        assert!(verify("0.1.0").is_err());
+
+        std::fs::write(&package_file, b"an installeR").unwrap();
+        assert!(verify("0.1.0-beta.12").unwrap_err().contains("SHA-256"));
+        std::fs::write(&package_file, b"an installer and more").unwrap();
+        assert!(verify("0.1.0-beta.12").unwrap_err().contains("大小"));
+        std::fs::remove_file(&package_file).unwrap();
+        assert!(verify("0.1.0-beta.12").unwrap_err().contains("無法讀取"));
+        #[cfg(unix)]
+        {
+            let elsewhere = folder.join("elsewhere");
+            std::fs::write(&elsewhere, package).unwrap();
+            std::os::unix::fs::symlink(&elsewhere, &package_file).unwrap();
+            assert!(verify("0.1.0-beta.12").unwrap_err().contains("一般檔案"));
+            std::fs::remove_file(&package_file).unwrap();
+        }
+        std::fs::write(&package_file, package).unwrap();
+
+        let mut changed = index.clone();
+        *changed.last_mut().unwrap() = b' ';
+        std::fs::write(&index_file, &changed).unwrap();
+        assert!(verify("0.1.0-beta.12").unwrap_err().contains("簽章"));
+        std::fs::write(&index_file, vec![b'x'; update::MAX_INDEX_BYTES + 1]).unwrap();
+        assert!(verify("0.1.0-beta.12").unwrap_err().contains("64 KiB"));
+        #[cfg(unix)]
+        {
+            let elsewhere = folder.join("index-elsewhere");
+            std::fs::write(&elsewhere, &index).unwrap();
+            std::fs::remove_file(&index_file).unwrap();
+            std::os::unix::fs::symlink(&elsewhere, &index_file).unwrap();
+            assert!(verify("0.1.0-beta.12").unwrap_err().contains("一般檔案"));
+            std::fs::remove_file(&index_file).unwrap();
+        }
+
+        use crate::update::tests::sign;
+        let body = String::from_utf8(index).unwrap();
+        let (_, body) = body.split_once('\n').unwrap();
+        let paused = sign(&format!("{body}paused = yes\n"), &test_key());
+        std::fs::write(&index_file, paused).unwrap();
+        assert!(verify("0.1.0-beta.12").is_err());
     }
 
     #[test]
