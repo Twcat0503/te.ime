@@ -40,7 +40,7 @@ TODO 與[研究 12](../research/12-advanced-features-reference.md) 第七節留�
 
 ## 後果
 
-- unwind 會讓檔案變大。在 Ubuntu 24.04 容器以同一份程式比較：`libteime.so` 13,880,048 → 14,019,952 位元組、`ibus-engine-teime` 13,814,464 → 13,962,560（都約 1%）；設定程式多 109 KB，`te-plugin` 多 46 KB。macOS 沒有量。
+- unwind 會讓檔案變大。在 Ubuntu 24.04 容器以同一份程式比較：`libteime.so` 13,880,048 → 14,019,952 位元組、`ibus-engine-teime` 13,814,464 → 13,962,560（都約 1%）；設定程式多 109 KB，`te-plugin` 多 46 KB。macOS（arm64，同一台 Mac 比較 `30ec7fa` 與 `01dabd6`，包含這兩版之間的所有改動）：`TeIME` 15,200,144 → 15,405,952（1.4%）、`libte_ime.a` 18,289,600 → 18,525,456（1.3%）、`te-plugin` 多 56 KB。
 - 引擎從乾淨的狀態開始時，組字中的字會不見。這比留著可能不一致的狀態、每個按鍵都再出錯一次好。
 
 ## 實作（2026-12-23）
