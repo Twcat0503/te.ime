@@ -98,3 +98,123 @@ punctuation	{我用|ㄨㄛˇ ㄩㄥˋ} iPhone，{很好用|ㄏㄣˇ ㄏㄠˇ ㄩ
 punctuation	{這個|ㄓㄜˋ ㄍㄜ˙} API {有問題嗎|ㄧㄡˇ ㄨㄣˋ ㄊㄧˊ ㄇㄚ˙}？
 punctuation	don't {忘記|ㄨㄤˋ ㄐㄧˋ}！
 punctuation	{今天|ㄐㄧㄣ ㄊㄧㄢ}，{我們去看電影|ㄨㄛˇ ㄇㄣ˙ ㄑㄩˋ ㄎㄢˋ ㄉㄧㄢˋ ㄧㄥˇ}。
+# Added on 2026-12-23; written and read before any of them was converted.
+english	can you help me with this
+english	I am on my way home
+english	the server is down again
+english	do not forget your keys
+english	let us go for lunch
+english	it was a long day
+english	what do you think
+english	we will see
+english	turn off the lights
+english	he is at work now
+english	I am not sure about that
+english	please check your email
+english	the file is too big
+english	open a new tab
+english	thanks for your help
+english	see you at 10
+english	I need to buy some milk
+english	git commit and push
+english	run the tests first
+english	update the README file
+english	the API returns an error
+english	USB cable is broken
+english	we ship on Friday
+english	Merry Christmas
+english	Windows and macOS
+mixed	{我把|ㄨㄛˇ ㄅㄚˇ} code {推上去了|ㄊㄨㄟ ㄕㄤˋ ㄑㄩˋ ㄌㄜ˙}
+mixed	{這個|ㄓㄜˋ ㄍㄜ˙} function {要重寫|ㄧㄠˋ ㄔㄨㄥˊ ㄒㄧㄝˇ}
+mixed	{幫我看一下這個|ㄅㄤ ㄨㄛˇ ㄎㄢˋ ㄧ ㄒㄧㄚˋ ㄓㄜˋ ㄍㄜ˙} error
+mixed	{他在|ㄊㄚ ㄗㄞˋ} Facebook {上面留言|ㄕㄤˋ ㄇㄧㄢˋ ㄌㄧㄡˊ ㄧㄢˊ}
+mixed	{晚上一起看|ㄨㄢˇ ㄕㄤˋ ㄧ ㄑㄧˇ ㄎㄢˋ} Netflix
+mixed	{我的|ㄨㄛˇ ㄉㄜ˙} iPad {沒電了|ㄇㄟˊ ㄉㄧㄢˋ ㄌㄜ˙}
+mixed	{把檔案傳到|ㄅㄚˇ ㄉㄤˇ ㄢˋ ㄔㄨㄢˊ ㄉㄠˋ} Google Drive
+mixed	{她的|ㄊㄚ ㄉㄜ˙} Instagram {有很多照片|ㄧㄡˇ ㄏㄣˇ ㄉㄨㄛ ㄓㄠˋ ㄆㄧㄢˋ}
+mixed	{我們用|ㄨㄛˇ ㄇㄣ˙ ㄩㄥˋ} Zoom {開會|ㄎㄞ ㄏㄨㄟˋ}
+mixed	{這個|ㄓㄜˋ ㄍㄜ˙} feature {下週上線|ㄒㄧㄚˋ ㄓㄡ ㄕㄤˋ ㄒㄧㄢˋ}
+mixed	{請先更新|ㄑㄧㄥˇ ㄒㄧㄢ ㄍㄥ ㄒㄧㄣ} Windows
+mixed	{主機的|ㄓㄨˇ ㄐㄧ ㄉㄜ˙} CPU {太舊了|ㄊㄞˋ ㄐㄧㄡˋ ㄌㄜ˙}
+mixed	{我買了新的|ㄨㄛˇ ㄇㄞˇ ㄌㄜ˙ ㄒㄧㄣ ㄉㄜ˙} SSD
+mixed	{這台|ㄓㄜˋ ㄊㄞˊ} server {很穩定|ㄏㄣˇ ㄨㄣˇ ㄉㄧㄥˋ}
+mixed	{用|ㄩㄥˋ} Python {寫程式|ㄒㄧㄝˇ ㄔㄥˊ ㄕˋ}
+mixed	{請把|ㄑㄧㄥˇ ㄅㄚˇ} log {傳給我|ㄔㄨㄢˊ ㄍㄟˇ ㄨㄛˇ}
+mixed	Wi-Fi {密碼是多少|ㄇㄧˋ ㄇㄚˇ ㄕˋ ㄉㄨㄛ ㄕㄠˇ}
+mixed	{這份|ㄓㄜˋ ㄈㄣˋ} PPT {要再改|ㄧㄠˋ ㄗㄞˋ ㄍㄞˇ}
+mixed	{記得|ㄐㄧˋ ㄉㄜ˙} follow {我的頻道|ㄨㄛˇ ㄉㄜ˙ ㄆㄧㄣˊ ㄉㄠˋ}
+mixed	{我在等|ㄨㄛˇ ㄗㄞˋ ㄉㄥˇ} Uber
+mixed	{他們的|ㄊㄚ ㄇㄣ˙ ㄉㄜ˙} CEO {換人了|ㄏㄨㄢˋ ㄖㄣˊ ㄌㄜ˙}
+mixed	{這個|ㄓㄜˋ ㄍㄜ˙} deadline {太趕了|ㄊㄞˋ ㄍㄢˇ ㄌㄜ˙}
+mixed	{先寫|ㄒㄧㄢ ㄒㄧㄝˇ} test {再改程式|ㄗㄞˋ ㄍㄞˇ ㄔㄥˊ ㄕˋ}
+mixed	{麻煩你|ㄇㄚˊ ㄈㄢˊ ㄋㄧˇ} approve {一下|ㄧ ㄒㄧㄚˋ}
+mixed	{我的|ㄨㄛˇ ㄉㄜ˙} laptop {壞了|ㄏㄨㄞˋ ㄌㄜ˙}
+mixed	{這間|ㄓㄜˋ ㄐㄧㄢ} cafe {很安靜|ㄏㄣˇ ㄢ ㄐㄧㄥˋ}
+mixed	{我想買|ㄨㄛˇ ㄒㄧㄤˇ ㄇㄞˇ} Switch
+mixed	{這個|ㄓㄜˋ ㄍㄜ˙} plugin {不能用|ㄅㄨˋ ㄋㄥˊ ㄩㄥˋ}
+mixed	{下載|ㄒㄧㄚˋ ㄗㄞˋ} Chrome {瀏覽器|ㄌㄧㄡˊ ㄌㄢˇ ㄑㄧˋ}
+mixed	{把|ㄅㄚˇ} branch {合併回來|ㄏㄜˊ ㄅㄧㄥˋ ㄏㄨㄟˊ ㄌㄞˊ}
+mixed	{今天的|ㄐㄧㄣ ㄊㄧㄢ ㄉㄜ˙} standup {取消|ㄑㄩˇ ㄒㄧㄠ}
+mixed	{用|ㄩㄥˋ} Word {打開文件|ㄉㄚˇ ㄎㄞ ㄨㄣˊ ㄐㄧㄢˋ}
+mixed	{他的|ㄊㄚ ㄉㄜ˙} GitHub {帳號|ㄓㄤˋ ㄏㄠˋ}
+mixed	{這首歌在|ㄓㄜˋ ㄕㄡˇ ㄍㄜ ㄗㄞˋ} Spotify {聽得到|ㄊㄧㄥ ㄉㄜ˙ ㄉㄠˋ}
+mixed	VIP {可以優先進場|ㄎㄜˇ ㄧˇ ㄧㄡ ㄒㄧㄢ ㄐㄧㄣˋ ㄔㄤˇ}
+mixed	GPS {定位不準|ㄉㄧㄥˋ ㄨㄟˋ ㄅㄨˋ ㄓㄨㄣˇ}
+mixed	{請填|ㄑㄧㄥˇ ㄊㄧㄢˊ} Email {和電話|ㄏㄜˊ ㄉㄧㄢˋ ㄏㄨㄚˋ}
+mixed	{這個|ㄓㄜˋ ㄍㄜ˙} icon {要換顏色|ㄧㄠˋ ㄏㄨㄢˋ ㄧㄢˊ ㄙㄜˋ}
+mixed	{我們家的|ㄨㄛˇ ㄇㄣ˙ ㄐㄧㄚ ㄉㄜ˙} router {壞了|ㄏㄨㄞˋ ㄌㄜ˙}
+mixed	{把|ㄅㄚˇ} PDF {轉成圖片|ㄓㄨㄢˇ ㄔㄥˊ ㄊㄨˊ ㄆㄧㄢˋ}
+mixed	{用|ㄩㄥˋ} Git {管理版本|ㄍㄨㄢˇ ㄌㄧˇ ㄅㄢˇ ㄅㄣˇ}
+mixed	{這次的|ㄓㄜˋ ㄘˋ ㄉㄜ˙} release {很順利|ㄏㄣˇ ㄕㄨㄣˋ ㄌㄧˋ}
+mixed	{老闆要我做|ㄌㄠˇ ㄅㄢˇ ㄧㄠˋ ㄨㄛˇ ㄗㄨㄛˋ} KPI {報告|ㄅㄠˋ ㄍㄠˋ}
+mixed	DNA {檢測結果出來了|ㄐㄧㄢˇ ㄘㄜˋ ㄐㄧㄝˊ ㄍㄨㄛˇ ㄔㄨ ㄌㄞˊ ㄌㄜ˙}
+mixed	{這個|ㄓㄜˋ ㄍㄜ˙} model {訓練很久|ㄒㄩㄣˋ ㄌㄧㄢˋ ㄏㄣˇ ㄐㄧㄡˇ}
+mixed	{他用|ㄊㄚ ㄩㄥˋ}Mac{工作|ㄍㄨㄥ ㄗㄨㄛˋ}
+mixed	{請開|ㄑㄧㄥˇ ㄎㄞ}Teams{會議|ㄏㄨㄟˋ ㄧˋ}
+mixed	{這個|ㄓㄜˋ ㄍㄜ˙}API{很慢|ㄏㄣˇ ㄇㄢˋ}
+mixed	{新的|ㄒㄧㄣ ㄉㄜ˙}iPhone{很貴|ㄏㄣˇ ㄍㄨㄟˋ}
+mixed	{我在|ㄨㄛˇ ㄗㄞˋ}Google{上班|ㄕㄤˋ ㄅㄢ}
+number	{我家在|ㄨㄛˇ ㄐㄧㄚ ㄗㄞˋ} 5 {樓|ㄌㄡˊ}
+number	{會議室在|ㄏㄨㄟˋ ㄧˋ ㄕˋ ㄗㄞˋ}3{樓|ㄌㄡˊ}
+number	{今天是|ㄐㄧㄣ ㄊㄧㄢ ㄕˋ} 12 {月|ㄩㄝˋ} 25 {日|ㄖˋ}
+number	{今天是|ㄐㄧㄣ ㄊㄧㄢ ㄕˋ}12{月|ㄩㄝˋ}25{日|ㄖˋ}
+number	{還有|ㄏㄞˊ ㄧㄡˇ} 20 {分鐘|ㄈㄣ ㄓㄨㄥ}
+number	{還有|ㄏㄞˊ ㄧㄡˇ}20{分鐘|ㄈㄣ ㄓㄨㄥ}
+number	{這件衣服打|ㄓㄜˋ ㄐㄧㄢˋ ㄧ ㄈㄨˊ ㄉㄚˇ} 8 {折|ㄓㄜˊ}
+number	{他身高|ㄊㄚ ㄕㄣ ㄍㄠ} 175 {公分|ㄍㄨㄥ ㄈㄣ}
+number	{體重|ㄊㄧˇ ㄓㄨㄥˋ} 62 {公斤|ㄍㄨㄥ ㄐㄧㄣ}
+number	{溫度是|ㄨㄣ ㄉㄨˋ ㄕˋ} 28 {度|ㄉㄨˋ}
+number	{早上|ㄗㄠˇ ㄕㄤˋ} 9 {點開會|ㄉㄧㄢˇ ㄎㄞ ㄏㄨㄟˋ}
+number	{早上|ㄗㄠˇ ㄕㄤˋ}9{點開會|ㄉㄧㄢˇ ㄎㄞ ㄏㄨㄟˋ}
+number	{我買了|ㄨㄛˇ ㄇㄞˇ ㄌㄜ˙} 2 {杯咖啡|ㄅㄟ ㄎㄚ ㄈㄟ}
+number	{我買了|ㄨㄛˇ ㄇㄞˇ ㄌㄜ˙}2{杯咖啡|ㄅㄟ ㄎㄚ ㄈㄟ}
+number	{請翻到第|ㄑㄧㄥˇ ㄈㄢ ㄉㄠˋ ㄉㄧˋ} 15 {頁|ㄧㄝˋ}
+number	{請翻到第|ㄑㄧㄥˇ ㄈㄢ ㄉㄠˋ ㄉㄧˋ}15{頁|ㄧㄝˋ}
+number	{成長了|ㄔㄥˊ ㄓㄤˇ ㄌㄜ˙} 3.5%
+number	{版本是|ㄅㄢˇ ㄅㄣˇ ㄕˋ} 1.2.3
+number	{這本書|ㄓㄜˋ ㄅㄣˇ ㄕㄨ} 350 {元|ㄩㄢˊ}
+number	{票價是|ㄆㄧㄠˋ ㄐㄧㄚˋ ㄕˋ} 1200 {元|ㄩㄢˊ}
+number	{台北|ㄊㄞˊ ㄅㄟˇ} 101 {大樓|ㄉㄚˋ ㄌㄡˊ}
+number	{密碼是|ㄇㄧˋ ㄇㄚˇ ㄕˋ} 8 {位數|ㄨㄟˋ ㄕㄨˋ}
+number	2027 {年|ㄋㄧㄢˊ} 1 {月|ㄩㄝˋ} 1 {日|ㄖˋ}
+number	{我等了|ㄨㄛˇ ㄉㄥˇ ㄌㄜ˙} 40 {分鐘|ㄈㄣ ㄓㄨㄥ}
+number	{共有|ㄍㄨㄥˋ ㄧㄡˇ} 3 {個選項|ㄍㄜ˙ ㄒㄩㄢˇ ㄒㄧㄤˋ}
+number	{喝了|ㄏㄜ ㄌㄜ˙} 500 ml {的水|ㄉㄜ˙ ㄕㄨㄟˇ}
+punctuation	{你今天要來嗎|ㄋㄧˇ ㄐㄧㄣ ㄊㄧㄢ ㄧㄠˋ ㄌㄞˊ ㄇㄚ˙}？
+punctuation	{真的嗎|ㄓㄣ ㄉㄜ˙ ㄇㄚ˙}？{我不相信|ㄨㄛˇ ㄅㄨˋ ㄒㄧㄤ ㄒㄧㄣˋ}！
+punctuation	{他說|ㄊㄚ ㄕㄨㄛ}：「{明天見|ㄇㄧㄥˊ ㄊㄧㄢ ㄐㄧㄢˋ}。」
+punctuation	{早餐|ㄗㄠˇ ㄘㄢ}、{午餐|ㄨˇ ㄘㄢ}、{晚餐都在家裡吃|ㄨㄢˇ ㄘㄢ ㄉㄡ ㄗㄞˋ ㄐㄧㄚ ㄌㄧˇ ㄔ}。
+punctuation	{如果下雨|ㄖㄨˊ ㄍㄨㄛˇ ㄒㄧㄚˋ ㄩˇ}，{我們就不去了|ㄨㄛˇ ㄇㄣ˙ ㄐㄧㄡˋ ㄅㄨˋ ㄑㄩˋ ㄌㄜ˙}。
+punctuation	{這是什麼|ㄓㄜˋ ㄕˋ ㄕㄣˊ ㄇㄜ˙}？
+punctuation	{請注意|ㄑㄧㄥˇ ㄓㄨˋ ㄧˋ}：{明天放假|ㄇㄧㄥˊ ㄊㄧㄢ ㄈㄤˋ ㄐㄧㄚˋ}。
+punctuation	{好的|ㄏㄠˇ ㄉㄜ˙}，{謝謝您|ㄒㄧㄝˋ ㄒㄧㄝ˙ ㄋㄧㄣˊ}！
+punctuation	{我喜歡貓|ㄨㄛˇ ㄒㄧˇ ㄏㄨㄢ ㄇㄠ}，{也喜歡狗|ㄧㄝˇ ㄒㄧˇ ㄏㄨㄢ ㄍㄡˇ}。
+punctuation	{地址在台北市|ㄉㄧˋ ㄓˇ ㄗㄞˋ ㄊㄞˊ ㄅㄟˇ ㄕˋ}（{近車站|ㄐㄧㄣˋ ㄔㄜ ㄓㄢˋ}）。
+punctuation	{用|ㄩㄥˋ} Excel，{還是用|ㄏㄞˊ ㄕˋ ㄩㄥˋ} Word？
+punctuation	{這個|ㄓㄜˋ ㄍㄜ˙} bug {修好了|ㄒㄧㄡ ㄏㄠˇ ㄌㄜ˙}！
+punctuation	{我買了牛奶|ㄨㄛˇ ㄇㄞˇ ㄌㄜ˙ ㄋㄧㄡˊ ㄋㄞˇ}、{麵包和蛋|ㄇㄧㄢˋ ㄅㄠ ㄏㄜˊ ㄉㄢˋ}。
+punctuation	{老師問|ㄌㄠˇ ㄕ ㄨㄣˋ}：「{誰知道答案|ㄕㄟˊ ㄓ ㄉㄠˋ ㄉㄚˊ ㄢˋ}？」
+punctuation	{不行|ㄅㄨˋ ㄒㄧㄥˊ}，{時間來不及了|ㄕˊ ㄐㄧㄢ ㄌㄞˊ ㄅㄨˋ ㄐㄧˊ ㄌㄜ˙}。
+punctuation	{我到了|ㄨㄛˇ ㄉㄠˋ ㄌㄜ˙}；{你在哪裡|ㄋㄧˇ ㄗㄞˋ ㄋㄚˇ ㄌㄧˇ}？
+punctuation	{等一下|ㄉㄥˇ ㄧ ㄒㄧㄚˋ}，{我接個|ㄨㄛˇ ㄐㄧㄝ ㄍㄜ˙} call。
+punctuation	{先存檔|ㄒㄧㄢ ㄘㄨㄣˊ ㄉㄤˇ}，{再關機|ㄗㄞˋ ㄍㄨㄢ ㄐㄧ}。

@@ -2247,6 +2247,33 @@ fn golden_learned_in_context() {
     );
 }
 
+/// One choice of a rare character does not take over its reading, a few do; one about as
+/// common as the first takes one (docs/issues/0024-one-choice-spoils-other-sentences.md).
+#[test]
+fn golden_learned_rare_character_takes_over_gradually() {
+    let after = |character: &str, times: usize| {
+        let user = Arc::new(UserDictionary::new());
+        let with_user = || {
+            let mut engine = context_engine();
+            engine.set_user_dictionary(Some(Arc::clone(&user)));
+            engine
+        };
+        for _ in 0..times {
+            let (_, listed) = run_on(with_user(), "w8 u4{down}");
+            let place = shown_candidates(&listed)
+                .split(' ')
+                .position(|shown| shown.trim_matches(['[', ']']) == character)
+                .expect("the character is on the first page");
+            run_on(with_user(), &format!("w8 u4{{down}}{}{{enter}}", place + 1));
+        }
+        run_on(with_user(), "cp3u4").1.preedit()
+    };
+    assert_eq!(after("亦", 0), "很意");
+    assert_eq!(after("義", 1), "很義");
+    assert_eq!(after("亦", 1), "很意");
+    assert_eq!(after("亦", 3), "很亦");
+}
+
 /// The word before alone does not carry a choice over to where something else follows
 /// (docs/issues/0024-one-choice-spoils-other-sentences.md).
 #[test]

@@ -7,8 +7,8 @@
 use te_dict::eval;
 
 /// Raise these when the conversion improves, and record the new numbers in the ADR.
-const EXACT_AT_LEAST: usize = 127;
-const CHAR_ERRORS_AT_MOST: usize = 16;
+const EXACT_AT_LEAST: usize = 346;
+const CHAR_ERRORS_AT_MOST: usize = 90;
 
 fn samples() -> Vec<eval::Sample> {
     eval::parse(include_str!("../eval/sentences.tsv")).expect("the evaluation set parses")
@@ -42,10 +42,10 @@ fn accuracy_does_not_regress() {
 /// Per category of `eval/mixed.tsv`: sentences typed exactly as meant at least, character
 /// edits at most. Raise them when detection improves, and record the numbers in ADR-0015.
 const MIXED_AT_LEAST: &[(&str, usize, usize)] = &[
-    ("english", 27, 2),
-    ("mixed", 27, 4),
-    ("number", 21, 3),
-    ("punctuation", 14, 0),
+    ("english", 52, 2),
+    ("mixed", 67, 21),
+    ("number", 44, 6),
+    ("punctuation", 29, 3),
 ];
 
 fn mixed_samples() -> Vec<eval::MixedSample> {

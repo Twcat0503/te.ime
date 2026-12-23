@@ -5,6 +5,7 @@
 use std::fmt;
 use std::hint::black_box;
 use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use te_core::dict::Dictionary;
@@ -368,6 +369,10 @@ pub struct LearningReport {
     pub kept: usize,
     /// Over every correction on its own: sentences that were right and no longer are.
     pub broken: usize,
+    /// The same, as `corrected sentence: what the other one becomes`.
+    pub breaks: Vec<String>,
+    /// Over every correction on its own: other sentences that were wrong and are right with it.
+    pub helped: usize,
     /// One user typing every sentence in order, correcting each: the sentences still wrong
     /// before their correction in the third round.
     pub wrong_in_third_round: usize,
@@ -386,29 +391,39 @@ pub fn run_learning(
         .map(|sample| converted(dictionary, None, sample))
         .collect();
     let mut report = LearningReport::default();
-    for (i, sample) in samples.iter().enumerate() {
-        if before[i] == sample.text {
-            continue;
-        }
-        report.wrong += 1;
-        let user = Arc::new(UserDictionary::new());
-        if !correct(dictionary, &user, sample, with) {
-            report.unfixable += 1;
-            continue;
-        }
-        if converted(dictionary, Some(&user), sample) == sample.text {
-            report.kept += 1;
-        }
-        report.broken += samples
-            .iter()
-            .zip(&before)
-            .enumerate()
-            .filter(|&(j, (other, before))| {
-                j != i
-                    && *before == other.text
-                    && !same_but_pronouns(&converted(dictionary, Some(&user), other), &other.text)
+    let wrong: Vec<usize> = (0..samples.len())
+        .filter(|&i| before[i] != samples[i].text)
+        .collect();
+    report.wrong = wrong.len();
+    let threads = thread::available_parallelism().map_or(1, usize::from);
+    let share = wrong.len().div_ceil(threads).max(1);
+    let effects: Vec<Option<Effect>> = thread::scope(|scope| {
+        let workers: Vec<_> = wrong
+            .chunks(share)
+            .map(|part| {
+                let before = &before;
+                scope.spawn(move || {
+                    part.iter()
+                        .map(|&i| corrected_alone(dictionary, samples, before, i, with))
+                        .collect::<Vec<_>>()
+                })
             })
-            .count();
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().expect("typing does not panic"))
+            .collect()
+    });
+    for effect in effects {
+        match effect {
+            Some(effect) => {
+                report.kept += usize::from(effect.kept);
+                report.broken += effect.breaks.len();
+                report.breaks.extend(effect.breaks);
+                report.helped += effect.helped;
+            }
+            None => report.unfixable += 1,
+        }
     }
     let user = Arc::new(UserDictionary::new());
     for round in 1..=3 {
@@ -420,6 +435,45 @@ pub fn run_learning(
         }
     }
     report
+}
+
+/// What one correction does; the fields as in [`LearningReport`].
+struct Effect {
+    kept: bool,
+    breaks: Vec<String>,
+    helped: usize,
+}
+
+/// Corrects only `samples[i]`; `before` is what each sample converts to with nothing learned.
+/// `None` when the candidates cannot put it right.
+fn corrected_alone(
+    dictionary: &Arc<Dictionary>,
+    samples: &[Sample],
+    before: &[String],
+    i: usize,
+    with: Correction,
+) -> Option<Effect> {
+    let user = Arc::new(UserDictionary::new());
+    if !correct(dictionary, &user, &samples[i], with) {
+        return None;
+    }
+    let mut effect = Effect {
+        kept: converted(dictionary, Some(&user), &samples[i]) == samples[i].text,
+        breaks: Vec::new(),
+        helped: 0,
+    };
+    for (j, (other, before)) in samples.iter().zip(before).enumerate() {
+        if j == i {
+            continue;
+        }
+        let now = converted(dictionary, Some(&user), other);
+        if *before != other.text {
+            effect.helped += usize::from(now == other.text);
+        } else if !same_but_pronouns(&now, &other.text) {
+            effect.breaks.push(format!("{}: {now}", samples[i].text));
+        }
+    }
+    Some(effect)
 }
 
 fn type_reading(typist: &mut Typist, sample: &Sample) {

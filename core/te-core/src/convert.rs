@@ -380,6 +380,16 @@ fn dictionary_best_in_context(
         .fold(f64::NEG_INFINITY, f64::max)
 }
 
+/// What a syllable the user chose `times` times counts as before the word pairs have their say:
+/// each choice moves it a quarter of the way from its own frequency to that of the reading's
+/// most frequent character, up to three. Taking that place at once turned the common character
+/// wrong wherever no pair spoke for it (docs/issues/0024-one-choice-spoils-other-sentences.md).
+fn chosen_syllable_score(dict: &Dictionary, reading: &[u16], count: u32, times: u32) -> f64 {
+    let own = dict.score(count);
+    let share = f64::from(times.min(3)) / 4.0;
+    own + (dictionary_best(dict, reading) - own) * share
+}
+
 /// Most frequent words of each reading that the conversion with word pairs weighs
 /// (docs/adr/0031-word-bigram.md decision 1).
 const WORDS_PER_READING: usize = 16;
@@ -711,7 +721,7 @@ impl Lattice {
                                 let mut node = Node::new(
                                     start..end,
                                     NodeText::Entry(entry.at),
-                                    dictionary_best(dict, span),
+                                    chosen_syllable_score(dict, span, entry.count, word.count),
                                     entry.word.map(|word| dict.paired(word)),
                                     entry.word.and_then(|word| dict.context(Before::Word(word))),
                                 );
@@ -1251,7 +1261,8 @@ mod tests {
         assert!(dict.has_pairs());
         let user = crate::UserDictionary::new();
         user.learn(&codes("ㄖㄨˋ ㄈㄚˇ"), "入髮");
-        user.learn(&codes("ㄕㄨ"), "輸");
+        // The most frequent one: only with pairs does a rarer one take a few choices to win.
+        user.learn(&codes("ㄕㄨ"), "書");
         user.load_pack("髮梳\tㄈㄚˇ ㄕㄨ\n").unwrap();
         let words = user.words();
         let fixed = |start, text| Fixed {
