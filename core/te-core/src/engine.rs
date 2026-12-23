@@ -1507,7 +1507,7 @@ impl Engine {
                     if c == '/' && self.keys == "/" && !self.has_chinese_syllable() {
                         return self.commit_and_pass_through();
                     }
-                    if is_code_passthrough_punct(c) && !self.has_chinese_syllable() {
+                    if self.passes_to_editor(c) {
                         return self.commit_and_pass_through();
                     }
                     let keep_token =
@@ -2529,9 +2529,10 @@ impl Engine {
                 self.become_english();
                 return true;
             }
-            if !c.is_ascii_alphabetic()
-                && !self.has_chinese_syllable()
-                && (self.keys.is_empty() || is_code_passthrough_punct(c))
+            if self.passes_to_editor(c)
+                || (!c.is_ascii_alphabetic()
+                    && !self.has_chinese_syllable()
+                    && self.keys.is_empty())
             {
                 return self.commit_and_pass_through();
             }
@@ -3116,6 +3117,15 @@ impl Engine {
         self.flush();
         self.commit.get_or_insert_default().push(c);
         true
+    }
+
+    /// Whether the symbol `c` ends the composition and goes to the editor in Code mode. With
+    /// Chinese in it only closing halves do: an editor skips the one it added when it gets the
+    /// key itself (docs/issues/0026-code-mode-closing-pair.md), while other symbols leave the
+    /// words open to change.
+    fn passes_to_editor(&self, c: char) -> bool {
+        matches!(c, '"' | ')' | ']' | '}')
+            || (is_code_passthrough_punct(c) && !self.has_chinese_syllable())
     }
 
     /// Commits the composition and hands the key back, for keys the application acts on

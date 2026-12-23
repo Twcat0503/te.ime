@@ -3012,7 +3012,7 @@ fn golden_code_mode_punctuation_and_identifiers() {
     assert_eq!(doc, "//你好");
     let (doc, _) = run_on(code_engine(), "{S-#}su3cl3{enter}");
     assert_eq!(doc, "#你好");
-    let (doc, _) = run_on(code_engine(), "{S-\"}su3cl3{S-\"}{enter}");
+    let (doc, _) = run_on(code_engine(), "{S-\"}su3cl3{S-\"}");
     assert_eq!(doc, "\"你好\"");
     let (doc, _) = run_on(code_engine(), "284{enter}");
     assert_eq!(doc, "大");
@@ -3028,6 +3028,63 @@ fn golden_code_mode_punctuation_and_identifiers() {
         shown_candidates(&engine),
         "[app] apple apply apples application"
     );
+}
+
+#[test]
+fn golden_code_mode_closing_pairs() {
+    // An editor skips over the closing half it added only when it gets the key itself, so the
+    // key ends a composition with Chinese too (docs/issues/0026-code-mode-closing-pair.md).
+    let compose = |keys: &str| {
+        let mut engine = english_engine();
+        engine.set_code_mode(true);
+        let (doc, engine) = run_on(engine, keys);
+        assert_eq!(doc, "", "keys: {keys}");
+        engine
+    };
+    for (keys, composed) in [
+        ("su3cl3", "你好"),
+        ("su3cl3{S-A}bc", "你好Abc"),
+        ("su3cl", "你cl"),
+    ] {
+        for (c, shift) in [('"', true), (')', true), ('}', true), (']', false)] {
+            let mut engine = compose(keys);
+            assert_eq!(engine.preedit(), composed, "keys: {keys}");
+            let mut event = KeyEvent::press(Key::Char(c));
+            if shift {
+                event = event.with_modifiers(Modifiers::SHIFT);
+            }
+            assert!(engine.wants_key(event), "{keys} {c}");
+            assert!(!engine.process_key(event), "{keys} {c}");
+            assert_eq!(engine.commit_text(), Some(composed), "{keys} {c}");
+            assert_eq!(engine.preedit(), "", "{keys} {c}");
+        }
+    }
+
+    // Other symbols stay with the Chinese text, whose words can still be changed.
+    for (keys, composed) in [
+        ("su3cl3{S-(}", "你好("),
+        ("su3cl3{S-!}", "你好!"),
+        ("su3cl3{S-?}", "你好?"),
+    ] {
+        assert_eq!(compose(keys).preedit(), composed, "keys: {keys}");
+    }
+
+    // The text comes out the same, also where the opening half was composed.
+    for (keys, expected) in [
+        ("{S-\"}su3cl3{S-\"}", "\"你好\""),
+        ("su3cl3{S-(}su3{S-)}", "你好(你)"),
+        ("{S-(}su3cl3{S-)}su3{enter}", "(你好)你"),
+    ] {
+        let mut engine = english_engine();
+        engine.set_code_mode(true);
+        let (doc, engine) = run_on(engine, keys);
+        assert_eq!(doc, expected, "keys: {keys}");
+        assert_eq!(engine.preedit(), "", "keys: {keys}");
+    }
+
+    // Outside Code mode these keys still type Chinese punctuation.
+    let (doc, _) = run_on(english_engine(), "{S-(}su3cl3{S-)}{enter}");
+    assert_eq!(doc, "（你好）");
 }
 
 #[test]
