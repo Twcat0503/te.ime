@@ -17,6 +17,8 @@ final class InputController: IMKInputController {
     /// `font_scale` of the settings, read when the session is activated.
     private var fontScale: CGFloat = 1
     private var hasMarkedText = false
+    /// A symbol taken from its key event, not inserted yet (see `insertAfterKeyEvent`).
+    private var pendingSymbol: String?
     // Each session has its own popups: a session that ends after the next one has started must
     // not hide the new one's. They are made on first use, as most sessions never show one.
     private var compositionPanel: HintPanel?
@@ -183,6 +185,7 @@ final class InputController: IMKInputController {
 
     override func commitComposition(_ sender: Any!) {
         guard let client = sender as? IMKTextInput else { return }
+        insertPendingSymbol(client)
         engine.flush()
         render(client)
     }
@@ -197,6 +200,7 @@ final class InputController: IMKInputController {
         guard let event, let client = sender as? IMKTextInput, let key = KeyMapper.map(event) else {
             return false
         }
+        insertPendingSymbol(client)
         let wasEnglish = engine.isEnglish
         let wasFullWidth = engine.fullWidthPunctuation
         let wasCodeMode = engine.isCodeMode
@@ -223,7 +227,29 @@ final class InputController: IMKInputController {
             }
             showPunctuationInSettings()
         }
-        return handled
+        return handled || (!key.released && insertAfterKeyEvent(event, client))
+    }
+
+    /// Chromium joins the text a key commits with the character of that key. An editor then gets
+    /// `abc"` as one insertion and does not skip the closing quote it added, so the symbol is
+    /// inserted once the key event is over (docs/issues/0026-code-mode-closing-pair.md).
+    /// Only Code mode hands symbols to the application this way; shortcuts stay key events.
+    private func insertAfterKeyEvent(_ event: NSEvent, _ client: IMKTextInput) -> Bool {
+        guard engine.isCodeMode, engine.commitText != nil,
+            event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+            let symbol = event.characters, symbol.count == 1,
+            let code = symbol.unicodeScalars.first?.value, (0x21...0x7E).contains(code)
+        else { return false }
+        pendingSymbol = symbol
+        DispatchQueue.main.async { [weak self] in self?.insertPendingSymbol(client) }
+        return true
+    }
+
+    /// Also called before the next key and on leaving, so the symbol never lands after them.
+    private func insertPendingSymbol(_ client: IMKTextInput) {
+        guard let symbol = pendingSymbol else { return }
+        pendingSymbol = nil
+        client.insertText(symbol, replacementRange: Self.noReplacement)
     }
 
     /// Commit text, then the composition, then the reading (or the completion) or the candidate
