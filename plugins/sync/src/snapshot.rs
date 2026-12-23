@@ -1,6 +1,7 @@
 //! What one device uploads, before encryption: its synced files, each with the version that
 //! decides which device's copy wins, and its learned words (docs/adr/0028-sync-plugin.md).
 
+use te_core::user_dict::LATEST_TIME;
 use te_core::zhuyin::{KEYMAPS_DIR, MAX_KEYMAP_BYTES, valid_custom_name};
 
 const HEADER: &str = "te-sync snapshot 1";
@@ -127,7 +128,7 @@ impl Snapshot {
             match fields.as_slice() {
                 ["device", id] if valid_device(id) => snapshot.device = (*id).to_owned(),
                 ["time", time] => snapshot.time = time.parse().ok()?,
-                ["cleared", through] => snapshot.cleared = through.parse().ok()?,
+                ["cleared", through] => snapshot.cleared = counted(through)?,
                 ["file", name, version, author, len] => {
                     let max = file_size_limit(name);
                     let content = match *len {
@@ -147,7 +148,7 @@ impl Snapshot {
                         }
                         snapshot.files.push(FileEntry {
                             name: (*name).to_owned(),
-                            version: version.parse().ok()?,
+                            version: counted(version)?,
                             author: (*author).to_owned(),
                             content,
                         });
@@ -167,6 +168,12 @@ impl Snapshot {
         }
         (!snapshot.device.is_empty()).then_some(snapshot)
     }
+}
+
+/// Versions and times go up by one at a time: one further than [`LATEST_TIME`] is damage, and
+/// nothing on any device could come after it.
+fn counted(text: &str) -> Option<u64> {
+    text.parse().ok().filter(|n| *n <= LATEST_TIME)
 }
 
 /// Device IDs are lowercase hexadecimal, as te-sync makes them.
@@ -236,6 +243,27 @@ mod tests {
     fn snapshots_read_back() {
         let snapshot = sample();
         assert_eq!(Snapshot::parse(&snapshot.to_bytes()), Some(snapshot));
+    }
+
+    #[test]
+    fn damaged_snapshots_are_refused_or_read_back() {
+        crate::damage::over_damaged(&[&sample().to_bytes()], |bytes| {
+            if let Some(snapshot) = Snapshot::parse(bytes) {
+                assert_eq!(Snapshot::parse(&snapshot.to_bytes()), Some(snapshot));
+            }
+        });
+    }
+
+    #[test]
+    fn numbers_nothing_counts_up_to_are_refused() {
+        let end = u64::MAX;
+        for line in [
+            format!("cleared {end}"),
+            format!("file settings.ini {end} 0123456789abcdef -"),
+        ] {
+            let text = format!("{HEADER}\ndevice 0123456789abcdef\n{line}\nend\n");
+            assert_eq!(Snapshot::parse(text.as_bytes()), None, "{line}");
+        }
     }
 
     #[test]

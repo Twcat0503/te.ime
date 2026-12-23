@@ -460,6 +460,24 @@ sha256.linux-x64 = 1111111111111111111111111111111111111111111111111111111111111
 ";
 
     #[test]
+    fn damaged_catalogs_are_refused_or_offer_only_safe_downloads() {
+        crate::damage::over_damaged_text(&[SAMPLE], |text| {
+            let Ok(catalog) = parse_catalog(text, false, false) else {
+                return;
+            };
+            for entry in &catalog.entries {
+                assert!(valid_id(&entry.id));
+                assert_eq!(entry.trust, Trust::ThirdParty);
+                assert!(!entry.assets.is_empty());
+                for asset in entry.assets.values() {
+                    assert!(asset.url.starts_with("https://"));
+                    assert_eq!(asset.sha256.len(), 64);
+                }
+            }
+        });
+    }
+
+    #[test]
     fn parses_official_and_downgrades_untrusted_catalogs() {
         let official = parse_catalog(SAMPLE, true, false).unwrap();
         assert_eq!(official.entries.len(), 2);

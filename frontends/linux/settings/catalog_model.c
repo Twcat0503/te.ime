@@ -233,9 +233,14 @@ static bool parse_json_u64(const char **pp, uint64_t *out) {
     return true;
 }
 
-static bool skip_json_value(const char **pp);
+/* Far deeper than any reply, and nowhere near the end of the stack. */
+#define MAX_JSON_DEPTH 64
 
-static bool skip_json_compound(const char **pp, char open, char close) {
+static bool skip_json_nested(const char **pp, int depth);
+
+static bool skip_json_compound(const char **pp, char open, char close, int depth) {
+    if (depth == MAX_JSON_DEPTH)
+        return false;
     const char *p = skip_ws(*pp);
     if (*p != open)
         return false;
@@ -253,7 +258,7 @@ static bool skip_json_compound(const char **pp, char open, char close) {
                 return false;
             p++;
         }
-        if (!skip_json_value(&p))
+        if (!skip_json_nested(&p, depth + 1))
             return false;
         p = skip_ws(p);
         if (*p == ',') {
@@ -268,14 +273,14 @@ static bool skip_json_compound(const char **pp, char open, char close) {
     }
 }
 
-static bool skip_json_value(const char **pp) {
+static bool skip_json_nested(const char **pp, int depth) {
     const char *p = skip_ws(*pp);
     if (*p == '"')
         return parse_json_string(&p, NULL, 0) ? (*pp = p, true) : false;
     if (*p == '{')
-        return skip_json_compound(pp, '{', '}');
+        return skip_json_compound(pp, '{', '}', depth);
     if (*p == '[')
-        return skip_json_compound(pp, '[', ']');
+        return skip_json_compound(pp, '[', ']', depth);
     if (strncmp(p, "true", 4) == 0) {
         *pp = p + 4;
         return true;
@@ -311,6 +316,10 @@ static bool skip_json_value(const char **pp) {
         return true;
     }
     return false;
+}
+
+static bool skip_json_value(const char **pp) {
+    return skip_json_nested(pp, 0);
 }
 
 static bool extract_root_meta(const char *json, char *err, size_t err_cap) {

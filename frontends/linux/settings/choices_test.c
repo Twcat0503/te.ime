@@ -589,6 +589,18 @@ static void parse_update(TeUpdateCheck *check, bool available, const char *page,
     CHECK(te_update_parse_json(json, check, err, sizeof(err)), "update: %s", err);
 }
 
+static void replies_nested_without_end_are_refused(void) {
+    static const char head[] = "{\"ok\":true,\"x\":";
+    static char json[1000000];
+    memset(json, '[', sizeof(json) - 1);
+    memcpy(json, head, sizeof(head) - 1);
+    char err[256] = "";
+    TeSyncStatus status;
+    CHECK(!te_sync_parse_status_json(json, &status, err, sizeof(err)), "te-sync: %s", err);
+    static TeCatalogResponse catalog;
+    CHECK(!te_catalog_parse_response_json(json, &catalog, err, sizeof(err)), "te-plugin: %s", err);
+}
+
 static void update_checks_report_te_ime_and_the_plugins_apart(void) {
     static TeUpdateCheck check;
     char text[TE_UPDATE_TEXT_MAX];
@@ -741,6 +753,7 @@ int main(void) {
     sync_model_parses_json_and_local_settings();
     catalog_model_parses_json_and_formats_labels();
     catalog_model_cuts_long_text_between_characters();
+    replies_nested_without_end_are_refused();
     update_checks_report_te_ime_and_the_plugins_apart();
     size_t all_count = 0;
     const TeRow *all_rows = te_settings_rows(TE_FRAMEWORK_FCITX5, &all_count);

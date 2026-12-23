@@ -432,9 +432,13 @@ enum Json {
     Object(BTreeMap<String, Json>),
 }
 
+/// Far deeper than any reply, and nowhere near the end of the stack.
+const MAX_JSON_DEPTH: usize = 64;
+
 struct JsonParser<'a> {
     bytes: &'a [u8],
     pos: usize,
+    depth: usize,
 }
 
 impl<'a> JsonParser<'a> {
@@ -442,6 +446,7 @@ impl<'a> JsonParser<'a> {
         Self {
             bytes: text.as_bytes(),
             pos: 0,
+            depth: 0,
         }
     }
 
@@ -471,8 +476,8 @@ impl<'a> JsonParser<'a> {
 
     fn parse_value(&mut self) -> Result<Json, String> {
         match self.peek() {
-            Some(b'{') => self.parse_object(),
-            Some(b'[') => self.parse_array(),
+            Some(b'{') => self.nested(Self::parse_object),
+            Some(b'[') => self.nested(Self::parse_array),
             Some(b'"') => self.parse_string().map(Json::String),
             Some(b't') => self.expect_bytes(b"true").map(|()| Json::Bool(true)),
             Some(b'f') => self.expect_bytes(b"false").map(|()| Json::Bool(false)),
@@ -560,6 +565,16 @@ impl<'a> JsonParser<'a> {
             }
         }
         Err("unterminated string".to_owned())
+    }
+
+    fn nested(&mut self, parse: fn(&mut Self) -> Result<Json, String>) -> Result<Json, String> {
+        if self.depth == MAX_JSON_DEPTH {
+            return Err("nested too deep".to_owned());
+        }
+        self.depth += 1;
+        let value = parse(self);
+        self.depth -= 1;
+        value
     }
 
     fn parse_array(&mut self) -> Result<Json, String> {
@@ -667,6 +682,27 @@ mod tests {
             merge_local_settings([false; 6], "not_a_real_key").unwrap_err(),
             "不認得的設定：not_a_real_key"
         );
+    }
+
+    #[test]
+    fn damaged_replies_are_read_or_refused() {
+        let status = r#"{"ok":true,"configured":true,"disabled":false,"backend":"folder","target":"D:\\te\u5b57","last_sync":1800000000,"options":{"settings":true,"local_settings":["preset"]},"autostart":{"enabled":true,"every":null,"detail":"Windows"}}"#;
+        let setup = r#"{"ok":true,"made":true,"report":{"ok":true,"devices":1,"skipped":0,"words":4,"files":["settings.ini"],"forgot":false,"uploaded":true}}"#;
+        crate::damage::over_damaged_text(&[status, setup], |text| {
+            let _ = parse_status_json(text);
+            let _ = parse_setup_json(text);
+            let _ = parse_report_json(text);
+            let _ = parse_options_json(text);
+            let _ = parse_message_json(text);
+            let _ = parse_group_exists_json(text);
+        });
+    }
+
+    #[test]
+    fn a_reply_nested_without_end_is_refused() {
+        for open in ["[", "{\"a\":"] {
+            assert!(parse_status_json(&open.repeat(1_000_000)).is_err());
+        }
     }
 
     #[test]

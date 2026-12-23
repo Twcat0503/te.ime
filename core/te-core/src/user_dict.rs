@@ -57,6 +57,10 @@ pub const MAX_TEXT_CHARS: usize = 32;
 /// Longest custom or learned English word, in characters.
 pub const MAX_ENGLISH_WORD_CHARS: usize = 64;
 
+/// The latest use a file may give a word. The clock goes up by one for every word chosen, so a
+/// later one is damage, and the words chosen after it could not be told from older ones.
+pub const LATEST_TIME: u64 = 1 << 62;
+
 /// First line of the learned words file; the number is the format version.
 pub const LEARNED_HEADER: &str = "# te.ime user dictionary 1";
 
@@ -2184,7 +2188,7 @@ fn parse_learned_english(line: &str) -> Option<EnglishLearnedRecord> {
         return None;
     }
     let count = count.parse::<u32>().ok()?;
-    let time = time.parse::<u64>().ok().filter(|&t| t > 0)?;
+    let time = parse_time(time)?;
     if count == 0 {
         Some(EnglishLearnedRecord::Tombstone {
             text: (*text).to_owned(),
@@ -2271,6 +2275,11 @@ fn parse_learned_text(text: &str) -> Result<LearnedRecords, LoadError> {
     Ok((learned, loaded))
 }
 
+fn parse_time(time: &str) -> Option<u64> {
+    let time = time.parse().ok()?;
+    (1..=LATEST_TIME).contains(&time).then_some(time)
+}
+
 fn tombstone_line(prev: Option<&str>, reading: &[u16], text: &str, deleted_at: u64) -> String {
     record_line(prev, reading, text, 0, deleted_at)
 }
@@ -2309,7 +2318,7 @@ fn parse_reading(reading: &str) -> Option<Vec<u16>> {
     codes.filter(|c| !c.is_empty() && c.len() <= MAX_SYLLABLES)
 }
 
-/// `text<Tab>reading<Tab>count<Tab>time[<Tab>prev]`, with `time > 0` (`count == 0` is a tombstone).
+/// `text<Tab>reading<Tab>count<Tab>time[<Tab>prev]` (`count == 0` is a tombstone).
 fn parse_learned(line: &str) -> Option<LearnedRecord> {
     let fields: Vec<&str> = line.split('\t').collect();
     let (text, reading, count, time, prev) = match fields.as_slice() {
@@ -2324,7 +2333,7 @@ fn parse_learned(line: &str) -> Option<LearnedRecord> {
     }
     let codes = parse_reading(reading)?;
     let count = count.parse::<u32>().ok()?;
-    let time = time.parse::<u64>().ok().filter(|&t| t > 0)?;
+    let time = parse_time(time)?;
     if count == 0 {
         Some(LearnedRecord::Tombstone {
             prev,
@@ -2478,6 +2487,19 @@ mod tests {
         copy.learn(&codes("ㄊㄚ"), "她");
         assert_eq!(texts(&copy, "ㄊㄚ"), ["她", "它"]);
         assert_eq!(copy.words().lookup(&codes("ㄊㄚ"))[0].last_used, 4);
+    }
+
+    #[test]
+    fn times_no_clock_reaches_are_skipped() {
+        let user = UserDictionary::new();
+        let end = u64::MAX;
+        let text = format!("{LEARNED_HEADER}\n她\tㄊㄚ\t1\t3\n它\tㄊㄚ\t1\t{end}\n");
+        assert_eq!(user.load_learned(&text).unwrap().skipped, [3]);
+        let text = format!("{ENGLISH_LEARNED_HEADER}\napple\t0\t{end}\n");
+        assert_eq!(user.load_learned_english(&text).unwrap().skipped, [2]);
+        user.learn(&codes("ㄊㄚ"), "他");
+        assert_eq!(texts(&user, "ㄊㄚ"), ["他", "她"]);
+        assert_eq!(user.words().lookup(&codes("ㄊㄚ"))[0].last_used, 4);
     }
 
     #[test]

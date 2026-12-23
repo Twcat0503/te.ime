@@ -365,6 +365,7 @@ fn parse_github_release_assets(text: &str) -> Result<Vec<GitHubAsset>, String> {
     let mut parser = JsonParser {
         bytes: text.as_bytes(),
         pos: 0,
+        depth: 0,
     };
     let root = parser.parse_value()?;
     let JsonVal::Object(map) = root else {
@@ -400,9 +401,13 @@ fn parse_github_release_assets(text: &str) -> Result<Vec<GitHubAsset>, String> {
     Ok(out)
 }
 
+/// Far deeper than GitHub's replies, and nowhere near the end of the stack.
+const MAX_JSON_DEPTH: usize = 64;
+
 struct JsonParser<'a> {
     bytes: &'a [u8],
     pos: usize,
+    depth: usize,
 }
 
 impl<'a> JsonParser<'a> {
@@ -420,8 +425,8 @@ impl<'a> JsonParser<'a> {
     fn parse_value(&mut self) -> Result<JsonVal, String> {
         match self.peek() {
             Some(b'"') => self.parse_string().map(JsonVal::Str),
-            Some(b'{') => self.parse_object(),
-            Some(b'[') => self.parse_array(),
+            Some(b'{') => self.nested(Self::parse_object),
+            Some(b'[') => self.nested(Self::parse_array),
             Some(b't') if self.bytes[self.pos..].starts_with(b"true") => {
                 self.pos += 4;
                 Ok(JsonVal::Other)
@@ -450,6 +455,19 @@ impl<'a> JsonParser<'a> {
             }
             _ => Err("JSON 語法無效".to_owned()),
         }
+    }
+
+    fn nested(
+        &mut self,
+        parse: fn(&mut Self) -> Result<JsonVal, String>,
+    ) -> Result<JsonVal, String> {
+        if self.depth == MAX_JSON_DEPTH {
+            return Err("JSON 巢狀過深".to_owned());
+        }
+        self.depth += 1;
+        let value = parse(self);
+        self.depth -= 1;
+        value
     }
 
     fn parse_object(&mut self) -> Result<JsonVal, String> {
@@ -591,5 +609,32 @@ fn utf8_char_len(first: u8) -> usize {
         3
     } else {
         4
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RELEASE: &str = r#"{"id": 12, "draft": false, "author": {"login": "a"}, "body": "x\ud83d\ude00\n",
+"assets": [{"name": "te-plugin.zip", "size": 1.5e3, "label": null, "digest":
+"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+"browser_download_url": "https://example.org/te-plugin.zip"}]}"#;
+
+    #[test]
+    fn damaged_release_replies_are_read_or_refused() {
+        let assets = parse_github_release_assets(RELEASE).unwrap();
+        assert_eq!(assets[0].name, "te-plugin.zip");
+        assert!(assets[0].digest_sha256.is_some());
+        crate::damage::over_damaged_text(&[RELEASE], |text| {
+            let _ = parse_github_release_assets(text);
+        });
+    }
+
+    #[test]
+    fn a_reply_nested_without_end_is_refused() {
+        for open in ["[", "{\"a\":"] {
+            assert!(parse_github_release_assets(&open.repeat(1_000_000)).is_err());
+        }
     }
 }

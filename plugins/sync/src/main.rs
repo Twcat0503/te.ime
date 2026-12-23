@@ -6,6 +6,9 @@
 mod acl;
 mod autostart;
 mod crypto;
+#[cfg(test)]
+#[path = "../../../core/te-core/tests/damage/mod.rs"]
+mod damage;
 mod http;
 mod hub;
 mod prompt;

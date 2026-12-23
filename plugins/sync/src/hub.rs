@@ -113,7 +113,7 @@ impl Hub {
         stream.flush()
     }
 
-    fn read(&self, stream: &mut TcpStream) -> Result<Request, u16> {
+    fn read(&self, stream: &mut impl Read) -> Result<Request, u16> {
         let mut bytes = Vec::new();
         let mut chunk = [0u8; 8192];
         let end = loop {
@@ -313,6 +313,46 @@ pub mod tests {
         let mut reply = String::new();
         stream.read_to_string(&mut reply).unwrap();
         assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
+        fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn damaged_requests_write_nothing_but_items() {
+        let data = std::env::temp_dir().join(format!("te-sync-requests-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&data);
+        let items = data.join(ITEMS_DIR);
+        fs::create_dir_all(&items).unwrap();
+        let hub = Hub {
+            items: items.clone(),
+            secret: "0123456789abcdef".to_owned(),
+            active: AtomicUsize::new(0),
+        };
+        let request = |line: &str, body: &str| {
+            let len = body.len();
+            format!(
+                "{line} HTTP/1.1\r\nHost: hub\r\nAuthorization: Bearer 0123456789abcdef\r\n\
+                 Content-Length: {len}\r\n\r\n{body}"
+            )
+        };
+        let samples = [
+            request("PUT /v1/items/0123456789abcdef.tesync", "sealed"),
+            request("GET /v1/items/0123456789abcdef.tesync", ""),
+            request("GET /v1/items", ""),
+        ];
+        let samples: Vec<&[u8]> = samples.iter().map(|text| text.as_bytes()).collect();
+        crate::damage::over_damaged(&samples, |bytes| {
+            if let Ok(request) = hub.read(&mut &bytes[..]) {
+                let _ = hub.route(&request);
+            }
+        });
+        let names = |dir: &Path| -> Vec<String> {
+            fs::read_dir(dir)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect()
+        };
+        assert_eq!(names(&data), [ITEMS_DIR]);
+        assert!(names(&items).iter().all(|name| valid_item(name)));
         fs::remove_dir_all(&data).unwrap();
     }
 

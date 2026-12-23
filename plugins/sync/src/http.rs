@@ -53,7 +53,10 @@ impl Url {
         }
         let (host, port) = if let Some(inner) = authority.strip_prefix('[') {
             let (host, after) = inner.split_once(']').ok_or_else(bad)?;
-            (host, after.strip_prefix(':'))
+            match after.strip_prefix(':') {
+                None if !after.is_empty() => return Err(bad()),
+                port => (host, port),
+            }
         } else {
             match authority.rsplit_once(':') {
                 Some((host, port)) => (host, Some(port)),
@@ -488,9 +491,30 @@ mod tests {
             "https://host:port/",
             "https://ho st/",
             "https://host/\"",
+            "http://[fd00::1]7651",
         ] {
             assert!(Url::parse(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn damaged_urls_and_replies_are_read_or_refused() {
+        crate::damage::over_damaged_text(
+            &[
+                "https://hub.example.org:7651/te/",
+                "http://[fd00::1]:7651",
+                "http://0.0.0.0",
+            ],
+            |text| {
+                if let Ok(url) = Url::parse(text) {
+                    assert!(!url.host.is_empty(), "{}", url.origin());
+                }
+            },
+        );
+        let reply = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nX: y\r\n\r\nhello";
+        crate::damage::over_damaged(&[reply], |bytes| {
+            let _ = parse_response(bytes);
+        });
     }
 
     #[test]

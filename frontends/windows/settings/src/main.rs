@@ -18,6 +18,9 @@ mod choices;
 mod code_apps;
 #[cfg(windows)]
 mod controls;
+#[cfg(test)]
+#[path = "../../../../core/te-core/tests/damage/mod.rs"]
+mod damage;
 #[cfg(windows)]
 mod dialogs;
 #[cfg(windows)]

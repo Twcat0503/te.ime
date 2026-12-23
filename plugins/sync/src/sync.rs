@@ -1000,8 +1000,14 @@ mod tests {
             kdf: TEST_KDF,
             check: vec![1, 2, 0xff],
         };
-        assert_eq!(Group::parse(group.to_text().as_bytes()), Some(group));
+        let text = group.to_text();
+        assert_eq!(Group::parse(text.as_bytes()), Some(group));
         assert_eq!(Group::parse(b"format = 2\n"), None);
+        crate::damage::over_damaged(&[text.as_bytes()], |bytes| {
+            if let Some(group) = Group::parse(bytes) {
+                assert_eq!(Group::parse(group.to_text().as_bytes()), Some(group));
+            }
+        });
         assert_ne!(fnv1a(b"a"), fnv1a(b"b"));
     }
 

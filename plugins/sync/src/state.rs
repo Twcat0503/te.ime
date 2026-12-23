@@ -475,6 +475,29 @@ mod tests {
     }
 
     #[test]
+    fn damaged_states_are_refused_or_read_back() {
+        let hub = Backend::Hub {
+            url: "https://hub.example/te".to_owned(),
+            secret: "s3cret0123456789".to_owned(),
+        };
+        let folder = Backend::Folder(PathBuf::from("drive").join("te.ime sync"));
+        let text = |state: &State| {
+            let secret = match &state.backend {
+                Backend::Hub { secret, .. } => Some(StoredSecret::Plain(secret.clone())),
+                Backend::Folder(_) => None,
+            };
+            let key = StoredSecret::Plain(hex(state.key.key()));
+            state.to_text(&key, secret.as_ref())
+        };
+        let samples = [text(&sample(hub)), text(&sample(folder))];
+        crate::damage::over_damaged_text(&[&samples[0], &samples[1]], |damaged| {
+            if let Ok(state) = State::parse(damaged) {
+                assert_eq!(State::parse(&text(&state)).unwrap(), state);
+            }
+        });
+    }
+
+    #[test]
     fn states_read_back() {
         let dir = std::env::temp_dir().join(format!("te-sync-state-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);

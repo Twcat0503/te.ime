@@ -303,6 +303,33 @@ pub mod tests {
     }
 
     #[test]
+    fn damaged_indexes_are_refused_or_offer_only_newer_versions() {
+        let targets = ["windows-x64", "linux-x64"];
+        let body = format!(
+            "format = 1\n{}{}",
+            release("0.2.0", &targets, "paused = no\n"),
+            release("0.3.0-beta.1", &targets, "")
+        );
+        let policy = FetchPolicy::default();
+        crate::damage::over_damaged_text(&[&body], |text| {
+            let Ok(releases) = parse_index(text, &policy) else {
+                return;
+            };
+            if let Some(release) = newer_release(&releases, "0.1.0", "windows-x64") {
+                let order = compare_versions(&release.version, "0.1.0");
+                assert_eq!(order, Some(std::cmp::Ordering::Greater));
+                assert!(release.page.starts_with(RELEASE_PAGES));
+            }
+        });
+        let signed = sign(&body, &test_key());
+        crate::damage::over_damaged(&[&signed], |bytes| {
+            if read_index(bytes, &[test_key().pk], &policy).is_ok() {
+                assert!(bytes.ends_with(format!("\n{body}").as_bytes()));
+            }
+        });
+    }
+
+    #[test]
     fn accepts_a_signature_made_by_openssl() {
         // openssl pkeyutl -sign -rawin with a throwaway key, as the release workflow signs.
         let keys = parse_keys(

@@ -419,6 +419,27 @@ mod tests {
     }
 
     #[test]
+    fn damaged_archives_are_refused_or_hold_the_same_files() {
+        let ini: &[u8] = b"format = 1\nid = demo\nname = Demo\nversion = 1.0\nkind = data\nlicense = MIT\nphrases = words.txt\n";
+        let words = "台灣\tㄊㄞˊ ㄨㄢ\n".repeat(20);
+        let zip = make_zip(&[
+            ("demo/plugin.ini", ini, 0o100_644 << 16, true),
+            ("demo/words.txt", words.as_bytes(), 0o100_644 << 16, false),
+        ]);
+        crate::damage::over_damaged(&[&zip], |bytes| {
+            if let Ok(extracted) = extract_and_inspect(bytes) {
+                assert!(extracted.plugin_dir.starts_with(extracted._temp.path()));
+                assert_eq!(
+                    fs::read(extracted.plugin_dir.join("plugin.ini")).unwrap(),
+                    ini
+                );
+                let read = fs::read(extracted.plugin_dir.join("words.txt"));
+                assert_eq!(read.unwrap(), words.as_bytes());
+            }
+        });
+    }
+
+    #[test]
     fn rejects_zip_slip_symlinks_and_tampered_crc() {
         let slip = make_zip(&[("../evil", b"x", 0o100_644 << 16, false)]);
         assert!(extract_and_inspect(&slip).is_err());

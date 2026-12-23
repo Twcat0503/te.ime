@@ -416,6 +416,7 @@ fn parse_root_object(text: &str) -> Result<BTreeMap<String, Json>, String> {
     let mut parser = Parser {
         bytes: text.as_bytes(),
         pos: 0,
+        depth: 0,
     };
     // Whichever way the reply is malformed, the window says one thing.
     let Ok(Json::Object(map)) = parser.parse_value() else {
@@ -455,9 +456,13 @@ fn get_opt_str(map: &BTreeMap<String, Json>, key: &str) -> Option<String> {
     }
 }
 
+/// Far deeper than any reply, and nowhere near the end of the stack.
+const MAX_JSON_DEPTH: usize = 64;
+
 struct Parser<'a> {
     bytes: &'a [u8],
     pos: usize,
+    depth: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -487,8 +492,8 @@ impl<'a> Parser<'a> {
                 Ok(Json::Bool(false))
             }
             Some(b'"') => self.parse_string().map(Json::Str),
-            Some(b'[') => self.parse_array(),
-            Some(b'{') => self.parse_object(),
+            Some(b'[') => self.nested(Self::parse_array),
+            Some(b'{') => self.nested(Self::parse_object),
             Some(b'0'..=b'9') => self.parse_u64().map(Json::Num),
             _ => Err("JSON 語法無效".to_owned()),
         }
@@ -504,6 +509,16 @@ impl<'a> Parser<'a> {
             .ok()
             .and_then(|s| s.parse::<u64>().ok())
             .ok_or_else(|| "JSON 數字格式無效".to_owned())
+    }
+
+    fn nested(&mut self, parse: fn(&mut Self) -> Result<Json, String>) -> Result<Json, String> {
+        if self.depth == MAX_JSON_DEPTH {
+            return Err("JSON 巢狀過深".to_owned());
+        }
+        self.depth += 1;
+        let value = parse(self);
+        self.depth -= 1;
+        value
     }
 
     fn parse_array(&mut self) -> Result<Json, String> {
@@ -705,6 +720,25 @@ mod tests {
 
         let err = parse_catalog_json(r#"{"ok":false,"error":"無法連線"}"#).unwrap_err();
         assert_eq!(err, "無法連線");
+    }
+
+    #[test]
+    fn damaged_replies_are_read_or_refused() {
+        let catalog = r#"{"ok":true,"official":true,"catalog_url":"https://example.com/c.ini","plugins":[{"id":"sync","name":"\ud83d\ude00同步","version":"0.1.0","kind":"program","trust":"official","license":"MIT","supported":true,"installed":false,"update_available":false,"installed_version":null,"description":"S","size":1024}]}"#;
+        let update = r#"{"ok":true,"current_version":"0.1.0","update_available":true,"version":"0.2.0","prerelease":false,"date":null,"page_url":"https://github.com/Twcat0503/te.ime/releases/tag/v0.2.0","update_error":null,"plugins":[],"plugins_error":null}"#;
+        crate::damage::over_damaged_text(&[catalog, update], |text| {
+            let _ = parse_catalog_json(text);
+            let _ = parse_install_json(text);
+            let _ = parse_inspect_source_json(text);
+            let _ = parse_update_json(text);
+        });
+    }
+
+    #[test]
+    fn a_reply_nested_without_end_is_refused() {
+        for open in ["[", "{\"a\":"] {
+            assert!(parse_catalog_json(&open.repeat(1_000_000)).is_err());
+        }
     }
 
     #[test]

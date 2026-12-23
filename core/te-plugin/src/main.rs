@@ -7,6 +7,9 @@
 #[path = "../../../frontends/windows/src/acl.rs"]
 mod acl;
 mod catalog;
+#[cfg(test)]
+#[path = "../../te-core/tests/damage/mod.rs"]
+mod damage;
 mod fetch;
 mod sha256;
 mod temp;

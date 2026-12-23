@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::log_target;
 use crate::plugins::PLUGINS_DIR;
 use crate::user_dict::{
-    ENGLISH_LEARNED_HEADER, LEARNED_HEADER, MAX_FILE_BYTES, MAX_LEARNED_FILE_BYTES,
+    ENGLISH_LEARNED_HEADER, LATEST_TIME, LEARNED_HEADER, MAX_FILE_BYTES, MAX_LEARNED_FILE_BYTES,
 };
 
 pub const CUSTOM_FILE: &str = "user-phrases.txt";
@@ -559,7 +559,7 @@ fn parse_reset(text: &str) -> Option<Reset> {
     let (id, through) = lines.find(|l| !l.trim().is_empty())?.split_once('\t')?;
     Some(Reset {
         id: id.parse().ok()?,
-        through: through.parse().ok()?,
+        through: through.parse().ok().filter(|t| *t <= LATEST_TIME)?,
     })
 }
 
