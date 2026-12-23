@@ -59,7 +59,7 @@ swift test --package-path frontends/macos -Xlinker -L"$PWD/target/release"   # H
 
 安裝後到「系統設定 → 鍵盤 → 輸入方式」加入 te.ime（可能需要登出再登入）。查看 log 的方式見 [logging.md](docs/architecture/logging.md)，實機檢查清單見 [ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)。
 
-測試時不要反覆強制結束 `TeIME`（例如 `pkill TeIME`）：macOS 會當成輸入法當掉，在當時開著的 app 裡停用它。症狀是在那些 app 裡打不出中文、只出現原始按鍵，也可能打不開設定，而新開的 app 正常。重新開啟那些 app，或登出再登入就會恢復。
+測試時不要反覆強制結束 `TeIME`（例如 `pkill TeIME`）：macOS 會當成輸入法當掉，在當時開著的 app 裡停用它。症狀是在那些 app 裡打不出中文、只出現原始按鍵，也可能打不開設定，而新開的 app 正常。重新開啟那些 app，或登出再登入就會恢復。沒有確定安全的次數，曾經在登入後第 4 次結束 `TeIME` 時就發生；每次登入最多測一輪（開始與結束各結束一次），之後在系統記錄找 `will no longer be usable in the process`，有的話就是被停用了。換成新建置的版本時，先切到 ABC，結束舊的、啟動新的，再切回來；這只能避免 macOS 搶先啟動舊版，不能避免停用。
 
 ### Windows
 

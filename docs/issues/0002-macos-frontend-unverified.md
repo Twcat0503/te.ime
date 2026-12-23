@@ -293,7 +293,7 @@
   - 真的 app：Chrome 11 項、Edge 11 項（無痕視窗）、新開的終端機 2 項（含 `echo "你好"`）都符合預期（**已驗證**）。
   - 「文字編輯」11 項中 9 項符合。另外 2 項是英文模式打 `su3` 變成 `Su3`；系統的自動大寫是開著的，推論是它造成，沒有用 ABC 對照（**未驗證**）。
   - VS Code 10 項中 9 項符合；Code 模式組字中打右引號或右括號會多出一個（**失敗**），另開 [ISSUE-0026](0026-code-mode-closing-pair.md)。
-  - 無效的結果，不是 te.ime 的問題：終端機曾打出原始按鍵，Safari 的項目失敗。測試反覆強制結束 `TeIME`，macOS 當成輸入法當掉，在當時開著的 app 裡停用它（系統記錄有「will no longer be usable in the process」），在那些 app 裡打不出中文，維護者也回報設定打不開；從新開的 app 打字與開啟設定都正常，被停用的 app 要重新開啟，或登出再登入才恢復。測試前 3 天沒有這種訊息；幾次會觸發不清楚。注意事項寫在 [CONTRIBUTING](../../CONTRIBUTING.md#macos)。
+  - 無效的結果，不是 te.ime 的問題：終端機曾打出原始按鍵，Safari 的項目失敗。測試反覆強制結束 `TeIME`，macOS 當成輸入法當掉，在當時開著的 app 裡停用它（系統記錄有「will no longer be usable in the process」），在那些 app 裡打不出中文，維護者也回報設定打不開；從新開的 app 打字與開啟設定都正常，被停用的 app 要重新開啟，或登出再登入才恢復。測試前 3 天沒有這種訊息；前兩次停用分別在重新啟動 24 次，以及之後再 18 次時發生；同日維護者重新登入後，第 4 次結束 `TeIME` 時又在 Safari、VS Code 等 app 發生，所以沒有確定安全的次數。注意事項寫在 [CONTRIBUTING](../../CONTRIBUTING.md#macos)。
   - **未驗證**：Safari、在 Spotlight 打字、深色模式、提高對比、減少動態效果、Code 模式的應用程式清單與輸入法選單、其他 IDE 的選單、JIS／ISO 鍵盤、英文學習的設定、實體鍵盤、VoiceOver、沒裝過 te.ime 的帳號第一次安裝。
 - 2026-12-23（檢查更新，[ADR-0051](../adr/0051-automatic-updates.md) 第 1 期，Mac 端回報，同日合併為 PR #3）：`build.sh`（沒有安裝）與 `codesign` 通過、沒有警告，Swift 測試 65 個通過。
   - `.app` 裡真的 `te-plugin`：`check-update --json` 回報「這個版本還不能檢查更新」。把真的設定畫面放在測試程式裡，按「檢查更新」後顯示「無法檢查更新：這個版本還不能檢查更新」，沒有「開啟下載頁」，可以再按一次（**已驗證**）。
