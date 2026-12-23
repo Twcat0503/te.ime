@@ -198,7 +198,7 @@ public enum CatalogModel {
     /// Whatever is wrong with the output, the user can do nothing about the details.
     private static let unreadable = "te-plugin 的回應無法解析"
 
-    private static func decodeChecked<T: Decodable>(_ type: T.Type, from text: String) throws -> T {
+    static func decodeChecked<T: Decodable>(_ type: T.Type, from text: String) throws -> T {
         guard let data = text.data(using: .utf8) else {
             throw CatalogModelError(unreadable)
         }

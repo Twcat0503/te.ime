@@ -160,11 +160,13 @@
 | `frontends/macos/Sources/SettingsModel/SettingsChoices.swift` | 不依賴 AppKit 的設定視窗選項：設定檔的名稱、五個分頁、每個清單的文字與值、設定檔寫了不在清單裡的數字或選字鍵時插入清單、檢查結果與設定問題的文字（ADR-0029、ADR-0036） |
 | `frontends/macos/Sources/SettingsModel/SyncModel.swift` | 不依賴 AppKit 的 `te-sync --json` `Codable` 模型、快速本機欄位／排程選項清單與 `local_settings` 拆分／驗證合併及摘要文字 |
 | `frontends/macos/Sources/SettingsModel/CatalogModel.swift` | 不依賴 AppKit 的 `te-plugin --json` `Codable` 模型、來源／種類／狀態標籤、大小文字與安裝確認文字 |
+| `frontends/macos/Sources/SettingsModel/UpdateModel.swift` | 不依賴 AppKit 的 `te-plugin check-update --json` 解析、顯示文字，以及下載頁網址的檢查（ADR-0051） |
 | `frontends/macos/Sources/TeIME/SettingsFilePanels.swift` | 匯出與匯入設定的檔案面板（ADR-0036 決策 7）：`NSSavePanel` 與選擇匯出內容的 accessory view、`NSOpenPanel`，都以 sheet 開啟 |
 | `frontends/macos/Sources/TeIME/SettingsStore.swift` | 設定視窗的資料：經 C ABI 的 `te_settings_editor_*` 讀寫設定（改了就存）、各動作的鍵（核心的標籤）與檢查結果、錄製與加入、移除、還原按鍵、設定問題、重設按鍵與全部重設、匯出與匯入、外掛清單／執行檔路徑與開關、清除記住的詞、用「文字編輯」開啟設定檔、開啟外掛資料夾 |
 | `frontends/macos/Sources/TeIME/SyncClient.swift` | 以背景 `Task.detached` 與 `Process` 非同步呼叫 `te-sync`（經 stdin 傳遞秘密、同時抽空 stdout/stderr 避免 deadlock） |
 | `frontends/macos/Sources/TeIME/SyncSettingsView.swift` | SwiftUI「設定同步…」Modal sheet：停用提示、共用資料夾（`NSOpenPanel`）／自架 hub 設定精靈、同步開關、6 項快速與進階 `local_settings` 開關、`autostart` 排程與停止同步的確認 |
 | `frontends/macos/Sources/TeIME/PluginCatalogClient.swift` | 在背景以 `Process` 呼叫 `.app` 內的 `Contents/Helpers/te-plugin`（同時抽空 stdout／stderr；release 建置不讀 `TE_PLUGIN_BIN`） |
+| `frontends/macos/Sources/TeIME/UpdateChecker.swift` | 設定視窗「更新」區塊的狀態；按下才檢查，結果送給 VoiceOver |
 | `frontends/macos/Sources/TeIME/PluginCatalogView.swift` | SwiftUI「外掛目錄…」sheet：官方與自訂目錄、外掛清單與詳細資料、安裝與更新前的確認、第三方來源先檢視再以同一個 SHA-256 安裝（ADR-0043） |
 | `frontends/macos/Sources/TeIME/AppPickerSupport.swift` | macOS Code 模式 `.app` 選擇器與執行中 App 讀取工具（ADR-0042） |
 | `frontends/macos/Sources/TeIME/SettingsView.swift` | SwiftUI 的設定畫面：`TabView` 的分頁，每頁是分組表單（項目同 Windows 設定程式）、按鍵列（錄製、「其他…」、還原）與加入前的詢問、設定問題的提示列、清除記住的詞、兩種重設與匯入的確認、錯誤訊息、`sync` 外掛「設定同步…」與「外掛目錄…」按鈕和 `.sheet` 重載（ADR-0036、ADR-0043） |
@@ -172,6 +174,7 @@
 | `frontends/macos/Tests/SettingsModelTests/SettingsChoicesTests.swift` | `SettingsModel` 的 XCTest（`swift test`） |
 | `frontends/macos/Tests/SettingsModelTests/SyncModelTests.swift` | `SyncModel` 的 JSON 解析與 `local_settings` helpers XCTest（`swift test`） |
 | `frontends/macos/Tests/SettingsModelTests/CatalogModelTests.swift` | `CatalogModel` 的 JSON 解析、標籤與確認文字 XCTest（`swift test`） |
+| `frontends/macos/Tests/SettingsModelTests/UpdateModelTests.swift` | `UpdateModel` 的 JSON 解析、顯示文字與下載頁網址 XCTest（`swift test`） |
 | `frontends/windows/Cargo.toml` | Windows TSF 前端 crate（cdylib `teime.dll`；windows-rs 只在 Windows 啟用） |
 | `frontends/windows/build.rs` | MSVC 連結時套用 `teime.def`，並把建置時畫出的 profile 圖示資源（`.res`）交給連結器內嵌進 DLL；非 MSVC 目標略過 |
 | `frontends/windows/build/icon.rs` | 建置時以程式畫出 profile 圖示（不用字型的「te」、深色圓角方塊，9 個尺寸），產生 `.res`（內嵌）與 `.ico`（預覽）；只供 `build.rs` 使用，不進 DLL |

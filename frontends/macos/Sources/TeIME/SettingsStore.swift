@@ -510,6 +510,12 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    func openDownloadPage(_ url: URL) {
+        if !NSWorkspace.shared.open(url) {
+            message = Message(title: "無法開啟瀏覽器", detail: url.absoluteString)
+        }
+    }
+
     func openKeymapsFolder() {
         openFolder(keymapsURL, title: "鍵位資料夾")
     }

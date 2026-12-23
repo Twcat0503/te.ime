@@ -112,6 +112,13 @@ enum PluginCatalogClient {
         return try CatalogModel.parseCatalog(output)
     }
 
+    static func checkUpdate(imeDirURL: URL) async throws -> UpdateCheck {
+        let helper = try findHelperURL()
+        let output = try await run(
+            helperURL: helper, imeDirURL: imeDirURL, arguments: ["check-update", "--json"])
+        return try UpdateModel.parse(output)
+    }
+
     static func installFromCatalog(
         imeDirURL: URL,
         id: String,

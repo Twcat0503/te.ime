@@ -107,6 +107,7 @@ struct SettingsView: View {
     }
 
     @ObservedObject var store: SettingsStore
+    @StateObject private var updates = UpdateChecker()
     @State private var page = SettingsPage.general
     @State private var confirming: Confirmation?
     @State private var showingProblems = false
@@ -169,6 +170,7 @@ struct SettingsView: View {
             item: $activePluginSheet,
             onDismiss: {
                 store.reload()
+                updates.forgetInstalled(store.plugins)
             }
         ) { target in
             switch target {
@@ -227,6 +229,11 @@ struct SettingsView: View {
                 Text(verbatim: "外觀")
             }
             Section {
+                updateRows
+            } header: {
+                Text(verbatim: "更新")
+            }
+            Section {
                 HStack(spacing: 8) {
                     button("匯出…") {
                         chooseExportPanel { url, scope, withPlugins in
@@ -248,6 +255,47 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    /// Nothing is checked until the button is pressed (docs/adr/0051-automatic-updates.md).
+    @ViewBuilder
+    private var updateRows: some View {
+        LabeledContent {
+            HStack(spacing: 8) {
+                Text(verbatim: UpdateChecker.currentVersion)
+                    .textSelection(.enabled)
+                button("檢查更新") {
+                    if let imeDir = store.imeDirURL {
+                        updates.check(imeDirURL: imeDir)
+                    }
+                }
+                .disabled(updates.isChecking || store.imeDirURL == nil)
+            }
+        } label: {
+            Text(verbatim: "版本")
+        }
+        if let status = updates.statusLine {
+            HStack(spacing: 8) {
+                Text(verbatim: status)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                Spacer(minLength: 8)
+                if let page = updates.downloadPage {
+                    button("開啟下載頁") { store.openDownloadPage(page) }
+                }
+            }
+        }
+        if let plugins = updates.pluginLine {
+            HStack(spacing: 8) {
+                Text(verbatim: plugins)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                Spacer(minLength: 8)
+                if updates.hasPluginUpdates, let imeDir = store.imeDirURL {
+                    button("外掛目錄…") { activePluginSheet = .catalog(imeDirURL: imeDir) }
+                }
+            }
+        }
     }
 
     private var keys: some View {
