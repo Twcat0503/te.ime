@@ -3088,6 +3088,91 @@ fn golden_code_mode_closing_pairs() {
 }
 
 #[test]
+fn golden_code_mode_lone_symbol_keys() {
+    // Without a dictionary every reading is a syllable, also the rare ones these keys type.
+    let engine = |settings: &str, code_mode: bool| {
+        let mut engine = english_engine();
+        engine.set_dictionary(None);
+        engine.apply_settings(&Settings::parse(settings, Platform::Windows).settings);
+        engine.set_code_mode(code_mode);
+        engine
+    };
+    // A symbol key alone and Space is the symbol, not ㄝ or ㄤ read in the first tone
+    // (docs/issues/0027-code-mode-symbol-keys-as-zhuyin.md).
+    for (keys, expected) in [
+        (", ", ", "),
+        ("; ", "; "),
+        (". ", ". "),
+        ("- ", "- "),
+        ("/ ", "/ "),
+        ("c[0], foo ", "c[0], foo "),
+        ("f{S-(}{S-)}; foo ", "f(); foo "),
+        ("{S-(}foo{S-)} - bar ", "(foo) - bar "),
+        (
+            "f{S-(}{S-\"}su3cl3{S-\"}{S-)}, foo ",
+            "f(\"ㄋㄧˇㄏㄠˇ\"), foo ",
+        ),
+        ("su3, su3{enter}", "ㄋㄧˇ, ㄋㄧˇ"),
+    ] {
+        let (doc, end) = run_on(engine("", true), keys);
+        assert_eq!(doc, expected, "keys: {keys}");
+        assert_eq!(end.preedit(), "", "keys: {keys}");
+    }
+    // With a tone key it is Zhuyin, and so it is outside Code mode.
+    assert_eq!(run_on(engine("", true), "-3").1.preedit(), "ㄦˇ");
+    assert_eq!(run_on(engine("", false), ", ").1.preedit(), "ㄝ");
+
+    // In ETen `,` is ㄓ, a syllable of its own that Chinese text needs (`之`).
+    let eten = "zhuyin_layout = eten41";
+    assert_eq!(run_on(engine(eten, true), "c[0], ").0, "c[0], ");
+    let (_, end) = run_on(engine(eten, true), "ne3, ");
+    assert_eq!(end.preedit(), "ㄋㄧˇㄓ");
+}
+
+#[test]
+fn golden_code_mode_single_quotes() {
+    let run = |keys: &str| {
+        let mut engine = english_engine();
+        engine.set_code_mode(true);
+        run_on(engine, keys)
+    };
+    // The quote that closes a string goes to the editor, which skips the one it added
+    // (docs/issues/0026-code-mode-closing-pair.md).
+    for (keys, composed) in [("'abc", "abc"), ("'x", "x"), ("'su3{S-A}bc", "你Abc")] {
+        let (doc, mut engine) = run(keys);
+        assert_eq!(doc, "'", "keys: {keys}");
+        assert_eq!(engine.preedit(), composed, "keys: {keys}");
+        let event = KeyEvent::press(Key::Char('\''));
+        assert!(engine.wants_key(event), "keys: {keys}");
+        assert!(!engine.process_key(event), "keys: {keys}");
+        assert_eq!(engine.commit_text(), Some(composed), "keys: {keys}");
+        assert_eq!(engine.preedit(), "", "keys: {keys}");
+    }
+    // Elsewhere it is part of a word.
+    for keys in ["don't", "foo 'a' don't"] {
+        assert_eq!(run(keys).1.preedit(), "don't", "keys: {keys}");
+    }
+    // An apostrophe inside quotes leaves the end of its word English: `t` with Space and `s;`
+    // are syllables on their own.
+    for (keys, expected) in [
+        ("'foo bar'", "'foo bar'"),
+        ("'don't foo'", "'don't foo'"),
+        ("'i'm foo'", "'i'm foo'"),
+        (
+            "'a long string of more than sixteen foo'",
+            "'a long string of more than sixteen foo'",
+        ),
+        ("'foo' + 'bar' ", "'foo' + 'bar' "),
+        ("'don't'", "'don't'"),
+        ("'it's; foo'", "'it's; foo'"),
+    ] {
+        let (doc, engine) = run(keys);
+        assert_eq!(doc, expected, "keys: {keys}");
+        assert_eq!(engine.preedit(), "", "keys: {keys}");
+    }
+}
+
+#[test]
 fn golden_code_vim_mode_and_toggle() {
     let mut engine = english_engine();
     engine.apply_settings(

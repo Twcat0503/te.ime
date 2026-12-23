@@ -378,6 +378,8 @@ pub struct Engine {
     /// (docs/adr/0044-numbers-in-smart-mode.md); enough of them to tell a number from the end
     /// of English like `win10` (docs/adr/0045-number-word-pairs.md).
     text_before: [Option<char>; TEXT_BEFORE],
+    /// The single quotes in the text before the composition.
+    single_quote: SingleQuote,
 }
 
 impl Engine {
@@ -1228,14 +1230,14 @@ impl Engine {
         self.pending_tap = None;
         self.flush_pending_tone();
         if !self.is_composing() {
-            self.text_before = [None; TEXT_BEFORE];
+            self.forget_text_before();
             return false;
         }
         let text = self.preedit();
         log::debug!(target: log_target::ENGINE, "flush units={}", self.units.len());
         self.learn_choices();
         self.clear_composition();
-        self.text_before = [None; TEXT_BEFORE];
+        self.forget_text_before();
         self.commit = Some(text);
         true
     }
@@ -1244,8 +1246,13 @@ impl Engine {
     pub fn reset(&mut self) {
         self.commit = None;
         self.pending_tap = None;
-        self.text_before = [None; TEXT_BEFORE];
+        self.forget_text_before();
         self.clear_composition();
+    }
+
+    fn forget_text_before(&mut self) {
+        self.text_before = [None; TEXT_BEFORE];
+        self.single_quote = SingleQuote::None;
     }
 
     /// Keeps [`Engine::text_before`] while nothing is composed: a composition keeps what it
@@ -1259,17 +1266,18 @@ impl Engine {
             Key::Char(c) => Some(c),
             Key::Space => Some(' '),
             _ => {
-                self.text_before = [None; TEXT_BEFORE];
+                self.forget_text_before();
                 return;
             }
         };
         if typed.is_none() && self.commit.is_none() {
             if !handled {
-                self.text_before = [None; TEXT_BEFORE];
+                self.forget_text_before();
             }
             return;
         }
         for c in self.commit.as_deref().unwrap_or("").chars().chain(typed) {
+            self.single_quote = self.single_quote.after(self.text_before[0], c);
             self.text_before.rotate_right(1);
             self.text_before[0] = Some(c);
         }
@@ -1551,6 +1559,7 @@ impl Engine {
                     (None, _)
                         if self.code_mode
                             && !self.keys.is_empty()
+                            && !self.closes_single_quote(c)
                             && matches!(c, '\'' | '_' | '$' | '@' | '-' | '/') =>
                     {
                         self.keys.push(c);
@@ -2409,6 +2418,12 @@ impl Engine {
             self.reading.push(symbol);
             return true;
         }
+        if self.code_mode && c.is_ascii_alphanumeric() && self.after_apostrophe() {
+            self.single_quote = SingleQuote::Open;
+            self.keys.push(c);
+            self.become_english();
+            return true;
+        }
         if let Symbol::Tone(tone) = symbol {
             if !self.reading.has_phonetic() {
                 return self.input_latin(c);
@@ -2472,9 +2487,10 @@ impl Engine {
                 }
                 return true;
             }
-            let english_initial = self.behavior.bare_initial == BareInitial::English
-                && self.reading.is_bare_initial();
-            if !english_initial && !self.keys_are_abbreviation() && self.completes(Tone::First) {
+            let english = (self.behavior.bare_initial == BareInitial::English
+                && self.reading.is_bare_initial())
+                || (self.code_mode && self.is_lone_symbol_key());
+            if !english && !self.keys_are_abbreviation() && self.completes(Tone::First) {
                 self.keys.push(' ');
                 self.complete_reading(Tone::First);
                 return true;
@@ -3114,7 +3130,7 @@ impl Engine {
         if !self.is_composing() {
             return false;
         }
-        self.flush();
+        self.flush_in_line();
         self.commit.get_or_insert_default().push(c);
         true
     }
@@ -3125,14 +3141,45 @@ impl Engine {
     /// words open to change.
     fn passes_to_editor(&self, c: char) -> bool {
         matches!(c, '"' | ')' | ']' | '}')
+            || self.closes_single_quote(c)
             || (is_code_passthrough_punct(c) && !self.has_chinese_syllable())
+    }
+
+    /// Whether `c` is a single quote that closes a string. Without an open one, a quote after
+    /// letters belongs to a word (`don't`).
+    fn closes_single_quote(&self, c: char) -> bool {
+        c == '\'' && self.single_quote == SingleQuote::Open && self.layout(c).is_none()
+    }
+
+    /// Whether the composition would start after a letter and the quote
+    /// [`Engine::closes_single_quote`] let through: it was the apostrophe of a word (`'don't`).
+    fn after_apostrophe(&self) -> bool {
+        !self.is_composing()
+            && self.single_quote == SingleQuote::JustClosed
+            && self.text_before[1].is_some_and(|c| c.is_ascii_alphabetic())
+    }
+
+    /// Whether the unfinished reading is a single symbol key, as in `a[0], b`. Chinese text
+    /// keeps the initials that are syllables of their own, which some layouts have on these
+    /// keys (docs/issues/0027-code-mode-symbol-keys-as-zhuyin.md).
+    fn is_lone_symbol_key(&self) -> bool {
+        self.keys.len() == 1
+            && self.keys.chars().all(|c| c.is_ascii_punctuation())
+            && (!self.reading.has_initial() || !self.has_chinese_syllable())
     }
 
     /// Commits the composition and hands the key back, for keys the application acts on
     /// itself, such as the brackets an IDE closes (docs/adr/0042-code-mode.md).
     fn commit_and_pass_through(&mut self) -> bool {
-        self.flush();
+        self.flush_in_line();
         false
+    }
+
+    /// [`Engine::flush`] for a key that types on after the text, inside the same quotes.
+    fn flush_in_line(&mut self) {
+        let single_quote = self.single_quote;
+        self.flush();
+        self.single_quote = single_quote;
     }
 
     /// Commits every unit and unfinished key in the composition using its original typed ASCII
@@ -3302,6 +3349,30 @@ const NUMBER_JOINERS: &str = ":.,/-";
 
 /// Characters kept of what a composition starts after.
 const TEXT_BEFORE: usize = 16;
+
+/// Where typed text stands in a single-quoted string of code.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum SingleQuote {
+    #[default]
+    None,
+    Open,
+    /// A letter next makes it an apostrophe (`'don't`), so the string is still open.
+    JustClosed,
+}
+
+impl SingleQuote {
+    fn after(self, previous: Option<char>, c: char) -> Self {
+        match (self, c) {
+            (Self::Open, '\'') => Self::JustClosed,
+            // After a letter or a digit it is an apostrophe or a prefixed string (`b'a'`),
+            // whose opening quote was committed as text.
+            (_, '\'') if !previous.is_some_and(|p| p.is_ascii_alphanumeric()) => Self::Open,
+            (Self::JustClosed, c) if c.is_ascii_alphabetic() => Self::Open,
+            (Self::Open, _) => Self::Open,
+            _ => Self::None,
+        }
+    }
+}
 
 /// A syllable next to a number, in [`Engine::char_before`] and [`Engine::char_after`].
 const SYLLABLE: char = '中';

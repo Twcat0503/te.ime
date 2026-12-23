@@ -593,6 +593,10 @@ impl Syllable {
         self.initial.is_some() || self.medial.is_some() || self.rime.is_some()
     }
 
+    pub fn has_initial(&self) -> bool {
+        self.initial.is_some()
+    }
+
     pub fn is_complete(&self) -> bool {
         self.has_phonetic() && self.tone.is_some()
     }
