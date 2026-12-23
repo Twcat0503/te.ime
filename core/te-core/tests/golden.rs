@@ -4033,6 +4033,62 @@ fn golden_abbreviations_with_digits() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// ADR-0047 decision 1 as extended by ISSUE-0028: English words of letters alone that the user or
+/// an installed data pack lists count as listed words where Zhuyin splits off English. Typed
+/// whole they stay whole, and Zhuyin right after one splits off. They take no reading away, and
+/// learned words do not count.
+#[test]
+fn golden_listed_words_of_letters_are_not_split() {
+    use te_core::user_dict::CUSTOM_ENGLISH_FILE;
+
+    let root = std::env::temp_dir().join(format!("te-golden-listed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let open = |name: &str, words: &str| {
+        let dir = root.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(CUSTOM_ENGLISH_FILE), words).unwrap();
+        Arc::new(UserDictionary::open(&dir, true))
+    };
+    let text = |user: &Arc<UserDictionary>, code: bool, keys: &str| {
+        let mut engine = english_engine();
+        engine.set_user_dictionary(Some(Arc::clone(user)));
+        engine.set_code_mode(code);
+        let (doc, engine) = run_on(engine, keys);
+        (doc, engine.preedit())
+    };
+    let shown = |doc: &str, preedit: &str| (doc.to_owned(), preedit.to_owned());
+
+    let none = open("none", "");
+    let listed = open("listed", "iPhoneUp\nup\n");
+    for code in [false, true] {
+        assert_eq!(
+            text(&none, code, "iphoneup "),
+            shown("", "iphone音"),
+            "code {code}"
+        );
+        assert_eq!(
+            text(&listed, code, "iphoneup "),
+            shown("iphoneup ", ""),
+            "code {code}"
+        );
+    }
+    assert_eq!(
+        text(&listed, false, "{S-I}phoneup "),
+        shown("Iphoneup ", "")
+    );
+    assert_eq!(text(&listed, false, "iphoneup5l4"), shown("", "iphoneup照"));
+    // Other words split as before, and a listed word that is Zhuyin still types its reading.
+    assert_eq!(text(&listed, false, "iphone5l4"), shown("", "iphone照"));
+    assert_eq!(text(&listed, false, "up "), shown("", "音"));
+
+    // Learned from a candidate only: not a word the user listed.
+    let learned = open("learned", "");
+    learned.learn_english("iphoneup");
+    assert_eq!(text(&learned, false, "iphoneup "), shown("", "iphone音"));
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 fn game_engine() -> Engine {
     let mut engine = dictionary_engine();
     engine.set_game_mode(true);

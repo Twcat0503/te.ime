@@ -420,6 +420,19 @@ impl UserWords {
         self.abbreviations.contains(typed) || self.packs.abbreviations.contains(typed)
     }
 
+    /// Whether `typed` is a custom or pack English word, in any case; words only learned are not.
+    pub fn lists_english(&self, typed: &str) -> bool {
+        let key = english::key_string(typed);
+        self.english_lookup(&key)
+            .iter()
+            .any(|word| word.custom && word.text.eq_ignore_ascii_case(typed))
+            || self
+                .packs
+                .en_by_key
+                .get(key.as_str())
+                .is_some_and(|words| words.iter().any(|w| w.eq_ignore_ascii_case(typed)))
+    }
+
     /// Records a chosen English word on the shared logical clock (ADR-0038 decision 6).
     fn learn_english(&mut self, text: &str) -> UserWord {
         self.clock += 1;

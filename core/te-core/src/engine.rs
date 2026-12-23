@@ -2724,13 +2724,10 @@ impl Engine {
             })
     }
 
-    /// The numbers of keys from the start that are such a word, of those a split may end a word
-    /// at and of all the keys. Found before the split takes the user words' read lock, which
-    /// the same thread may not take twice.
-    fn abbreviation_ends(&self) -> Vec<usize> {
-        if self.code_mode {
-            return Vec::new();
-        }
+    /// The numbers of keys from the start that are an English word the user or a data pack
+    /// listed, of those a split may end a word at and of all the keys. Found before the split
+    /// takes the user words' read lock, which the same thread may not take twice.
+    fn user_word_ends(&self) -> Vec<usize> {
         let Some(user) = self.user_dictionary.as_deref() else {
             return Vec::new();
         };
@@ -2738,7 +2735,10 @@ impl Engine {
         let words = user.words();
         split_ends(keys.len())
             .chain([keys.len()])
-            .filter(|&at| words.is_abbreviation(&keys[..at].iter().collect::<String>()))
+            .filter(|&at| {
+                let word: String = keys[..at].iter().collect();
+                words.lists_english(&word) && !(self.code_mode && words.is_abbreviation(&word))
+            })
             .collect()
     }
 
@@ -2771,10 +2771,10 @@ impl Engine {
     /// Where `keys` end in a syllable with `tone` after a listed word or a number, and the
     /// syllable (docs/adr/0019-split-english-before-zhuyin.md).
     fn split_point(&self, tone: Tone, allow_word: bool) -> Option<(usize, Syllable)> {
-        let abbreviations = self.abbreviation_ends();
+        let user_words = self.user_word_ends();
         let known = self.known_syllables()?;
         let layout = &self.behavior.zhuyin_layout;
-        self.find_split(allow_word, &abbreviations, |tail| {
+        self.find_split(allow_word, &user_words, |tail| {
             split_syllable(layout, tail, Some(tone)).filter(|s| s.code().is_some_and(&known))
         })
     }
@@ -2788,10 +2788,10 @@ impl Engine {
         }
         // With one key the hint would show in the middle of most English words.
         const MIN_KEYS: usize = 2;
-        let abbreviations = self.abbreviation_ends();
+        let user_words = self.user_word_ends();
         let known = self.known_syllables()?;
         let layout = &self.behavior.zhuyin_layout;
-        let (at, syllable) = self.find_split(true, &abbreviations, |tail| {
+        let (at, syllable) = self.find_split(true, &user_words, |tail| {
             split_syllable(layout, tail, None).filter(|s| s.completable(&known))
         })?;
         // A short tail is no hint, not a reason to try a shorter word with a longer tail:
@@ -2801,14 +2801,14 @@ impl Engine {
 
     /// Where `keys` split into a listed word or a number and a tail that `tail_syllable`
     /// accepts, with the syllable it returns: the longest word, or after a number the longest
-    /// tail. A word may also be one with digits that the user or a data pack listed, which
-    /// `abbreviations` gives as numbers of keys from [`Engine::abbreviation_ends`]. Not when
+    /// tail. A word may also be one that the user or a data pack listed, which `user_words`
+    /// gives as numbers of keys from [`Engine::user_word_ends`]. Not when
     /// `keys` are a word themselves, or a letter typed with Shift is in the tail. The split and
     /// its reading hint both search here.
     fn find_split(
         &self,
         allow_word: bool,
-        abbreviations: &[usize],
+        user_words: &[usize],
         tail_syllable: impl Fn(&[char]) -> Option<Syllable>,
     ) -> Option<(usize, Syllable)> {
         if self.code_mode
@@ -2819,7 +2819,7 @@ impl Engine {
         }
         let words = self.word_list.as_deref()?;
         let keys: Vec<char> = self.keys.chars().collect();
-        if words.contains(&self.keys) || abbreviations.contains(&keys.len()) {
+        if words.contains(&self.keys) || user_words.contains(&keys.len()) {
             return None;
         }
         let shifted_end = self.shifted.last().map_or(0, |&at| at + 1);
@@ -2833,8 +2833,7 @@ impl Engine {
             let is_word = allow_word
                 && !is_number
                 && word.len() >= 2
-                && (abbreviations.contains(&at)
-                    || words.contains(&word.iter().collect::<String>()));
+                && (user_words.contains(&at) || words.contains(&word.iter().collect::<String>()));
             if !is_number && !is_word {
                 continue;
             }
