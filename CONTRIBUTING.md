@@ -80,6 +80,7 @@ frontends/windows/install.ps1 -Uninstall          # 移除（含鍵盤清單）
 - `build.rs` 在建置時把 profile 圖示畫成資源並內嵌進 `teime.dll`（`frontends/windows/build/icon.rs`），不需要 `rc.exe`、也沒有圖示的二進位檔放在 repo；非 MSVC 目標會略過。
 - 設定程式 `te-settings.exe`（`frontends/windows/settings/`）由 `install.ps1` 裝到 `Program Files\te.ime` 並建立開始功能表捷徑；工作列輸入指示器的「設定…」只在 DLL 上一層資料夾有 `te-settings.exe` 時可用。設定檔在 `%APPDATA%\te.ime\settings.ini`，選項見 [設定說明](docs/settings.md)。測試時可以把 `APPDATA` 指到暫存資料夾再執行 `cargo run -p te-windows-settings`，不動到自己的設定。從 MSIX 封裝的終端機執行時，寫入會被重導到封裝的私有位置（[ADR-0023](docs/adr/0023-user-settings.md)）。
 - Windows 前端的 runtime log 寫到 `OutputDebugString`，用 DebugView 或偵錯器查看，等級設定見 [logging.md](docs/architecture/logging.md)。
+- `install.ps1 -Update` 給設定視窗的「下載並安裝」用：只換檔案與註冊，不動鍵盤清單與開始功能表。**這個參數不能移除或改變意思**，因為已經安裝的舊版會用它執行新套件裡的 `install.ps1`；套件最上層的資料夾名稱 `te.ime-<版本>-windows` 也一樣（[ADR-0051](docs/adr/0051-automatic-updates.md)）。
 - `build.ps1`、`install.ps1` 要能在 Windows PowerShell 5.1 執行，內容只用 ASCII（5.1 會用系統字碼頁讀沒有 BOM 的檔案）。
 - Windows PowerShell 5.1 沒有 `&&`，指令要分開執行；傳給 `sh -c` 的參數用單引號包住，裡面不要再用雙引號（會被吃掉）。
 - 不需要改 `core.autocrlf`：`.gitattributes` 會讓 repo 內的文字檔一律是 LF。
@@ -181,7 +182,7 @@ uv run scripts/logtool.py check                                      # 檢查索
 3. 檢查敏感資料：受版控的檔案與 release notes 沒有 email（行為準則的回報信箱除外）、token、本機路徑。
 4. 合併到 `main` 後手動執行 release workflow（`gh workflow run release.yml`），下載 artifacts 確認內容。
 5. 推 tag：`git tag v<版本>`、`git push origin v<版本>`。workflow 會再建置、安裝測試一次，然後發佈 GitHub Release（版本有 `-` 後綴時是 pre-release）。
-6. 設定過更新索引的金鑰時（見下方），workflow 最後會停在 `update-signing`，核准後才把這一版簽進更新索引，「檢查更新」才看得到它。先確認 Release 的檔案沒有問題再核准。
+6. 設定過發行版的金鑰時（見下方「更新索引的金鑰」），workflow 最後會停在 `update-signing`，核准後才把這一版簽進更新索引，「檢查更新」才看得到它。先確認 Release 的檔案沒有問題再核准。
 
 發佈後發現問題時，暫停那一版：`gh workflow run update-index.yml -f action=pause -f version=<版本>`，同樣要核准；恢復用 `action=resume`。暫停只影響還沒安裝的裝置，已經安裝的要靠下一版修正。
 
@@ -193,9 +194,19 @@ sh scripts/linux-package.sh                                  # dist/linux/*.deb�
 sh frontends/macos/build.sh && sh frontends/macos/package.sh # dist/te.ime-<版本>-macos.pkg
 ```
 
+### 開發版
+
+推送到 `main` 就會公開發佈，不必打 tag，也沒有人工核准（[ADR-0051](docs/adr/0051-automatic-updates.md) 決策 14）：
+
+- `dev.yml` 呼叫 `release.yml` 建置並安裝測試 Windows 與 macOS 的安裝檔，等同一個 commit 的 `ci.yml` 通過後，發佈到固定的 pre-release `dev`，再把版本簽進 `updates-dev` 分支的索引。版本號是 `<Cargo.toml 的版本>.dev.<執行編號>`，保留最新 5 版。
+- 從上一個開發版以來只改了 `docs/` 或 `*.md` 時不發佈；`Cargo.toml` 的版本還沒有對應的 `v*` tag 時也不發佈，因為那一版正在發佈。CI 沒過或被較新的推送取消時，那個 commit 也不發佈，它的改動會跟著下一個開發版發佈。發佈新版本（`v*` tag）後的第一次推送，即使只改文件也會發佈。
+- 所以推送前要讓維護者知道並同意。還不能給人用的改動先放在分支，用 `gh workflow run release.yml --ref <分支>` 建置與測試，不會發佈。
+- 發現問題時暫停那一版：`gh workflow run update-index.yml -f action=pause -f channel=dev -f version=<版本>`。
+- 暫時關掉整個機制：把 repo 變數 `UPDATE_SIGNING_DEV` 改成 `on` 以外的值。
+
 ### 更新索引的金鑰
 
-「檢查更新」只相信以維護者的 Ed25519 私鑰簽過的索引（[ADR-0051](docs/adr/0051-automatic-updates.md)）。能用這把私鑰的人，等於能讓使用者看到假的新版，所以私鑰不可以進 repo、issue 或 log。第一次設定（只有維護者需要做）：
+以下是發行版的金鑰；開發版的在最後。「檢查更新」只相信以維護者的 Ed25519 私鑰簽過的索引（[ADR-0051](docs/adr/0051-automatic-updates.md)）。能用這把私鑰的人，等於能讓使用者以系統管理員權限安裝假的更新，所以私鑰不可以進 repo、issue 或 log。第一次設定（只有維護者需要做）：
 
 1. 在自己的電腦產生主要與備用兩把金鑰，放在 repo 以外的地方（需要 OpenSSL 3.0 以上；Windows 可以用 Git Bash 內附的）：
 
@@ -216,7 +227,23 @@ sh frontends/macos/build.sh && sh frontends/macos/package.sh # dist/te.ime-<版�
 5. 備用金鑰離線保存（例如放在保險箱的隨身碟），確認讀得出來後，刪除電腦上的兩個 `.pem`。
 6. 在 Settings → Secrets and variables → Actions → Variables 加入 `UPDATE_SIGNING`，值是 `on`。沒有這個變數時，發佈照常進行，只是不更新索引。
 
-主要金鑰外洩或遺失時，把 secret 換成備用金鑰，並在下一版從 `update-keys.txt` 移除舊的公鑰、加入新的備用公鑰。兩把都遺失時，已經安裝的版本不能再檢查更新，要手動安裝一次。
+主要金鑰外洩或遺失時，照這個順序做，因為每次簽章都會先用 `update-keys.txt` 的公鑰檢查原本的索引：
+
+1. 把 secret 換成備用金鑰。
+2. 舊的公鑰還在 `main` 的 `update-keys.txt` 時，用備用金鑰重簽一次索引並核准：`gh workflow run update-index.yml -f action=resume -f version=<索引裡沒有暫停的一版>`。
+3. 在下一版從 `update-keys.txt` 移除舊的公鑰、加入新的備用公鑰。
+
+兩把都遺失時，已經安裝的版本不能再檢查更新，要手動安裝一次；發佈下一版前先刪除 `updates` 分支，否則簽章會失敗。
+
+開發版另用一把金鑰（2026-12-23 已設定）。它不必核准就能簽章，所以不可以和發行版共用，兩個公鑰檔案也不能有相同的公鑰：
+
+- 公鑰在 `core/te-plugin/update-keys-dev.txt`。私鑰只放在 environment `update-signing-dev` 的 secret `UPDATE_SIGNING_KEY`：Deployment branches and tags 只允許 `main`，不設 Required reviewers。沒有備用金鑰，因為換一把的代價只是開發版的使用者要手動更新一次。
+- 外洩或遺失時：
+  1. 把 `UPDATE_SIGNING_DEV` 改成 `off`，停止發佈。
+  2. 照上面的方式產生一把新的金鑰，換掉 secret 與 `update-keys-dev.txt` 裡的公鑰。
+  3. 刪除 `updates-dev` 分支。下一次簽章會先用公鑰檢查原本的索引，留著舊的會失敗；所以這個分支不要設成禁止刪除。
+  4. 把變數改回 `on`，再推送到 `main`。
+  5. 已經安裝的開發版只認得舊的公鑰，會一直無法檢查更新。請使用者手動安裝一次新的開發版；安裝的版本已編入發行版的公鑰時（`update-keys.txt` 加入公鑰之後建置的），也可以把更新來源改成「發行版」，等下一個發行版。
 
 ## 本機筆記不進 git
 

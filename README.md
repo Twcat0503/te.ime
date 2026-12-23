@@ -11,7 +11,7 @@
 
 ## 下載與平台
 
-安裝檔在 [GitHub Releases](https://github.com/Twcat0503/te.ime/releases)，安裝步驟寫在每個版本的說明裡。安裝檔都沒有程式碼簽章，Windows 與 macOS 會跳出警告。
+安裝檔在 [GitHub Releases](https://github.com/Twcat0503/te.ime/releases)，安裝步驟寫在每個版本的說明裡。「te.ime 開發版」是每次改動原始碼後自動建置的版本，可能排在最上面；它沒有經過實機測試，說明裡也沒有安裝步驟，一般請選標題是「te.ime」加版本號的版本。安裝檔都沒有程式碼簽章，Windows 與 macOS 會跳出警告。
 
 | 平台 | 前端 | 安裝檔 | 狀態 |
 | --- | --- | --- | --- |

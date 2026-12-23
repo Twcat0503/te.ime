@@ -31,7 +31,7 @@ Rust 共用核心 + C ABI + 各平台原生薄殼前端；Windows 前端是 Rust
 | `CMakeLists.txt` | Linux 前端建置入口（Corrosion 匯入 Rust） |
 | `docker/`、`compose.yaml` | Linux 開發容器（Ubuntu 24.04） |
 | `scripts/` | `linux-check.sh`（一鍵驗證）、`linux-deps.sh`（apt 依賴）、`linux-package.sh`（`.deb`）、`logtool.py`（Log 工具）、`bigram-corpus.py`（詞對語料的前處理） |
-| `.github/workflows/` | `ci.yml`（每次 push／PR）、`release.yml`（`v*` tag 發佈安裝檔，[ADR-0016](docs/adr/0016-beta-release-packaging.md)） |
+| `.github/workflows/` | `ci.yml`（推送到 `main` 與每個 PR）、`release.yml`（`v*` tag 發佈安裝檔，[ADR-0016](docs/adr/0016-beta-release-packaging.md)）、`dev.yml`（推送到 `main` 後發佈開發版）、`update-index.yml`（簽章更新索引；後兩個見 [ADR-0051](docs/adr/0051-automatic-updates.md)） |
 | `docs/` | 規劃、架構、ADR、issue、devlog、研究、各版本的發佈說明（`docs/releases/`）；索引見 [docs/README.md](docs/README.md) |
 
 每個檔案的用途見 [docs/SITEMAP.md](docs/SITEMAP.md)。
@@ -114,8 +114,9 @@ frontends/windows/build.ps1            # Windows 前端 x64＋x86（只能在 Wi
 - Commit message 用英文 Conventional Commits：`feat:`、`fix:`、`docs:`、`refactor:`、`chore:`、`ci:`，可加 scope（例如 `fix(macos): ...`）。
 - 新增的腳本以 `git add --chmod=+x` 記錄執行權限，Linux／macOS 的 clone 才能直接執行。
 - 只有在被要求時才 commit、push 或開 PR。推 `v*` tag 會公開發佈 GitHub Release，也要被要求才做。
+- **推送或合併到 `main` 也會公開發佈**：`dev.yml` 自動建置 Windows 與 macOS 的開發版，同一個 commit 的 CI 通過後就簽章並發佈，沒有人工核准，選了「開發版」的裝置就會收到（[ADR-0051](docs/adr/0051-automatic-updates.md) 決策 14）。推送前要讓維護者知道這次會發佈並取得同意；從上一個開發版（不是上一次推送）以來只改了 `docs/` 或 `*.md` 時才不會發佈。還不能給人用的改動先放在分支。
 - `reset --hard`、`push --force`、刪分支、改寫歷史、刪除非本次建立的檔案，一律先詢問。
-- 安裝檔只由 release workflow 在 CI 建置；本機建出的二進位含有本機路徑與帳號名稱，不可上傳或散布（[ADR-0016](docs/adr/0016-beta-release-packaging.md)）。
+- 安裝檔只由 release workflow 在 CI 建置（開發版也是由 `dev.yml` 呼叫它）；本機建出的二進位含有本機路徑與帳號名稱，不可上傳或散布（[ADR-0016](docs/adr/0016-beta-release-packaging.md)）。
 
 ## 本機環境與個人資料
 
