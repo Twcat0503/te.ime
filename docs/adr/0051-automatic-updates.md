@@ -76,6 +76,18 @@
 
 每一期都要在 CI 測「從上一版更新到這一版」，並測斷線、磁碟不足、簽章錯誤與降版。
 
+## 第 1 期的實作（2026-12-23）
+
+- **索引的位置**：`updates` 分支的 `update.ini`，以 `raw.githubusercontent.com` 讀取。每次發佈、暫停或恢復都是一個 commit，看得到歷史。另外開分支是因為 release 的檔案發佈後不該再改，而暫停版本要改索引。
+- **簽章放在同一個檔案**：第一行是 `signature = <128 個十六進位字元>`，簽的是後面的所有位元組。分成兩個檔案時，更新途中可能讀到新的索引配舊的簽章。
+- **格式**：每一版一個 `[release.<版本>]` 區段，有 `date`、`page`、各平台的 `url.*`／`sha256.*`／`size.*`，`paused = yes` 是暫停。保留最新 5 版，暫停最新版時還有前一版可以比較。是否為測試版由版本號判斷，不另外記。不認得的鍵會略過，之後加欄位時舊版照樣能讀。
+- **選哪一版**：比目前新、沒有暫停、有這個平台的檔案，取最新的。使用正式版時不提供測試版。
+- **下載頁**：只接受 `https://github.com/Twcat0503/te.ime/releases/` 底下的網址，不接受 `..`、跳脫字元與查詢字串；設定視窗開啟前再檢查一次開頭。
+- **指令**：`te-plugin check-update [--json]` 同時檢查 te.ime 與已安裝的外掛，兩邊的錯誤分開回報；`te-plugin verify-update-index <檔案>` 給 workflow 在公開前檢查。
+- **依賴**：`ed25519-compact` 2.6.1（MIT），只給 `te-plugin` 用，不進 `te-core` 與輸入法行程。決策 9 舉例的 `ed25519-dalek` 沒有採用：它是 BSD-3-Clause，不在 `deny.toml` 的允許清單，還會多帶十幾個 crate；`ed25519-compact` 沒有其他依賴。它只有 MIT 授權，所以版權與授權全文寫在 `NOTICE`。
+- **公鑰**：`core/te-plugin/update-keys.txt`，編進程式。清單是空的時候，「檢查更新」顯示「這個版本還不能檢查更新」。金鑰的產生、存放與更換見 [CONTRIBUTING](../../CONTRIBUTING.md) 的「更新索引的金鑰」。
+- **簽章的 workflow**：`update-index.yml` 分成兩個 job。看得到私鑰的 job 等維護者核准、不執行第三方程式碼、不能寫入 repo；另一個 job 以 `te-plugin` 驗證後才推到 `updates` 分支。
+
 ## 維護者的決定（2026-12-23）
 
 | 項目 | 決定 | 沒有採用 |

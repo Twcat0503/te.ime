@@ -55,7 +55,7 @@ log stream --level debug --predicate 'subsystem == "io.github.twcat0503.inputmet
 - [ ] 選單列圖示與 Sonoma 起的游標旁指示器，是否反映 te.ime 的內部模式
 - [ ] 同時加入 ABC 與 te.ime，或移除 ABC 時的體驗
 - [ ] Apple 內建注音的全形標點與切換（[ADR-0041](../adr/0041-mac-punctuation-preset-and-letter-tone-protection.md)，`macOS` 預設 `punctuation_preset = mac`）：`\` 打 `、`、`'` 與 `"` 保留給英文／app、`⌥;` 打 `；`、`⌥-` 打 `—`、`⌥⇧,`／`⌥⇧.` 打 `《》`；在 JIS／ISO 實體鍵盤上確認 `[ ] \ ' ; - =` 與上述標點不因 `overrideKeyboard` 錯位；設定視窗切換 `zhuyin_layout`、`punctuation_preset` 與 `alt+shift+h` 快捷鍵；切回 `punctuation_preset = standard` 時恢復 `'`→`、`、`"`→`；`（2026-12-22 在 beta.11 的 `.pkg` 以模擬按鍵確認 `\`、`'`、`"`、四個 ⌥ 標點與 `alt+shift+h`；JIS／ISO 鍵盤、設定視窗的切換與切回 `standard` 未驗證）
-- [ ] 41 鍵注音配置與 IBM 字母聲調鍵保護（[ADR-0037](../adr/0037-zhuyin-layouts-and-punctuation-maps.md)、[ADR-0041](../adr/0041-mac-punctuation-preset-and-letter-tone-protection.md)）：倚天 41 鍵（`ne3hz3`→「你好」、`'`→`ㄘ`）、IBM（`am`/`small`/`smart`/`optimism` 維持英文、`usm` 先顯 `ㄖㄨˊ` 再於 Space/Enter 成「如」）與 `custom:<名稱>`（`keymaps/` 資料夾按鈕與載入）（2026-12-22 在 beta.11 的 `.pkg` 以模擬按鍵確認倚天 41 與 IBM 的「你好」、IBM 的 `smart`；其他未驗證）
+- [ ] 41 鍵注音配置與 IBM 字母聲調鍵保護（[ADR-0037](../adr/0037-zhuyin-layouts-and-punctuation-maps.md)、[ADR-0041](../adr/0041-mac-punctuation-preset-and-letter-tone-protection.md)）：倚天 41 鍵（`ne3hz3`→「你好」、`'`→`ㄘ`）、IBM（`small`/`smart`/`optimism` 維持英文、`am` 接著打英文字母時維持英文而 `am`＋Space 是「移」、`usm` 先顯 `ㄖㄨˊ` 再於 Space/Enter 成「如」）與 `custom:<名稱>`（`keymaps/` 資料夾按鈕與載入）（2026-12-22 在 beta.11 的 `.pkg` 以模擬按鍵確認倚天 41 與 IBM 的「你好」、IBM 的 `smart`；其他未驗證）
 - [ ] 參考比較：Apple 內建注音、McBopomofo、vChewing 對上述項目的行為
 
 ## 分析

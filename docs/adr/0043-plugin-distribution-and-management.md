@@ -78,7 +78,7 @@
 
 7. **獨立下載與管理工具 `te-plugin` 與第三方來源（Phase 2–3）**：
    - 所有連網行為收斂在獨立命令列工具 `te-plugin`（不進入 `te-core`、不進入任何輸入法行程，包含 macOS `TeIME.app`）。比照 [ADR-0028](0028-sync-plugin.md) 呼叫系統 `curl` 走 HTTPS，不加入 TLS crate。
-   - 所有下載強制驗證 SHA-256，解壓前檢查壓縮檔目錄（防 Zip Slip、symlink 與 Zip Bomb），並只在使用者主動操作時連網，不背景自動檢查或靜默更新。
+   - 所有下載強制驗證 SHA-256，解壓前檢查壓縮檔目錄（防 Zip Slip、symlink 與 Zip Bomb），並只在使用者主動操作時連網，不背景自動檢查或靜默更新（2026-12-23 由 [ADR-0051](0051-automatic-updates.md) 決策 4 修改：使用者開啟自動更新後才可以在背景檢查；第 1 期還沒有背景檢查）。
    - 支援從官方目錄、第三方目錄 URL 或直接指定 GitHub repo Release（`github:<owner>/<repo>[@tag]`）安裝；非官方目錄或 `kind = program` 外掛須顯示明確來源與安全警語並要求二次確認。
    - Phase 3 在三平台設定視窗外掛分頁整合呼叫子行程 `te-plugin`（JSON 輸出），提供瀏覽目錄、一鍵安裝與檢查更新介面。
 

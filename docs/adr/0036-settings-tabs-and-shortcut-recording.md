@@ -23,7 +23,7 @@
    | 詞庫與英文 | 注音鍵盤配置（ADR-0037）、記住選過的詞、清除記住的詞、英文單字選詞（[ADR-0038](0038-english-word-selection.md)） |
    | 外掛 | 外掛清單與開關、打開外掛資料夾 |
 
-   各平台用原生元件：Windows 的 tab control（common controls 的 `ICC_TAB_CLASSES`，不加依賴）、macOS SwiftUI 的 `TabView`、GTK 4 的 `GtkStack` 加 `GtkStackSidebar`。Windows 的「開啟設定檔／確定／取消／套用」照舊固定在底部。
+   各平台用原生元件：Windows 的 tab control（common controls 的 `ICC_TAB_CLASSES`，不加依賴）、macOS SwiftUI 的 `TabView`、GTK 4 的 `GtkStack` 加 `GtkStackSidebar`。Windows 的「開啟設定檔／確定／取消／套用」照舊固定在底部；macOS 與 Linux 改了就存、底部只有「開啟設定檔」一個按鈕，2026-12-23 起移到「一般」分頁的「設定檔」區塊。
 
 2. **按鍵的列**：每個動作一列，顯示核心給的動作名稱、目前的按鍵（核心產生的標籤，例如 Windows 的「Ctrl＋Shift＋.」、macOS 的「⌃⇧.」）、「錄製」「清除」「還原」按鈕，以及核心檢查的結果（ADR-0035 決策 6 的禁止、衝突、系統保留、遮蔽）。一個動作可以有多個按鍵，每個按鍵可以個別移除。
 

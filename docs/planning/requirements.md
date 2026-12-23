@@ -99,7 +99,7 @@ Windows 的鍵位與快捷鍵預設照微軟注音等常見的注音輸入法，
 | --- | --- |
 | 輕量 | 每個按鍵在核心內處理時間 P99 < 5 ms（release 建置，含前端每鍵對核心的全部呼叫；`cargo bench -p te-data` 檢查，加入詞對後在 Windows release 建置實測 P99：一般句子 168.5 µs、100 音節長組字 688.4 µs、再加 10,000 學習詞與 10,000 資料包片語 1.49 ms，[ADR-0015](../adr/0015-conversion-evaluation-and-latency.md)）；不常駐額外 daemon；前端只做轉接 |
 | 原生相容 | Windows 10 22H2／Windows 11（TSF，x64 與 x86 app，M5 規劃擴展至 ARM64）；macOS 13+（M5 規劃 Universal Binary）；Ubuntu 24.04+（IBus ≥ 1.5.29、Fcitx5 ≥ 5.1.7），GNOME Wayland 與 KDE Plasma；主流 app（Electron／瀏覽器／Office／終端機）相容性與無障礙支援（UIA／VoiceOver）；不以 Flatpak／Snap 發佈輸入法本體 |
-| 隱私 | 輸入法本體永遠不連網（[ADR-0024](../adr/0024-extensions-and-sync.md)，原本是「初版完全不連網」）；只有使用者自行安裝的獨立程式外掛（例如同步）可以連網，使用者的資料離開裝置前先加密（[ADR-0028](../adr/0028-sync-plugin.md)）；log 不記錄任何輸入內容（[ADR-0005](../adr/0005-runtime-logging.md)） |
+| 隱私 | 輸入法本體永遠不連網（[ADR-0024](../adr/0024-extensions-and-sync.md)，原本是「初版完全不連網」）；只有獨立的程式可以連網：使用者自行安裝的程式外掛（例如同步），以及使用者開啟外掛目錄或按「檢查更新」時執行的 `te-plugin`，後者只從 GitHub 下載、不送出使用者資料（[ADR-0043](../adr/0043-plugin-distribution-and-management.md)、[ADR-0051](../adr/0051-automatic-updates.md)）；使用者的資料離開裝置前先加密（[ADR-0028](../adr/0028-sync-plugin.md)）；log 不記錄任何輸入內容（[ADR-0005](../adr/0005-runtime-logging.md)） |
 | 授權 | 專案 Apache-2.0（[ADR-0007](../adr/0007-project-license-apache-2.md)）；程式自寫；詞庫來源逐項登記（[ADR-0004](../adr/0004-license-clean-data.md)、[data-sources](../data-sources.md)） |
 | 一致性 | 所有輸入行為只在核心實作，所有平台跑同一套 golden 測試 |
 | 可維護 | 純文字建置設定（無 `.xcodeproj`）、版本全部固定、CI 涵蓋三平台 |

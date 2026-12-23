@@ -7,8 +7,8 @@ te.ime 的設定存在一個純文字檔，四個平台共用同樣的格式（[
 | 平台 | 方式 |
 | --- | --- |
 | Windows | 在工作列的「中／英」按鈕上按右鍵 →「設定…」，或從開始功能表開啟「te.ime 設定」。視窗下方的「開啟設定檔」可以直接用記事本編輯 |
-| macOS | te.ime 是目前的輸入方式時，按選單列的輸入法選單 →「設定…」。改了就存，不用按確定；視窗下方的「開啟設定檔」會用「文字編輯」開啟，可以直接編輯（[ADR-0029](adr/0029-macos-settings-window.md)） |
-| Ubuntu（IBus、Fcitx5） | IBus：te.ime 是目前的輸入來源時，GNOME 頂列的輸入來源選單 →「設定…」，或從 GNOME「設定 → 鍵盤 → 輸入來源」開啟 te.ime 注音的設定。Fcitx5：te.ime 作用中時，Fcitx5 選單 →「te.ime 設定…」，或在 Fcitx5 設定工具（KDE 是系統設定的 Fcitx 5）的輸入法清單選 te.ime 按「設定」（Ubuntu 24.04 的設定工具會先開一個對話框，再按裡面的按鈕）。改了就存，不用按確定；視窗下方的「開啟設定檔」會用預設的應用程式開啟，可以直接編輯（[ADR-0030](adr/0030-linux-settings-window.md)）。也可以不開視窗，直接用文字編輯器開啟下表的檔案 |
+| macOS | te.ime 是目前的輸入方式時，按選單列的輸入法選單 →「設定…」。改了就存，不用按確定；「一般」分頁最下面的「開啟設定檔」會用「文字編輯」開啟，可以直接編輯（[ADR-0029](adr/0029-macos-settings-window.md)） |
+| Ubuntu（IBus、Fcitx5） | IBus：te.ime 是目前的輸入來源時，GNOME 頂列的輸入來源選單 →「設定…」，或從 GNOME「設定 → 鍵盤 → 輸入來源」開啟 te.ime 注音的設定。Fcitx5：te.ime 作用中時，Fcitx5 選單 →「te.ime 設定…」，或在 Fcitx5 設定工具（KDE 是系統設定的 Fcitx 5）的輸入法清單選 te.ime 按「設定」（Ubuntu 24.04 的設定工具會先開一個對話框，再按裡面的按鈕）。改了就存，不用按確定；「一般」分頁最下面的「開啟設定檔」會用預設的應用程式開啟，可以直接編輯（[ADR-0030](adr/0030-linux-settings-window.md)）。也可以不開視窗，直接用文字編輯器開啟下表的檔案 |
 
 Microsoft Store 應用程式（例如 Microsoft Store 的搜尋框）用的 te.ime 只能讀到允許 AppContainer 讀取的檔案。Windows 的設定視窗每次開啟與存檔時，會替整個 te.ime 資料夾加上這個權限（te.ime 第一次記住詞時也會），之後放進資料夾的檔案都讀得到。在那之前自己用記事本**新建**的設定檔、自訂詞或外掛，開啟一次設定視窗，Store 應用程式裡就讀得到（[ADR-0026](adr/0026-forgetting-and-the-shared-folder.md)）。
 
@@ -101,7 +101,8 @@ Windows、macOS、Linux 的設定視窗與全形／半形切換鍵存檔時，�
 | 一般 | 自動開啟 | `game_mode_auto`（「遊戲模式」區塊，只有 Windows） |
 | 一般 | 應用程式清單… | `game_mode_apps`、`game_mode_exclude_apps`（「遊戲模式」區塊，只有 Windows） |
 | 一般 | 字級 | `font_scale`：75%、90%、100%（預設）、125%、150%、175%、200%（「外觀」區塊，只有 Windows 與 macOS） |
-| 一般 | 全部重設… | 見下方「重設、匯出與匯入」（「設定檔」區塊，還有「匯出…」「匯入…」） |
+| 一般 | 檢查更新 | 見下方「檢查更新」（「更新」區塊，也顯示目前的版本） |
+| 一般 | 全部重設… | 見下方「重設、匯出與匯入」（「設定檔」區塊，還有「匯出…」「匯入…」；macOS 與 Linux 的「開啟設定檔」也在這裡） |
 | 按鍵 | 按鍵風格 | `preset`：PC（`pc`）、Mac（`mac`） |
 | 按鍵 | 注音鍵盤 | `zhuyin_layout`：大千（預設，`standard`）、倚天 41 鍵（`eten41`）、IBM（`ibm`）、自訂：<名稱>（`custom:<名稱>`） |
 | 按鍵 | 開啟鍵位資料夾 | 開啟存放自訂注音鍵位 `keymaps/<名稱>.ini` 的資料夾 |
@@ -419,6 +420,16 @@ te.ime 本體只做基礎功能，其他功能可以自己選擇安裝外掛（[
 每個外掛資料夾裡有一個描述檔 `plugin.ini`，寫明 id、名稱、版本、種類（`data` 是資料包，`program` 是程式）與授權（選填 `author`、`homepage`、`description`、`min_te_ime`）；格式見 [ADR-0027](adr/0027-plugin-descriptor-and-data-packs.md) 與 [ADR-0043](adr/0043-plugin-distribution-and-management.md)，範例在原始碼的 `plugins/example-pack/`。描述檔有問題的外掛不會被使用，設定視窗會顯示原因。
 
 停用外掛：在設定視窗停用它，或在設定檔寫 `disabled_plugins = <id>`（多個以逗號分隔）。切換視窗之後生效。
+
+## 檢查更新
+
+設定視窗「一般」分頁的「更新」區塊顯示目前的版本。按「檢查更新」時才會連網，查 te.ime 與已安裝的外掛有沒有新版（[ADR-0051](adr/0051-automatic-updates.md)）；沒有按就不會連網，也不會在背景檢查。
+
+- **有新版 X**：按「開啟下載頁」以瀏覽器開啟那一版在 GitHub 的發佈頁，再照平常的步驟下載安裝。te.ime 不會自己下載或安裝。使用測試版時也會列出更新的測試版；使用正式版時只列出正式版。
+- **外掛有新版：…**：按「外掛目錄…」更新。只檢查官方目錄裡的外掛；沒有裝外掛時不會連到外掛目錄。
+- **無法檢查更新：…**：冒號後面是原因。te.ime 與外掛分開檢查，一邊失敗時另一邊照樣顯示結果。「這個版本還不能檢查更新」表示這一版還沒有放進用來核對更新資訊的公鑰，請直接到 [GitHub Releases](https://github.com/Twcat0503/te.ime/releases) 看有沒有新版。
+
+檢查由另外執行的 `te-plugin` 經系統的 `curl` 進行，輸入法本身不連網。它只從 GitHub 下載更新資訊，不會送出版本、設定或任何打字內容，但 GitHub 看得到你的 IP 位址。更新資訊有簽章，簽章不符時不會使用。
 
 ## 跨裝置同步
 
