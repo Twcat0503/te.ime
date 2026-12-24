@@ -75,6 +75,7 @@ frontends/windows/install.ps1 -Uninstall          # 移除（含鍵盤清單）
 ```
 
 - 一定要用 MSVC 工具鏈：rustup 的 GNU 工具鏈編不出 windows-rs（[ISSUE-0007](docs/issues/0007-no-local-rust-toolchain.md)），`cargo test --workspace` 會失敗；只改核心時可以用 `cargo test -p te-core -p te-capi` 暫代。
+- `.cargo/config.toml` 把 C 執行階段編進 Windows 的程式，使用者不必另外安裝 Visual C++ 可轉散發套件（[ISSUE-0030](docs/issues/0030-windows-visual-cpp-runtime.md)）。設定環境變數 `RUSTFLAGS` 會蓋掉它，這時 `package.ps1` 會拒絕打包。
 - `install.ps1` 以 `InstallLayoutOrTip` 把 te.ime 加入**執行腳本的帳號**的鍵盤清單（以另一個系統管理員帳號提升權限時，加到的是那個帳號）；用 Win+Space 切換。沒有加入時，到「設定 → 時間與語言 → 語言與地區 → 中文（台灣）→ 語言選項 → 新增鍵盤」手動加入。實機檢查清單見 [ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)。
 - 重新安裝時，已載入舊 DLL 的 app 會繼續用舊版，要重開那個 app 才會載入新版。`install.ps1` 結束時會列出仍載入舊 DLL 的 app（盡力而為：受保護的行程無法檢查），重開那些 app，或登出再登入。
 - `build.rs` 在建置時把 profile 圖示畫成資源並內嵌進 `teime.dll`（`frontends/windows/build/icon.rs`），不需要 `rc.exe`、也沒有圖示的二進位檔放在 repo；非 MSVC 目標會略過。

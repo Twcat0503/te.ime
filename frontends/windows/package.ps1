@@ -24,6 +24,12 @@ foreach ($file in @('x64\teime.dll', 'x86\teime.dll', 'te-settings.exe', 'te-plu
     if (-not (Test-Path $from)) {
         throw "Missing $from; run frontends/windows/build.ps1 first."
     }
+    # A computer without the Visual C++ runtime could not load such a file. CI has the runtime,
+    # so installing there would not show it.
+    if ($file -match '\.(dll|exe)$' -and
+        [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($from)) -match '(?i)vcruntime\d+|api-ms-win-crt-') {
+        throw "$from needs $($Matches[0]); .cargo/config.toml should link the C runtime into it."
+    }
     $to = Join-Path $stage $file
     New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
     Copy-Item $from $to

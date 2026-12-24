@@ -24,6 +24,7 @@
 | `Cargo.toml` | Rust workspace：成員（含外掛管理指令 `core/te-plugin` 與同步外掛 `plugins/sync`）、共用依賴、lint、release profile |
 | `Cargo.lock` | Rust 依賴鎖定 |
 | `rust-toolchain.toml` | 固定 Rust 版本與元件 |
+| `.cargo/config.toml` | Windows（MSVC）的程式連同 C 執行階段一起編譯，不需要 Visual C++ 可轉散發套件（ISSUE-0030） |
 | `CMakeLists.txt` | Linux 建置入口：從 `Cargo.toml` 讀版本，以 Corrosion 匯入 `te-capi` 與 `te-plugin`（bin），加入 IBus／Fcitx5 前端與共用的設定程式（`enable_testing`；install 分成 `ibus`、`fcitx5` 兩個 component，授權檔裝到各自的 `share/doc/te-ime-<frontend>/`），CPack 產生兩個 `.deb`（ADR-0016） |
 | `compose.yaml` | Linux 開發容器服務與 named volumes |
 | `.editorconfig` | 編碼、換行、縮排 |
@@ -193,7 +194,7 @@
 | `frontends/windows/teime.def` | DLL 匯出表（COM 進入點標為 PRIVATE） |
 | `frontends/windows/build.ps1` | 建置 x64 與 x86 的 `teime.dll` 到 `dist/windows/<arch>/`、x64 的設定程式 `te-settings.exe` 與外掛管理指令 `te-plugin.exe` 到 `dist/windows/`，授權檔放進 `dist/windows/` |
 | `frontends/windows/install.ps1` | 安裝到 Program Files（含授權檔，從 repo 的 `dist/windows/` 或發佈 zip 的同一個資料夾取檔）、安裝設定程式、`te-plugin.exe` 與開始功能表的「te.ime 設定」捷徑、以 regsvr32 註冊並加入使用者的鍵盤清單，結束時列出仍載入舊 DLL 的應用程式；`-Uninstall` 移除；`-Update` 給設定視窗的更新用，只換檔案與註冊（ADR-0051） |
-| `frontends/windows/package.ps1` | 把 `build.ps1` 的產出（含 `te-plugin.exe`）、授權檔、`install.ps1` 與 `package/` 的檔案包成 `dist/te.ime-<版本>-windows.zip`（ADR-0016） |
+| `frontends/windows/package.ps1` | 把 `build.ps1` 的產出（含 `te-plugin.exe`）、授權檔、`install.ps1` 與 `package/` 的檔案包成 `dist/te.ime-<版本>-windows.zip`（ADR-0016）；執行檔需要 C 執行階段的 DLL 時停止（ISSUE-0030） |
 | `frontends/windows/package/` | 發佈 zip 裡給使用者的檔案：`install.cmd`、`uninstall.cmd`（要求系統管理員權限後執行 `install.ps1`）、`README.txt`（安裝說明，打包時填入版本） |
 | `frontends/windows/src/lib.rs` | 模組宣告；鍵位對應以外的模組只在 Windows 編譯 |
 | `frontends/windows/src/keymap.rs` | virtual-key → `KeyEvent`（US 鍵位、左右 Shift／Ctrl／Alt／Windows 鍵、F1–F24、Insert、數字鍵盤）與測試 |
@@ -300,7 +301,7 @@
 | `.github/workflows/ci.yml` | CI：文件檢查、外掛封裝與更新索引自我測試、授權檢查（`reuse lint`、`cargo deny`，advisories 不擋合併）、三平台核心測試、同步外掛的 Worker 測試、三平台 bench（不擋合併，結果在 job summary）、Linux 前端、macOS 前端、Windows 前端（建置與註冊） |
 | `.github/workflows/release.yml` | 發佈：`v*` tag 時檢查版本、release notes 與 CHANGELOG，建置三平台安裝檔與標準外掛 `.zip` 並各自測試，再發佈 GitHub Release（附 `SHA256SUMS`）；手動執行時只建置與測試（ADR-0016、ADR-0043）；設定 `UPDATE_SIGNING` 變數後，最後呼叫 `update-index.yml`；`dev.yml` 呼叫時只建置 Windows 與 macOS 的開發版 |
 | `.github/workflows/update-index.yml` | 更新索引：簽章（發行版用受保護的 environment `update-signing`，開發版用 `update-signing-dev`）、以 `te-plugin` 驗證後推到 `updates` 或 `updates-dev` 分支；手動執行可以暫停或恢復某一版（ADR-0051） |
-| `.github/workflows/dev.yml` | 開發版：每次 push 到 `main` 時建置 Windows 與 macOS 安裝檔，等同一個 commit 的 `ci.yml` 通過後，發佈到 `dev` pre-release 並更新 `updates-dev` 分支的索引；設定 `UPDATE_SIGNING_DEV` 變數後才執行（ADR-0051） |
+| `.github/workflows/dev.yml` | 開發版：push 到 `main` 時建置 Windows 與 macOS 安裝檔（從上一個開發版以來只改了 `docs/` 或 `*.md`，或版本還沒有 `v*` tag 時略過），等同一個 commit 的 `ci.yml` 通過後，發佈到 `dev` pre-release 並更新 `updates-dev` 分支的索引；設定 `UPDATE_SIGNING_DEV` 變數後才執行（ADR-0051） |
 | `.github/ISSUE_TEMPLATE/` | GitHub issue 表單（問題回報、功能建議）與聯絡連結（安全漏洞、開發準則） |
 | `.github/pull_request_template.md` | PR 範本：做了什麼、驗證狀態、未驗證項目、檢查清單 |
 | `.vscode/extensions.json` | 建議的 VS Code 擴充套件 |

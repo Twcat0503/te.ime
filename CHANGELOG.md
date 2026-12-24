@@ -29,6 +29,7 @@
 
 ### Fixed
 
+- Windows：te.ime 與同步外掛不再需要 Visual C++ 可轉散發套件。以前缺少它的 `VCRUNTIME140.dll` 就無法執行，安裝時也沒有說明（[ISSUE-0030](docs/issues/0030-windows-visual-cpp-runtime.md)）。
 - 跨裝置同步：裝置加入群組時，原本自己寫的自訂詞不會再被群組的檔案蓋掉，改成兩邊合併；無法合併時，原本的檔案留成 `.bak`（[ADR-0028](docs/adr/0028-sync-plugin.md)）。要更新同步外掛才有效。
 - Windows 設定視窗：關掉對話框或從其他視窗切回來後，鍵盤焦點會回到原來的位置，以前要用滑鼠點一下才能繼續用鍵盤操作。
 - Windows 設定程式的對話框：使用高對比佈景主題時，文字後面不再有白底。
