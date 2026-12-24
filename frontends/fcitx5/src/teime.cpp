@@ -168,25 +168,43 @@ void State::chooseCandidate(size_t index) {
 // happened (docs/adr/0053-crash-policy.md).
 bool State::lostPreedit() const { return preeditShown_ && *te_engine_preedit(engine_) == '\0'; }
 
+void State::syncIfShown() {
+    if (preeditShown_)
+        sync();
+}
+
 uint32_t State::mode() const { return te_engine_mode(engine_); }
 
 bool State::switchNotice() const { return te_engine_switch_notice(engine_); }
 
-void State::setMode(uint32_t mode) { te_engine_set_mode(engine_, mode); }
+void State::setMode(uint32_t mode) {
+    te_engine_set_mode(engine_, mode);
+    syncIfShown();
+}
 
 uint32_t State::punctuation() const { return te_engine_punctuation(engine_); }
 
-void State::setPunctuation(uint32_t width) { te_engine_set_punctuation(engine_, width); }
+void State::setPunctuation(uint32_t width) {
+    te_engine_set_punctuation(engine_, width);
+    syncIfShown();
+}
 
 bool State::codeMode() const { return te_engine_code_mode(engine_); }
 
-void State::setCodeMode(bool on) { te_engine_set_code_mode(engine_, on); }
+void State::setCodeMode(bool on) {
+    te_engine_set_code_mode(engine_, on);
+    syncIfShown();
+}
 
 const char *State::appId() const { return te_engine_app_id(engine_); }
 
 uint32_t State::codeAppRule() const { return te_engine_code_app_rule(engine_); }
 
-bool State::pinCodeApp(uint32_t action) { return te_engine_pin_code_app(engine_, action); }
+bool State::pinCodeApp(uint32_t action) {
+    const bool pinned = te_engine_pin_code_app(engine_, action);
+    syncIfShown();
+    return pinned;
+}
 
 // The program name lets mode_scope = app keep one mode per program; without one the input
 // context keeps its own (docs/adr/0023-user-settings.md).

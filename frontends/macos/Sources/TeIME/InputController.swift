@@ -74,11 +74,13 @@ final class InputController: IMKInputController {
 
     @objc func togglePunctuation(_ sender: Any?) {
         engine.fullWidthPunctuation.toggle()
+        renderIfComposing()
         showPunctuationInSettings()
     }
 
     @objc func toggleCodeMode(_ sender: Any?) {
         engine.isCodeMode.toggle()
+        renderIfComposing()
     }
 
     private func makeCodeAppPinMenuItem(appId: String) -> NSMenuItem {
@@ -130,31 +132,29 @@ final class InputController: IMKInputController {
     }
 
     @objc func pinCodeAppInclude(_ sender: Any?) {
-        if engine.pinCodeApp(UInt32(TE_CODE_APP_PIN_INCLUDE)) {
-            showPunctuationInSettings()
-        }
+        pinCodeApp(TE_CODE_APP_PIN_INCLUDE)
     }
 
     @objc func pinCodeAppSmart(_ sender: Any?) {
-        if engine.pinCodeApp(UInt32(TE_CODE_APP_PIN_INCLUDE_SMART)) {
-            showPunctuationInSettings()
-        }
+        pinCodeApp(TE_CODE_APP_PIN_INCLUDE_SMART)
     }
 
     @objc func pinCodeAppEnglish(_ sender: Any?) {
-        if engine.pinCodeApp(UInt32(TE_CODE_APP_PIN_INCLUDE_ENGLISH)) {
-            showPunctuationInSettings()
-        }
+        pinCodeApp(TE_CODE_APP_PIN_INCLUDE_ENGLISH)
     }
 
     @objc func pinCodeAppExclude(_ sender: Any?) {
-        if engine.pinCodeApp(UInt32(TE_CODE_APP_PIN_EXCLUDE)) {
-            showPunctuationInSettings()
-        }
+        pinCodeApp(TE_CODE_APP_PIN_EXCLUDE)
     }
 
     @objc func pinCodeAppClear(_ sender: Any?) {
-        if engine.pinCodeApp(UInt32(TE_CODE_APP_PIN_CLEAR)) {
+        pinCodeApp(TE_CODE_APP_PIN_CLEAR)
+    }
+
+    private func pinCodeApp(_ action: Int32) {
+        let pinned = engine.pinCodeApp(UInt32(action))
+        renderIfComposing()
+        if pinned {
             showPunctuationInSettings()
         }
     }
@@ -321,6 +321,13 @@ final class InputController: IMKInputController {
     /// that would not redraw (docs/adr/0053-crash-policy.md).
     private var compositionLost: Bool {
         hasMarkedText && engine.composition.text.isEmpty
+    }
+
+    /// After an action of the input menu: a changed setting or an error may have changed the
+    /// composition.
+    private func renderIfComposing() {
+        guard hasMarkedText, let client = client() else { return }
+        render(client)
     }
 
     private static func panel(_ slot: inout HintPanel?, fontSize: CGFloat) -> HintPanel {

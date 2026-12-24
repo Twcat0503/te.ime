@@ -285,6 +285,6 @@
   - [x] C ABI 與 Windows 前端攔下 panic 後重設引擎、連續出錯時只做直通、當機資訊的說明文件（2026-12-23）
   - [x] macOS 前端：放開按鍵與點候選字時出錯也要重畫、`te_engine_new` 回傳 NULL（2026-12-23，`a0a361e`）
   - [x] 四個前端實際出錯後的畫面：放開按鍵、點候選字、連續三次（2026-12-24，測試程式與容器的虛擬螢幕，沒有安裝；ISSUE-0002、0010、0015）
-  - [ ] 從輸入法選單操作時出錯也要重畫（[ISSUE-0031](docs/issues/0031-menu-action-after-panic.md)）：Windows 已改成不會走到出錯的那一步（2026-12-24，2026-12-25 補上使用者的詞；安裝後未驗證）；macOS、IBus、Fcitx5 與 C ABI 另外處理
+  - [x] 從輸入法選單操作時出錯也要重畫（[ISSUE-0031](docs/issues/0031-menu-action-after-panic.md)）：Windows 改成不會走到出錯的那一步（2026-12-24，2026-12-25 補上使用者的詞）；macOS、IBus、Fcitx5 與 C ABI 在 2026-12-25 改成重畫。都還沒有在安裝後的版本確認，列在下一項
   - [ ] 出錯後的畫面在安裝後的版本、真的應用程式與 Linux 桌面實機確認（ISSUE-0002、0010、0015）
 - [x] 安裝與發佈時附上 `LICENSE`、`NOTICE` 與資料的授權檔（`data/mcbopomofo/LICENSE.txt`、`data/scowl/Copyright`、`data/bigram/LICENSE.txt`；ADR-0013 的 MIT 標示義務）：`install.ps1`、CMake install、`build.sh` 都附上，release workflow 安裝 Windows zip、兩個 `.deb` 與 macOS `.pkg` 後逐一檢查這五個檔（beta.1 起）

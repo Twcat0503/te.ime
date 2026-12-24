@@ -257,6 +257,13 @@ static gboolean te_ibus_engine_lost_preedit(TeIbusEngine *self) {
     return self->preedit_shown && *te_engine_preedit(self->core) == '\0';
 }
 
+/* After a menu action or new settings: a changed setting or an error may have changed the
+ * composition. */
+static void te_ibus_engine_sync_if_shown(TeIbusEngine *self) {
+    if (self->preedit_shown)
+        te_ibus_engine_sync(self);
+}
+
 static gboolean te_ibus_engine_process_key_event(IBusEngine *engine, guint keyval, guint keycode,
                                                  guint modifiers) {
     (void)keycode;
@@ -290,10 +297,7 @@ static void te_ibus_engine_open_settings(void) {
     }
 }
 
-/* A click on the panel or the GNOME indicator menu. */
-static void te_ibus_engine_property_activate(IBusEngine *engine, const gchar *name, guint state) {
-    (void)state;
-    TeIbusEngine *self = (TeIbusEngine *)engine;
+static void te_ibus_engine_run_property(TeIbusEngine *self, const gchar *name, guint state) {
     if (g_strcmp0(name, TE_IBUS_SETUP_PROPERTY) == 0) {
         te_ibus_engine_open_settings();
         return;
@@ -328,6 +332,13 @@ static void te_ibus_engine_property_activate(IBusEngine *engine, const gchar *na
     uint32_t mode = te_engine_mode(self->core) == TE_MODE_ENGLISH ? TE_MODE_SMART : TE_MODE_ENGLISH;
     te_engine_set_mode(self->core, mode);
     te_ibus_engine_update_mode(self);
+}
+
+/* A click on the panel or the GNOME indicator menu. */
+static void te_ibus_engine_property_activate(IBusEngine *engine, const gchar *name, guint state) {
+    TeIbusEngine *self = (TeIbusEngine *)engine;
+    te_ibus_engine_run_property(self, name, state);
+    te_ibus_engine_sync_if_shown(self);
 }
 
 /* The settings file is read again only if it changed (docs/adr/0023-user-settings.md). IBus
@@ -372,6 +383,7 @@ static void te_ibus_engine_set_content_type(IBusEngine *engine, guint purpose, g
     TeIbusEngine *self = (TeIbusEngine *)engine;
     te_engine_set_terminal(self->core, purpose == IBUS_INPUT_PURPOSE_TERMINAL);
     te_ibus_engine_apply_settings(self);
+    te_ibus_engine_sync_if_shown(self);
     te_ibus_engine_update_mode(self);
     te_ibus_engine_update_code_mode(self);
     te_ibus_engine_update_code_app_pin(self, TRUE);

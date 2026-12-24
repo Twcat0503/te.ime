@@ -510,7 +510,8 @@ const char *te_engine_code_app_entry(const struct TeEngine *engine);
 
 // Persists a per-application Code mode rule (`TE_CODE_APP_PIN_*`) for the current non-generic
 // application in `settings.ini`, clears any session override, and reapplies settings to `engine`.
-// Returns false on NULL, missing/generic app ID, invalid action, or save failure.
+// Returns false on NULL, missing/generic app ID, invalid action, or save failure. Either way,
+// render again if a preedit is shown: see `te_engine_apply_settings`.
 //
 // # Safety
 // `engine` must be NULL or a live pointer from `te_engine_new`.
@@ -548,8 +549,11 @@ bool te_engine_set_terminal(struct TeEngine *engine, bool is_terminal);
 bool te_settings_refresh(void);
 
 // Applies the settings read by `te_settings_refresh` that the engine handles (Shift, Caps
-// Lock, punctuation, learning). The composition and the mode are kept, except that an engine keeping its
-// own mode starts at `default_mode` the first time. Returns false for NULL.
+// Lock, punctuation, learning) and the Code mode rule of the application. The mode is kept,
+// except that the rule may set it and that an engine keeping its own mode starts at
+// `default_mode` the first time. The composition is kept too, but another Zhuyin layout drops it
+// and other settings may convert it anew: render again if a preedit is shown. Returns false for
+// NULL.
 //
 // # Safety
 // `engine` must be NULL or a live pointer from `te_engine_new`.

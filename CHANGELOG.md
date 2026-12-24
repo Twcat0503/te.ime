@@ -47,6 +47,9 @@
 - Windows：組字中從輸入法選單設定這個應用程式的 Code 模式或遊戲模式時，組字不會再消失或留下殘字，送出的字也和畫面相同。以前在注音鍵盤的設定或自訂詞剛被同步或其他程式改過時會發生（[ISSUE-0031](docs/issues/0031-menu-action-after-panic.md)）。
 - Windows：剛切換到 te.ime、還沒換過視窗時，輸入法選單的「遊戲模式」會照實際狀態打勾，也看得到「在「X」使用遊戲模式」。以前遊戲模式開著卻沒有打勾，選了反而會關掉（[ISSUE-0033](docs/issues/0033-windows-menu-stale-after-activation.md)）。
 - Windows：系統暫時不能提供共用的中英模式時，照樣可以打字，也會保留目前的模式。以前 te.ime 會完全沒有作用，或跳回預設的模式（[ISSUE-0032](docs/issues/0032-windows-shared-mode-refused.md)）。
+- macOS 與 Linux：設定剛被同步或其他程式改過時，組字中從輸入法選單設定這個應用程式的 Code 模式，畫面會跟著更新。以前改過注音鍵盤會留下殘字，關掉「自動判斷英文」後送出的字會和畫面上的不同（[ISSUE-0031](docs/issues/0031-menu-action-after-panic.md)）。
+- macOS 與 Linux：打英文時從輸入法選單切換 Code 模式或中英（中英只有 Linux 的選單有），已經不能用 Tab 接受的補全提示會消失（ISSUE-0031）。
+- C ABI：組字中呼叫 `te_engine_apply_settings`、`te_engine_pin_code_app`、`te_engine_set_mode` 或 `te_engine_set_code_mode` 之後，`te_engine_preedit` 等函式會回傳更新過的內容，前端要再畫一次（ISSUE-0031）。
 
 ## [0.1.0-beta.12] - 2026-12-23
 

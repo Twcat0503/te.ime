@@ -48,6 +48,8 @@ public:
 private:
     void sync();
     bool lostPreedit() const;
+    // After a menu action: a changed setting or an error may have changed the composition.
+    void syncIfShown();
 
     fcitx::InputContext *ic_;
     Engine *owner_;

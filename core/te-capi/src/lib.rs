@@ -31,6 +31,9 @@
 //!   it does for NULL, a key therefore "not consumed". Render again whenever `te_engine_preedit`
 //!   became empty while a preedit is shown, after a key release or a refused candidate as well.
 //!   After three of them the engine consumes no more keys (docs/adr/0053-crash-policy.md).
+//! - After a menu action and after `te_engine_apply_settings`, render again if a preedit is
+//!   shown: besides such an error, a changed setting may drop the composition or convert it anew,
+//!   and the mode and Code mode change which reading and completion are offered.
 //! - Only C types cross this boundary.
 
 use std::collections::BTreeMap;
@@ -401,6 +404,16 @@ impl TeEngine {
             self.engine.set_mode(mode);
             self.store_mode();
         }
+        self.sync_if_composing();
+    }
+
+    /// After a setter: another Zhuyin layout drops the composition, `smart_english` converts it
+    /// anew, and the mode and Code mode decide which reading and completion are offered. There is
+    /// no text to commit while a preedit is stored, so none is lost.
+    fn sync_if_composing(&mut self) {
+        if !self.preedit.is_empty() {
+            self.sync();
+        }
     }
 
     fn store_mode(&self) {
@@ -743,6 +756,7 @@ pub unsafe extern "C" fn te_engine_set_mode(engine: *mut TeEngine, mode: u32) ->
         };
         engine.engine.set_mode(mode);
         engine.store_mode();
+        engine.sync_if_composing();
         true
     })
 }
@@ -908,7 +922,8 @@ pub unsafe extern "C" fn te_engine_code_app_entry(engine: *const TeEngine) -> *c
 
 /// Persists a per-application Code mode rule (`TE_CODE_APP_PIN_*`) for the current non-generic
 /// application in `settings.ini`, clears any session override, and reapplies settings to `engine`.
-/// Returns false on NULL, missing/generic app ID, invalid action, or save failure.
+/// Returns false on NULL, missing/generic app ID, invalid action, or save failure. Either way,
+/// render again if a preedit is shown: see `te_engine_apply_settings`.
 ///
 /// # Safety
 /// `engine` must be NULL or a live pointer from `te_engine_new`.
@@ -973,6 +988,7 @@ pub unsafe extern "C" fn te_engine_set_code_mode(engine: *mut TeEngine, on: bool
     with_engine(engine, false, |engine| {
         engine.engine.set_code_mode(on);
         code_tracker().record_manual_toggle(engine.app.as_deref(), engine.is_terminal, on);
+        engine.sync_if_composing();
         true
     })
 }
@@ -1037,8 +1053,11 @@ fn refresh_settings() -> bool {
 }
 
 /// Applies the settings read by `te_settings_refresh` that the engine handles (Shift, Caps
-/// Lock, punctuation, learning). The composition and the mode are kept, except that an engine keeping its
-/// own mode starts at `default_mode` the first time. Returns false for NULL.
+/// Lock, punctuation, learning) and the Code mode rule of the application. The mode is kept,
+/// except that the rule may set it and that an engine keeping its own mode starts at
+/// `default_mode` the first time. The composition is kept too, but another Zhuyin layout drops it
+/// and other settings may convert it anew: render again if a preedit is shown. Returns false for
+/// NULL.
 ///
 /// # Safety
 /// `engine` must be NULL or a live pointer from `te_engine_new`.
@@ -5796,6 +5815,84 @@ mod tests {
         }
         *SETTINGS.lock().unwrap() = None;
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Another program may change the settings after the engine got focus; pinning an application
+    /// from the menu then reads the file again while something is composed.
+    #[test]
+    fn settings_changed_meanwhile_reach_what_is_shown() {
+        let dir = std::env::temp_dir().join(format!("te-capi-stale-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(settings::FILE_NAME);
+        std::fs::write(&path, "").unwrap();
+        let _mode = exclusive_smart_mode();
+        *SETTINGS.lock().unwrap() = Some(SettingsFile::new(Some(path.clone()), Platform::Linux));
+
+        // SAFETY: `engine` is live until te_engine_free below; the strings are static.
+        unsafe {
+            let engine = te_engine_new();
+            assert!(te_engine_set_app(engine, c"obsidian".as_ptr()));
+            assert!(te_engine_apply_settings(engine));
+
+            // Without a change the composition is kept
+            type_keys(engine, "su3cl3");
+            assert!(te_engine_process_key(engine, special(TE_KEY_DOWN)));
+            assert!(te_engine_pin_code_app(engine, TE_CODE_APP_PIN_EXCLUDE));
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("你好"));
+            assert!(te_engine_candidates_open(engine));
+
+            // Another layout drops it
+            std::fs::write(&path, "zhuyin_layout = eten41\n").unwrap();
+            assert!(te_engine_pin_code_app(engine, TE_CODE_APP_PIN_CLEAR));
+            assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some(""));
+            assert_eq!(te_engine_cursor(engine), 0);
+            assert_eq!(read(te_engine_commit_text(engine)), None);
+            assert!(!te_engine_candidates_open(engine));
+
+            // `smart_english` decides whether typed digits stay digits: what is shown is what Enter
+            // commits
+            std::fs::write(&path, "").unwrap();
+            assert!(te_engine_pin_code_app(engine, TE_CODE_APP_PIN_CLEAR));
+            type_keys(engine, "su3cl3 10 ");
+            let before = read(te_engine_preedit(engine));
+            std::fs::write(&path, "smart_english = off\n").unwrap();
+            assert!(te_engine_pin_code_app(engine, TE_CODE_APP_PIN_CLEAR));
+            let shown = read(te_engine_preedit(engine));
+            assert_ne!(shown, before);
+            assert!(te_engine_process_key(engine, special(TE_KEY_ENTER)));
+            assert_eq!(read(te_engine_commit_text(engine)), shown);
+            te_engine_free(engine);
+        }
+        *SETTINGS.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_mode_and_code_mode_update_the_hints_shown() {
+        let _mode = exclusive_smart_mode();
+        // SAFETY: `engine` is live until te_engine_free below.
+        unsafe {
+            for set in [
+                (|engine| te_engine_set_code_mode(engine, true))
+                    as unsafe fn(*mut TeEngine) -> bool,
+                |engine| te_engine_set_mode(engine, TE_MODE_ENGLISH),
+            ] {
+                let engine = te_engine_new();
+                type_keys(engine, "iph");
+                assert_eq!(
+                    read(te_engine_completion(engine)).as_deref(),
+                    Some("iPhone")
+                );
+                assert!(set(engine));
+                // Tab would not accept it any more
+                assert_eq!(read(te_engine_completion(engine)).as_deref(), Some(""));
+                assert_eq!(read(te_engine_preedit(engine)).as_deref(), Some("iph"));
+                assert_eq!(read(te_engine_commit_text(engine)), None);
+                te_engine_free(engine);
+                MODE.store(TE_MODE_SMART, Ordering::Relaxed);
+            }
+        }
     }
 
     #[test]

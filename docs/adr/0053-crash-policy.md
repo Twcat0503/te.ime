@@ -47,7 +47,7 @@ TODO 與[研究 12](../research/12-advanced-features-reference.md) 第七節留�
 
 - **核心**：`Engine::recover` 丟掉組字並計次，保留模式、設定與記住的詞；第 3 次起 `process_key` 一律回答「沒有處理」。
 - **C ABI**：會執行核心的 `te_engine_*` 都經過 `with_engine`（只讀的經過 `read_engine`），`te_settings_refresh` 也攔。出錯時回答和傳入 NULL 時相同，沒有要送出的文字，組字區是空的。`te_engine_new` 出錯時回傳 NULL。
-- **前端要配合的一點**：放開按鍵與點候選字時，前端原本只在有改變時才重畫。出錯時組字已經不見，所以組字區顯示著、`te_engine_preedit` 卻變成空的時候也要重畫。IBus、Fcitx5 與 macOS 都已改（macOS 是 `a0a361e`，`CoreEngine.swift` 也接受 `te_engine_new` 回傳 NULL）。從輸入法選單操作時出錯還不會重畫，見 [ISSUE-0031](../issues/0031-menu-action-after-panic.md)；Windows 有問題的兩項已在 2026-12-24 改成不再套用設定，不會走到出錯的那一步。
+- **前端要配合的一點**：放開按鍵與點候選字時，前端原本只在有改變時才重畫。出錯時組字已經不見，所以組字區顯示著、`te_engine_preedit` 卻變成空的時候也要重畫。IBus、Fcitx5 與 macOS 都已改（macOS 是 `a0a361e`，`CoreEngine.swift` 也接受 `te_engine_new` 回傳 NULL）。從輸入法選單操作之後，組字區顯示著就要重畫，macOS、IBus 與 Fcitx5 在 2026-12-25 補上，IBus 在欄位的種類改變之後也是，見 [ISSUE-0031](../issues/0031-menu-action-after-panic.md)；Windows 有問題的兩項已在 2026-12-24 改成不再套用設定，不會走到出錯的那一步。
 - **Windows**：不經 C ABI，`tip.rs` 的 `on_engine` 攔下後重設引擎，`with_engine` 與 `render` 再清掉文件裡的組字區、候選窗與讀音提示框。IMM32 應用程式收不到回答「沒有處理」的按鍵，由 `replay` 補送。
 - **建置**：四個平台都用 `release`，`release-windows` 移除。`te-sync` 的 hub 改用解構子扣連線數，執行緒出錯時才不會一直佔著名額。
 - **沒有攔的**：`te_settings_editor_*` 等設定視窗用的函式，出錯時照舊結束行程。macOS 的設定視窗和輸入法在同一個行程，所以那裡出錯仍會讓輸入法結束。
