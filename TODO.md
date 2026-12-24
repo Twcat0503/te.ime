@@ -256,7 +256,7 @@
 - [x] `te-sync setup` 在這台裝置已經設定過時先拒絕，加上 `--replace` 才取代原本的同步設定（2026-12-22，[ADR-0028](docs/adr/0028-sync-plugin.md)；v0.1.0-beta.12）
 - [ ] 實際下載安裝最新測試版的安裝檔與同步外掛 `.zip`，在實機打字並跑 [ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md) 的清單（Windows zip 安裝過 beta.5、beta.7、beta.10 與 beta.11；macOS 的 `.pkg` 安裝過 beta.11 與 beta.12，結果在 ISSUE-0002 的 2026-12-22 與 12-23；Ubuntu 的兩個 `.deb` 還沒實際下載安裝過；Ubuntu 一併確認設定視窗從 GNOME 頂列選單、GNOME 設定、Fcitx5 選單開啟，以及輸入法圖示）
 - [x] `.deb` 把 `curl` 列為 `Recommends`，`apt` 預設會一起裝（2026-12-22，維護者決定；[ADR-0016](docs/adr/0016-beta-release-packaging.md)；v0.1.0-beta.12）
-- [ ] Windows 的程式不再需要 Visual C++ 可轉散發套件（[ISSUE-0030](docs/issues/0030-windows-visual-cpp-runtime.md)；2026-12-24 已改成編進程式，建置、測試與載入 DLL 已驗證；剩安裝後實機打字，以及在沒有可轉散發套件的 Windows 上安裝）
+- [ ] Windows 的程式不再需要 Visual C++ 可轉散發套件（[ISSUE-0030](docs/issues/0030-windows-visual-cpp-runtime.md)；2026-12-24 已改成編進程式，隨開發版 `dev.5` 發佈，安裝與模擬按鍵打字已驗證；剩在沒有可轉散發套件的 Windows 上安裝）
 - [ ] 發佈：AUR、Windows 安裝程式（出現在「應用程式」清單）、Windows on Arm（ARM64）、macOS Universal Binary、Developer ID 簽章與公證、Windows 程式碼簽章（評估 SignPath.io 等開源方案）、WebAssembly 線上試打 Demo（M5；Windows 安裝程式與簽章的 `.app` 出現時，確認一樣附上 `LICENSE`、`NOTICE` 與資料的授權檔）
 - [ ] 無障礙與 Windows 相容補強：自繪候選窗支援 UIA／VoiceOver 螢幕報讀、Windows `ITfTextLayoutSink`、`VK_PACKET` 與 UI-less 遊戲模式（M6）
 - [ ] 可選外掛進階 N-gram 語法資料包與選配本機輕量 AI（SLM／ONNX）獨立校對行程探索（M6；[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
@@ -271,7 +271,7 @@
     - [x] 「更新來源」與開發版：推送到 `main` 後自動簽章並發佈（2026-12-23，維護者決定；`dev.yml`）
     - [x] macOS 的「下載並安裝」（2026-12-23；2026-12-24 從設定視窗由 `dev.2` 更新到 `dev.3` 已驗證，[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)）
     - [x] Windows 的「下載並安裝」（2026-12-24；以測試金鑰與本機的索引從設定視窗更新已驗證，[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)）
-    - [ ] 從安裝的開發版實際更新到下一個開發版：macOS 已驗證（2026-12-24）；Windows 已手動安裝 `dev.4`（2026-12-24），等下一版
+    - [x] 從安裝的開發版實際更新到下一個開發版（2026-12-24；macOS `dev.2` → `dev.3`，Windows `dev.4` → `dev.5`）
     - [ ] Windows：安裝步驟（`update_install.rs`）的安全審查；目前只對照過設計要求
     - [x] `release.yml` 測試 `install.ps1 -Update`，以及拒絕沒有簽章的更新（2026-12-24，run `51395422477` 通過）
     - [ ] Windows：開著智慧型應用程式控制時，確認沒有簽章的新版會不會被擋；會的話在安裝前先警告

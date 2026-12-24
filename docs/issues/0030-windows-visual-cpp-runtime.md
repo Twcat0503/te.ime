@@ -35,3 +35,6 @@ Rust 的 MSVC 目標預設動態連結 C 執行階段。可以：
 - 2026-12-24：採用做法 1，寫在 `.cargo/config.toml`，workspace 的所有 Windows 程式都適用。`package.ps1` 在執行檔又需要 C 執行階段的 DLL 時停止打包。
   - **已驗證**：四個檔案與 `te-sync.exe` 的匯入表都沒有 C 執行階段的 DLL；`package.ps1` 會拒絕修正前的建置；在 64 與 32 位元的 PowerShell 載入新的 `teime.dll`，匯出的四個函式都在，行程沒有載入 `VCRUNTIME140.dll`（同樣的方法載入修正前的 DLL 就會）；`cargo clippy`、`cargo test --workspace`、`build.ps1`、`package.ps1` 通過；Linux 容器的完整驗證通過。
   - **未驗證**：安裝後註冊與實機打字；在沒有可轉散發套件的 Windows 上安裝。
+- 2026-12-24：修正隨開發版 `0.1.0-beta.12.dev.5` 發佈（PR #8），並從 `dev.4` 更新到維護者的 Windows。
+  - **已驗證**：公開的 `.zip` 裡四個檔案的匯入表都沒有 C 執行階段的 DLL；安裝後註冊正常，x64 與 32 位元共 46 個模擬按鍵的案例正確；在 64 與 32 位元的行程載入裝好的 `teime.dll`，沒有載入 `VCRUNTIME140.dll`（[ISSUE-0010](0010-windows-frontend-hands-on.md) 的 2026-12-24）。
+  - **未驗證**：在沒有可轉散發套件的 Windows 上安裝。維護者的電腦有這個套件。

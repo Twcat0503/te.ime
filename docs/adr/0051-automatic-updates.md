@@ -146,12 +146,12 @@
 
 - macOS：從設定視窗把 `0.1.0-beta.12.dev.2` 更新到 `dev.3`，輸入一次密碼就裝好。直接裝在舊版上面、不必先移除，但一樣要登出再登入才生效（[ISSUE-0002](../issues/0002-macos-frontend-unverified.md)）。
 - Windows：從裝好的設定視窗更新，確認一次 UAC 就裝好，重新開啟的程式用的是新版。用的是一次性的測試金鑰與本機的索引（[ISSUE-0010](../issues/0010-windows-frontend-hands-on.md)）。
+- Windows：從裝好的 `0.1.0-beta.12.dev.4` 設定視窗，以公開的索引更新到 `dev.5`。UAC 約兩分鐘沒有回應時顯示「已取消」，沒有改變任何東西，可以再按一次。
 
 CI 確認（2026-12-24，`release.yml`）：沒有簽章的更新在 Windows 與 macOS 都會因為簽章被拒絕；在裝好的版本上執行 `install.ps1 -Update` 會成功。
 
 還沒確認：
 
-- Windows：從公開的索引更新。要等含有 `-Update` 的版本發佈，再從它更新到下一版。
 - 在 macOS 的密碼視窗按「取消」、在 Windows 的 UAC 按「否」，以及實機上安裝失敗的畫面。
 - Windows：開著智慧型應用程式控制時，沒有簽章的新版會不會被擋；會的話在安裝前先警告。
 
