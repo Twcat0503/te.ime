@@ -207,7 +207,7 @@ sh frontends/macos/build.sh && sh frontends/macos/package.sh # dist/te.ime-<版�
 
 ### 更新索引的金鑰
 
-以下是發行版的金鑰；開發版的在最後。「檢查更新」只相信以維護者的 Ed25519 私鑰簽過的索引（[ADR-0051](docs/adr/0051-automatic-updates.md)）。能用這把私鑰的人，等於能讓使用者以系統管理員權限安裝假的更新，所以私鑰不可以進 repo、issue 或 log。第一次設定（只有維護者需要做）：
+以下是發行版的金鑰；開發版的在最後。「檢查更新」只相信以維護者的 Ed25519 私鑰簽過的索引（[ADR-0051](docs/adr/0051-automatic-updates.md)）。能用這把私鑰的人，等於能讓使用者以系統管理員權限安裝假的更新，所以私鑰不可以進 repo、issue 或 log。第一次設定的步驟（只有維護者需要做；步驟 1 到 4 已在 2026-12-24 完成，5 與 6 的進度在 [TODO](TODO.md)）：
 
 1. 在自己的電腦產生主要與備用兩把金鑰，放在 repo 以外的地方（需要 OpenSSL 3.0 以上；Windows 可以用 Git Bash 內附的）：
 

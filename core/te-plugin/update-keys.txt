@@ -1,3 +1,5 @@
 # Ed25519 public keys allowed to sign the update index, one per line as 64 hex digits
 # (docs/adr/0051-automatic-updates.md). Built into te-plugin and read by scripts/update-index.py.
 # While no key is listed, te-plugin cannot check for updates.
+a62e46e1d625c10afde7f25ffe05fca47f55d7f31821eb2711b80bce308f8e6b
+35b0475778915de212a95a775dd5fb4b0119b0ec88fe760470b1aa65d2448818
