@@ -47,11 +47,14 @@ TODO 與[研究 12](../research/12-advanced-features-reference.md) 第七節留�
 
 - **核心**：`Engine::recover` 丟掉組字並計次，保留模式、設定與記住的詞；第 3 次起 `process_key` 一律回答「沒有處理」。
 - **C ABI**：會執行核心的 `te_engine_*` 都經過 `with_engine`（只讀的經過 `read_engine`），`te_settings_refresh` 也攔。出錯時回答和傳入 NULL 時相同，沒有要送出的文字，組字區是空的。`te_engine_new` 出錯時回傳 NULL。
-- **前端要配合的一點**：放開按鍵與點候選字時，前端原本只在有改變時才重畫。出錯時組字已經不見，所以組字區顯示著、`te_engine_preedit` 卻變成空的時候也要重畫。IBus、Fcitx5 已改；macOS 還沒有，`CoreEngine.swift` 也還不能接受 `te_engine_new` 回傳 NULL。
-- **Windows**：不經 C ABI，`tip.rs` 的 `on_engine` 做同樣的事，並把文件裡的組字區清掉。IMM32 應用程式收不到回答「沒有處理」的按鍵，由 `replay` 補送。
+- **前端要配合的一點**：放開按鍵與點候選字時，前端原本只在有改變時才重畫。出錯時組字已經不見，所以組字區顯示著、`te_engine_preedit` 卻變成空的時候也要重畫。IBus、Fcitx5 與 macOS 都已改（macOS 是 `a0a361e`，`CoreEngine.swift` 也接受 `te_engine_new` 回傳 NULL）。從輸入法選單操作時出錯還不會重畫，見 [ISSUE-0031](../issues/0031-menu-action-after-panic.md)。
+- **Windows**：不經 C ABI，`tip.rs` 的 `on_engine` 攔下後重設引擎，`with_engine` 與 `render` 再清掉文件裡的組字區、候選窗與讀音提示框。IMM32 應用程式收不到回答「沒有處理」的按鍵，由 `replay` 補送。
 - **建置**：四個平台都用 `release`，`release-windows` 移除。`te-sync` 的 hub 改用解構子扣連線數，執行緒出錯時才不會一直佔著名額。
 - **沒有攔的**：`te_settings_editor_*` 等設定視窗用的函式，出錯時照舊結束行程。macOS 的設定視窗和輸入法在同一個行程，所以那裡出錯仍會讓輸入法結束。
 - **驗證**：
   - 注入錯誤的單元測試：核心、C ABI（組字中、候選開著、連續三次、其他引擎不受影響）與 Windows 前端（**已驗證**）。
   - Windows 實機：另外建置一份故意出錯的 DLL，不安裝，只在測試視窗載入。`TextBox`（IMM32）與 `RichEdit`（TSF）都丟掉組字、收到那個按鍵、之後可以繼續打，第 3 次之後按鍵直接輸入（**已驗證**，10 個案例）。
-  - **未驗證**：IBus、Fcitx5、macOS 實際出錯時的畫面；Windows 點候選字與放開按鍵時出錯。
+  - 四個前端出錯後的畫面（**已驗證**，2026-12-24，以 `3b90d22` 加上故意出錯的開關；Windows 的按下按鍵是上面 2026-12-23 的測試）：按下按鍵、放開按鍵、點候選字、同一個引擎連續三次，macOS、IBus、Fcitx5 另有 `te_engine_new` 回傳 NULL。組字區、候選窗與讀音提示框都消失，沒有殘字，先前送出的文字還在，之後可以繼續打。拿掉重畫的對照組，放開按鍵與點候選字都會失敗（Windows 有兩種案例不靠這個重畫，見 ISSUE-0010）。Windows 的 52 項是 44 項出錯加上 8 項不出錯的基準，只在核心注入錯誤。環境與細節在 [ISSUE-0002](../issues/0002-macos-frontend-unverified.md)、[ISSUE-0010](../issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](../issues/0015-linux-frontends-hands-on.md) 的 2026-12-24。
+  - 出錯三次後的恢復方式（**已驗證**，同上）：Fcitx5 的另一個視窗不受影響。IBus 的視窗共用一個引擎，所有視窗都變成直接輸入，切換到別的輸入法再切回來就恢復。
+  - **未驗證**：安裝後的版本與真的應用程式；macOS 經過 InputMethodKit、Linux 的真的桌面；失焦與套用設定時出錯（Windows 從選單套用設定的那一步已測，會留下殘字，見 ISSUE-0031）。
+  - Windows 另外**未驗證**：應用程式拒絕同步編輯、更新改成排隊時點候選字出錯；預設的 `mode_scope = global` 下放開 Shift 切換模式時出錯；出錯後記住的詞不受影響（決策 2）、第 3 次之後重新啟動應用程式會恢復（決策 6）；前端自己的程式出錯。

@@ -281,5 +281,8 @@
 - [ ] 當機處理政策（M5；[ADR-0053](docs/adr/0053-crash-policy.md) 已接受）
   - [x] panic 只記位置、不記訊息（2026-12-23）
   - [x] C ABI 與 Windows 前端攔下 panic 後重設引擎、連續出錯時只做直通、當機資訊的說明文件（2026-12-23）
-  - [ ] macOS 前端：放開按鍵與點候選字時出錯也要重畫、`te_engine_new` 回傳 NULL
+  - [x] macOS 前端：放開按鍵與點候選字時出錯也要重畫、`te_engine_new` 回傳 NULL（2026-12-23，`a0a361e`）
+  - [x] 四個前端實際出錯後的畫面：放開按鍵、點候選字、連續三次（2026-12-24，測試程式與容器的虛擬螢幕，沒有安裝；ISSUE-0002、0010、0015）
+  - [ ] 從輸入法選單操作時出錯也要重畫（[ISSUE-0031](docs/issues/0031-menu-action-after-panic.md)）：Windows 處理中（維護者 2026-12-24 同意）；macOS、IBus、Fcitx5 與 C ABI 要不要做由維護者決定
+  - [ ] 出錯後的畫面在安裝後的版本、真的應用程式與 Linux 桌面實機確認（ISSUE-0002、0010、0015）
 - [x] 安裝與發佈時附上 `LICENSE`、`NOTICE` 與資料的授權檔（`data/mcbopomofo/LICENSE.txt`、`data/scowl/Copyright`、`data/bigram/LICENSE.txt`；ADR-0013 的 MIT 標示義務）：`install.ps1`、CMake install、`build.sh` 都附上，release workflow 安裝 Windows zip、兩個 `.deb` 與 macOS `.pkg` 後逐一檢查這五個檔（beta.1 起）

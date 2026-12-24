@@ -543,7 +543,7 @@ disabled_plugins = example-pack, sync
 
 - 改了沒生效：確認存檔了，再切換到其他視窗後切回來。路徑要和上表一樣（三個設定視窗都可以按「開啟設定檔」開啟實際使用的檔案）。
 - 想知道哪一行被略過：三個設定視窗的上方會顯示「設定檔有 N 處無效」，按「查看…」列出行號、設定名稱與原因（超過上限的部分是「還有 N 處」）；macOS 與 Linux 再按「開啟設定檔」直接修改，Windows 會問「開啟設定檔？」。也可以開啟 runtime log（[logging](architecture/logging.md)），會記下被略過的行號與名稱，不記其他內容。
-- 打字打到一半，組字區的內容突然不見：te.ime 內部出錯時會丟掉組字中的內容，那個按鍵交給應用程式，之後可以繼續打（[ADR-0053](adr/0053-crash-policy.md)）。已經送出的文字與記住的詞不受影響。累計出錯三次後，te.ime 在那裡不再處理按鍵，打出來的都是英文；重新啟動那個應用程式就會恢復，還是一樣的話，登出再登入。回報問題時請附上 runtime log 裡 `panic at` 開頭的那一行，它只有程式的位置，沒有打過的內容（[logging](architecture/logging.md)）。
+- 打字打到一半，組字區的內容突然不見：te.ime 內部出錯時會丟掉組字中的內容，那個按鍵交給應用程式，之後可以繼續打（[ADR-0053](adr/0053-crash-policy.md)）。已經送出的文字與記住的詞不受影響。累計出錯三次後，te.ime 在那裡不再處理按鍵，打出來的都是英文；重新啟動那個應用程式就會恢復，還是一樣的話，登出再登入。Linux 的 IBus 是所有應用程式一起變成這樣，切換到別的輸入法再切回來就會恢復。回報問題時請附上 runtime log 裡 `panic at` 開頭的那一行，它只有程式的位置，沒有打過的內容（[logging](architecture/logging.md)）。
 - 輸入法或應用程式整個當掉時，系統可能留下當機資訊。te.ime 不會上傳它，要自己找：
   - macOS：打開「主控台」，在左邊的「當機報告」找 `TeIME` 開頭的項目。
   - Linux：`coredumpctl list ibus-engine-teime`（IBus）或 `coredumpctl list fcitx5`（Fcitx5），`coredumpctl info` 看出錯的位置。系統沒有裝 `systemd-coredump` 時不會留下。

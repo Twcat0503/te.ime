@@ -41,4 +41,5 @@
 | [ISSUE-0028](0028-english-split-takes-a-longer-word.md) | 智慧模式把英文切在錯的地方：standup 加空白、Mac工作 | 處理中 | core | 中 | 2026-12-23 |
 | [ISSUE-0029](0029-code-mode-number-after-operator.md) | Code 模式在運算子後面打數字，可能變成中文 | 已解決 | core | 中 | 2026-12-23 |
 | [ISSUE-0030](0030-windows-visual-cpp-runtime.md) | 沒有 Visual C++ 可轉散發套件的 Windows 不能安裝 te.ime | 處理中 | windows | 高 | 2026-12-24 |
+| [ISSUE-0031](0031-menu-action-after-panic.md) | 從輸入法選單操作時內部出錯，組字區的殘字不會消失 | 處理中 | infra | 低 | 2026-12-24 |
 <!-- logtool:index:end -->
