@@ -321,4 +321,6 @@
   - 從 `dev.2` 更新到 `dev.3`（**已驗證**）：「檢查更新」找到新版，按「下載並安裝」、輸入一次密碼，約 2 秒後顯示「已安裝 0.1.0-beta.12.dev.3，登出再登入後生效」。`install-update.sh` 完整跑過複製、核對簽章與 `installer`。app、`te-plugin` 與 `install-update.sh` 都屬於 root，`codesign` 驗證通過，使用者資料只多了 `updates.ini`。
   - 登出再登入後，以模擬按鍵打進測試視窗，設定與記住的詞用暫存資料夾：[ISSUE-0029](0029-code-mode-number-after-operator.md) 的 Code 模式 36 句與一般模式 8 句都正確，沒有當機紀錄（**已驗證**）。
   - CI run `51395422477`（`fca891d`）：以 root 執行 `install-update.sh`，資料夾裡是真的 `.pkg` 與沒有簽章的 `update.ini`，以「更新資訊的簽章不正確」拒絕；裝好的 app 之後仍通過 `codesign` 驗證（**已驗證**）。
-  - **未驗證**：在密碼視窗按「取消」、更新失敗的畫面、在 VS Code 與終端機打 ISSUE-0029 的例子、實體鍵盤。
+  - 在密碼視窗按「取消」：顯示「已取消」，「下載並安裝」可以再按一次。`te-plugin` 仍是 `dev.3`，`codesign` 驗證通過，執行中的 te.ime 沒有中斷（**已驗證**）。
+  - 接著再按一次，從 `dev.3` 直接更新到 `dev.5`，中間跳過 `dev.4`（**已驗證**）：沒有重新下載，輸入密碼後顯示「已安裝 0.1.0-beta.12.dev.5，登出再登入後生效」。`te-plugin` 與套件紀錄都是 `dev.5`，app、`te-plugin` 與 `install-update.sh` 都屬於 root，`codesign` 驗證通過；使用者資料只有 `updates.ini` 的索引序號變了。
+  - **未驗證**：更新到 `dev.5` 並登出再登入後的執行與打字、更新失敗的畫面、在 VS Code 與終端機打 ISSUE-0029 的例子、實體鍵盤。
