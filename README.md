@@ -18,7 +18,7 @@
 | Windows 10 22H2+／11（x64） | TSF 輸入法（Rust） | zip（`install.cmd`） | 實機打過：中英混打、標點與全半形、選字與記住的詞、英文候選與補全、數字、含數字的縮寫、倚天 41 與 IBM 鍵盤，以及 32 位元與不支援 TSF 的應用程式；設定視窗與同步也操作過。遊戲模式的修正只在模擬遊戲的測試視窗確認過，還沒在 Minecraft 裡確認（[ISSUE-0021](docs/issues/0021-minecraft-shift-toggles-mode.md)）；自訂按鍵與 Code 模式只測過一部分（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)） |
 | Ubuntu 24.04+（GNOME） | IBus engine | `te-ime-ibus` `.deb` | 容器與 CI 的建置、安裝與測試通過；在容器的虛擬螢幕（X11）以真的 IBus 打過 93 個案例，設定視窗也操作過。還沒測：真的 GNOME 桌面、Wayland 與實體鍵盤（[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)） |
 | KDE Plasma 等 | Fcitx5 addon | `te-ime-fcitx5` `.deb` | 容器與 CI 的建置、安裝與測試通過；在容器的虛擬螢幕（X11）以真的 Fcitx5 打過 93 個案例，設定視窗也操作過。還沒測：真的 KDE 桌面、Wayland 與實體鍵盤（[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)） |
-| macOS 13+（Apple Silicon） | InputMethodKit | `.pkg` | 實機打過：中英混打、候選窗、標點與全半形（含 Mac 標點）、選字與記住的詞、英文候選與補全、數字與自訂按鍵、大千／倚天 41／IBM 鍵盤；設定視窗的錄製按鍵、匯出與匯入、外掛目錄與同步也操作過。beta.12 的 `.pkg` 已實際安裝，並重測中英混打、英文補全與一部分的錄製按鍵；Mac 標點、倚天 41、IBM 鍵盤、匯出與匯入在 beta.11 測過，之後沒有改 macOS 的程式。Code 模式只在測試視窗打過。還沒測：真的 IDE 與終端機裡的 Code 模式、自訂注音鍵盤、實體鍵盤的錄製（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)） |
+| macOS 13+（Apple Silicon） | InputMethodKit | `.pkg` | 實機打過：中英混打、候選窗、標點與全半形（含 Mac 標點）、選字與記住的詞、英文候選與補全、數字與自訂按鍵、大千／倚天 41／IBM 鍵盤；設定視窗的錄製按鍵、匯出與匯入、外掛目錄與同步也操作過。beta.12 的 `.pkg` 已實際安裝，並重測中英混打、英文補全、倚天 41、IBM 與自訂的注音鍵盤，以及一部分的錄製按鍵；Mac 標點、匯出與匯入在 beta.11 測過。Code 模式在 VS Code 與終端機打過：beta.12 在 VS Code 組字中打右引號或右括號會多出一個，已在開發版修正（[ISSUE-0026](docs/issues/0026-code-mode-closing-pair.md)）。還沒測：Xcode、JetBrains 等其他 IDE 的 Code 模式、實體鍵盤的錄製（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0008](docs/issues/0008-macos-keys-shortcuts-mode.md)） |
 
 ## 設計
 

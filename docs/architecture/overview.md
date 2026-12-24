@@ -15,24 +15,31 @@
 │ core/te-capi   staticlib libte_ime.a                   │          │ te-core
 │   TeEngine 不透明指標、整數常數、UTF-8 字串、log callback │          │
 ├────────────────────────────────────────────────────────┤◀─────────┘
-│ core/te-core   純 Rust、同步、無平台依賴                 │
-│   key       平台中立按鍵（US QWERTY 鍵位、左右 Shift）   │
-│   engine    狀態機：Mode（Smart／English）× 組字緩衝區    │
-│   zhuyin    注音符號、大千鍵盤、音節組字與編碼            │
-│   dict      唯讀二進位詞庫第 2 版（含詞對）與建置（ADR-0011、ADR-0031）│
-│   convert   音節 → 詞的最佳切分（unigram／詞 bigram，ADR-0031）│
-│   wordlist  英文詞表（SCOWLv2，ADR-0019）                         │
-│   user_dict 使用者詞庫：學習詞、自訂詞與資料包（ADR-0025、ADR-0027）│
-│   user_files 跨行程紀錄鎖與重設標記（ADR-0025、ADR-0026）           │
-│   settings  四平台共用設定檔與編輯介面（ADR-0023、ADR-0029）      │
-│   plugins   外掛描述檔與啟停狀態（ADR-0027）                      │
-│   log_target  log 分類                                          │
-└─────────────────────────────────────────────────────────────────┘
+│ core/te-core   純 Rust、同步、無平台依賴                                  │
+│   key         平台中立按鍵（US QWERTY 鍵位、左右 Shift）                  │
+│   keymap      動作與按鍵的對應、錄製與檢查（ADR-0035、ADR-0036）          │
+│   engine      狀態機：Mode（Smart／English）× 組字緩衝區                  │
+│   zhuyin      注音符號、注音鍵盤、音節組字與編碼（ADR-0037）              │
+│   punctuation 標點表、風格與逐鍵覆寫（ADR-0034、ADR-0037、ADR-0041）      │
+│   dict        唯讀二進位詞庫第 3 版（含詞對）與建置（ADR-0011、ADR-0045） │
+│   convert     音節 → 詞的最佳切分（unigram／詞 bigram，ADR-0031）         │
+│   wordlist    英文詞表（SCOWLv2，ADR-0019）                               │
+│   english     英文候選與補全用的詞、大小寫與詞頻（ADR-0038）              │
+│   user_dict   使用者詞庫：學習詞、自訂詞與資料包（ADR-0025、ADR-0027）    │
+│   user_files  跨行程紀錄鎖與重設標記（ADR-0025、ADR-0026）                │
+│   code_mode   Code 模式的應用程式規則（ADR-0042）                         │
+│   code_line   Code 模式看前面的程式碼判斷數字或注音（ISSUE-0029）         │
+│   game_mode   遊戲模式的應用程式規則（ADR-0048）                          │
+│   settings    四平台共用設定檔與編輯介面（ADR-0023、ADR-0029）            │
+│   plugins     外掛描述檔與啟停狀態（ADR-0027）                            │
+│   panics      出錯時紀錄只寫位置（ADR-0053）                              │
+│   log_target  log 分類                                                    │
+└───────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### 內建詞庫
 
-`core/te-data` 在建置時把 `data/mcbopomofo/` 與 `data/bigram/pairs.txt`（713,123 個詞對）轉成詞庫第 2 版（[ADR-0013](../adr/0013-builtin-dictionary.md)、[ADR-0031](../adr/0031-word-bigram.md)），並把 `data/scowl/en_US-50.txt` 轉成小寫詞表（[ADR-0019](../adr/0019-split-english-before-zhuyin.md)），兩者以 `include_bytes!` 嵌入二進位。`te_engine_new` 建立的引擎與 Windows 前端的引擎都掛上它們：同一行程第一次建立引擎時驗證一次（第 2 版含詞對約 7.8 ms），之後所有引擎共用；驗證失敗時記錯誤 log，引擎改為顯示注音。前端不用找檔案，也不用呼叫額外的函式。建置依賴是 `te-data` → `te-dict`（匯入規則）→ `te-core`。
+`core/te-data` 在建置時把 `data/mcbopomofo/` 與 `data/bigram/pairs.txt`（715,827 個詞對）轉成詞庫第 3 版（[ADR-0013](../adr/0013-builtin-dictionary.md)、[ADR-0031](../adr/0031-word-bigram.md)、[ADR-0045](../adr/0045-number-word-pairs.md)），並把 `data/scowl/en_US-50.txt` 轉成小寫詞表（[ADR-0019](../adr/0019-split-english-before-zhuyin.md)），兩者以 `include_bytes!` 嵌入二進位。`te_engine_new` 建立的引擎與 Windows 前端的引擎都掛上它們：同一行程第一次建立引擎時驗證一次（含詞對約 7.8 ms，在第 2 版量的），之後所有引擎共用；驗證失敗時記錯誤 log，引擎改為顯示注音。前端不用找檔案，也不用呼叫額外的函式。建置依賴是 `te-data` → `te-dict`（匯入規則）→ `te-core`。
 
 ### 使用者詞庫
 
@@ -42,7 +49,7 @@
 
 ## 擴充（外掛）
 
-本體只維持基礎功能（[ADR-0024](../adr/0024-extensions-and-sync.md)）。外掛只有兩種：**資料包**（核心讀取、只接受核心定義的格式、不含程式）與**獨立程式**（在輸入法以外的行程執行，只透過 te.ime 資料夾裡的檔案往來，可以連網，例如跨裝置同步）。不載入第三方程式到輸入法的行程裡；改變按鍵行為的功能照舊寫在 `te-core`、以設定開關。輸入法本體的行程永遠不連網。
+本體只維持基礎功能（[ADR-0024](../adr/0024-extensions-and-sync.md)）。外掛只有兩種：**資料包**（核心讀取、只接受核心定義的格式、不含程式）與**獨立程式**（在輸入法以外的行程執行，只透過 te.ime 資料夾裡的檔案往來，可以連網，例如跨裝置同步）。不載入第三方程式到輸入法的行程裡；改變按鍵行為的功能照舊寫在 `te-core`、以設定開關。輸入法本體的行程永遠不連網；設定視窗要連網的動作（外掛目錄、檢查與下載更新）由 `te-plugin` 指令執行（[ADR-0043](../adr/0043-plugin-distribution-and-management.md)、[ADR-0051](../adr/0051-automatic-updates.md)）。
 
 ```text
  te.ime 資料夾（%APPDATA%\te.ime、~/Library/Application Support/te.ime、~/.config/te.ime）
@@ -75,7 +82,7 @@ Windows 前端直接使用 `te-core` 的 `Engine`（每個 TSF 執行緒一個�
 
 - TSF 先以 `OnTestKeyDown` 詢問會不會處理，只有回答「會」的按鍵才會再收到 `OnKeyDown`。前端用不改變狀態的 `Engine::wants_key` 回答；核心不要的按鍵當下就送進引擎（讓單按 Shift 的判斷看得到）。會先送出組字再放行的按鍵在 `OnKeyDown` 送出後回傳「未處理」，app 照樣收到。放開事件在 `OnTestKeyUp` 處理。
 - 組字文字就在文件裡（edit session 寫入 composition range）。失焦（`ITfThreadMgrEventSink::OnSetFocus`）與停用時結束組字，文字留下；app 終止組字（`OnCompositionTerminated`）時只清空引擎。
-- 模式以 TSF global compartment 跨 app 共用；`te-capi` 的程序內全域值只涵蓋單一行程。
+- 模式以 TSF global compartment 跨 app 共用；`te-capi` 的程序內全域值只涵蓋單一行程。系統不提供 compartment 時，每個行程沿用最後知道的模式（[ISSUE-0032](../issues/0032-windows-shared-mode-refused.md)）。
 
 DLL 跑在每個 app 的行程裡：COM 方法以 `com::guard` 攔下 panic。C ABI 的 `te_engine_*` 也會攔下（`with_engine`），所以每個平台的 release 建置都用 `panic = "unwind"`。攔下之後引擎丟掉組字、從乾淨的狀態開始，按鍵交給應用程式；同一個引擎攔下三次後只做直通（`Engine::recover`，[ADR-0053](../adr/0053-crash-policy.md)）。設定視窗用的 `te_settings_editor_*` 等函式沒有攔，出錯時照舊結束行程。
 
@@ -121,8 +128,8 @@ Enter → 送出看到的內容（或於 `Shift+←/→` 標記片段時將詞�
 | --- | --- | --- | --- |
 | 核心（任何 OS） | `cargo test --workspace` | — | rustup（Windows 需要 MSVC）或 Docker 容器／Ubuntu |
 | Linux | 根目錄 `CMakeLists.txt` + Corrosion v0.6.1 | `ibus-engine-teime`、`libteime.so`、GTK 4 設定程式、SVG 圖示、`.deb` | `docker compose run --rm linux`（桌面實機未驗證） |
-| macOS | `frontends/macos/build.sh`（cargo → SwiftPM → .app → ad-hoc 簽章）、`package.sh` | `dist/macos/TeIME.app`、`.pkg` | `swift test` 與一台 Mac 部分實機；`.pkg` 在 CI 與一台 Mac（beta.11、beta.12）安裝過 |
-| Windows | `frontends/windows/build.ps1`（cargo，MSVC，x64 與 x86）、`package.ps1` | `dist/windows/<arch>/teime.dll`、`te-settings.exe`、發佈 zip | `cargo test` 與一台 Windows 部分實機；發佈 zip 在 CI 與一台 Windows（beta.11）安裝過 |
+| macOS | `frontends/macos/build.sh`（cargo → SwiftPM → .app → ad-hoc 簽章）、`package.sh` | `dist/macos/TeIME.app`、`.pkg` | `swift test` 與一台 Mac 部分實機；`.pkg` 在 CI 與一台 Mac（beta.11、beta.12，開發版 dev.2、dev.3、dev.5）安裝過 |
+| Windows | `frontends/windows/build.ps1`（cargo，MSVC，x64 與 x86）、`package.ps1` | `dist/windows/<arch>/teime.dll`、`te-settings.exe`、發佈 zip | `cargo test` 與一台 Windows 部分實機；發佈 zip 在 CI 與一台 Windows（beta.11，開發版 dev.4、dev.5）安裝過 |
 
 版本固定：Rust 1.100.1（`rust-toolchain.toml`）、cbindgen 0.29.4、Corrosion v0.6.1、windows-rs 0.101.0、最低 Windows 10 22H2、Ubuntu 24.04、macOS 13。
 
@@ -134,11 +141,10 @@ Enter → 送出看到的內容（或於 `Shift+←/→` 標記片段時將詞�
 | Golden（主力） | 按鍵序列 → 文件內容＋組字區 | `core/te-core/tests/golden.rs` |
 | C ABI | 透過 C 介面的往返（含內建詞庫的轉換）、候選清單與游標、NULL、非法值與越界索引 | `core/te-capi/src/lib.rs` 測試 |
 | 內建詞庫與評測 | 抽查轉換、轉換評測集（`sentences.tsv`）與混打評測集（`mixed.tsv`）準確度下限 | `core/te-data/src/lib.rs`、`core/te-data/tests/eval.rs` |
+| 隨機測試 | 隨機的按鍵與設定、隨機破壞的檔案（標準函式庫，沒有加 proptest 與 cargo-fuzz） | `core/te-data/tests/invariants.rs`、`core/te-core/tests/damaged.rs` |
 | 延遲基準 | Release 建置 `cargo bench -p te-data --bench typing`（標準函式庫 `Instant`，P99 < 5 ms） | `core/te-data/benches/typing.rs` |
 | 前端單元／設定測試 | `swift test`（macOS `HintLayout`、`SettingsModel`）、`ctest`（Linux 設定選項表與 Fcitx5 設定描述）、Windows `choices` 與 `keymap` | `frontends/*/Tests`、`frontends/linux/settings/`、`frontends/windows/` |
 | 同步外掛 | Rust 單元測試＋ Cloudflare Worker `node --test` | `plugins/sync/` |
 | 前端建置與煙霧 | 編譯、安裝檔案清單、執行 `--version`、設定描述與符號匯出檢查 | `scripts/linux-check.sh` |
 | Windows 註冊 | 建置、安裝、`regsvr32` 註冊與移除 | CI 的 `windows / TSF DLL and settings` job |
 | 實機 | 各平台手動檢查清單 | M1 建立（[ISSUE-0008](../issues/0008-macos-keys-shortcuts-mode.md)、[ISSUE-0010](../issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](../issues/0015-linux-frontends-hands-on.md)） |
-
-之後加入：proptest（不變式）、cargo-fuzz（Linux）、擴充評測集（500+ 句）。

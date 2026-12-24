@@ -28,7 +28,7 @@
 ## M2 詞庫與轉換引擎
 
 - 詞庫資料管線：只用 [data-sources](../data-sources.md) 審過的來源；建置期轉成唯讀二進位格式（mmap）與 CNS11643 字音校對補字
-- 轉換：音節 → 詞圖（DAG）→ 最佳路徑（unigram／詞 bigram，[ADR-0031](../adr/0031-word-bigram.md) 程式與 `data/bigram/` 已完成、評測 127／140）；逐字修正
+- 轉換：音節 → 詞圖（DAG）→ 最佳路徑（unigram／詞 bigram，[ADR-0031](../adr/0031-word-bigram.md) 程式與 `data/bigram/` 已完成、評測 346／420）；逐字修正
 - 基礎編輯鍵（`Delete`／`Home`／`End`）、候選雙向翻頁（`PageUp`／`PageDown`／`Shift+Space`）與左文脈候選排序（[ADR-0032](../adr/0032-editing-keys-and-candidate-navigation.md) 已接受與實作、[ISSUE-0016](../issues/0016-editing-keys-and-candidate-paging.md) 已解決；macOS 2026-12-14 已編譯並實測部分按鍵，其他按鍵與 Windows、Linux 的實機待測）
 - C ABI 與 `te-core` API 擴充：候選清單、游標、選字
 - 四個前端的候選窗（四個前端都已實作；Windows、macOS 已實機確認，IBus／Fcitx5 待實機確認）
@@ -60,7 +60,7 @@
 ## M5 發佈
 
 - Linux：.deb（PPA）、AUR；macOS：Developer ID 簽章 + 公證的 .pkg、Universal Binary、Homebrew cask；Windows：程式碼簽章（評估 SignPath.io 等開源方案）的安裝程式（x64、x86 與 Windows on Arm ARM64）、winget
-- 當機處理政策（[ADR-0053](../adr/0053-crash-policy.md) 已接受，2026-12-23 實作，四個前端出錯後的畫面 2026-12-24 在測試程式與虛擬螢幕確認；剩從輸入法選單操作時出錯的重畫（[ISSUE-0031](../issues/0031-menu-action-after-panic.md)），以及安裝後的版本、真的應用程式與 Linux 桌面的實機確認）
+- 當機處理政策（[ADR-0053](../adr/0053-crash-policy.md) 已接受，2026-12-23 實作，四個前端出錯後的畫面 2026-12-24 在測試程式與虛擬螢幕確認；剩 macOS、IBus、Fcitx5 從輸入法選單操作時出錯的重畫（[ISSUE-0031](../issues/0031-menu-action-after-panic.md)），以及安裝後的版本、真的應用程式與 Linux 桌面的實機確認）
 - 更新 te.ime 與外掛：在設定視窗檢查與安裝（Windows 與 macOS 已完成，2026-12-24 在實機更新過）、開發版、背景下載、外掛自動更新，分三期；夜間安裝等 Windows 有程式碼簽章或 macOS 改變安裝位置（[ADR-0051](../adr/0051-automatic-updates.md) 已接受）
 - `te-core` 編譯為 WebAssembly 提供 GitHub Pages 線上試打 Demo 與重現沙盒
 - 使用者詞庫跨 app 寫入時，評估 Windows 改為行程外伺服器（ADR-0008 的考慮選項）
