@@ -134,8 +134,8 @@
 - [ ] Code 模式（開發者友善輸入與 App 自動切換，[ADR-0042](docs/adr/0042-code-mode.md)）
   - [x] 研究 21、`te-core`（`code_mode.rs`、`engine.rs`、`keymap.rs`、`settings.rs`、`golden.rs`）、C ABI（`te_engine_code_mode` 與 App 規則／選單就地釘選／內建清單 API）、macOS／IBus／Fcitx5／Windows 前端選單（含就地鎖定／排除 App）與 App／Terminal 偵測、三平台設定介面與原生 App 選擇器（2026-12-17；核心、C ABI、macOS 建置與 `swift test`、Linux 容器完整驗證與 Windows CI MSVC 建置／註冊已驗證，見 devlog）
   - [ ] 實機驗證：Windows 分行程 `code_mode_entry = english` 與四平台 IDE／終端機／選單就地釘選／App 選擇器／Vim `Esc`／`CommitRaw` 實機打字（[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)）
-  - [ ] 組字中打右引號或右括號，VS Code 會多出一個（2026-12-23 在 macOS 測到；[ISSUE-0026](docs/issues/0026-code-mode-closing-pair.md)）：核心已改（2026-12-23）；macOS 前端與英文後面的 `'` 也已修正（2026-12-23）；剩安裝後在三個平台的 VS Code 實機確認
-  - [ ] 單獨打 `,` `;` `-` 再按空白會變成注音，`c[0], x` 打成 `c[0]ㄝx`（[ISSUE-0027](docs/issues/0027-code-mode-symbol-keys-as-zhuyin.md)）：核心已改，單字母變數（`x, y` 打成 `x, 資`）也一起修正（2026-12-23）；剩實機確認
+  - [ ] 組字中打右引號或右括號，VS Code 會多出一個（2026-12-23 在 macOS 測到；[ISSUE-0026](docs/issues/0026-code-mode-closing-pair.md)）：核心已改（2026-12-23）；macOS 前端與英文後面的 `'` 也已修正（2026-12-23）；VS Code 以模擬按鍵已驗證：Windows（安裝後）與 macOS（沒有安裝的建置）；剩 macOS 安裝後的版本、Linux 的 VS Code 與實體鍵盤
+  - [ ] 單獨打 `,` `;` `-` 再按空白會變成注音，`c[0], x` 打成 `c[0]ㄝx`（[ISSUE-0027](docs/issues/0027-code-mode-symbol-keys-as-zhuyin.md)）：核心已改，單字母變數（`x, y` 打成 `x, 資`）也一起修正（2026-12-23）；VS Code 以模擬按鍵已驗證：Windows（安裝後）與 macOS（沒有安裝的建置）；剩 macOS 安裝後的版本、Linux 的編輯器與實體鍵盤
 - [ ] 遊戲模式：在 Minecraft 等遊戲裡不切換輸入法（[ADR-0048](docs/adr/0048-game-mode-minecraft.md) 已接受，[研究 22](docs/research/22-minecraft-and-input-methods.md)，[ISSUE-0021](docs/issues/0021-minecraft-shift-toggles-mode.md)）
   - [x] 查證 Minecraft 各版本、GLFW／LWJGL／SDL3、mod 與其他輸入法的做法，提議 ADR-0048（2026-12-20；`client.jar` 字串與 SDL 原始碼本機核對已驗證，遊戲內未驗證）
   - [x] 維護者接受 ADR-0048：五項都選建議的選項，並加上使用者自己加入的應用程式（第 6 項）（2026-12-20）
@@ -193,7 +193,7 @@
   - [x] 對改過的字按忘詞時，連因此記住的整個詞一起忘掉（2026-12-22，golden、容器驗證與 macOS、Windows 實機通過；IBus、Fcitx5 實機未驗證）
   - [x] 右邊不同時不沿用（[ADR-0050](docs/adr/0050-learned-words-when-the-next-differs.md) 已接受），評測加上「只改一個字」（2026-12-22，測試、容器驗證與 macOS、Windows 實機通過；IBus、Fcitx5 實機未驗證）
   - [x] 維護者接受 ADR-0049，ADR-0025、ADR-0033、ADR-0046 被取代的決策已加註（2026-12-22）
-  - [ ] 單字依選過的次數靠近最常用的字（[ADR-0052](docs/adr/0052-learned-character-strength.md) 已接受；核心、golden 與學習評測完成，2026-12-23：帶壞 56／64 → 5／4）：實機打字未驗證
+  - [ ] 單字依選過的次數靠近最常用的字（[ADR-0052](docs/adr/0052-learned-character-strength.md) 已接受；核心、golden 與學習評測完成，2026-12-23：帶壞 56／64 → 5／4）：實機打字以模擬按鍵已驗證：Windows（安裝後）與 macOS（沒有安裝的建置）（2026-12-23，ISSUE-0024）；macOS 安裝後的版本、IBus、Fcitx5 與實體鍵盤未驗證
   - [ ] 實機打字（步驟在 ISSUE-0024）：Windows 已驗證（2026-12-22，安裝後在 WinForms 文字框打 14 句；忘詞與「我在家」等 18 句以開發版 DLL 打）；macOS 已驗證（2026-12-22，安裝後在測試 app 打 29 句，含忘詞與重開）；IBus、Fcitx5 在容器的虛擬螢幕已驗證（2026-12-22，ISSUE-0015），桌面未驗證
   - [ ] 選用：送出後馬上刪掉就撤回、區分意義不同的多字同音詞（「權利」與「權力」）
 - [ ] 符號選單、全形標點（Mac 依 Apple 內建注音）、快捷文字與日期／數字金額巨集、倚天 26 鍵、許氏、漢語拼音（M4；倚天 41、IBM 與設定介面的分頁見下方客製化的第二、三期）
