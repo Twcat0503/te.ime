@@ -272,7 +272,7 @@
     - [x] Windows 的「下載並安裝」（2026-12-24；以測試金鑰與本機的索引從設定視窗更新已驗證，[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)）
     - [ ] 從安裝的開發版實際更新到下一個開發版：macOS 已驗證（2026-12-24）；Windows 要等含有 `-Update` 的開發版發佈後再下一版
     - [ ] Windows：安裝步驟（`update_install.rs`）的安全審查；目前只對照過設計要求
-    - [ ] `release.yml` 測試 `install.ps1 -Update`，以及拒絕沒有簽章的更新
+    - [x] `release.yml` 測試 `install.ps1 -Update`，以及拒絕沒有簽章的更新（2026-12-24，run `51395422477` 通過）
     - [ ] Windows：開著智慧型應用程式控制時，確認沒有簽章的新版會不會被擋；會的話在安裝前先警告
     - [ ] Linux 的 apt 套件庫
   - [ ] 第 3 期：第一次開啟時詢問、背景檢查、通知、自動下載、外掛自動更新
