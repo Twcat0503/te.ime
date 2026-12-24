@@ -18,10 +18,16 @@ pub fn get(owner: &impl Interface, guid: &GUID) -> Option<ITfCompartment> {
     }
 }
 
+/// `None` also when TSF cannot tell; [`try_read`] keeps the two apart.
 pub fn read(compartment: &ITfCompartment) -> Option<i32> {
+    try_read(compartment).ok().flatten()
+}
+
+/// `Ok(None)` while the compartment is empty.
+pub fn try_read(compartment: &ITfCompartment) -> Result<Option<i32>> {
     // SAFETY: the compartment is live.
-    let value = unsafe { compartment.GetValue() }.ok()?;
-    variant::as_i4(&value)
+    let value = unsafe { compartment.GetValue() }?;
+    Ok(variant::as_i4(&value))
 }
 
 pub fn write(compartment: &ITfCompartment, client_id: u32, value: i32) -> Result<()> {

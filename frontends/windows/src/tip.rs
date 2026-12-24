@@ -417,18 +417,45 @@ fn store_mode(scope: ModeScope, shared: Option<&ITfCompartment>, client_id: u32,
     }
 }
 
-/// The mode [`store_mode`] saved last, in any process with `mode_scope = global`; `None` while
-/// nothing has stored one yet.
-fn stored_mode(scope: ModeScope, shared: Option<&ITfCompartment>) -> Option<Mode> {
+/// The mode [`store_mode`] saved last, in any process with `mode_scope = global`; `Ok(None)`
+/// while nothing has stored one yet. An error means that this process knows none and TSF cannot
+/// tell whether the others share one.
+fn stored_mode(scope: ModeScope, shared: Option<&ITfCompartment>) -> Result<Option<Mode>> {
     match scope {
         ModeScope::Global => {
-            if let Some(mode) = shared.and_then(compartment::read).and_then(mode_from) {
+            let value = shared.map_or(Ok(None), compartment::try_read);
+            if let Ok(Some(value)) = value
+                && let Some(mode) = mode_from(value)
+            {
                 LAST_SHARED_MODE.store(mode_value(mode), Ordering::Relaxed);
             }
-            mode_from(LAST_SHARED_MODE.load(Ordering::Relaxed))
+            match mode_from(LAST_SHARED_MODE.load(Ordering::Relaxed)) {
+                Some(mode) => Ok(Some(mode)),
+                None => value.map(|_| None),
+            }
         }
-        ModeScope::App => mode_from(PROCESS_MODE.load(Ordering::Relaxed)),
+        ModeScope::App => Ok(mode_from(PROCESS_MODE.load(Ordering::Relaxed))),
     }
+}
+
+/// The stored mode, or `default`, stored from now on, when there is none: in the first text
+/// service of the session, or of the process with `mode_scope = app` or while TSF cannot give
+/// the shared mode. One that cannot be read may still be in use elsewhere, so only this process
+/// takes the default then (ISSUE-0032).
+fn stored_mode_or(
+    scope: ModeScope,
+    shared: Option<&ITfCompartment>,
+    client_id: u32,
+    default: Mode,
+) -> Mode {
+    let empty = match stored_mode(scope, shared) {
+        Ok(Some(mode)) => return mode,
+        Ok(None) => shared,
+        Err(_) => None,
+    };
+    log::debug!(target: APP, "mode starts at the default {default:?}");
+    store_mode(scope, empty, client_id, default);
+    default
 }
 
 fn mode_notice(mode: Mode) -> &'static str {
@@ -1006,21 +1033,17 @@ impl TextService_Impl {
         store_mode(scope, shared.as_ref(), client_id, mode);
     }
 
-    /// Takes the stored mode, or starts at `default_mode` and stores it when there is none:
-    /// in the first text service of the session, or of the process with `mode_scope = app` or
-    /// while TSF cannot give the shared mode.
     fn follow_stored_mode(&self) {
-        let (scope, shared) = {
+        let (scope, shared, client_id, default) = {
             let state = self.state.borrow();
-            (state.mode_scope, state.mode_compartment.clone())
+            (
+                state.mode_scope,
+                state.mode_compartment.clone(),
+                state.client_id,
+                state.default_mode,
+            )
         };
-        let Some(mode) = stored_mode(scope, shared.as_ref()) else {
-            let mode = self.state.borrow().default_mode;
-            log::debug!(target: APP, "mode starts at the default {mode:?}");
-            self.state.borrow_mut().engine.set_mode(mode);
-            self.publish_mode();
-            return;
-        };
+        let mode = stored_mode_or(scope, shared.as_ref(), client_id, default);
         let mut state = self.state.borrow_mut();
         if state.engine.mode() != mode {
             log::debug!(target: APP, "mode followed -> {mode:?}");
@@ -2114,6 +2137,7 @@ impl ITfFnConfigure_Impl for TextService_Impl {
 mod tests {
     use std::fs;
     use std::sync::MutexGuard;
+    use std::sync::atomic::AtomicBool;
 
     use te_core::Platform;
     use windows::Win32::Foundation::E_FAIL;
@@ -2132,46 +2156,78 @@ mod tests {
         LAST_SHARED_MODE.store(-1, Ordering::Relaxed);
         *CODE_TRACKER.lock().unwrap_or_else(|e| e.into_inner()) = CodeModeTracker::new();
         *GAME_TRACKER.lock().unwrap_or_else(|e| e.into_inner()) = GameModeTracker::new();
+        // A failed run leaves it behind, and a later process can get the same ID.
+        let _ = fs::remove_dir_all(settings::user_folder());
         guard
     }
 
-    /// Refuses to be read while it holds nothing, as the shared one does without its server.
+    /// While `silent` it refuses to be read but takes writes: TSF's server came back in between.
     #[implement(ITfCompartment)]
-    struct FakeCompartment(Mutex<Option<i32>>);
+    #[derive(Default)]
+    struct FakeCompartment {
+        value: Mutex<Option<i32>>,
+        silent: AtomicBool,
+    }
 
     impl ITfCompartment_Impl for FakeCompartment_Impl {
         fn SetValue(&self, _client_id: u32, value: *const VARIANT) -> Result<()> {
             // SAFETY: the caller passes a readable VARIANT.
-            *self.0.lock().unwrap() = variant::as_i4(unsafe { &*value });
+            *self.value.lock().unwrap() = variant::as_i4(unsafe { &*value });
             Ok(())
         }
 
         fn GetValue(&self) -> Result<VARIANT> {
-            let value = *self.0.lock().unwrap();
-            value.map(variant::i4).ok_or(E_FAIL.into())
+            if self.silent.load(Ordering::Relaxed) {
+                return Err(E_FAIL.into());
+            }
+            let value = *self.value.lock().unwrap();
+            Ok(value.map(variant::i4).unwrap_or_default())
         }
     }
 
     #[test]
     fn the_shared_mode_wins_and_its_last_value_is_kept() {
         let _alone = exclusive();
-        let compartment = ComObject::new(FakeCompartment(Mutex::new(Some(1))));
+        let compartment = ComObject::new(FakeCompartment::default());
         let shared: ITfCompartment = compartment.to_interface();
-        let stored = || stored_mode(ModeScope::Global, Some(&shared));
+        let stored = || stored_mode(ModeScope::Global, Some(&shared)).unwrap();
+        assert_eq!(stored(), None);
+        *compartment.value.lock().unwrap() = Some(1);
         assert_eq!(stored(), Some(Mode::English));
-        *compartment.0.lock().unwrap() = None;
+        compartment.silent.store(true, Ordering::Relaxed);
         assert_eq!(stored(), Some(Mode::English));
-        *compartment.0.lock().unwrap() = Some(0);
+        compartment.silent.store(false, Ordering::Relaxed);
+        *compartment.value.lock().unwrap() = Some(0);
         assert_eq!(stored(), Some(Mode::Smart));
+    }
+
+    #[test]
+    fn only_an_empty_shared_mode_takes_the_default() {
+        let _alone = exclusive();
+        let compartment = ComObject::new(FakeCompartment::default());
+        let shared: ITfCompartment = compartment.to_interface();
+        let start = |default| stored_mode_or(ModeScope::Global, Some(&shared), 0, default);
+        *compartment.value.lock().unwrap() = Some(1);
+        compartment.silent.store(true, Ordering::Relaxed);
+        assert_eq!(start(Mode::Smart), Mode::Smart);
+        assert_eq!(*compartment.value.lock().unwrap(), Some(1));
+        compartment.silent.store(false, Ordering::Relaxed);
+        assert_eq!(start(Mode::Smart), Mode::English);
+
+        LAST_SHARED_MODE.store(-1, Ordering::Relaxed);
+        *compartment.value.lock().unwrap() = None;
+        assert_eq!(start(Mode::English), Mode::English);
+        assert_eq!(*compartment.value.lock().unwrap(), Some(1));
     }
 
     #[test]
     fn the_mode_goes_on_while_tsf_cannot_share_it() {
         let _alone = exclusive();
-        assert_eq!(stored_mode(ModeScope::Global, None), None);
+        let stored = |scope| stored_mode(scope, None).unwrap();
+        assert_eq!(stored(ModeScope::Global), None);
         store_mode(ModeScope::Global, None, 0, Mode::English);
-        assert_eq!(stored_mode(ModeScope::Global, None), Some(Mode::English));
-        assert_eq!(stored_mode(ModeScope::App, None), None);
+        assert_eq!(stored(ModeScope::Global), Some(Mode::English));
+        assert_eq!(stored(ModeScope::App), None);
     }
 
     #[test]
@@ -2211,7 +2267,10 @@ mod tests {
         let file = format!("code_mode_apps = {}:english", host_exe_name().unwrap());
         follow_app_rule(&state, &Settings::parse(&file, Platform::Windows).settings);
         assert!(state.borrow().engine.code_mode());
-        assert_eq!(stored_mode(ModeScope::App, None), Some(Mode::English));
+        assert_eq!(
+            stored_mode(ModeScope::App, None).unwrap(),
+            Some(Mode::English)
+        );
     }
 
     #[test]

@@ -51,7 +51,7 @@
 ## M4 使用者詞庫與符號
 
 - 自動學習、自訂詞（[ADR-0025](../adr/0025-user-dictionary-and-learning.md)，本體內建、預設開啟）：2026-12-11 做完核心、存檔、`learning` 設定與四個前端（測試涵蓋）；同日加上清除記住的詞、整個 te.ime 資料夾共用給 Store app、讀音判斷看使用者詞庫（[ADR-0026](../adr/0026-forgetting-and-the-shared-folder.md)），待完整實機確認
-- 上下文改選記憶、邏輯時鐘衰減權重（參考 UOM／POM）與 `Shift+←/→`＋`Enter` 就地加詞、`Shift+Delete` 候選窗刪詞鍵（[ADR-0033](../adr/0033-context-override-and-decay-learning.md) 已接受並完成核心／同步實作與測試，實機待驗證）
+- 上下文改選記憶、邏輯時鐘衰減權重（參考 UOM／POM）與 `Shift+←/→`＋`Enter` 就地加詞、`Shift+Delete` 候選窗刪詞鍵（[ADR-0033](../adr/0033-context-override-and-decay-learning.md) 已接受並完成核心／同步實作與測試；上下文記憶、忘詞與就地加詞已在測試視窗或虛擬螢幕驗證，範圍見[需求](requirements.md) F-20，時間衰減與 Linux 桌面未驗證）
 - 匯入微軟注音／小麥注音／新酷音使用者詞庫、詞庫編輯器：做成獨立程式外掛（ADR-0024）
 - `` ` `` 符號選單、Emoji 候選、Ctrl+符號全形標點（已完成）、快捷文字與日期／數字金額巨集
 - 其他注音鍵盤配置：倚天 41、IBM 與自訂鍵盤檔照 [ADR-0037](../adr/0037-zhuyin-layouts-and-punctuation-maps.md)（客製化第三期），倚天 26、許氏、漢語拼音延後另開 ADR；全形／半形切換已實作（[ADR-0034](../adr/0034-punctuation-width.md)，beta.5）；簡繁輸出切換
