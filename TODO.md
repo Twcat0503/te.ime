@@ -271,7 +271,7 @@
     - [x] 「更新來源」與開發版：推送到 `main` 後自動簽章並發佈（2026-12-23，維護者決定；`dev.yml`）
     - [x] macOS 的「下載並安裝」（2026-12-23；2026-12-24 從設定視窗由 `dev.2` 更新到 `dev.3` 已驗證，[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)）
     - [x] Windows 的「下載並安裝」（2026-12-24；以測試金鑰與本機的索引從設定視窗更新已驗證，[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)）
-    - [ ] 從安裝的開發版實際更新到下一個開發版：macOS 已驗證（2026-12-24）；Windows 要先手動安裝 `dev.4`，再更新到下一版
+    - [ ] 從安裝的開發版實際更新到下一個開發版：macOS 已驗證（2026-12-24）；Windows 已手動安裝 `dev.4`（2026-12-24），等下一版
     - [ ] Windows：安裝步驟（`update_install.rs`）的安全審查；目前只對照過設計要求
     - [x] `release.yml` 測試 `install.ps1 -Update`，以及拒絕沒有簽章的更新（2026-12-24，run `51395422477` 通過）
     - [ ] Windows：開著智慧型應用程式控制時，確認沒有簽章的新版會不會被擋；會的話在安裝前先警告
