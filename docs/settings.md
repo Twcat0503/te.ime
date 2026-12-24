@@ -41,7 +41,7 @@ Windows、macOS、Linux 的設定視窗與全形／半形切換鍵存檔時，�
 | `shift_toggle` | `both`、`left`、`right`、`off` | `both` | 單按哪一個 Shift 切換智慧注音／英文。`off` 是不用 Shift 切換（Windows 還可以按工作列按鈕） |
 | `shift_tap_timeout_ms` | 0–5000 | 250 | Shift 按住多久（毫秒）以內放開才算「單按」。0 是不限時間 |
 | `caps_lock` | `upper`、`lower` | Windows、Linux `upper`；macOS `lower` | `upper`：只鎖定大寫，智慧注音照樣打注音（Windows、Linux 的預設）。`lower`：一律打英文，按住 Shift 打大寫（Mac 注音的慣例） |
-| `mode_scope` | `global`、`app` | `global` | `global`：所有應用程式共用一個中英模式。`app`：每個應用程式分開記住（見下方「「每個應用程式分開」的「應用程式」」） |
+| `mode_scope` | `global`、`app` | `global` | `global`：所有應用程式共用一個中英模式（Windows 暫時不能提供共用的模式時，每個應用程式先沿用最後的模式）。`app`：每個應用程式分開記住（見下方「「每個應用程式分開」的「應用程式」」） |
 | `default_mode` | `smart`、`english` | `smart` | te.ime 啟動時的模式；`mode_scope = app` 時是每個應用程式第一次打字時的模式 |
 | `chinese_punctuation` | `on`、`off` | `on` | 智慧注音時，依目前標點風格與 `punct.*` 用符號鍵打全形中文標點。`off` 時打半形（見下方「全形與半形標點」） |
 | `punctuation_preset` | `standard`、`mac` | Windows、Linux `standard`；macOS `mac` | 標點按鍵的內建風格：`standard`（小麥／新酷音）或 `mac`（Apple 內建注音：`\` 打 `、`、保留 `'`／`"`，附 Option 標點） |

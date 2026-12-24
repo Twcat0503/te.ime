@@ -27,15 +27,21 @@ static USER: OnceLock<Arc<UserDictionary>> = OnceLock::new();
 /// user's words likewise, since other applications may have learned some, with the data packs
 /// the settings leave on.
 pub fn current() -> Settings {
-    let settings = with_file(|file| {
-        file.refresh();
-        file.settings().clone()
-    });
+    let settings = without_words();
     if let Some(user) = USER.get() {
         user.set_disabled_plugins(&settings.disabled_plugins);
         user.refresh();
     }
     settings
+}
+
+/// [`current`] without the user's words. While a composition is open, new words would change
+/// what Enter sends but not what the document shows (ISSUE-0031).
+pub fn without_words() -> Settings {
+    with_file(|file| {
+        file.refresh();
+        file.settings().clone()
+    })
 }
 
 fn with_file<T>(body: impl FnOnce(&mut SettingsFile) -> T) -> T {
@@ -155,9 +161,21 @@ fn prepare_folder(dir: &Path) {
     }
 }
 
+/// The te.ime folder of this test process.
+#[cfg(test)]
+pub fn user_folder() -> PathBuf {
+    let file = path().unwrap();
+    file.parent().unwrap().to_path_buf()
+}
+
 /// Inside an app container the known folder would be the package's own; the flag asks for
 /// the user's, which is where te-settings.exe writes.
 fn path() -> Option<PathBuf> {
+    // Tests never touch the user's own folder, as in te-capi.
+    if cfg!(test) {
+        let dir = std::env::temp_dir().join(format!("te-windows-{}", std::process::id()));
+        return Some(dir.join(FILE_NAME));
+    }
     // SAFETY: no token and a known folder ID; the returned string is freed below.
     let found = unsafe {
         SHGetKnownFolderPath(

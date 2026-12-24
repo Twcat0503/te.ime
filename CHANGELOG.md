@@ -44,6 +44,9 @@
 - 自訂英文詞與資料包的英文詞：智慧注音不會再把它們切成中文。例如把 `standup` 加進自訂英文詞之後，打 `standup` 加空白就是 `standup`，以前仍會變成「stand因」（[ISSUE-0028](docs/issues/0028-english-split-takes-a-longer-word.md)、[ADR-0047](docs/adr/0047-developer-abbreviations-with-digits.md)）。
 - 程式內部出錯時，輸入法不會整個停掉：組字中的內容會不見，那個按鍵交給應用程式，之後可以繼續打。以前在 macOS 與 Linux 會結束輸入法（Fcitx5 連其他輸入法一起停），在 Windows 可能每個按鍵都再出錯一次。同一個引擎出錯三次後不再處理按鍵，直到應用程式或輸入法重新啟動（[ADR-0053](docs/adr/0053-crash-policy.md)、[設定說明](docs/settings.md)）。
 - 紀錄：程式出錯時只寫發生的位置，不寫可能帶有輸入內容的訊息。
+- Windows：組字中從輸入法選單設定這個應用程式的 Code 模式或遊戲模式時，組字不會再消失或留下殘字，送出的字也和畫面相同。以前在注音鍵盤的設定或自訂詞剛被同步或其他程式改過時會發生（[ISSUE-0031](docs/issues/0031-menu-action-after-panic.md)）。
+- Windows：剛切換到 te.ime、還沒換過視窗時，輸入法選單的「遊戲模式」會照實際狀態打勾，也看得到「在「X」使用遊戲模式」。以前遊戲模式開著卻沒有打勾，選了反而會關掉（[ISSUE-0033](docs/issues/0033-windows-menu-stale-after-activation.md)）。
+- Windows：系統暫時不能提供共用的中英模式時，照樣可以打字，也會保留目前的模式。以前 te.ime 會完全沒有作用，或跳回預設的模式（[ISSUE-0032](docs/issues/0032-windows-shared-mode-refused.md)）。
 
 ## [0.1.0-beta.12] - 2026-12-23
 

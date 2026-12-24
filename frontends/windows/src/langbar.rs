@@ -280,6 +280,23 @@ impl ModeButton {
         }
     }
 
+    #[cfg(test)]
+    pub fn checked_items(&self) -> Vec<Cow<'static, str>> {
+        let checked = |entry| match entry {
+            Entry::Item {
+                label,
+                checked: true,
+                ..
+            } => Some(label),
+            _ => None,
+        };
+        self.inner
+            .entries()
+            .into_iter()
+            .filter_map(checked)
+            .collect()
+    }
+
     /// A host may report a grayed item as chosen; it runs nothing.
     fn run(&self, id: u32) {
         match command_for(id) {

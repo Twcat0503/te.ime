@@ -204,7 +204,7 @@
 | `frontends/windows/src/replay.rs` | IMM32 應用程式裡結束組字的快捷鍵與括號：排在送出的文字後面補送給應用程式（ISSUE-0022） |
 | `frontends/windows/src/sdl.rs` | 問 SDL 3 應用程式現在有沒有開著文字輸入，遊戲模式用它判斷是不是在遊戲中（ISSUE-0021） |
 | `frontends/windows/src/edit.rs` | edit session 與組字操作（送出、顯示、清除、結束、組字底線）、組字與游標的螢幕位置 |
-| `frontends/windows/src/tip.rs` | TSF text service：引擎（掛上內建詞庫與英文詞表）、取得焦點時套用設定（模式範圍、預設模式、字級）、啟用、按鍵過濾與處理、讀音提示（沒有讀音時顯示英文補全）、焦點、組字終止、模式與開關 compartment、顯示屬性 provider、`ITfFnConfigure`（交給 `launch.rs`） |
+| `frontends/windows/src/tip.rs` | TSF text service：引擎（掛上內建詞庫與英文詞表）、取得焦點時套用設定（模式範圍、預設模式、字級）、啟用、按鍵過濾與處理、讀音提示（沒有讀音時顯示英文補全）、焦點、組字終止、模式與開關 compartment（系統不提供共用的模式時沿用最後的，ISSUE-0032）、選單的動作、顯示屬性 provider、`ITfFnConfigure`（交給 `launch.rs`） |
 | `frontends/windows/src/compartment.rs` | 整數 compartment 的讀寫（模式、鍵盤開關、停用旗標） |
 | `frontends/windows/src/variant.rs` | `VT_I4` VARIANT 的建立與讀取 |
 | `frontends/windows/src/display.rs` | 組字底線的顯示屬性（info、列舉、atom、套用與清除） |
@@ -364,6 +364,8 @@
 | `docs/adr/0049-learned-words-in-context.md` | ADR-0049：記住的詞也看後面的字，單字和詞庫競爭，改詞裡的一個字時記整個詞 |
 | `docs/adr/0050-learned-words-when-the-next-differs.md` | ADR-0050：記住的詞在右邊不同時，用自己的分數競爭；學習評測加上只改一個字 |
 | `docs/adr/0051-automatic-updates.md` | ADR-0051：在設定視窗更新 te.ime 與外掛、背景下載、夜間安裝，以及更新索引的簽章與分期 |
+| `docs/adr/0052-learned-character-strength.md` | ADR-0052：記住的單字依選過的次數靠近最常用的字，選過一次不帶壞其他句子 |
+| `docs/adr/0053-crash-policy.md` | ADR-0053：內部出錯時丟掉組字、把按鍵交給應用程式，同一個引擎出錯三次後只直通；紀錄只寫出錯的位置 |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |

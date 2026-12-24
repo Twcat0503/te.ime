@@ -20,7 +20,8 @@
 //! The mode lives in a global compartment: a Shift tap or a click on the mode button writes
 //! it, and every text service (one per thread, in every application) follows its change
 //! event. Focus changes re-read it and make the taskbar fetch the button again, so a
-//! button that went missing while another thread had the focus comes back. With
+//! button that went missing while another thread had the focus comes back. While TSF cannot
+//! give the shared mode, each process goes on with the last one it knew (ISSUE-0032). With
 //! `mode_scope = app` the mode lives in the process instead, and the services of its other
 //! threads take it on their next focus. Focus changes also read the settings file again if
 //! it changed (docs/adr/0023-user-settings.md).
@@ -102,6 +103,10 @@ const NOTICE_MS: u32 = 1200;
 
 /// With `mode_scope = app`: the mode of this process, -1 until a text service starts it.
 static PROCESS_MODE: AtomicI32 = AtomicI32::new(-1);
+/// With `mode_scope = global`: the last shared mode this process knew, -1 before the first. TSF
+/// keeps the shared one in a process of its own, which refuses programs on another desktop than
+/// the user's and may start late, stop or hang.
+static LAST_SHARED_MODE: AtomicI32 = AtomicI32::new(-1);
 /// Basename of the host process executable for developer Code mode matching.
 static HOST_EXE: OnceLock<Option<String>> = OnceLock::new();
 /// In-process Code mode tracker for manual overrides and `code_mode_entry = english`.
@@ -187,14 +192,8 @@ struct State {
     half_width_setting: bool,
 }
 
-impl Default for State {
-    fn default() -> Self {
-        let mut engine = Engine::new();
-        engine.set_dictionary(te_data::dictionary());
-        engine.set_word_list(te_data::word_list());
-        engine.set_english_words(te_data::english_words());
-        engine.set_user_dictionary(Some(settings::user_dictionary()));
-        engine.set_commit_on_shortcut(true);
+impl State {
+    fn new(engine: Engine) -> Self {
         Self {
             engine,
             thread_mgr: None,
@@ -218,6 +217,18 @@ impl Default for State {
             font_scale: 100,
             half_width_setting: false,
         }
+    }
+}
+
+impl Default for State {
+    fn default() -> Self {
+        let mut engine = Engine::new();
+        engine.set_dictionary(te_data::dictionary());
+        engine.set_word_list(te_data::word_list());
+        engine.set_english_words(te_data::english_words());
+        engine.set_user_dictionary(Some(settings::user_dictionary()));
+        engine.set_commit_on_shortcut(true);
+        Self::new(engine)
     }
 }
 
@@ -395,6 +406,7 @@ fn scaled(points: i32, scale: u32) -> i32 {
 fn store_mode(scope: ModeScope, shared: Option<&ITfCompartment>, client_id: u32, mode: Mode) {
     match scope {
         ModeScope::Global => {
+            LAST_SHARED_MODE.store(mode_value(mode), Ordering::Relaxed);
             if let Some(shared) = shared
                 && let Err(error) = compartment::write(shared, client_id, mode_value(mode))
             {
@@ -402,6 +414,20 @@ fn store_mode(scope: ModeScope, shared: Option<&ITfCompartment>, client_id: u32,
             }
         }
         ModeScope::App => PROCESS_MODE.store(mode_value(mode), Ordering::Relaxed),
+    }
+}
+
+/// The mode [`store_mode`] saved last, in any process with `mode_scope = global`; `None` while
+/// nothing has stored one yet.
+fn stored_mode(scope: ModeScope, shared: Option<&ITfCompartment>) -> Option<Mode> {
+    match scope {
+        ModeScope::Global => {
+            if let Some(mode) = shared.and_then(compartment::read).and_then(mode_from) {
+                LAST_SHARED_MODE.store(mode_value(mode), Ordering::Relaxed);
+            }
+            mode_from(LAST_SHARED_MODE.load(Ordering::Relaxed))
+        }
+        ModeScope::App => mode_from(PROCESS_MODE.load(Ordering::Relaxed)),
     }
 }
 
@@ -582,20 +608,23 @@ fn apply_code_focus_decision(
     forced
 }
 
-fn sync_code_app_pin_button(state: &RefCell<State>, settings: &Settings) {
-    let (button, code_mode, game_mode, mode, closed) = {
+/// Everything the button and its menu show, from the engine and the rules in `settings`.
+fn sync_button(state: &RefCell<State>, settings: &Settings) {
+    let (button, open, full_width, code_mode, game_mode, mode) = {
         let s = state.borrow();
-        let closed = s.open_compartment.as_ref().and_then(compartment::read) == Some(0);
         (
             s.button.clone(),
+            s.open_compartment.clone(),
+            s.engine.full_width_punctuation(),
             s.engine.code_mode(),
             s.engine.game_mode(),
             s.engine.mode(),
-            closed,
         )
     };
     if let Some(button) = button {
+        let closed = open.as_ref().and_then(compartment::read) == Some(0);
         let writable = !launch::in_app_container();
+        button.set_full_width_punctuation(full_width);
         button.set_code_mode(code_mode);
         button.set_game_mode(game_mode);
         button.set_indicator(if closed {
@@ -610,6 +639,25 @@ fn sync_code_app_pin_button(state: &RefCell<State>, settings: &Settings) {
             game_app_pin_info(host_exe_name(), settings).map(|(label, _)| (label, writable)),
         );
     }
+}
+
+/// Puts a rule the menu just saved for the host into effect. Other settings and the user's words
+/// wait for the next focus as usual: a new keyboard layout drops the composition, which is still
+/// open in the document here (ISSUE-0031).
+fn follow_app_rule(state: &RefCell<State>, settings: &Settings) {
+    let (shared, client_id, scope) = {
+        let s = state.borrow();
+        (s.mode_compartment.clone(), s.client_id, s.mode_scope)
+    };
+    let app_mode_uninitialized =
+        scope == ModeScope::App && PROCESS_MODE.load(Ordering::Relaxed) < 0;
+    let forced = apply_code_focus_decision(state, settings, None, app_mode_uninitialized);
+    if app_scope_should_publish(scope, forced)
+        && let Some(mode) = forced
+    {
+        store_mode(scope, shared.as_ref(), client_id, mode);
+    }
+    sync_button(state, settings);
 }
 
 /// Runs `body` on the engine. After a panic in it the engine starts over with nothing composed
@@ -807,7 +855,7 @@ fn run_command(state: &Weak<RefCell<State>>, command: Command) {
         let Some(exe) = host_exe_name() else {
             return;
         };
-        let current = settings::current();
+        let current = settings::without_words();
         let saved = if let Command::PinGameApp = command {
             game_app_pin_info(Some(exe), &current)
                 .is_some_and(|(_, action)| settings::save_game_app_rule(exe, action))
@@ -827,21 +875,7 @@ fn run_command(state: &Weak<RefCell<State>>, command: Command) {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clear_manual_override(Some(exe));
-        let updated = settings::current();
-        let (shared, client_id, scope) = {
-            let mut s = state.borrow_mut();
-            on_engine(&mut s.engine, |engine| engine.apply_settings(&updated));
-            (s.mode_compartment.clone(), s.client_id, s.mode_scope)
-        };
-        let app_mode_uninitialized =
-            scope == ModeScope::App && PROCESS_MODE.load(Ordering::Relaxed) < 0;
-        let forced = apply_code_focus_decision(&state, &updated, None, app_mode_uninitialized);
-        if app_scope_should_publish(scope, forced)
-            && let Some(mode) = forced
-        {
-            store_mode(scope, shared.as_ref(), client_id, mode);
-        }
-        sync_code_app_pin_button(&state, &updated);
+        follow_app_rule(&state, &settings::without_words());
         return;
     }
     let (shared, open, client_id, mode, scope) = {
@@ -972,26 +1006,15 @@ impl TextService_Impl {
         store_mode(scope, shared.as_ref(), client_id, mode);
     }
 
-    /// The mode the settings keep for this service: the shared compartment's, or this
-    /// process's with `mode_scope = app`; `None` while nothing has stored one yet.
-    fn stored_mode(&self) -> Option<Mode> {
+    /// Takes the stored mode, or starts at `default_mode` and stores it when there is none:
+    /// in the first text service of the session, or of the process with `mode_scope = app` or
+    /// while TSF cannot give the shared mode.
+    fn follow_stored_mode(&self) {
         let (scope, shared) = {
             let state = self.state.borrow();
             (state.mode_scope, state.mode_compartment.clone())
         };
-        match scope {
-            ModeScope::Global => shared
-                .as_ref()
-                .and_then(compartment::read)
-                .and_then(mode_from),
-            ModeScope::App => mode_from(PROCESS_MODE.load(Ordering::Relaxed)),
-        }
-    }
-
-    /// Takes the stored mode, or starts at `default_mode` and stores it when there is none:
-    /// in the first text service of the session, or of the process with `mode_scope = app`.
-    fn follow_stored_mode(&self) {
-        let Some(mode) = self.stored_mode() else {
+        let Some(mode) = stored_mode(scope, shared.as_ref()) else {
             let mode = self.state.borrow().default_mode;
             log::debug!(target: APP, "mode starts at the default {mode:?}");
             self.state.borrow_mut().engine.set_mode(mode);
@@ -1177,7 +1200,7 @@ impl TextService_Impl {
         if app_scope_should_publish(scope, forced) {
             self.publish_mode();
         }
-        sync_code_app_pin_button(&self.state, &settings);
+        sync_button(&self.state, &settings);
     }
 
     /// The caret position in `context`. Synchronous sessions are granted while a key is
@@ -1580,6 +1603,27 @@ impl TextService_Impl {
         }
     }
 
+    /// Typing works without it: the mode then stays this process's own. The compartment is kept
+    /// even if only its changes cannot be watched, so the next focus reads it again.
+    fn watch_mode(&self, thread_mgr: &ITfThreadMgr, sink: &ITfCompartmentEventSink) {
+        // SAFETY: live objects; the cookie is kept for Deactivate.
+        let watched = unsafe {
+            thread_mgr
+                .GetGlobalCompartment()
+                .and_then(|global| global.GetCompartment(&GUID_MODE_COMPARTMENT))
+                .and_then(|shared| {
+                    self.state.borrow_mut().mode_compartment = Some(shared.clone());
+                    shared
+                        .cast::<ITfSource>()?
+                        .AdviseSink(&ITfCompartmentEventSink::IID, sink)
+                })
+        };
+        match watched {
+            Ok(cookie) => self.state.borrow_mut().mode_cookie = cookie,
+            Err(error) => log::warn!(target: APP, "mode compartment not watched: {error}"),
+        }
+    }
+
     /// Typing works without it: the width then stays this service's own.
     fn watch_punctuation(&self, thread_mgr: &ITfThreadMgr, sink: &ITfCompartmentEventSink) {
         // SAFETY: live objects; the cookie is kept for Deactivate.
@@ -1611,12 +1655,6 @@ impl TextService_Impl {
         let button = ComObject::new(ModeButton::new(self.indicator(), move |command| {
             run_command(&weak, command)
         }));
-        button.set_code_mode(self.state.borrow().engine.code_mode());
-        let current = settings::current();
-        button.set_code_app_pin(
-            code_app_pin_info(host_exe_name(), &current)
-                .map(|(label, _)| (label, !launch::in_app_container())),
-        );
         let item: ITfLangBarItem = button.to_interface();
         // SAFETY: live objects; the item is removed in Deactivate.
         let added = unsafe {
@@ -1625,7 +1663,10 @@ impl TextService_Impl {
                 .and_then(|items| items.AddItem(&item))
         };
         match added {
-            Ok(()) => self.state.borrow_mut().button = Some(button),
+            Ok(()) => {
+                self.state.borrow_mut().button = Some(button);
+                sync_button(&self.state, &settings::current());
+            }
             Err(error) => log::warn!(target: APP, "adding the mode button failed: {error}"),
         }
     }
@@ -1651,16 +1692,8 @@ impl TextService_Impl {
             thread_mgr
                 .cast::<ITfKeystrokeMgr>()?
                 .AdviseKeyEventSink(client_id, &key_sink, true)?;
-            let shared = thread_mgr
-                .GetGlobalCompartment()?
-                .GetCompartment(&GUID_MODE_COMPARTMENT)?;
-            let cookie = shared
-                .cast::<ITfSource>()?
-                .AdviseSink(&ITfCompartmentEventSink::IID, &compartment_sink)?;
-            let mut state = self.state.borrow_mut();
-            state.mode_cookie = cookie;
-            state.mode_compartment = Some(shared);
         }
+        self.watch_mode(thread_mgr, &compartment_sink);
         self.watch_punctuation(thread_mgr, &compartment_sink);
         self.apply_settings();
         let app_mode_uninitialized = self.app_mode_uninitialized();
@@ -1761,7 +1794,8 @@ impl ITfTextInputProcessorEx_Impl for TextService_Impl {
         guard(|| {
             let thread_mgr = thread_mgr.ok()?;
             let result = self.activate(thread_mgr, client_id);
-            if result.is_err() {
+            if let Err(error) = &result {
+                log::error!(target: APP, "activation failed: {error}");
                 self.deactivate();
             }
             result
@@ -2019,6 +2053,7 @@ impl ITfCompartmentEventSink_Impl for TextService_Impl {
                 if scope == ModeScope::Global
                     && let Some(mode) = value.and_then(mode_from)
                 {
+                    LAST_SHARED_MODE.store(mode_value(mode), Ordering::Relaxed);
                     self.state.borrow_mut().engine.set_mode(mode);
                 }
                 self.refresh_button();
@@ -2077,7 +2112,120 @@ impl ITfFnConfigure_Impl for TextService_Impl {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::sync::MutexGuard;
+
+    use te_core::Platform;
+    use windows::Win32::Foundation::E_FAIL;
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::TextServices::ITfCompartment_Impl;
+
     use super::*;
+    use crate::variant;
+
+    /// Tests that use the state of the process or its settings folder run one at a time, each
+    /// from a clean start.
+    fn exclusive() -> MutexGuard<'static, ()> {
+        static ALONE: Mutex<()> = Mutex::new(());
+        let guard = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+        PROCESS_MODE.store(-1, Ordering::Relaxed);
+        LAST_SHARED_MODE.store(-1, Ordering::Relaxed);
+        *CODE_TRACKER.lock().unwrap_or_else(|e| e.into_inner()) = CodeModeTracker::new();
+        *GAME_TRACKER.lock().unwrap_or_else(|e| e.into_inner()) = GameModeTracker::new();
+        guard
+    }
+
+    /// Refuses to be read while it holds nothing, as the shared one does without its server.
+    #[implement(ITfCompartment)]
+    struct FakeCompartment(Mutex<Option<i32>>);
+
+    impl ITfCompartment_Impl for FakeCompartment_Impl {
+        fn SetValue(&self, _client_id: u32, value: *const VARIANT) -> Result<()> {
+            // SAFETY: the caller passes a readable VARIANT.
+            *self.0.lock().unwrap() = variant::as_i4(unsafe { &*value });
+            Ok(())
+        }
+
+        fn GetValue(&self) -> Result<VARIANT> {
+            let value = *self.0.lock().unwrap();
+            value.map(variant::i4).ok_or(E_FAIL.into())
+        }
+    }
+
+    #[test]
+    fn the_shared_mode_wins_and_its_last_value_is_kept() {
+        let _alone = exclusive();
+        let compartment = ComObject::new(FakeCompartment(Mutex::new(Some(1))));
+        let shared: ITfCompartment = compartment.to_interface();
+        let stored = || stored_mode(ModeScope::Global, Some(&shared));
+        assert_eq!(stored(), Some(Mode::English));
+        *compartment.0.lock().unwrap() = None;
+        assert_eq!(stored(), Some(Mode::English));
+        *compartment.0.lock().unwrap() = Some(0);
+        assert_eq!(stored(), Some(Mode::Smart));
+    }
+
+    #[test]
+    fn the_mode_goes_on_while_tsf_cannot_share_it() {
+        let _alone = exclusive();
+        assert_eq!(stored_mode(ModeScope::Global, None), None);
+        store_mode(ModeScope::Global, None, 0, Mode::English);
+        assert_eq!(stored_mode(ModeScope::Global, None), Some(Mode::English));
+        assert_eq!(stored_mode(ModeScope::App, None), None);
+    }
+
+    #[test]
+    fn a_rule_from_the_menu_keeps_the_composition() {
+        let _alone = exclusive();
+        let mut state = State::default();
+        for key in "su3cl3".chars() {
+            state.engine.process_key(KeyEvent::press(Key::Char(key)));
+        }
+        let button = ComObject::new(ModeButton::new(Indicator::Smart, |_| {}));
+        state.button = Some(button.clone());
+        let state = Rc::new(RefCell::new(state));
+        let shown = || state.borrow().engine.preedit().to_owned();
+        assert_eq!(shown(), "你好");
+        // Another program changed the user's words and the layout since the last focus.
+        let folder = settings::user_folder();
+        fs::write(folder.join("user-phrases.txt"), "妳好\tㄋㄧˇ ㄏㄠˇ\n").unwrap();
+        fs::write(folder.join("settings.ini"), "zhuyin_layout = eten41\n").unwrap();
+        run_command(&Rc::downgrade(&state), Command::PinGameApp);
+        assert!(state.borrow().engine.game_mode());
+        assert!(button.checked_items().contains(&"遊戲模式".into()));
+        assert_eq!(shown(), "你好");
+        // Both were waiting for the next focus.
+        let settings = settings::current();
+        assert_eq!(shown(), "妳好");
+        state.borrow_mut().engine.apply_settings(&settings);
+        assert_eq!(shown(), "");
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_mode_a_rule_starts_with_is_stored() {
+        let _alone = exclusive();
+        let mut state = State::new(Engine::new());
+        state.mode_scope = ModeScope::App;
+        let state = RefCell::new(state);
+        let file = format!("code_mode_apps = {}:english", host_exe_name().unwrap());
+        follow_app_rule(&state, &Settings::parse(&file, Platform::Windows).settings);
+        assert!(state.borrow().engine.code_mode());
+        assert_eq!(stored_mode(ModeScope::App, None), Some(Mode::English));
+    }
+
+    #[test]
+    fn the_button_shows_what_the_engine_holds() {
+        let mut engine = Engine::new();
+        engine.set_mode(Mode::English);
+        engine.set_full_width_punctuation(false);
+        engine.set_game_mode(true);
+        let button = ComObject::new(ModeButton::new(Indicator::Smart, |_| {}));
+        let state = RefCell::new(State::new(engine));
+        state.borrow_mut().button = Some(button.clone());
+        sync_button(&state, &Settings::defaults(Platform::Windows));
+        assert_eq!(button.checked_items(), ["英文", "遊戲模式"]);
+    }
 
     #[test]
     fn the_punctuation_compartment_keeps_the_width_and_its_setting() {

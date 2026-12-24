@@ -994,7 +994,8 @@ fn replace(path: &Path, text: &str, before_replace: impl FnOnce(&Path)) -> io::R
 
 impl Engine {
     /// Applies the settings the engine handles; the frontend handles `mode_scope`,
-    /// `default_mode` and `font_scale`. The current mode and composition are kept.
+    /// `default_mode` and `font_scale`. The current mode is kept, and so is the composition
+    /// unless the Zhuyin layout changed ([`Engine::set_zhuyin_layout`]).
     pub fn apply_settings(&mut self, settings: &Settings) {
         self.set_shift_toggle(settings.shift_toggle);
         self.set_shift_tap_timeout(settings.shift_tap_timeout_ms);

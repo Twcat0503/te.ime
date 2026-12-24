@@ -28,6 +28,7 @@
 
 - [ ] Windows TSF 前端骨架：x64＋x86 建置、鍵位對應測試、`regsvr32` 註冊（[ADR-0008](docs/adr/0008-windows-tsf-frontend.md)；記事本核心打字已驗證，32 位元、非記事本 app 與完整清單見 [ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)）
 - [ ] Windows 實機打字與檢查清單（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)），含 32 位元 app（2026-12-07 記事本：組字、轉換、候選窗、單按 Shift、工作列左鍵、失焦送出通過；之後另外測過右鍵選單的內容（2026-12-10）與「全形標點」（2026-12-14）、Edge 的組字中快捷鍵與 Word 的自動更正（2026-12-22）、32 位元 WinForms 文字框的組字中快捷鍵（2026-12-22，開發版 DLL）；其他 app 與 32 位元 app 的完整清單、輸入法關閉、縮放與高對比未測）
+- [ ] 系統不提供共用的中英模式時，Windows 前端完全不能打字（[ISSUE-0032](docs/issues/0032-windows-shared-mode-refused.md)；2026-12-24 已改成沿用最後的模式，隔離的桌面已驗證，剩安裝後的打字）
 - [x] 記事本開新分頁時 te.ime 變成關閉（[ISSUE-0011](docs/issues/0011-shift-tap-lost-after-ctrl-n.md)；新執行緒啟動後鍵盤被關閉，改為第一次取得焦點時重新開啟，2026-12-07 記事本實機確認）
 - [x] 組字中 Ctrl+A 後 Backspace 刪不掉選取的文字（[ISSUE-0012](docs/issues/0012-ctrl-a-backspace-in-composition.md)；Windows 在快捷鍵前先送出組字，2026-12-08 記事本實機確認）
 - [ ] Windows 讀音提示框、模式指示（`GUID_LBI_INPUTMODE`）、組字底線、圖示、按鍵過濾、自動加入鍵盤清單、輸入法關閉時的切換（[ADR-0009](docs/adr/0009-windows-closed-keyboard.md)）（2026-12-05、12-06 實測失敗；12-07 記事本重測：讀音提示框、模式指示的左鍵與單按 Shift、中／英圖示通過；右鍵選單的內容（12-10）與「全形標點」（12-14）通過；輸入法關閉、按鍵過濾未測）
@@ -92,7 +93,7 @@
   - [x] data-sources 登記四個來源（2026-12-13 讀完授權原文、寫進「已採用」，Common Voice 只用 `sentence-collector.txt`；維護者 2026-12-13 審查通過）；README 的致謝與授權段落已加上
   - [x] 實作（2026-12-13）：golden 測試、詞庫格式第 2 版、轉換、`te-dict count-pairs` 與 `build --pairs`、`scripts/bigram-corpus.py`；本機產生的詞對：評測 127／140、100 音節 p99 1.36 ms、詞對區段 3.2 MB（ADR-0031「後果」）
   - [x] 評測門檻：維護者 2026-12-13 接受 127／140（只用 `sentence-collector.txt`；加回捐贈的 4 個檔是 129）
-  - [ ] 資料進 repo 後：`te-data` 建置時嵌入詞對（已於 2026-12-13 完成：`cargo test -p te-data` 門檻 127／140、`cargo bench -p te-data` 100 音節 P99 688.4 µs／含 10k 學習詞＋10k 資料包 1.49 ms 記在 ADR-0015）；剩 Windows 實機打字
+  - [ ] 資料進 repo 後：`te-data` 建置時嵌入詞對（已於 2026-12-13 完成：`cargo test -p te-data` 門檻 127／140、`cargo bench -p te-data` 100 音節 P99 688.4 µs／含 10k 學習詞＋10k 資料包 1.49 ms 記在 ADR-0015）；Windows 記事本驗證了數字前後的詞對（2026-12-19），剩其他詞對的實機打字
   - [x] 資料進 repo 與打包授權標示（2026-12-13）：`data/bigram/`（`pairs.txt`、`LICENSE.txt`、`README.md`）、`LICENSES/CC-BY-4.0.txt`、`REUSE.toml`、`NOTICE` 與安裝打包授權複製（`CMakeLists.txt`、`scripts/linux-check.sh`、`frontends/macos/build.sh`、`frontends/windows/build.ps1`、`install.ps1`、`package.ps1`、`package/README.txt`、CI／release workflows；`reuse lint` 與 Windows／Linux 打包檢查通過）
 - [ ] 基礎編輯鍵（`Delete`／`Home`／`End`／`PageUp`／`PageDown`）、候選雙向翻頁（`Shift+Space`）與左文脈候選排序（2026-12-13，[ADR-0032](docs/adr/0032-editing-keys-and-candidate-navigation.md) 已接受、[ISSUE-0016](docs/issues/0016-editing-keys-and-candidate-paging.md) 已解決；核心、C ABI、`te_ime.h`、四個前端按鍵對應與測試通過，Windows／Linux 建置驗證通過；2026-12-14 macOS 在 Mac 上編譯通過，在「文字編輯」實際按過組字中的 Home／End／Delete 與候選窗的 PageDown、Shift＋Space；PageUp、候選窗的 Home／End／Delete、Mac 筆電的 Fn＋↑↓，以及 Windows、IBus、Fcitx5 的實機按鍵未驗證）
 - [x] 每鍵效能優化（[ISSUE-0018](docs/issues/0018-per-key-double-render-and-wants-key-clone.md)）：2026-12-13 `Engine::preedit_with_cursor` 每鍵只轉換一次；2026-12-19 量測後改成讓轉換接著上一次算（`wants_key` 的拷貝 P99 只有 13 µs，不改）。100 音節 P99 729 → 20.5 µs、加學習詞與資料包 1.77 ms → 35.3 µs，評測不變（Windows 與 Linux 容器的測試通過；Windows 記事本實機打長組字和改之前逐字相同，macOS、IBus、Fcitx5 未在實機打過）
@@ -147,7 +148,7 @@
   - [x] 26.3 起（SDL3 解除輸入法 context）te.ime 在遊戲中收不到任何按鍵，`/` 打開的聊天不會切到英文：焦點文件消失時回報沒有文字欄位，欄位打開時看觸發的放開與還按著的鍵，比對指令鍵不看 Shift（2026-12-20；golden 測試、Windows 建置與替身程式已驗證，真的遊戲未驗證）
   - [x] 26.3 使用 OpenGL 時遊戲視窗的輸入法沒有關掉，遊玩中會組字並跳出候選窗：改問 SDL 3 有沒有開著文字輸入（2026-12-22；替身程式已驗證，真的遊戲未驗證；ISSUE-0021）
   - [ ] 使用 Vulkan 時，進遊戲後第一次打開的文字欄位沿用當時的模式，不看是不是 `/` 打開的（ISSUE-0021）
-  - [ ] Windows 剩輸入法選單的「遊戲模式」與就地加入／排除、記事本裡手動開遊戲模式後切到沒有 context 的地方單按 Shift（ISSUE-0010）
+  - [ ] Windows 剩安裝後從輸入法選單操作「遊戲模式」與就地加入／排除（2026-12-24 在隔離的桌面測過選單，並修正剛啟動時沒有打勾，[ISSUE-0033](docs/issues/0033-windows-menu-stale-after-activation.md)）、記事本裡手動開遊戲模式後切到沒有 context 的地方單按 Shift（ISSUE-0010）
   - [x] 組字送出後交還的字元在 IMM32 應用程式裡不見（[ISSUE-0022](docs/issues/0022-english-commit-key-lost-in-imm-apps.md)；2026-12-22 改成接在送出的文字後面一起送出，Windows 的 WinForms 文字框與記事本、macOS 實機已驗證，Minecraft、IBus、Fcitx5 未驗證）
   - [x] 組字中的 Ctrl+C 等快捷鍵與 Code 模式的括號在 IMM32 應用程式裡沒有作用（ISSUE-0022；2026-12-22 改由 Windows 前端排在文字後面補送，安裝後在 WinForms 文字框、記事本、Edge、GLFW、SDL 3 與 Java 的測試視窗已驗證，真的 Minecraft 與 IntelliJ 未驗證）
   - [ ] macOS、Linux：記下遊戲的 bundle ID／app ID 後接上起始模式，設定視窗的應用程式清單
@@ -160,7 +161,7 @@
   - [x] 維護者決定決策 8：各行程各寫一份紀錄（A）、Store app 只留在記憶體（2026-12-11）
   - [x] 存檔（紀錄、檔案鎖、整理）、`learning` 設定與 Windows 設定程式的勾選框、C ABI（`te_engine_new` 自動掛上、`te_settings_refresh` 重讀）、Windows 前端（2026-12-11，單元測試與 C ABI 測試；`build.ps1` 通過）
   - [x] 維護者接受 ADR-0025（2026-12-11）
-  - [ ] 實機：Windows、macOS、IBus、Fcitx5 選字後重開 app 仍記得、兩個 app 之間互相讀到、自訂詞生效、`learning = off`（ISSUE-0010、ISSUE-0002；macOS 2026-12-11 確認選字後記得與自訂詞，2026-12-12 確認結束 TeIME 再開後仍記得、在設定視窗關掉「記住選過的詞」後選字不再被記住（維護者回報），兩個 app 未測；Windows 2026-12-12 在記事本確認選字後記得（`learned\journal-<PID>.txt` 對得上），重開記事本、兩個 app、自訂詞、`learning = off` 未測；IBus、Fcitx5 在容器的虛擬螢幕確認重新啟動框架後仍記得、自訂詞與 `learning = off`（2026-12-22，ISSUE-0015），兩個 app 與桌面未測）
+  - [ ] 實機：Windows、macOS、IBus、Fcitx5 選字後重開 app 仍記得、兩個 app 之間互相讀到、自訂詞生效、`learning = off`（ISSUE-0010、ISSUE-0002；macOS 2026-12-11 確認選字後記得與自訂詞，2026-12-12 確認結束 TeIME 再開後仍記得、在設定視窗關掉「記住選過的詞」後選字不再被記住（維護者回報），兩個 app 未測；Windows 2026-12-12 在記事本確認選字後記得（`learned\journal-<PID>.txt` 對得上），換一個行程仍記得（2026-12-22，測試視窗）與自訂詞（2026-12-22，ISSUE-0023）已確認，兩個 app、`learning = off` 未測；IBus、Fcitx5 在容器的虛擬螢幕確認重新啟動框架後仍記得、自訂詞與 `learning = off`（2026-12-22，ISSUE-0015），兩個 app 與桌面未測）
   - [x] 讀音前綴判斷也看使用者詞庫、`cargo bench` 掛 10,000 個學習詞與 10,000 個資料包詞（[ADR-0026](docs/adr/0026-forgetting-and-the-shared-folder.md) 2026-12-12 已接受；2026-12-11，golden 測試、bench P99 561.8 µs）
   - [ ] 清除記住的詞（核心的重設標記、Windows 設定程式的按鈕）與整個 te.ime 資料夾共用給 Store app（ADR-0026；2026-12-11 單元測試通過、`build.ps1` 通過；設定程式的按鈕與 Store app 讀自訂詞實機未驗證，ISSUE-0010；macOS 設定視窗的按鈕經 `te_user_words_forget`，2026-12-11 C ABI 測試通過、Swift 在 Mac 上編譯通過，2026-12-12 維護者實機確認按鈕，ISSUE-0002）
   - [x] 學習詞的文字依固定順序排列（2026-12-11：原本只依最後使用時間排序，同時間的詞順序隨機，te-sync 偶爾誤判資料變了而重新上傳，容器約一半失敗；改成完整排序、加回歸測試，容器連跑 15 次通過）
@@ -202,7 +203,7 @@
   - [ ] 第一期：按鍵動作對照、`KeyTrigger`、內建風格 `default`（[ADR-0039](docs/adr/0039-keymap-default-preset-and-shift.md) 2026-12-15 已接受；2026-12-16 改成 `pc` 與 `mac`，見下面 Mac 鍵盤的風格）、衝突與系統保留鍵的檢查、防呆與重設、選字鍵與候選窗選項、新按鍵的 C ABI 與四個前端（ADR-0035）
     - [ ] `keymap.rs`、引擎依 `Keymap` 分派、設定檔的 `preset` 與 `key.*`（必要動作的防呆）、新按鍵（Insert、F1–F24、左右 Ctrl／Alt／Super、Caps Lock、單按 Ctrl）的 C ABI 與四個前端、`docs/settings.md`（2026-12-14，`feat/keymap-actions`，2026-12-15 合併到 `main`；Rust 測試、Windows 建置與容器驗證通過，2026-12-15 在 Mac 上以 `347a91b` 建置與 `swift test` 通過，同日在 Mac 照 ISSUE-0002 的「自訂按鍵」實機通過（外接 PC 鍵盤的 Insert 未驗證）；Windows、Linux 實機未驗證：ISSUE-0010／0015 的「自訂按鍵」）
     - [ ] Mac 鍵盤的風格 `mac`（macOS 的預設，`default` 改名 `pc`；[ADR-0040](docs/adr/0040-mac-keyboard-preset.md)、[研究 19](docs/research/19-mac-keyboard-keys.md)，2026-12-16 維護者要求）：核心、C ABI、golden 測試、`docs/settings.md`（2026-12-16，`feat/mac-keymap-preset`）；同日在 Mac 安裝後以模擬按鍵照 ISSUE-0002 的「Mac 鍵盤的風格」實測通過（步驟 1、3–7）；實際按 Fn 組合與設定視窗的選單未驗證（ISSUE-0002 步驟 2、ISSUE-0008 的檢查清單）；Windows、Linux 選 `mac` 實機未驗證
-    - [ ] 候選窗選項：`candidate_select_keys`、`candidate_anchor`、`cursor_after_choose`、`mode_switch_composition`、`switch_notice`，C ABI `te_engine_candidate_label`（2026-12-14 已實作，2026-12-15 合併到 `main`；Rust 測試、Windows 建置與容器驗證通過，2026-12-15 在 Mac 上以 `347a91b` 建置與 `swift test` 通過，同日在 Mac 照 ISSUE-0002 實機確認 `candidate_select_keys`、`cursor_after_choose`、`mode_switch_composition`、`switch_notice`（`candidate_anchor` 不在步驟裡）；Windows、Linux 實機未驗證：ISSUE-0010／0015 的「候選窗與切換的選項」）
+    - [ ] 候選窗選項：`candidate_select_keys`、`candidate_anchor`、`cursor_after_choose`、`mode_switch_composition`、`switch_notice`，C ABI `te_engine_candidate_label`（2026-12-14 已實作，2026-12-15 合併到 `main`；Rust 測試、Windows 建置與容器驗證通過，2026-12-15 在 Mac 上以 `347a91b` 建置與 `swift test` 通過，同日在 Mac 照 ISSUE-0002 實機確認 `candidate_select_keys`、`cursor_after_choose`、`mode_switch_composition`、`switch_notice`（`candidate_anchor` 不在步驟裡）；選字鍵在 Windows 的測試視窗、選字鍵與 `mode_switch_composition` 在容器的虛擬螢幕已驗證（2026-12-22），其餘與 Linux 桌面未驗證：ISSUE-0010／0015 的「候選窗與切換的選項」）
     - [ ] 衝突與系統保留鍵的檢查（決策 6）、重設（決策 8）、設定編輯器的按鍵 C ABI、把設定問題交給設定視窗（核心 `keycheck.rs`、`settings.rs` 的重設與設定問題、C ABI 已實作，單元與 C ABI 測試通過；2026-12-15 起三個設定視窗都用到，macOS 的在 Mac 上以 `e7046ee` 編譯通過；系統保留鍵清單實機未確認）
     - [x] `cargo bench -p te-data` 確認按鍵分派沒有拖慢每鍵處理（決策 11）（Windows release：最重的情境 P99 2026-12-14 1.49 ms、加入候選窗選項後 1.59 ms，2026-12-15 加入按鍵檢查後 1.20 ms，都在 5 ms 內；轉換 127／140 不變）
   - [ ] 第二期：三個設定視窗分頁、Windows 的快捷鍵錄製、設定問題的提示列、匯出匯入（ADR-0036）
@@ -210,7 +211,7 @@
     - [ ] macOS、Linux 的設定視窗改成分頁，按鍵頁先顯示核心的標籤與「用文字編輯器打開設定檔」（ADR-0036 決策 8）；選項跟上 Windows（候選窗與切換的 5 個選項）；另有檢查結果、設定問題的提示列、只重設按鍵與全部重設（2026-12-15 已實作，commit `e7046ee`，2026-12-15 合併到 `main`。GTK：容器驗證與虛擬畫面的截圖通過，桌面實機未驗證，ISSUE-0015；macOS：Mac 上 `build.sh`、`swift test` 通過，ISSUE-0002 的實測步驟 1–7 通過，8 的切回分頁通過、VoiceOver 未驗證）
     - [x] 三個設定視窗的快捷鍵標籤改用核心的 `KeyTrigger::label`（ADR-0035 決策 10；Windows 與 GTK 已改並驗證，macOS 拿掉 `shortcutLabel` 改用 `te_settings_editor_key_label`，Mac 上實測按鍵列的 ↩ ⎋ 與展開的快捷鍵選單「⌃.」「⌃⇧.」「⌃⇧,」「⇧Space」「⌃⌥P」正確，2026-12-15）
   - [ ] 設定視窗的版面、變灰、自訂詞檔、設定說明與鍵盤操作（2026-12-23 維護者要求完善介面，[ADR-0036](docs/adr/0036-settings-tabs-and-shortcut-recording.md) 決策 9）：Windows 以隔離桌面的截圖與鍵盤操作、Linux 以完整驗證與虛擬螢幕確認；macOS 以 CI 與 Mac 上測試 app 裡的真設定畫面確認；三個平台安裝後的操作未驗證（ISSUE-0010、ISSUE-0015、ISSUE-0002）
-  - [ ] 第三期：macOS 在設定視窗改按鍵（2026-12-22 已實作並實機確認，見下面的子項）、Linux 的錄製（2026-12-22 已實作，桌面實機未驗證，見下面的子項）；注音鍵盤配置（`standard`、`eten41`、`ibm` 附字母聲調鍵保護、`custom:<名稱>` 與 `keymaps/`）與標點對應（`punctuation_preset`（`mac` 為 macOS 預設）、`punct.*`、`mod_punct.*`、`alt+shift+h` 下拉選項；核心、C ABI、macOS／Linux／Windows 設定介面、自動測試與 Windows 建置**已驗證**，實機打字**未驗證**；設定視窗 GUI 逐條編輯器留待後續擴充；[ADR-0036](docs/adr/0036-settings-tabs-and-shortcut-recording.md)、[ADR-0037](docs/adr/0037-zhuyin-layouts-and-punctuation-maps.md)、[ADR-0041](docs/adr/0041-mac-punctuation-preset-and-letter-tone-protection.md)）
+  - [ ] 第三期：macOS 在設定視窗改按鍵（2026-12-22 已實作並實機確認，見下面的子項）、Linux 的錄製（2026-12-22 已實作，桌面實機未驗證，見下面的子項）；注音鍵盤配置（`standard`、`eten41`、`ibm` 附字母聲調鍵保護、`custom:<名稱>` 與 `keymaps/`）與標點對應（`punctuation_preset`（`mac` 為 macOS 預設）、`punct.*`、`mod_punct.*`、`alt+shift+h` 下拉選項；核心、C ABI、macOS／Linux／Windows 設定介面、自動測試與 Windows 建置**已驗證**；倚天 41 與 IBM 在 Windows 與 macOS、自訂鍵盤與 Mac 標點在 macOS 實機打過（2026-12-22、12-23），Windows 的自訂鍵盤與標點對應、Linux 桌面**未驗證**；設定視窗 GUI 逐條編輯器留待後續擴充；[ADR-0036](docs/adr/0036-settings-tabs-and-shortcut-recording.md)、[ADR-0037](docs/adr/0037-zhuyin-layouts-and-punctuation-maps.md)、[ADR-0041](docs/adr/0041-mac-punctuation-preset-and-letter-tone-protection.md)）
     - [ ] macOS：在「按鍵」分頁直接改每個動作的按鍵（維護者 2026-12-22 要求列入）。同日已實作，畫面與流程照 Windows；測試 app 裡的真設定視窗與安裝後的 `TeIME` 都已驗證（模擬鍵盤）；實體鍵盤與 VoiceOver 未驗證（[ADR-0036](docs/adr/0036-settings-tabs-and-shortcut-recording.md) 決策 2～4）
       - [x] 核心與 C ABI：Windows `choices.rs` 裡「加入、改給這個動作、移除」的判斷移到核心共用（`keyedit.rs`）；C ABI 加上錄製（核心已有的 `Recorder`）、加入前的檢查與詢問內容、移除按鍵；單元測試與重新產生的 `te_ime.h`（2026-12-22；Windows 的設定視窗改用核心後，實際操作 14 步的結果與文字都和之前相同）
       - [x] 每一列的「還原」與「其他…」：移除一個鍵、全部清除、全域動作加入單按 Shift 或 Ctrl（還原用現有的 `te_settings_editor_reset`；2026-12-22）
@@ -283,6 +284,6 @@
   - [x] C ABI 與 Windows 前端攔下 panic 後重設引擎、連續出錯時只做直通、當機資訊的說明文件（2026-12-23）
   - [x] macOS 前端：放開按鍵與點候選字時出錯也要重畫、`te_engine_new` 回傳 NULL（2026-12-23，`a0a361e`）
   - [x] 四個前端實際出錯後的畫面：放開按鍵、點候選字、連續三次（2026-12-24，測試程式與容器的虛擬螢幕，沒有安裝；ISSUE-0002、0010、0015）
-  - [ ] 從輸入法選單操作時出錯也要重畫（[ISSUE-0031](docs/issues/0031-menu-action-after-panic.md)）：Windows 處理中（維護者 2026-12-24 同意）；macOS、IBus、Fcitx5 與 C ABI 要不要做由維護者決定
+  - [ ] 從輸入法選單操作時出錯也要重畫（[ISSUE-0031](docs/issues/0031-menu-action-after-panic.md)）：Windows 已改成不會走到出錯的那一步（2026-12-24，2026-12-25 補上使用者的詞；安裝後未驗證）；macOS、IBus、Fcitx5 與 C ABI 另外處理
   - [ ] 出錯後的畫面在安裝後的版本、真的應用程式與 Linux 桌面實機確認（ISSUE-0002、0010、0015）
 - [x] 安裝與發佈時附上 `LICENSE`、`NOTICE` 與資料的授權檔（`data/mcbopomofo/LICENSE.txt`、`data/scowl/Copyright`、`data/bigram/LICENSE.txt`；ADR-0013 的 MIT 標示義務）：`install.ps1`、CMake install、`build.sh` 都附上，release workflow 安裝 Windows zip、兩個 `.deb` 與 macOS `.pkg` 後逐一檢查這五個檔（beta.1 起）
