@@ -157,7 +157,7 @@
   - [ ] macOS、Linux：記下遊戲的 bundle ID／app ID 後接上起始模式，設定視窗的應用程式清單
 - [ ] 下一字建議（灰框，→／Tab 接受）（M3）；英文的自動完成與選詞照 ADR-0038（客製化第四期）
 - [ ] 聯想詞：送出後列出以該字開頭的詞，從內建詞庫推導（不需新資料來源）、預設關閉，與下一字建議／英文補全一起設計（M3；[研究 12](docs/research/12-advanced-features-reference.md)、[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
-- [ ] 中英自動加空格（盤古之白，預設關閉；待開 ADR，[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
+- [ ] 中英之間加空白（盤古之白，預設關閉；[ADR-0057](docs/adr/0057-space-between-chinese-and-english.md) 已接受，核心與三個設定視窗已實作，實機打字未驗證）
 - [ ] 使用者詞庫與自動學習（M4；[ADR-0025](docs/adr/0025-user-dictionary-and-learning.md) 已接受，維護者 2026-12-11 決定放在本體、預設開啟）
   - [x] 確認現況：沒有任何記憶功能（2026-12-11 以暫存程式實測，選「妳」送出後再打 `su3` 仍是「你」；核心四個平台共用，macOS 沒有在實機打過）
   - [x] 核心：`UserDictionary`、轉換與候選的優先順序、送出時學習（`wants_key` 不學）、自訂詞與學習詞的文字格式（2026-12-11，golden 與單元測試）

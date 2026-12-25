@@ -155,6 +155,9 @@ struct Behavior {
     english_select_append_space: EnglishAppendSpace,
     /// Chosen English candidates and completions are learned when `learning` is also on.
     english_learning: bool,
+    /// A space shown between Chinese and English next to each other
+    /// (docs/adr/0057-space-between-chinese-and-english.md).
+    auto_space: bool,
     /// English mode also composes English words and offers candidates/completion.
     english_in_english_mode: bool,
     /// Smart mode detects English automatically and splits English before Zhuyin (ADR-0038 d8).
@@ -204,6 +207,7 @@ impl Default for Behavior {
             english_popup_auto: false,
             english_select_append_space: EnglishAppendSpace::default(),
             english_learning: true,
+            auto_space: false,
             english_in_english_mode: false,
             smart_english: true,
             code_vim_mode: true,
@@ -307,6 +311,16 @@ struct Piece {
     /// Syllables shown as the number keys they were typed with; what follows converts from
     /// the start, as after English (docs/adr/0044-numbers-in-smart-mode.md).
     number: bool,
+}
+
+/// The composition laid out, positions in characters of `text`.
+struct Layout {
+    /// Without `spaces`.
+    text: Vec<char>,
+    caret: usize,
+    /// Where a space is shown before the character there; a caret at the same place stays before
+    /// the space, next to what it follows.
+    spaces: Vec<usize>,
 }
 
 /// Input state machine shared by all frontends: the mode and the composition buffer are
@@ -615,6 +629,12 @@ impl Engine {
         self.behavior.english_learning = on;
     }
 
+    /// Whether the composition puts a space between Chinese and the English or digits next to it
+    /// (docs/adr/0057-space-between-chinese-and-english.md).
+    pub fn set_auto_space(&mut self, on: bool) {
+        self.behavior.auto_space = on;
+    }
+
     pub fn set_english_in_english_mode(&mut self, on: bool) {
         self.behavior.english_in_english_mode = on;
     }
@@ -732,18 +752,18 @@ impl Engine {
     /// The composition as shown: converted text, English, and the unfinished keys at the
     /// cursor.
     pub fn preedit(&self) -> String {
-        self.render().0
+        self.render(false).0
     }
 
     /// Caret position in [`Engine::preedit`], in characters (Unicode scalar values): after the
     /// unfinished keys at the cursor.
     pub fn cursor(&self) -> usize {
-        self.render().1
+        self.render(false).1
     }
 
     /// Both [`Engine::preedit`] and [`Engine::cursor`] in one conversion pass.
     pub fn preedit_with_cursor(&self) -> (String, usize) {
-        self.render()
+        self.render(false)
     }
 
     /// Selected range in [`Engine::preedit`], in characters, while marking a phrase in-place
@@ -781,8 +801,11 @@ impl Engine {
             }
             chars
         };
+        let spaces = self.lay_out(&pieces, false).spaces;
         let start = preedit_offset(start_unit);
+        let start = start + spaces.iter().filter(|&&space| space <= start).count();
         let end = preedit_offset(end_unit);
+        let end = end + spaces.iter().filter(|&&space| space < end).count();
         (start < end).then_some((start, end))
     }
 
@@ -814,13 +837,36 @@ impl Engine {
         self.choose_on_page(index)
     }
 
-    fn render(&self) -> (String, usize) {
-        let mut text = String::new();
-        let mut chars = 0;
-        let mut caret = None;
-        for piece in self.pieces() {
+    /// The text shown and the caret in it, with the spaces of [`Engine::set_auto_space`].
+    fn render(&self, committing: bool) -> (String, usize) {
+        let Layout {
+            text,
+            caret,
+            spaces,
+        } = self.lay_out(&self.pieces(), committing);
+        let mut shown = String::with_capacity(text.len() + spaces.len());
+        let mut next = spaces.iter().copied().peekable();
+        for (at, c) in text.into_iter().enumerate() {
+            if next.next_if_eq(&at).is_some() {
+                shown.push(' ');
+            }
+            shown.push(c);
+        }
+        // The caret is an end of the marked phrase, which leaves the space out.
+        let phrase_follows = self.mark.is_some_and(|mark| self.cursor < mark);
+        let before = |space: usize| space < caret || (space == caret && phrase_follows);
+        let caret = caret + spaces.iter().filter(|&&space| before(space)).count();
+        (shown, caret)
+    }
+
+    fn lay_out(&self, pieces: &[Piece], committing: bool) -> Layout {
+        let mut text: Vec<char> = Vec::new();
+        let mut edges = Vec::new();
+        let mut keys = None;
+        for piece in pieces {
+            edges.push(text.len());
             let end = piece.start + piece.len;
-            if caret.is_none() && self.cursor < end {
+            if keys.is_none() && self.cursor < end {
                 let shown: Vec<char> = piece.text.chars().collect();
                 // A word whose characters do not match its syllables one to one keeps the
                 // cursor after it.
@@ -832,20 +878,38 @@ impl Engine {
                     shown.len()
                 };
                 text.extend(&shown[..split]);
-                text.push_str(&self.keys);
-                caret = Some(chars + split + self.keys.chars().count());
+                let start = text.len();
+                text.extend(self.keys.chars());
+                keys = Some(start..text.len());
                 text.extend(&shown[split..]);
-                chars += shown.len() + self.keys.chars().count();
-                continue;
+            } else {
+                text.extend(piece.text.chars());
             }
-            chars += piece.text.chars().count();
-            text.push_str(&piece.text);
         }
-        let caret = caret.unwrap_or_else(|| {
-            text.push_str(&self.keys);
-            chars + self.keys.chars().count()
+        let keys = keys.unwrap_or_else(|| {
+            let start = text.len();
+            text.extend(self.keys.chars());
+            start..text.len()
         });
-        (text, caret)
+        let caret = keys.end;
+        if !self.behavior.auto_space || self.code_mode {
+            edges.clear();
+        } else if !keys.is_empty() {
+            // Keys that may still become Chinese would make the text jump with each syllable.
+            edges.retain(|edge| !(keys.start..=keys.end).contains(edge));
+            if self.english || committing {
+                edges.extend([keys.start, keys.end]);
+                edges.sort_unstable();
+            }
+        }
+        edges.retain(|&at| {
+            at > 0 && at < text.len() && is_chinese_beside_english(text[at - 1], text[at])
+        });
+        Layout {
+            text,
+            caret,
+            spaces: edges,
+        }
     }
 
     fn pieces(&self) -> Vec<Piece> {
@@ -1231,8 +1295,9 @@ impl Engine {
     }
 
     /// Moves the whole composition into the commit text exactly as [`Engine::preedit`] shows
-    /// it, unfinished keys included. Frontends call it when focus leaves the text field; a
-    /// Shift held across that is no longer a tap (e.g. Shift+click to extend a selection).
+    /// it, unfinished keys included; only [`Engine::set_auto_space`] may add a space next to
+    /// those. Frontends call it when focus leaves the text field; a Shift held across that is no
+    /// longer a tap (e.g. Shift+click to extend a selection).
     pub fn flush(&mut self) -> bool {
         self.commit = None;
         self.pending_tap = None;
@@ -1241,7 +1306,7 @@ impl Engine {
             self.forget_text_before();
             return false;
         }
-        let text = self.preedit();
+        let (text, _) = self.render(true);
         log::debug!(target: log_target::ENGINE, "flush units={}", self.units.len());
         self.learn_choices();
         self.clear_composition();
@@ -3702,6 +3767,11 @@ fn ends_with_english(chars: impl Iterator<Item = char>) -> bool {
         .skip_while(|&c| c == ' ' || c == '\u{3000}')
         .take_while(char::is_ascii_alphanumeric)
         .any(|c| c.is_ascii_alphabetic())
+}
+
+/// Whether text set with spaces between Chinese and English has one between `a` and `b`.
+fn is_chinese_beside_english(a: char, b: char) -> bool {
+    (is_han(a) && b.is_ascii_alphanumeric()) || (a.is_ascii_alphanumeric() && is_han(b))
 }
 
 /// CJK ideographs, the text a syllable converts to.

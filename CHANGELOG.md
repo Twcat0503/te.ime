@@ -6,6 +6,7 @@
 
 ### Added
 
+- 新設定「中英之間加空白」（`auto_space`，預設關閉）：組字時在中文與相鄰的英文、數字之間加一個半形空白，組字區看到的就是送出的內容（[ADR-0057](docs/adr/0057-space-between-chinese-and-english.md)）。
 - Windows：te.ime 出現在「設定 → 應用程式 → 已安裝的應用程式」，可以從那裡移除，不必留著安裝用的 zip。從設定視窗更新後也會出現（[ADR-0056](docs/adr/0056-windows-installed-apps.md)）。
 
 ### Changed

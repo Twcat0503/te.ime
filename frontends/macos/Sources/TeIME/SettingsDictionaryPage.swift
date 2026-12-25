@@ -37,6 +37,7 @@ struct SettingsDictionaryPage: SettingsRows {
             Section {
                 toggle("自動判斷英文", SettingKey.smartEnglish)
                 picker("單一聲母加 Space", SettingKey.bareInitial, SettingsChoices.bareInitials)
+                toggle("中英之間加空白", SettingKey.autoSpace)
             } header: {
                 Text(verbatim: "智慧判斷")
             }

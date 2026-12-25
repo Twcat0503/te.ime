@@ -39,6 +39,7 @@ const OPTIONS: &[(&str, &[&str])] = &[
     ("english_case_variants", &["all", "off"]),
     ("english_select_append_space", &["smart", "on"]),
     ("english_learning", &["off"]),
+    ("auto_space", &["on"]),
     ("english_in_english_mode", &["on"]),
     ("smart_english", &["off"]),
     ("bare_initial", &["zhuyin"]),
@@ -74,6 +75,10 @@ impl Random {
     fn pick<T: Copy>(&mut self, from: &[T]) -> T {
         from[self.next(from.len())]
     }
+}
+
+fn unspaced(text: &str) -> String {
+    text.replace(' ', "")
 }
 
 fn press(key: Key, modifiers: Modifiers) -> KeyEvent {
@@ -240,6 +245,7 @@ fn action(random: &mut Random) -> Vec<Step> {
 struct Typist {
     engine: Engine,
     smart_english: bool,
+    auto_space: bool,
     /// The keys of the composition while nothing but plain keys went into it.
     typed: Option<String>,
 }
@@ -263,6 +269,7 @@ impl Typist {
         Self {
             engine,
             smart_english: settings.value("smart_english").as_deref() == Some("on"),
+            auto_space: settings.value("auto_space").as_deref() == Some("on"),
             typed: Some(String::new()),
         }
     }
@@ -276,10 +283,11 @@ impl Typist {
                 let flushed = self.engine.flush();
                 ensure!(flushed == before.composing, "flush returned {flushed}");
                 ensure!(!self.engine.is_composing(), "flush left a composition");
+                let sent = self.engine.commit_text();
                 ensure!(
-                    self.engine.commit_text() == flushed.then_some(before.preedit.as_str()),
-                    "flush sent {:?} for {:?}",
-                    self.engine.commit_text(),
+                    sent.is_some() == flushed
+                        && sent.is_none_or(|sent| self.sends(sent, &before.preedit)),
+                    "flush sent {sent:?} for {:?}",
                     before.preedit
                 );
             }
@@ -322,7 +330,10 @@ impl Typist {
             && before.selection.is_none()
         {
             ensure!(
-                handled && commit.as_deref() == Some(&before.preedit),
+                handled
+                    && commit
+                        .as_deref()
+                        .is_some_and(|sent| self.sends(sent, &before.preedit)),
                 "Enter sent {commit:?} for {:?}, handled={handled}",
                 before.preedit
             );
@@ -362,6 +373,13 @@ impl Typist {
             ),
         }
         Ok(())
+    }
+
+    /// Whether `sent` is what was shown. Unfinished keys may get their spaces only now
+    /// (docs/adr/0057-space-between-chinese-and-english.md).
+    fn sends(&self, sent: &str, shown: &str) -> bool {
+        sent == shown
+            || (self.auto_space && sent.len() > shown.len() && unspaced(sent) == unspaced(shown))
     }
 
     /// Follows [`Typist::typed`], or gives it up until the next composition.
@@ -451,6 +469,26 @@ impl Typist {
             shown == fresh,
             "kept conversions show {shown:?}, new ones {fresh:?}"
         );
+        if self.auto_space {
+            let mut plain = self.engine.clone();
+            plain.set_auto_space(false);
+            let plain = Shown::of(&plain);
+            let up_to = |shown: &Shown, end| -> String {
+                let text: String = shown.preedit.chars().take(end).collect();
+                unspaced(&text)
+            };
+            ensure!(
+                up_to(&shown, length) == unspaced(&plain.preedit)
+                    && up_to(&shown, shown.cursor) == up_to(&plain, plain.cursor)
+                    && shown
+                        .selection
+                        .map(|(start, end)| (up_to(&shown, start), up_to(&shown, end)))
+                        == plain
+                            .selection
+                            .map(|(start, end)| (up_to(&plain, start), up_to(&plain, end))),
+                "more than spaces differ: {shown:?} and {plain:?}"
+            );
+        }
         if let Some(typed) = &self.typed
             && shown.composing
         {

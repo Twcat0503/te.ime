@@ -77,6 +77,7 @@ Windows、macOS、Linux 的設定視窗與全形／半形切換鍵存檔時，�
 | `english_case_variants` | `canonical`、`all`、`off` | `canonical` | 英文候選的大小寫：`canonical` 是詞表的寫法（`iphone` 列出 `iPhone`）；`all` 再加開頭大寫與全大寫（本來就有大寫的詞只加全大寫）；`off` 每個打過的字母照打的大小寫（`iPhone` 照樣是 `iPhone`） |
 | `english_select_append_space` | `off`、`smart`、`on` | `off` | 選英文候選或接受補全後自動加空白：`off` 不加、`smart` 下一個鍵是英文字母時才補、`on` 一律加 |
 | `english_learning` | `on`、`off` | `on` | 記住選過或補全送出的英文詞，存在 `learned/en-words.txt`（`learning = off` 時也不記） |
+| `auto_space` | `on`、`off` | `off` | 組字時在中文與相鄰的英文字母、數字之間加一個半形空白（見下方「中英之間加空白」） |
 | `english_in_english_mode` | `on`、`off` | `off` | 英文模式也組字並提供英文候選與補全（Code 模式下停用；終端機與密碼欄行為會不同） |
 | `smart_english` | `on`、`off` | `on` | 智慧注音自動判斷英文與「英文接注音」切分；`off` 時只打注音（Shift＋字母仍可打大寫英文） |
 | `bare_initial` | `english`、`zhuyin` | `english` | 智慧注音的單一裸聲母鍵（如 `a`、`s`）直接按 Space 時送出英文（`english`）或注音符號本身（`zhuyin`） |
@@ -137,6 +138,7 @@ Windows、macOS、Linux 的設定視窗與全形／半形切換鍵存檔時，�
 | 詞庫與英文 | 開啟自訂詞檔、開啟自訂英文詞檔 | `user-phrases.txt`、`user-english.txt`，見下方「記住選過的詞與自訂詞」（「自訂詞」區塊） |
 | 詞庫與英文 | 自動判斷英文 | `smart_english` |
 | 詞庫與英文 | 單一聲母加 Space | `bare_initial`：英文（預設，`english`）、注音符號（`zhuyin`） |
+| 詞庫與英文 | 中英之間加空白 | `auto_space` |
 | 詞庫與英文 | 按 ↓ 列候選 | `english_candidates` |
 | 詞庫與英文 | 顯示補全 | `english_autocomplete` |
 | 詞庫與英文 | 自動跳出候選 | `english_popup_auto` |
@@ -346,6 +348,16 @@ Fcitx5 的輸入法群組有兩個以上的輸入法時（例如英文鍵盤與 
 - 英文至少要有 `english_min_chars` 個字母（預設 2）；游標要在正在打的英文後面，或緊接在組字區裡的一段英文後面。候選窗開著、正在標記片段、讀音提示有注音或處於 Code 模式時不顯示。
 - 接受以後和選了英文候選一樣定案（並依 `english_select_append_space` 處理空白，送出後寫進記住的英文詞）。不想要補全就繼續打字，補全會跟著更新或消失；沒有補全時 Tab 和以前一樣不做事。
 - 接受補全的鍵可以在 `key.comp.accept_completion` 改，→ 一律只在組字結尾接受。
+
+### 中英之間加空白
+
+`auto_space = on` 時，組字區裡的中文與相鄰的半形英文字母、數字之間會多一個半形空白，送出的內容也有（[ADR-0057](adr/0057-space-between-chinese-and-english.md)）。預設關閉。
+
+- 兩個方向都加：`你 iPhone 好`、`在 2026 年`。標點旁邊不加，已經打了空白的地方不會再加。
+- 還可能變成注音的按鍵旁邊先不加，打完或送出時才加，畫面才不會一直晃動。
+- 這個空白不能單獨刪除；刪掉旁邊的英文時會一起消失。
+- 只看同一次組字：先送出中文、再打英文時不會加。Code 模式與「送出原始按鍵」也不加。
+- 詞庫與自訂詞裡中英相連的詞（例如 `T恤`）照原本的寫法。
 
 ### Code 模式（開發者）
 

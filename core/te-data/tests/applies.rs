@@ -28,6 +28,7 @@ const OTHERS: &[(&str, &[&str])] = &[
     ("english_candidates", &["on", "off"]),
     ("english_autocomplete", &["on", "off"]),
     ("english_in_english_mode", &["on", "off"]),
+    ("auto_space", &["on", "off"]),
     ("chinese_punctuation", &["on", "off"]),
 ];
 

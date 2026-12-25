@@ -401,6 +401,7 @@ pub const PAGES: [Page; 5] = [
             Row::Heading("智慧判斷"),
             Row::Check("自動判斷英文(&S)", Check::SmartEnglish),
             Row::List("單一聲母加 Space(&B)：", List::BareInitial),
+            Row::Check("中英之間加空白(&M)", Check::AutoSpace),
             Row::Heading("英文候選"),
             Row::Check("按 ↓ 列候選(&D)", Check::EnglishCandidates),
             Row::Check("顯示補全(&T)", Check::EnglishAutocomplete),
@@ -456,6 +457,7 @@ pub enum Check {
     Learning,
     EnglishLearning,
     SmartEnglish,
+    AutoSpace,
     EnglishCandidates,
     EnglishAutocomplete,
     EnglishPopupAuto,
@@ -737,6 +739,7 @@ impl Check {
             Check::Learning => "learning",
             Check::EnglishLearning => "english_learning",
             Check::SmartEnglish => "smart_english",
+            Check::AutoSpace => "auto_space",
             Check::EnglishCandidates => "english_candidates",
             Check::EnglishAutocomplete => "english_autocomplete",
             Check::EnglishPopupAuto => "english_popup_auto",
@@ -755,6 +758,7 @@ impl Check {
             Check::Learning => settings.learning,
             Check::EnglishLearning => settings.english_learning,
             Check::SmartEnglish => settings.smart_english,
+            Check::AutoSpace => settings.auto_space,
             Check::EnglishCandidates => settings.english_candidates,
             Check::EnglishAutocomplete => settings.english_autocomplete,
             Check::EnglishPopupAuto => settings.english_popup_auto,
@@ -773,6 +777,7 @@ impl Check {
             Check::Learning => settings.learning = on,
             Check::EnglishLearning => settings.english_learning = on,
             Check::SmartEnglish => settings.smart_english = on,
+            Check::AutoSpace => settings.auto_space = on,
             Check::EnglishCandidates => settings.english_candidates = on,
             Check::EnglishAutocomplete => settings.english_autocomplete = on,
             Check::EnglishPopupAuto => settings.english_popup_auto = on,
@@ -1154,6 +1159,7 @@ mod tests {
             Check::Learning,
             Check::EnglishLearning,
             Check::SmartEnglish,
+            Check::AutoSpace,
             Check::EnglishCandidates,
             Check::EnglishAutocomplete,
             Check::EnglishPopupAuto,
@@ -1170,6 +1176,7 @@ mod tests {
         assert!(
             !settings.english_learning
                 && !settings.smart_english
+                && settings.auto_space
                 && !settings.english_candidates
                 && !settings.english_autocomplete
                 && settings.english_popup_auto

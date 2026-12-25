@@ -4632,3 +4632,93 @@ fn golden_game_apps() {
     assert!(!code_mode_beside(true, true));
     assert!(code_mode_beside(false, true));
 }
+
+fn auto_space_engine() -> Engine {
+    let mut engine = word_list_engine();
+    let parsed = Settings::parse("auto_space = on", Platform::Linux);
+    assert!(parsed.problems.is_empty(), "{:?}", parsed.problems);
+    engine.apply_settings(&parsed.settings);
+    engine
+}
+
+/// Spaces between Chinese and English, shown as they are committed
+/// (docs/adr/0057-space-between-chinese-and-english.md).
+#[test]
+fn golden_auto_space() {
+    #[rustfmt::skip]
+    let cases = [
+        // On both sides, in the preedit already.
+        Case { keys: "su3iphoneq9 ", document: "", preedit: "你 iphone 拍" },
+        Case { keys: "su3iphoneq9 {enter}", document: "你 iphone 拍", preedit: "" },
+        Case { keys: "su3cl3{left}{S-A}", document: "", preedit: "你 A 好" },
+        // Digits as well as letters.
+        Case { keys: "su32026", document: "", preedit: "你 2026" },
+        // Not next to a space the user typed, and never two.
+        Case { keys: "su3{S-A} cl3{enter}", document: "你 A 好", preedit: "" },
+        // Keys that may still turn into Chinese do not jump; committed as they are, they are text.
+        Case { keys: "su3c", document: "", preedit: "你c" },
+        Case { keys: "su3c{enter}", document: "你 c", preedit: "" },
+        Case { keys: "su320", document: "", preedit: "你20" },
+        Case { keys: "su320{enter}", document: "你 20", preedit: "" },
+        // Marks need none.
+        Case { keys: "su3{S-<}iphone{enter}", document: "你，iphone", preedit: "" },
+        // Deleting takes the space with the letters.
+        Case { keys: "su3{S-A}{bs}", document: "", preedit: "你" },
+        Case { keys: "su3{S-A}{bs}cl3", document: "", preedit: "你好" },
+    ];
+    check(&cases, auto_space_engine);
+    // The keys as typed stay as typed.
+    let (_, mut engine) = run_on(auto_space_engine(), "su3{S-A}");
+    let raw = KeyEvent::press(Key::Enter).with_modifiers(Modifiers::CONTROL | Modifiers::SHIFT);
+    assert!(engine.process_key(raw));
+    assert_eq!(engine.commit_text(), Some("su3A"));
+    // Off by default, and in Code mode.
+    let (_, engine) = run_on(word_list_engine(), "su3iphoneq9 ");
+    assert_eq!(engine.preedit(), "你iphone拍");
+    let mut code = auto_space_engine();
+    code.set_code_mode(true);
+    let (_, engine) = run_on(code, "su3{S-A}");
+    assert_eq!(engine.preedit(), "你A");
+}
+
+/// The caret stays before a space it is next to, and a marked phrase leaves the spaces out.
+#[test]
+fn golden_auto_space_caret_and_selection() {
+    #[rustfmt::skip]
+    let cases = [
+        ("su3iphoneq9 ", "你 iphone 拍", 10, None),
+        ("su3iphoneq9 {left}", "你 iphone 拍", 8, None),
+        ("su3iphoneq9 {home}", "你 iphone 拍", 0, None),
+        ("su3iphoneq9 {home}{right}", "你 iphone 拍", 1, None),
+        ("su3iphoneq9 {home}{right}{right}", "你 iphone 拍", 3, None),
+        // English typed between two characters.
+        ("su3cl3{left}{S-A}", "你 A 好", 3, None),
+        ("su3cl3{home}{S-A}{end}{S-left}{S-left}", "A 你好", 2, Some((2, 4))),
+        ("su3cl3{S-A}{left}{S-left}{S-left}", "你好 A", 0, Some((0, 2))),
+    ];
+    for (keys, preedit, cursor, selection) in cases {
+        let (_, engine) = run_on(auto_space_engine(), keys);
+        assert_eq!(
+            (
+                engine.preedit().as_str(),
+                engine.cursor(),
+                engine.selection()
+            ),
+            (preedit, cursor, selection),
+            "keys: {keys}"
+        );
+    }
+}
+
+/// A word of the dictionary keeps the way it is written.
+#[test]
+fn golden_auto_space_leaves_words_alone() {
+    let mut engine = auto_space_engine();
+    let mut builder = Builder::new();
+    builder.add_source("T恤\tㄊㄧˋ ㄒㄩˋ\t9\n").unwrap();
+    engine.set_dictionary(Some(Arc::new(
+        Dictionary::from_bytes(builder.build().unwrap()).unwrap(),
+    )));
+    let (_, engine) = run_on(engine, "wu4vm4");
+    assert_eq!(engine.preedit(), "T恤");
+}

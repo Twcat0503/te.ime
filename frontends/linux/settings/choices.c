@@ -150,6 +150,7 @@ static const long DEFAULT_SHIFT_TAP_TIMEOUT = 250;
         HEADING("智慧判斷"),                                                                      \
         ROW(TE_ROW_SWITCH, "自動判斷英文", "smart_english"),                                      \
         LIST("單一聲母加 Space", "bare_initial", BARE_INITIALS),                                  \
+        ROW(TE_ROW_SWITCH, "中英之間加空白", "auto_space"),                                       \
         HEADING("英文候選"),                                                                      \
         ROW(TE_ROW_SWITCH, "按 ↓ 列候選", "english_candidates"),                                  \
         ROW(TE_ROW_SWITCH, "顯示補全", "english_autocomplete"),                                   \

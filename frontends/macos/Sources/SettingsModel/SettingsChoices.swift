@@ -27,6 +27,7 @@ public enum SettingKey {
     public static let englishLearning = "english_learning"
     public static let smartEnglish = "smart_english"
     public static let bareInitial = "bare_initial"
+    public static let autoSpace = "auto_space"
     public static let englishCandidates = "english_candidates"
     public static let englishAutocomplete = "english_autocomplete"
     public static let englishPopupAuto = "english_popup_auto"
@@ -55,7 +56,7 @@ public enum SettingKey {
         englishMinChars, englishCaseVariants, englishSelectAppendSpace, englishInEnglishMode,
         fontScale, modeSwitchComposition, switchNotice, codeModeAutoIde, codeModeEntry,
         codeVimMode, codeModeApps, codeModeExcludeApps, preset, zhuyinLayout, candidateSelectKeys,
-        candidateAnchor, cursorAfterChoose,
+        candidateAnchor, cursorAfterChoose, autoSpace,
     ]
 }
 

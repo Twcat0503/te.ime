@@ -67,4 +67,5 @@
 | [ADR-0054](0054-macos-settings-toolbar-and-sdk.md) | macOS 設定視窗的工具列分頁與建置用的 SDK | 已接受 | 2026-12-25 |
 | [ADR-0055](0055-linux-apt-repository.md) | Linux 的 apt 套件庫 | 已接受 | 2026-12-25 |
 | [ADR-0056](0056-windows-installed-apps.md) | Windows 的「已安裝的應用程式」 | 已接受 | 2026-12-26 |
+| [ADR-0057](0057-space-between-chinese-and-english.md) | 中文與英文之間自動加空白 | 已接受 | 2026-12-26 |
 <!-- logtool:index:end -->

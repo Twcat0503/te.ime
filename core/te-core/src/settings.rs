@@ -226,6 +226,9 @@ pub struct Settings {
     pub english_case_variants: CaseVariants,
     pub english_select_append_space: EnglishAppendSpace,
     pub english_learning: bool,
+    /// A space between Chinese and English next to each other
+    /// (docs/adr/0057-space-between-chinese-and-english.md).
+    pub auto_space: bool,
     pub english_in_english_mode: bool,
     pub smart_english: bool,
     pub bare_initial: BareInitial,
@@ -322,6 +325,7 @@ impl Settings {
             english_case_variants: CaseVariants::Canonical,
             english_select_append_space: EnglishAppendSpace::Off,
             english_learning: true,
+            auto_space: false,
             english_in_english_mode: false,
             smart_english: true,
             bare_initial: BareInitial::English,
@@ -1020,6 +1024,7 @@ impl Engine {
         self.set_english_case_variants(settings.english_case_variants);
         self.set_english_select_append_space(settings.english_select_append_space);
         self.set_english_learning(settings.english_learning);
+        self.set_auto_space(settings.auto_space);
         self.set_english_in_english_mode(settings.english_in_english_mode);
         self.set_smart_english(settings.smart_english);
         self.set_bare_initial(settings.bare_initial);
@@ -1326,6 +1331,7 @@ pub(crate) enum Field {
     EnglishCaseVariants,
     EnglishSelectAppendSpace,
     EnglishLearning,
+    AutoSpace,
     EnglishInEnglishMode,
     SmartEnglish,
     BareInitial,
@@ -1346,7 +1352,7 @@ pub(crate) enum Field {
 /// The settings a new file lists, each with its comment. Keys of actions and `punct.*` /
 /// `mod_punct.*` overrides are written only where set
 /// (docs/adr/0035-keymap-actions-and-presets.md decision 2).
-const LISTED: [Field; 39] = [
+const LISTED: [Field; 40] = [
     Field::ShiftToggle,
     Field::ShiftTapTimeout,
     Field::CapsLock,
@@ -1374,6 +1380,7 @@ const LISTED: [Field; 39] = [
     Field::EnglishCaseVariants,
     Field::EnglishSelectAppendSpace,
     Field::EnglishLearning,
+    Field::AutoSpace,
     Field::EnglishInEnglishMode,
     Field::SmartEnglish,
     Field::BareInitial,
@@ -1468,6 +1475,7 @@ impl Field {
             | Field::EnglishCaseVariants
             | Field::EnglishSelectAppendSpace
             | Field::EnglishLearning
+            | Field::AutoSpace
             | Field::EnglishInEnglishMode
             | Field::SmartEnglish
             | Field::BareInitial => Section::Dictionary,
@@ -1528,6 +1536,7 @@ impl Field {
             Field::EnglishCaseVariants => "english_case_variants",
             Field::EnglishSelectAppendSpace => "english_select_append_space",
             Field::EnglishLearning => "english_learning",
+            Field::AutoSpace => "auto_space",
             Field::EnglishInEnglishMode => "english_in_english_mode",
             Field::SmartEnglish => "smart_english",
             Field::BareInitial => "bare_initial",
@@ -1617,6 +1626,7 @@ impl Field {
             Field::EnglishLearning => {
                 "# 記住選過與補全的英文詞（learning = off 時也不記）：on、off"
             }
+            Field::AutoSpace => "# 中文與相鄰的英文、數字之間加空白：on、off",
             Field::EnglishInEnglishMode => {
                 "# 英文模式也組字，提供英文候選與補全（終端機、密碼欄的行為會改變）：on、off"
             }
@@ -1751,6 +1761,7 @@ impl Field {
             }
             .to_owned(),
             Field::EnglishLearning => on_off(settings.english_learning).to_owned(),
+            Field::AutoSpace => on_off(settings.auto_space).to_owned(),
             Field::EnglishInEnglishMode => on_off(settings.english_in_english_mode).to_owned(),
             Field::SmartEnglish => on_off(settings.smart_english).to_owned(),
             Field::BareInitial => match settings.bare_initial {
@@ -1918,6 +1929,7 @@ impl Field {
                 },
             ),
             Field::EnglishLearning => assign(&mut settings.english_learning, on_off),
+            Field::AutoSpace => assign(&mut settings.auto_space, on_off),
             Field::EnglishInEnglishMode => assign(&mut settings.english_in_english_mode, on_off),
             Field::SmartEnglish => assign(&mut settings.smart_english, on_off),
             Field::BareInitial => assign(
@@ -2048,6 +2060,7 @@ mod tests {
                     switch_notice = off\nenglish_candidates = off\nenglish_autocomplete = off\n\
                     english_popup_auto = on\nenglish_min_chars = 4\nenglish_case_variants = all\n\
                     english_select_append_space = smart\nenglish_learning = off\n\
+                    auto_space = on\n\
                     english_in_english_mode = on\nsmart_english = off\nbare_initial = zhuyin\n\
                     code_mode_auto_ide = off\ncode_mode_entry = english\ncode_vim_mode = off\n\
                     code_mode_apps = com.example.Editor, foo*\ncode_mode_exclude_apps = bar\n\
@@ -2089,6 +2102,7 @@ mod tests {
                 english_case_variants: CaseVariants::All,
                 english_select_append_space: EnglishAppendSpace::Smart,
                 english_learning: false,
+                auto_space: true,
                 english_in_english_mode: true,
                 smart_english: false,
                 bare_initial: BareInitial::Zhuyin,
@@ -2133,10 +2147,10 @@ mod tests {
              english_case_variants = upper\nenglish_autocomplete = maybe\nenglish_min_chars = 0\n\
              english_min_chars = 6\nenglish_popup_auto = maybe\nenglish_select_append_space = always\n\
              english_learning = maybe\nenglish_in_english_mode = maybe\nsmart_english = maybe\n\
-             bare_initial = both\n",
+             bare_initial = both\nauto_space = maybe\n",
         );
         let skipped: Vec<_> = parsed.problems.iter().map(|p| p.kind).collect();
-        assert_eq!(skipped, [ProblemKind::InvalidValue; 16]);
+        assert_eq!(skipped, [ProblemKind::InvalidValue; 17]);
         assert_eq!(parsed.settings, Settings::defaults(Platform::Windows));
         let written = parse("candidate_select_keys = JKL\n")
             .settings
@@ -2818,7 +2832,7 @@ mod tests {
              cursor_after_choose = after_word\nmode_switch_composition = clear\n\
              switch_notice = off\nenglish_candidates = off\nenglish_autocomplete = off\n\
              english_popup_auto = on\nenglish_min_chars = 3\nenglish_case_variants = off\n\
-             english_select_append_space = on\nenglish_learning = off\n\
+             english_select_append_space = on\nenglish_learning = off\nauto_space = on\n\
              english_in_english_mode = on\nsmart_english = off\nbare_initial = zhuyin\n\
              code_mode_auto_ide = off\ncode_mode_entry = english\ncode_vim_mode = off\n\
              code_mode_apps = a\ncode_mode_exclude_apps = b\n\
