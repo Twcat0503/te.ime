@@ -53,3 +53,4 @@
     - `code_mode_turned_on_by_hand_keeps_its_mode_like_one_from_a_rule`
   - 換輸入框的路徑（`sync_on_focus`）呼叫同一個函式，但沒有自己的單元測試，要替身的 TSF 才測得到。
   - **未驗證**：安裝後在 VS Code 從選單與設定視窗改規則（[ISSUE-0010](0010-windows-frontend-hands-on.md) 的最後一項）。
+- 2026-12-25：合併到 `main`（PR #15，`2fea9c4`），隨開發版 `0.1.0-beta.12.dev.13` 發佈。安裝後還沒有確認（**未驗證**）。

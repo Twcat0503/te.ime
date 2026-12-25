@@ -268,7 +268,7 @@
     - [x] `te-plugin check-update`、`scripts/update-index.py`、`update-index.yml`，Windows 與 Linux 的設定視窗（2026-12-23）
     - [x] macOS 的設定視窗（2026-12-23 合併，PR #3；安裝後的「檢查更新」與「更新來源」在 2026-12-24 已驗證，開啟下載頁與 VoiceOver 未驗證，[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)）
     - [x] 產生發行版的主要與備用金鑰、設定需要核准的 environment `update-signing`、把兩把公鑰放進程式（2026-12-24，[CONTRIBUTING](CONTRIBUTING.md) 的「更新索引的金鑰」）
-    - [ ] 維護者離線保存備用金鑰，確認讀得出來後刪除電腦上的私鑰（在 beta.13 之前）
+    - [x] 維護者離線保存備用金鑰，確認讀得出來後刪除電腦上的私鑰（在 beta.13 之前）（2026-12-25）
     - [x] 公鑰合併到 `main` 之後，把 repo 變數 `UPDATE_SIGNING` 設成 `on`（在 beta.13 之前）（2026-12-25）
     - [ ] beta.13 發佈說明的 macOS 解除安裝，加上刪除 `/Library/Application Support/te.ime`（需要系統管理員權限，裡面是更新索引的序號）
     - [ ] 第一次以 workflow 簽章並推到 `updates` 分支後，從安裝的版本實際檢查一次
