@@ -536,6 +536,8 @@ fn check_updates(
     target: &str,
     current: &str,
 ) -> Result<Updates, String> {
+    // An updated sync may have ended since.
+    plugins::remove_leftovers(ime_dir);
     let installed = installed_versions(ime_dir);
     let (te_ime, plugins) = std::thread::scope(|scope| {
         let plugins = scope.spawn(|| {
@@ -1949,10 +1951,9 @@ mod tests {
         assert_eq!(device.installed(), "1.1.0");
     }
 
-    /// macOS lets a running program be replaced, and the old one runs on.
+    /// A device whose plugin is a program that runs for a minute, and is running.
     #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn a_running_program_is_left_alone_until_it_ends() {
+    fn device_with_a_running_program() -> (Device, std::process::Child) {
         use std::process::{Command, Stdio};
 
         let (from, arguments): (PathBuf, &[&str]) = if cfg!(windows) {
@@ -1987,7 +1988,23 @@ mod tests {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(CREATE_NO_WINDOW);
         }
-        let mut running = command.spawn().unwrap();
+        let running = command.spawn().unwrap();
+        (device, running)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn plugin_folders(device: &Device) -> Vec<String> {
+        std::fs::read_dir(device.ime_dir().join("plugins"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect()
+    }
+
+    /// macOS lets a running program be replaced, and the old one runs on.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_running_program_is_left_alone_until_it_ends() {
+        let (device, mut running) = device_with_a_running_program();
         let found = device.run(START).unwrap();
         running.kill().unwrap();
         running.wait().unwrap();
@@ -1997,11 +2014,23 @@ mod tests {
 
         assert!(!announces(device.run(START + DAY)));
         assert_eq!(device.installed(), "1.1.0");
-        let left: Vec<_> = std::fs::read_dir(device.ime_dir().join("plugins"))
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name())
-            .collect();
-        assert_eq!(left, ["tech-terms"]);
+        assert_eq!(plugin_folders(&device), ["tech-terms"]);
+    }
+
+    /// The user may update it all the same; Windows then keeps the old program until it ends.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn nothing_stays_of_a_program_that_was_updated_while_it_ran() {
+        let (device, mut running) = device_with_a_running_program();
+        device.install(true);
+        assert_eq!(device.installed(), "1.1.0");
+        let kept = plugin_folders(&device).len();
+        assert_eq!(kept, if cfg!(windows) { 2 } else { 1 });
+        running.kill().unwrap();
+        running.wait().unwrap();
+        device.run(START).unwrap();
+        assert_eq!(plugin_folders(&device), ["tech-terms"]);
+        assert_eq!(device.installed(), "1.1.0");
     }
 
     #[test]

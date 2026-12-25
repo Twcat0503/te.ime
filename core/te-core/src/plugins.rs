@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::log_target;
 
 pub const PLUGINS_DIR: &str = "plugins";
+/// Before the ID, the process and a number, in the name of a replaced version's folder.
+const BACKUP_PREFIX: &str = ".backup-";
 pub const DESCRIPTOR: &str = "plugin.ini";
 /// Descriptor format this version reads; a plugin asking for a later one is skipped.
 pub const FORMAT: u32 = 1;
@@ -278,7 +280,7 @@ pub fn install_from_folder(
     }
 
     if target_meta.is_some() {
-        let backup = plugins_dir.join(format!(".backup-{}-{pid}-{seq}", plugin.id));
+        let backup = plugins_dir.join(format!("{BACKUP_PREFIX}{}-{pid}-{seq}", plugin.id));
         let _ = fs::remove_dir_all(&backup);
         if let Err(error) = fs::rename(&target, &backup) {
             let _ = fs::remove_dir_all(&staging);
@@ -289,15 +291,48 @@ pub fn install_from_folder(
             let _ = fs::remove_dir_all(&staging);
             return Err(error.into());
         }
-        let _ = fs::remove_dir_all(&backup);
     } else if let Err(error) = fs::rename(&staging, &target) {
         let _ = fs::remove_dir_all(&staging);
         return Err(error.into());
     }
 
     let installed = read(&target, &plugin.id).map_err(InstallError::InvalidPlugin)?;
+    remove_leftovers(ime_dir);
     log::info!(target: log_target::DICT, "plugin installed id={}", installed.id);
     Ok(installed)
+}
+
+/// Deletes the replaced versions of plugins. Windows lets the folder of a running program be
+/// renamed but not deleted, so one stays until a later call finds the program ended. A crash
+/// while installing can make a backup the only copy of its plugin, which is left alone.
+pub fn remove_leftovers(ime_dir: &Path) {
+    let plugins_dir = ime_dir.join(PLUGINS_DIR);
+    let Ok(entries) = fs::read_dir(&plugins_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(id) = name.to_str().and_then(backup_of) else {
+            continue;
+        };
+        let backup = entry.path();
+        let only_copy = !plugins_dir.join(id).is_dir() && backup.join(DESCRIPTOR).exists();
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) && !only_copy {
+            // The descriptor goes first: without it, what stays is known to be no plugin.
+            let _ = fs::remove_file(backup.join(DESCRIPTOR));
+            let _ = fs::remove_dir_all(&backup);
+        }
+    }
+}
+
+/// The plugin a folder named by [`install_from_folder`] is a backup of.
+fn backup_of(folder: &str) -> Option<&str> {
+    let mut parts = folder.strip_prefix(BACKUP_PREFIX)?.rsplitn(3, '-');
+    let number = |part: Option<&str>| part.is_some_and(|part| part.parse::<u64>().is_ok());
+    if !number(parts.next()) || !number(parts.next()) {
+        return None;
+    }
+    parts.next().filter(|id| valid_id(id))
 }
 
 /// Removes `<ime_dir>/plugins/<id>/` after verifying `id` and ensuring the target is a real
@@ -316,6 +351,7 @@ pub fn remove(ime_dir: &Path, id: &str) -> Result<bool, InstallError> {
         return Err(InstallError::UnsafeTarget);
     }
     fs::remove_dir_all(&target)?;
+    remove_leftovers(ime_dir);
     log::info!(target: log_target::DICT, "plugin removed id={id}");
     Ok(true)
 }
@@ -788,6 +824,66 @@ mod tests {
         assert!(list(&ime_dir).is_empty());
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn replaced_versions_are_deleted_later_when_they_could_not_be_at_once() {
+        let root =
+            std::env::temp_dir().join(format!("te-ime-plugin-leftovers-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (ime_dir, src) = (root.join("ime"), root.join("pack"));
+        fs::create_dir_all(&src).unwrap();
+        fs::write(
+            src.join(DESCRIPTOR),
+            "format = 1\nid = my-pack\nname = 測試包\nversion = 1.0.0\nkind = data\n\
+             license = CC0-1.0\nphrases = phrases.txt\n",
+        )
+        .unwrap();
+        fs::write(src.join("phrases.txt"), "測試\tㄘㄜˋ ㄕˋ\n").unwrap();
+        let plugins_dir = ime_dir.join(PLUGINS_DIR);
+        let left = |name: &str, file: &str| {
+            fs::create_dir_all(plugins_dir.join(name)).unwrap();
+            fs::write(plugins_dir.join(name).join(file), "x").unwrap();
+        };
+        let names = || {
+            let mut names: Vec<_> = fs::read_dir(&plugins_dir)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+
+        left(".backup-my-pack-12-0", DESCRIPTOR);
+        // The only copy of its plugin, one whose descriptor is gone, and names of others
+        left(".backup-lost-34-0", DESCRIPTOR);
+        left(".backup-gone-56-1", "gone.exe");
+        for other in [
+            ".backup-my-pack",
+            ".backup-My-12-0",
+            ".backup-my-pack-old-0",
+            "backup",
+        ] {
+            left(other, DESCRIPTOR);
+        }
+        let kept = [
+            ".backup-My-12-0",
+            ".backup-lost-34-0",
+            ".backup-my-pack",
+            ".backup-my-pack-old-0",
+            "backup",
+        ];
+        install_from_folder(&ime_dir, &src, false).unwrap();
+        assert_eq!(names(), [&kept[..], &["my-pack"]].concat());
+
+        // Nothing is left of a version replaced while it was not in use
+        install_from_folder(&ime_dir, &src, true).unwrap();
+        assert_eq!(names(), [&kept[..], &["my-pack"]].concat());
+
+        left(".backup-my-pack-78-2", "my-pack.exe");
+        assert!(remove(&ime_dir, "my-pack").unwrap());
+        assert_eq!(names(), kept);
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

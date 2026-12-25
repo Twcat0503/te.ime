@@ -56,7 +56,7 @@
      - 拒絕 symlink 與超出大小的檔案；`kind = data` 驗證宣告的 `phrases`／`english_phrases` 存在且為一般檔案（≤ 4 MiB），`kind = program` 驗證 `program` 存在且為一般檔案（≤ 64 MiB）。
      - **只複製白名單檔案**：`plugin.ini`、宣告的資料檔／執行檔，以及來源根目錄下選填的純文字授權與說明檔（`LICENSE`、`LICENSE.txt`、`LICENSE.md`、`NOTICE`、`NOTICE.txt`、`README.md`、`README.txt`、`COPYING`），不複製子目錄或未宣告的可執行檔／隱藏檔（即使使用者直接指向一個 git clone 目錄也不會帶入 `.git/` 或腳本）。
      - Unix 權限：`kind = data` 複製後的檔案不帶執行位元（`0644`）；`kind = program` 保留宣告執行檔的可執行位元。
-     - **原子替換**：先寫入 `plugins/.staging-<id>-<pid>-<seq>/` 並以 `plugins::read` 再次驗證；目標已存在且允許覆蓋時，先改名為 `.backup-...`，將 staging 改名為 `<id>` 後刪除備份，任一步驟失敗則還原備份。
+     - **原子替換**：先寫入 `plugins/.staging-<id>-<pid>-<seq>/` 並以 `plugins::read` 再次驗證；目標已存在且允許覆蓋時，先改名為 `.backup-...`，將 staging 改名為 `<id>` 後刪除備份，任一步驟失敗則還原備份。舊版的程式還在執行時，Windows 刪不掉它的備份，之後安裝、移除外掛或檢查更新時再刪（2026-12-25）。
    - **安全移除（`remove`）**：只接受通過 `valid_id` 驗證的 `id`，以 `symlink_metadata` 確認目標為真實目錄而非 symlink 後刪除整個 `plugins/<id>/`，並同步從 `disabled_plugins` 清理殘留項目。
 
 4. **C ABI 與三平台設定視窗（Windows／macOS／Linux GTK 4）**：
