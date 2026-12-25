@@ -624,7 +624,8 @@ impl App {
             cancel,
             apply,
             fonts: None,
-            updates: Updates::new(update_install::can_install()),
+            updates: Updates::new(update_install::can_install())
+                .with_smart_app_control(update_install::smart_app_control_is_on()),
             update_steps: None,
             words_problems: String::new(),
             layout_due: false,

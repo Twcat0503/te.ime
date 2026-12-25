@@ -49,6 +49,9 @@ $files = @(
     'x64\teime.dll', 'x86\teime.dll', 'te-settings.exe', 'te-plugin.exe'
 )
 
+# Both end at once when started with --version.
+$programs = @('te-settings.exe', 'te-plugin.exe')
+
 # Another program, such as a virus scanner, may hold a file for a moment.
 function Move-File([string]$from, [string]$to, [int]$attempts) {
     for ($attempt = 1; ; $attempt++) {
@@ -85,6 +88,23 @@ function Invoke-Regsvr32([string]$exe, [string[]]$arguments) {
     $process = Start-Process -FilePath $exe -ArgumentList $arguments -Wait -PassThru -NoNewWindow
     if ($process.ExitCode -ne 0) {
         throw "regsvr32 $($arguments -join ' ') failed with exit code $($process.ExitCode)"
+    }
+}
+
+# Windows may refuse to run a file it does not know: Smart App Control blocks unsigned ones.
+# regsvr32 finds that out for the DLLs.
+function Test-Program([string]$program) {
+    $start = New-Object Diagnostics.ProcessStartInfo $program, '--version'
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    try {
+        $process = [Diagnostics.Process]::Start($start)
+    } catch {
+        throw "Windows does not run ${program}: $($_.Exception.GetBaseException().Message)"
+    }
+    $process.WaitForExit()
+    if ($process.ExitCode -ne 0) {
+        throw "$program ended with exit code $($process.ExitCode)"
     }
 }
 
@@ -216,6 +236,9 @@ function Install-Files {
             $target = Join-Path $installDir $file
             Move-File "$target.new" $target 5
             $placed += $file
+        }
+        foreach ($program in $programs) {
+            Test-Program (Join-Path $installDir $program)
         }
         foreach ($arch in $regsvr32.Keys) {
             $dll = Join-Path $installDir "$arch\teime.dll"

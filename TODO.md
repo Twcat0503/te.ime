@@ -283,7 +283,8 @@
     - [x] 從安裝的開發版實際更新到下一個開發版（2026-12-24；macOS `dev.2` → `dev.3` → `dev.5`，Windows `dev.4` → `dev.5`）
     - [x] Windows：安裝步驟（`update_install.rs`）的安全審查（2026-12-25，讀程式，沒有在 Windows 上重現；結果由維護者依 [SECURITY](SECURITY.md) 處理）
     - [x] `release.yml` 測試 `install.ps1 -Update`，以及拒絕沒有簽章的更新（2026-12-24，run `51395422477` 通過）
-    - [ ] Windows：開著智慧型應用程式控制時，確認沒有簽章的新版會不會被擋；會的話在安裝前先警告
+    - [x] Windows：沒有簽章的新版可能被智慧型應用程式控制擋下時，安裝前先提醒，被擋下就換回原本的版本（2026-12-26，以測試模擬；[ADR-0051](docs/adr/0051-automatic-updates.md)）
+    - [ ] Windows：在開著智慧型應用程式控制的電腦上實際更新一次
     - [ ] Linux 的 apt 套件庫（[ADR-0055](docs/adr/0055-linux-apt-repository.md)）
       - [x] 建立與簽章套件庫的腳本與 workflow（2026-12-25，容器與測試金鑰）
       - [ ] 維護者產生金鑰並加入 `frontends/linux/te-ime.sources` 與 secret（[CONTRIBUTING](CONTRIBUTING.md) 的「apt 套件庫的金鑰」）

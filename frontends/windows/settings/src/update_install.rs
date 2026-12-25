@@ -49,7 +49,7 @@ use windows::Win32::System::LibraryLoader::{
     LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories,
 };
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_LOCAL_MACHINE, KEY_READ, RegCloseKey, RegOpenKeyExW,
+    HKEY, HKEY_LOCAL_MACHINE, KEY_READ, RRF_RT_REG_DWORD, RegCloseKey, RegGetValueW, RegOpenKeyExW,
 };
 use windows::Win32::System::Threading::{
     CREATE_NO_WINDOW, GetCurrentProcess, GetExitCodeProcess, INFINITE, OpenProcessToken,
@@ -179,6 +179,27 @@ fn known_folder(id: &GUID) -> Result<PathBuf, String> {
 /// without administrator rights can change.
 pub fn can_install() -> bool {
     Places::of_system().is_ok_and(|places| places.hold_this_program())
+}
+
+/// Whether Smart App Control is on, which blocks unsigned files that Microsoft does not know.
+/// This program runs, but a new version is a new file.
+pub fn smart_app_control_is_on() -> bool {
+    let mut state = 0_u32;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: constant names, and a DWORD that is written only when its size fits.
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!("SYSTEM\\CurrentControlSet\\Control\\CI\\Policy"),
+            w!("VerifiedAndReputablePolicyState"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut state).cast()),
+            Some(&mut size),
+        )
+    };
+    // 2 only watches, and older versions of Windows have no such value.
+    read.is_ok() && state == 1
 }
 
 /// `System32`, whatever the environment says.

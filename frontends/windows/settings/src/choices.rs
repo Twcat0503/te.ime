@@ -41,6 +41,7 @@ pub const AUTO_OFF: &str = "關閉(&C)";
 pub const INSTALL_UPDATE: &str = "下載並安裝(&Z)";
 pub const DOWNLOADING_UPDATE: &str = "下載中…";
 pub const INSTALLING_UPDATE: &str = "安裝中…";
+pub const MAY_BE_BLOCKED: &str = "（智慧型應用程式控制可能會擋下）";
 pub const OPEN_RELEASE: &str = "開啟下載頁(&W)";
 pub const UPDATE_PLUGINS: &str = "外掛目錄(&Q)…";
 pub const FORGET_QUESTION: &str = "清除所有記住的詞？\n\n無法復原，同步的其他裝置也會清除。";

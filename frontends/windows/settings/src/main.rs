@@ -65,6 +65,11 @@ fn main() -> std::process::ExitCode {
             notice::run();
             return std::process::ExitCode::SUCCESS;
         }
+        // install.ps1 finds out with it whether Windows runs this program. Nothing is printed:
+        // a program with windows may have no valid output, and must not fail for that.
+        if arguments.first().is_some_and(|first| first == "--version") {
+            return std::process::ExitCode::SUCCESS;
+        }
         window::run();
     }
     std::process::ExitCode::SUCCESS

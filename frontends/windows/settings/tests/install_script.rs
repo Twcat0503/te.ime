@@ -23,6 +23,8 @@ const FILES: [&str; 9] = [
     "te-plugin.exe",
 ];
 
+const PROGRAMS: [&str; 2] = ["te-settings.exe", "te-plugin.exe"];
+
 /// Writes down what it is asked and fails for the one the test names.
 const REGSVR32: &str = "@echo off\r\n\
     setlocal\r\n\
@@ -33,6 +35,12 @@ const REGSVR32: &str = "@echo off\r\n\
     set /p line=<\"%dll%\"\r\n\
     echo %verb% %line%>>\"%~dp0log.txt\"\r\n\
     if \"%verb% %line%\"==\"%TE_TEST_FAIL%\" exit 5\r\n\
+    exit 0\r\n";
+
+/// As regsvr32, for a program that is asked for its version.
+const PROGRAM: &str = "@echo off\r\n\
+    echo %~1>>\"%~dp0%~n0.txt\"\r\n\
+    if \"%~n0\"==\"%TE_TEST_FAIL%\" exit 5\r\n\
     exit 0\r\n";
 
 const FILE_SHARE_READ: u32 = 1;
@@ -55,6 +63,9 @@ impl Computer {
         for arch in ["x64", "x86"] {
             write(&computer.0.join(arch).join("regsvr32.cmd"), REGSVR32);
         }
+        for program in PROGRAMS {
+            write(&computer.program(program), PROGRAM);
+        }
         write(&computer.0.join("package\\install.ps1"), &script());
         computer
     }
@@ -65,6 +76,11 @@ impl Computer {
             write(&computer.installed(file), &format!("old {file}"));
         }
         computer
+    }
+
+    /// What runs in place of an installed program, whose file is only text here.
+    fn program(&self, name: &str) -> PathBuf {
+        self.0.join("programs").join(format!("{name}.cmd"))
     }
 
     fn installed(&self, file: &str) -> PathBuf {
@@ -194,6 +210,10 @@ fn script() -> String {
             "Join-Path $env:TE_TEST_ROOT 'x86\\regsvr32.cmd'",
         ),
         (
+            "Test-Program (Join-Path $installDir $program)",
+            "Test-Program (Join-Path $env:TE_TEST_ROOT \"programs\\$program.cmd\")",
+        ),
+        (
             "            Move-Item -LiteralPath $from",
             "            if ($from -eq $env:TE_TEST_FAIL -and $script:failed++ -lt [int]$env:TE_TEST_TIMES) { throw 'refused' }\n\
              \x20           Move-Item -LiteralPath $from",
@@ -263,6 +283,30 @@ fn an_update_replaces_every_file_and_registers_the_new_dlls() {
     for arch in ["x64", "x86"] {
         let registered = computer.registered(arch).unwrap();
         assert_eq!(registered, format!("register new {arch}\\teime.dll"));
+    }
+    for program in PROGRAMS {
+        let asked = fs::read_to_string(computer.0.join("programs").join(format!("{program}.txt")));
+        assert_eq!(asked.unwrap().trim(), "--version", "{program}");
+    }
+}
+
+#[test]
+fn a_program_that_does_not_run_brings_back_the_old_version() {
+    for program in PROGRAMS {
+        let computer = Computer::with_an_old_version();
+        let error = computer.update(program, 0).unwrap_err();
+        assert!(error.contains("exit code 5"), "{program}: {error}");
+        assert_eq!(computer.contents(), all("old"), "{program}");
+
+        // Refused by Windows itself, whose reason is passed on.
+        fs::remove_file(computer.program(program)).unwrap();
+        let error = computer.update("", 0).unwrap_err();
+        let (refusal, reason) = error.split_once(".cmd: ").unwrap();
+        assert!(refusal.starts_with("Windows does not run "), "{error}");
+        assert!(!reason.is_empty() && !reason.contains("Start"), "{error}");
+        assert_eq!(computer.contents(), all("old"), "{program}");
+        // The old DLLs stayed registered all the time.
+        assert_eq!(computer.registered("x64"), None);
     }
 }
 

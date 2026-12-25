@@ -31,6 +31,8 @@ enum Work {
 pub struct Updates {
     /// Whether this program is the installed one, which alone can install.
     can_install: bool,
+    /// Windows may block a new version, which is not signed.
+    smart_app_control: bool,
     channel: Option<Channel>,
     auto: Option<Auto>,
     /// The user has never been asked.
@@ -46,6 +48,13 @@ impl Updates {
         Self {
             can_install,
             ..Self::default()
+        }
+    }
+
+    pub fn with_smart_app_control(self, on: bool) -> Self {
+        Self {
+            smart_app_control: on,
+            ..self
         }
     }
 
@@ -159,9 +168,14 @@ impl Updates {
             Some(Work::Installing) => return Some(choices::INSTALLING_UPDATE.to_owned()),
             Some(Work::ReadingSettings | Work::ChangingAuto) | None => {}
         }
-        self.outcome
-            .clone()
-            .or_else(|| Some(self.check.as_ref()?.release_text(running)))
+        if self.outcome.is_some() {
+            return self.outcome.clone();
+        }
+        let mut text = self.check.as_ref()?.release_text(running);
+        if self.smart_app_control && self.offers_install() {
+            text.push_str(choices::MAY_BE_BLOCKED);
+        }
+        Some(text)
     }
 
     pub fn plugins_text(&self) -> Option<String> {
@@ -270,6 +284,27 @@ mod tests {
         updates.start_check();
         assert_eq!(status(&updates), "檢查中…");
         assert!(!updates.offers_install() && updates.page().is_none());
+    }
+
+    #[test]
+    fn a_new_version_that_windows_may_block_says_so_before_the_install() {
+        let mut updates = checked(true).with_smart_app_control(true);
+        assert_eq!(
+            status(&updates),
+            "有新版 0.1.0-beta.13（智慧型應用程式控制可能會擋下）"
+        );
+        updates.start_install();
+        updates.take(Step::Installed(Err("空間不足".to_owned())));
+        assert_eq!(status(&updates), "無法更新：空間不足");
+        // Nothing to warn about without an install.
+        let elsewhere = checked(false).with_smart_app_control(true);
+        assert_eq!(status(&elsewhere), "有新版 0.1.0-beta.13");
+        let mut newest = Updates::new(true).with_smart_app_control(true);
+        newest.take(Step::Checked(UpdateCheck {
+            release: Ok(None),
+            ..found()
+        }));
+        assert_eq!(status(&newest), "已是最新版本");
     }
 
     #[test]
