@@ -246,6 +246,25 @@ sh frontends/macos/build.sh && sh frontends/macos/package.sh # dist/te.ime-<版�
   4. 把變數改回 `on`，再推送到 `main`。
   5. 已經安裝的開發版只認得舊的公鑰，會一直無法檢查更新。請使用者手動安裝一次新的開發版；安裝的版本已編入發行版的公鑰時（`update-keys.txt` 加入公鑰之後建置的），也可以把更新來源改成「發行版」，等下一個發行版。
 
+### apt 套件庫的金鑰
+
+Linux 的 apt 套件庫（[ADR-0055](docs/adr/0055-linux-apt-repository.md)）在每次更新發行版的索引時一起重建與簽章，同一次核准就包含它。`apt` 只接受 OpenPGP 簽章，所以另外用一組金鑰。能用這把私鑰的人，等於能讓加入套件庫的使用者以 root 權限安裝假的套件，保管方式和更新索引的金鑰相同。`frontends/linux/te-ime.sources` 不存在時，workflow 會略過 apt 的步驟。
+
+第一次設定（只有維護者需要做，還沒有完成）：
+
+1. 在自己的電腦產生主要與備用兩把金鑰。需要 `gpg`，Windows 在 Git Bash 裡執行；資料夾要在 repo 以外，而且還不存在：
+
+   ```sh
+   uv run scripts/apt-repository.py new-keys --out <資料夾>
+   ```
+
+2. 把資料夾裡的 `te-ime.sources` 複製成 `frontends/linux/te-ime.sources` 並提交，裡面只有兩把公鑰。
+3. 在 environment `update-signing` 加入 secret `APT_SIGNING_KEY`，內容是 `te-ime-apt-main.asc` 的全文。
+4. `te-ime-apt-backup.asc` 離線保存，確認讀得出來後，刪除電腦上的兩個 `.asc`。
+5. 合併後建立套件庫並核准，不必等下一版：`gh workflow run update-index.yml -f action=resume -f version=<最新的發行版>`。
+
+主要金鑰外洩或遺失時，把 secret 換成備用金鑰，再執行一次步驟 5，更新就不會中斷。外洩時還要換掉 `te-ime.sources` 裡的公鑰，並請使用者重新下載它：已經加入的裝置會一直信任舊的公鑰。
+
 ## 本機筆記不進 git
 
 每台機器不一樣的東西（shell 的差異、安裝路徑、硬體、個人測試裝置、帳號）不要寫進受版控的檔案。寫在 repo 根目錄的 `AGENTS.local.md`；Claude Code 使用者另建 `CLAUDE.local.md`，內容只有一行 `@AGENTS.local.md`。`.gitignore` 已排除 `*.local.md`、`/.local/` 與 `.claude/settings.local.json`。

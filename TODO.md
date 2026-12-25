@@ -284,7 +284,11 @@
     - [x] Windows：安裝步驟（`update_install.rs`）的安全審查（2026-12-25，讀程式，沒有在 Windows 上重現；結果由維護者依 [SECURITY](SECURITY.md) 處理）
     - [x] `release.yml` 測試 `install.ps1 -Update`，以及拒絕沒有簽章的更新（2026-12-24，run `51395422477` 通過）
     - [ ] Windows：開著智慧型應用程式控制時，確認沒有簽章的新版會不會被擋；會的話在安裝前先警告
-    - [ ] Linux 的 apt 套件庫（[ADR-0055](docs/adr/0055-linux-apt-repository.md)，2026-12-25 接受；原型已在容器裡驗證，還沒有實作）
+    - [ ] Linux 的 apt 套件庫（[ADR-0055](docs/adr/0055-linux-apt-repository.md)）
+      - [x] 建立與簽章套件庫的腳本與 workflow（2026-12-25，容器與測試金鑰）
+      - [ ] 維護者產生金鑰並加入 `frontends/linux/te-ime.sources` 與 secret（[CONTRIBUTING](CONTRIBUTING.md) 的「apt 套件庫的金鑰」）
+      - [ ] 設定說明加上使用者的步驟與 `unattended-upgrades` 的設定、寫 CHANGELOG，和公鑰一起合併
+      - [ ] 發佈後從公開的網址安裝與升級一次；在 Ubuntu 桌面的「軟體更新」確認
   - [ ] 第 3 期：第一次開啟時詢問、背景檢查、通知、自動下載、外掛自動更新
     - [x] `te-plugin auto-update` 與 `background-update`：選擇、每天最多一次的檢查、下載 te.ime 的安裝檔（2026-12-25）
     - [x] 外掛自動更新：來自官方目錄、沒有改過的外掛；同步正在執行時等它結束（2026-12-25）

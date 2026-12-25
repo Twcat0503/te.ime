@@ -3,7 +3,8 @@ name: update-index
 # Signs an update index and publishes it on its branch (`updates`, or `updates-dev` for
 # development builds), where te-plugin reads it (docs/adr/0051-automatic-updates.md). The release
 # and dev workflows add each new version; run by hand to pause a version that turned out broken,
-# or to resume it.
+# or to resume it. The apt repository for Linux is rebuilt from the release index each time
+# (docs/adr/0055-linux-apt-repository.md).
 on:
   workflow_call:
     inputs:
@@ -41,6 +42,8 @@ jobs:
     name: sign the index
     runs-on: ubuntu-24.04
     environment: ${{ inputs.channel == 'dev' && 'update-signing-dev' || 'update-signing' }}
+    outputs:
+      apt: ${{ steps.apt.outputs.on }}
     env:
       ACTION: ${{ inputs.action }}
       VERSION: ${{ inputs.version }}
@@ -82,6 +85,43 @@ jobs:
           name: update-index
           path: out
           if-no-files-found: error
+      # Off until the maintainer has added the public keys (CONTRIBUTING.md, "apt 套件庫的金鑰").
+      # A failure here must not hold back the update index, above all a pause: the apt job
+      # misses its artifact and fails instead.
+      - name: look for the apt keys
+        id: apt
+        if: inputs.channel != 'dev'
+        run: |
+          if [ -f frontends/linux/te-ime.sources ]; then
+            echo "on=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - name: build the apt repository
+        id: apt-build
+        if: steps.apt.outputs.on == 'yes'
+        continue-on-error: true
+        run: |
+          args=(--index out/update.ini --out apt)
+          if [ -d flat ]; then
+            args+=(--assets flat)
+          fi
+          python3 scripts/apt-repository.py build "${args[@]}"
+          cat apt/Packages apt/Release
+      - name: sign the apt repository
+        id: apt-sign
+        if: steps.apt-build.outcome == 'success'
+        continue-on-error: true
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          python3 scripts/apt-repository.py sign --release apt/Release --out apt/InRelease
+          rm apt/Release
+          cp frontends/linux/te-ime.sources apt/
+      - uses: actions/upload-artifact@v7
+        if: steps.apt-sign.outcome == 'success'
+        with:
+          name: apt-repository
+          path: apt
+          if-no-files-found: error
 
   publish:
     name: publish the index
@@ -118,3 +158,51 @@ jobs:
           fi
           commit=$(git commit-tree "$tree" "${parent[@]}" -m "chore: $ACTION $VERSION in the update index")
           git push origin "$commit:refs/heads/$BRANCH"
+
+  apt:
+    name: publish the apt repository
+    needs: [sign, publish]
+    if: needs.sign.outputs.apt == 'yes'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ACTION: ${{ inputs.action }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: apt-repository
+          path: apt
+      - name: create the apt pre-release
+        run: |
+          if ! gh release view apt > /dev/null 2>&1; then
+            gh release create apt --target "$GITHUB_SHA" --prerelease --title 'te.ime 的 apt 套件庫' \
+              --notes '給 Ubuntu 的 apt 使用的索引，不是安裝檔。用法見設定說明的「檢查更新」：https://github.com/Twcat0503/te.ime/blob/main/docs/settings.md'
+          fi
+      # Not atomic: until the last file is there, `apt update` reports a hash mismatch and keeps
+      # the index it has.
+      - name: replace the index
+        run: gh release upload apt apt/Packages apt/Packages.gz apt/te-ime.sources apt/InRelease --clobber
+      - name: read it as a computer that added the repository does
+        run: |
+          mkdir sources
+          wget -qO sources/te-ime.sources "https://github.com/$GH_REPO/releases/download/apt/te-ime.sources"
+          cmp sources/te-ime.sources apt/te-ime.sources
+          only=(-o Dir::Etc::sourcelist=/dev/null -o "Dir::Etc::sourceparts=$PWD/sources")
+          for attempt in 1 2 3 4 5; do
+            if sudo apt-get "${only[@]}" -o APT::Update::Error-Mode=any update; then
+              break
+            fi
+            [ "$attempt" != 5 ] || exit 1
+            sleep 15
+          done
+          apt-cache "${only[@]}" madison te-ime-ibus te-ime-fcitx5
+          if [ "$ACTION" = add ]; then
+            for package in te-ime-ibus te-ime-fcitx5; do
+              apt-get "${only[@]}" download "$package=${VERSION/-/\~}"
+            done
+            ls -l ./*.deb
+          fi

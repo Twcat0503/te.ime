@@ -67,6 +67,9 @@ jobs:
         run: |
           cargo build -p te-plugin
           python3 scripts/update-index.py self-test --te-plugin target/debug/te-plugin
+      - name: apt repository self-test
+        if: matrix.os == 'ubuntu-24.04'
+        run: python3 scripts/apt-repository.py self-test
 
   sync-worker:
     name: plugins / te-sync Cloudflare Worker

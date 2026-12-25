@@ -31,7 +31,7 @@ Rust 共用核心 + C ABI + 各平台原生薄殼前端；Windows 前端是 Rust
 | `plugins/` | 外掛：資料包範例 `example-pack/`（[ADR-0027](docs/adr/0027-plugin-descriptor-and-data-packs.md)）、開發者縮寫資料包 `dev-terms/`（[ADR-0047](docs/adr/0047-developer-abbreviations-with-digits.md)）、跨裝置同步的 `sync/`（`te-sync`，[ADR-0028](docs/adr/0028-sync-plugin.md)，未放進安裝檔） |
 | `CMakeLists.txt` | Linux 前端建置入口（Corrosion 匯入 Rust） |
 | `docker/`、`compose.yaml` | Linux 開發容器（Ubuntu 24.04） |
-| `scripts/` | `linux-check.sh`（一鍵驗證）、`linux-deps.sh`（apt 依賴）、`linux-package.sh`（`.deb`）、`logtool.py`（Log 工具）、`bigram-corpus.py`（詞對語料的前處理）、`package-plugins.py`（外掛的 `.zip`）、`build-catalog.py`（外掛目錄）、`update-index.py`（更新索引的產生與簽章） |
+| `scripts/` | `linux-check.sh`（一鍵驗證）、`linux-deps.sh`（apt 依賴）、`linux-package.sh`（`.deb`）、`logtool.py`（Log 工具）、`bigram-corpus.py`（詞對語料的前處理）、`package-plugins.py`（外掛的 `.zip`）、`build-catalog.py`（外掛目錄）、`update-index.py`（更新索引的產生與簽章）、`apt-repository.py`（Linux 的 apt 套件庫） |
 | `.github/workflows/` | `ci.yml`（推送到 `main` 與每個 PR）、`release.yml`（`v*` tag 發佈安裝檔，[ADR-0016](docs/adr/0016-beta-release-packaging.md)）、`dev.yml`（推送到 `main` 後發佈開發版）、`update-index.yml`（簽章更新索引；後兩個見 [ADR-0051](docs/adr/0051-automatic-updates.md)） |
 | `docs/` | 規劃、架構、ADR、issue、devlog、研究、各版本的發佈說明（`docs/releases/`）；索引見 [docs/README.md](docs/README.md) |
 

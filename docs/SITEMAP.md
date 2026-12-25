@@ -321,6 +321,7 @@
 | `scripts/build-catalog.py` | 從各外掛的描述檔產生外掛目錄 `catalog.ini` 並檢查（ADR-0043 Phase 2：`build`、`validate`、`self-test`；只用標準函式庫） |
 | `scripts/logtool.py` | 紀錄工具：新增 devlog／ADR／issue、重建索引、檢查 |
 | `scripts/update-index.py` | 更新索引 `update.ini`（發行版與開發版）的產生、暫停、恢復與簽章（呼叫 `openssl`），印出公鑰與開發版的版本號，自我測試（可以用 debug 建置的 `te-plugin` 讀回） |
+| `scripts/apt-repository.py` | Linux 的 apt 套件庫（ADR-0055）：從簽過的更新索引建出 `Packages` 與 `Release`、以 `gpg` 簽章、產生金鑰與 `te-ime.sources`，自我測試以真的 `apt` 讀取；只用標準函式庫 |
 | `.githooks/pre-commit` | 選用的 commit 前檢查（`git config core.hooksPath .githooks`） |
 | `.github/workflows/ci.yml` | CI：文件檢查、外掛封裝與更新索引自我測試、授權檢查（`reuse lint`、`cargo deny`，advisories 不擋合併）、三平台核心測試、同步外掛的 Worker 測試、三平台 bench（不擋合併，結果在 job summary）、Linux 前端、macOS 前端、Windows 前端（建置與註冊） |
 | `.github/workflows/release.yml` | 發佈：`v*` tag 時檢查版本、release notes 與 CHANGELOG，建置三平台安裝檔與標準外掛 `.zip` 並各自測試，再發佈 GitHub Release（附 `SHA256SUMS`）；手動執行時只建置與測試（ADR-0016、ADR-0043）；設定 `UPDATE_SIGNING` 變數後，最後呼叫 `update-index.yml`；`dev.yml` 呼叫時只建置 Windows 與 macOS 的開發版 |
