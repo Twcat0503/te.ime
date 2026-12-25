@@ -146,14 +146,16 @@ jobs:
           if ($script.ExitCode -ne 0) { throw "install.ps1 -Update ended with $($script.ExitCode)" }
           if (-not (Test-Path $tip)) { throw 'install.ps1 -Update removed the TSF profile' }
           if (Test-Path $shortcuts) { throw 'install.ps1 -Update added the Start menu shortcut' }
-          # An update without a signed index must be refused and change nothing.
+          if (Get-ChildItem (Join-Path $env:ProgramFiles 'te.ime') -Recurse -Filter '*.new') { throw 'install.ps1 -Update left files it was copying' }
+          # An update without a signed index must be refused and change nothing, apart from the
+          # reason and the lock, which stays.
           $installed = Join-Path $env:ProgramFiles 'te.ime'
           $report = Join-Path $installed 'update-error.txt'
           $unsigned = Join-Path $env:RUNNER_TEMP 'unsigned'
           New-Item -ItemType Directory $unsigned | Out-Null
           Copy-Item $zip (Join-Path $unsigned 'te.ime.zip')
           Set-Content (Join-Path $unsigned 'update.ini') 'format = 1'
-          $list = { Get-ChildItem $installed -Recurse -File | Where-Object FullName -ne $report | Get-FileHash | ForEach-Object { "$($_.Hash) $($_.Path)" } }
+          $list = { Get-ChildItem $installed -Recurse -File | Where-Object Name -notin 'update-error.txt', 'update.lock' | Get-FileHash | ForEach-Object { "$($_.Hash) $($_.Path)" } }
           $before = & $list
           # -Wait: PowerShell does not wait for a GUI program by itself.
           $update = Start-Process (Join-Path $installed 'te-settings.exe') -ArgumentList '--apply-update', "`"$unsigned`"", 'dev' -Wait -PassThru

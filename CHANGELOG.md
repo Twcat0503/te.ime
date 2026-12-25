@@ -11,12 +11,15 @@
 - 「更新來源」（Windows 與 macOS）：預設是「發行版」；選「開發版」會收到每次改動後自動建置的版本，還沒有經過實機測試。
 - `te-plugin check-update`、`update-channel`、`download-update`、`verify-update`：在命令列檢查、選擇更新來源、下載與核對。
 - `install.ps1 -Update`：只換檔案與註冊，不動鍵盤清單與開始功能表。
+- `te-plugin verify-update --serials <檔案>`：同時拒絕比上次安裝時舊的更新資訊。
 - 設定視窗「詞庫與英文」分頁加上「自訂詞」區塊：可以直接開啟自訂詞檔與自訂英文詞檔，還沒有檔案時會先建立一份附寫法說明的檔案。有格式不正確的行時會列出行號（[設定說明](docs/settings.md)）。
 - 設定視窗加上「設定說明」，以瀏覽器開啟[說明文件](docs/settings.md)；Windows 也可以按 F1。
 - C ABI：`te_settings_editor_applies`、`te_settings_editor_custom_words_file`、`te_settings_editor_custom_words_problems`。`te_engine_new` 在內部出錯時可能回傳 NULL。
 
 ### Changed
 
+- `te-plugin` 下載時不再讀取使用者的 `.curlrc`。要經過 proxy 時，請設定環境變數 `HTTPS_PROXY`（[設定說明](docs/settings.md)）。
+- 安裝外掛時，拒絕含有「只有大小寫不同的檔名」或 Windows 保留檔名（例如 `CON`、`nul.txt`）的壓縮檔。
 - macOS 與 Linux 的設定視窗：「開啟設定檔」從視窗底部移到「一般」分頁的「設定檔」區塊，和匯出、匯入、重設放在一起。Windows 照舊在底部。
 - macOS 與 Linux 的「外掛」分頁：每一列的開關對齊成一欄，「設定同步…」改放在開關左邊。Windows 的外掛清單和上面的按鈕之間多留一段空白。
 - 設定視窗：因為其他設定而沒有作用的項目會變灰，例如關掉「按 ↓ 列候選」後的「自動跳出候選」。原本的值會留著。
@@ -29,6 +32,7 @@
 
 ### Fixed
 
+- Windows：安裝或更新中途失敗時，所有檔案與註冊都會恢復成原本的版本，不會新舊混在一起。檔案被其他程式短暫占用時會再試幾次。
 - Windows：te.ime 與同步外掛不再需要 Visual C++ 可轉散發套件。以前缺少它的 `VCRUNTIME140.dll` 就無法執行，安裝時也沒有說明（[ISSUE-0030](docs/issues/0030-windows-visual-cpp-runtime.md)）。
 - 跨裝置同步：裝置加入群組時，原本自己寫的自訂詞不會再被群組的檔案蓋掉，改成兩邊合併；無法合併時，原本的檔案留成 `.bak`（[ADR-0028](docs/adr/0028-sync-plugin.md)）。要更新同步外掛才有效。
 - Windows 設定視窗：關掉對話框或從其他視窗切回來後，鍵盤焦點會回到原來的位置，以前要用滑鼠點一下才能繼續用鍵盤操作。

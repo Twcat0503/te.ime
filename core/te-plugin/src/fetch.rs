@@ -147,7 +147,8 @@ fn download(
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     let mut child = cmd
-        .args(["--config", "-"])
+        // `-q` has to come first: without it curl reads the .curlrc of the user as well.
+        .args(["-q", "--config", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())

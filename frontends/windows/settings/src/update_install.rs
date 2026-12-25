@@ -3,52 +3,66 @@
 //! `te-settings.exe --apply-update <folder> <release|dev>`.
 //!
 //! Anything running as the user can start that step with a folder of its own, set its
-//! environment, and change the folder meanwhile. So the step takes its paths from the system
-//! and not from the environment, copies the download to a folder only administrators can open,
-//! and verifies and installs that copy.
+//! environment, and change the folder meanwhile. So the step takes its paths and DLLs from the
+//! system and not from the environment, copies the download, following no links, to a folder
+//! only administrators can open, and verifies and installs that copy.
 
 use std::collections::hash_map::RandomState;
 use std::ffi::{OsStr, OsString, c_void};
 use std::fs::{self, File, OpenOptions};
 use std::hash::{BuildHasher, Hasher};
 use std::io::{self, Read};
-use std::os::windows::ffi::OsStringExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
-use std::os::windows::io::AsRawHandle;
+use std::os::windows::io::{AsRawHandle, FromRawHandle};
 use std::os::windows::process::CommandExt;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::process::{Command, ExitCode, Output, Stdio};
 
+use windows::Wdk::Foundation::OBJECT_ATTRIBUTES;
+use windows::Wdk::Storage::FileSystem::{
+    FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_SYNCHRONOUS_IO_NONALERT, NtCreateFile,
+};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_CANCELLED, ERROR_SHARING_VIOLATION, HANDLE, HLOCAL, HWND, LocalFree,
+    CloseHandle, ERROR_CANCELLED, ERROR_SHARING_VIOLATION, GENERIC_WRITE, HANDLE, HLOCAL, HWND,
+    LocalFree, OBJ_CASE_INSENSITIVE, OBJ_DONT_REPARSE, UNICODE_STRING,
 };
 use windows::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
 use windows::Win32::Security::{
-    GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_ELEVATION, TOKEN_QUERY,
-    TokenElevation,
+    GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, SECURITY_QUALITY_OF_SERVICE,
+    SecurityIdentification, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
 };
 use windows::Win32::Storage::FileSystem::{
-    CreateDirectoryW, FILE_ATTRIBUTE_DEVICE, FILE_ATTRIBUTE_DIRECTORY,
-    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_DELETE_ON_CLOSE, FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_SHARE_READ, FILE_TYPE_DISK, GetDriveTypeW, GetFileType, SECURITY_IDENTIFICATION,
+    CreateDirectoryW, CreateFileW, FILE_ATTRIBUTE_DEVICE, FILE_ATTRIBUTE_DIRECTORY,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ, FILE_READ_ATTRIBUTES, FILE_SHARE_NONE,
+    FILE_SHARE_READ, FILE_TRAVERSE, FILE_TYPE_DISK, GETFINALPATHNAMEBYHANDLE_FLAGS, GetDriveTypeW,
+    GetFileType, GetFinalPathNameByHandleW, OPEN_ALWAYS, VOLUME_NAME_DOS, VOLUME_NAME_GUID,
 };
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
+use windows::Win32::System::IO::IO_STATUS_BLOCK;
+use windows::Win32::System::LibraryLoader::{
+    LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories,
+};
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_LOCAL_MACHINE, KEY_READ, RegCloseKey, RegOpenKeyExW,
+};
 use windows::Win32::System::Threading::{
     CREATE_NO_WINDOW, GetCurrentProcess, GetExitCodeProcess, INFINITE, OpenProcessToken,
-    WaitForSingleObject,
+    PROCESS_NAME_WIN32, QueryFullProcessImageNameW, WaitForSingleObject,
 };
 use windows::Win32::System::WindowsProgramming::DRIVE_REMOTE;
 use windows::Win32::UI::Shell::{
     FOLDERID_ProgramData, FOLDERID_ProgramFiles, FOLDERID_System, FOLDERID_Windows,
-    KF_FLAG_DEFAULT, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
-    SHGetKnownFolderPath, ShellExecuteExW,
+    KF_FLAG_DEFAULT, SEE_MASK_CLASSKEY, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS,
+    SHELLEXECUTEINFOW, SHGetKnownFolderPath, ShellExecuteExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{GUID, HSTRING, PCWSTR, w};
+use windows::core::{GUID, HSTRING, PCWSTR, PWSTR, w};
 
 use crate::catalog_client::{Channel, parse_verified_json};
 
@@ -66,9 +80,17 @@ const LOCK: &str = "update.lock";
 /// Why the last install failed, for the window. It lies in Program Files, where the user can
 /// read it but nobody without the rights can put a link in its place.
 const REPORT: &str = "update-error.txt";
+/// Which indexes were installed from. te-plugin reads it, and leaves the next one in the work
+/// folder under the same name.
+const SERIALS: &str = "update-serials.ini";
 const WORK_PREFIX: &str = "update-";
-/// Owned by and open to SYSTEM and administrators only, and nothing is inherited.
-const ADMINISTRATORS_ONLY: &str = "O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+/// Owned by and open to SYSTEM and administrators only, and nothing is inherited. A system
+/// policy may make the user the owner of what an administrator creates in the folder: without
+/// the last entry an owner could change the access list.
+const ADMINISTRATORS_ONLY: &str = "O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;RC;;;OW)";
+/// The only thing said about a download that cannot be read: more would tell about files the
+/// user cannot see.
+const UNREADABLE: &str = "無法讀取下載的檔案，請重新下載";
 
 const FAILED: u8 = 1;
 const BUSY: u8 = 2;
@@ -115,13 +137,31 @@ impl Places {
         })
     }
 
-    /// Whether this program is the installed one, beside the te-plugin.exe it relies on.
+    /// Whether this program is the installed one, beside the te-plugin.exe it relies on, and
+    /// not an older one that an update has moved away.
     fn hold_this_program(&self) -> bool {
-        let folder = std::env::current_exe()
-            .ok()
-            .and_then(|exe| fs::canonicalize(exe.parent()?).ok());
-        folder.is_some() && folder == fs::canonicalize(&self.install).ok()
+        let installed = fs::canonicalize(self.install.join(PROGRAM)).ok();
+        installed.is_some()
+            && installed == this_program().and_then(|exe| fs::canonicalize(exe).ok())
     }
+}
+
+/// The file this process runs, as Windows knows it. `current_exe` answers with the path it was
+/// started by, and a link in that path may lead somewhere else by now.
+fn this_program() -> Option<PathBuf> {
+    let mut name = vec![0_u16; 32_768];
+    let mut length = name.len() as u32;
+    // SAFETY: a buffer of the length given, which the call changes to what it wrote.
+    unsafe {
+        QueryFullProcessImageNameW(
+            GetCurrentProcess(),
+            PROCESS_NAME_WIN32,
+            PWSTR(name.as_mut_ptr()),
+            &mut length,
+        )
+    }
+    .ok()?;
+    Some(OsString::from_wide(&name[..length as usize]).into())
 }
 
 fn known_folder(id: &GUID) -> Result<PathBuf, String> {
@@ -145,9 +185,9 @@ pub fn can_install() -> bool {
 /// False when the user declined. Call it on a thread of its own; `owner` is the window's handle.
 pub fn request(owner: isize, folder: &str, channel: Channel) -> Result<bool, String> {
     let places = Places::of_system()?;
-    if folder.contains('"') || folder.ends_with('\\') {
-        return Err("下載資料夾不正確".to_owned());
-    }
+    let folder = without_links(folder)
+        .filter(|folder| !folder.contains('"') && !folder.ends_with('\\'))
+        .ok_or("下載資料夾不正確")?;
     // SAFETY: balanced below; the prompt may use COM on this thread.
     let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
     let code = run_as_administrator(
@@ -173,20 +213,80 @@ pub fn request(owner: isize, folder: &str, channel: Channel) -> Result<bool, Str
     }
 }
 
+/// The step behind the prompt follows no links. Those on the way to the download are followed
+/// here, as the user: a profile may well lie on another drive behind one. A drive without a
+/// letter is reached only through a link, so it goes by the name of its volume.
+fn without_links(folder: &str) -> Option<String> {
+    [VOLUME_NAME_DOS, VOLUME_NAME_GUID]
+        .into_iter()
+        .filter_map(|name| final_path(Path::new(folder), name))
+        .find(|folder| {
+            let folder = Path::new(folder);
+            is_local(folder) && open_without_links(&folder.join(INDEX)).is_ok()
+        })
+}
+
+/// Where `folder` really is, on a drive with a letter or on a named volume.
+fn final_path(folder: &Path, name: GETFINALPATHNAMEBYHANDLE_FLAGS) -> Option<String> {
+    let folder = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES.0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
+        .open(folder)
+        .ok()?;
+    let mut path = vec![0_u16; 32_768];
+    // SAFETY: the handle of the open folder and a buffer that knows its length.
+    let length =
+        unsafe { GetFinalPathNameByHandleW(HANDLE(folder.as_raw_handle()), &mut path, name) };
+    let path = path
+        .get(..length as usize)
+        .filter(|path| !path.is_empty())?;
+    let path = String::from_utf16(path).ok()?;
+    Some(if name == VOLUME_NAME_DOS {
+        path.strip_prefix("\\\\?\\")?.to_owned()
+    } else {
+        path
+    })
+}
+
 /// The exit code of the installed te-settings.exe, started with `arguments`.
 fn run_as_administrator(
     owner: HWND,
     install: &Path,
     arguments: &str,
 ) -> windows::core::Result<u32> {
-    let program = HSTRING::from(install.join(PROGRAM).as_os_str());
-    let folder = HSTRING::from(install.as_os_str());
+    start_and_wait(owner, w!("runas"), &install.join(PROGRAM), arguments)
+}
+
+/// Windows is told what a program file is and how to start one. It would look that up where the
+/// registry of the user comes before that of the system.
+fn start_and_wait(
+    owner: HWND,
+    verb: PCWSTR,
+    program: &Path,
+    arguments: &str,
+) -> windows::core::Result<u32> {
+    let mut class = HKEY::default();
+    // SAFETY: constant names, and a key that is closed at the end.
+    unsafe {
+        RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            w!("SOFTWARE\\Classes\\exefile"),
+            None,
+            KEY_READ,
+            &mut class,
+        )
+    }
+    .ok()?;
+    let folder = program.parent().unwrap_or(program);
+    let folder = HSTRING::from(folder.as_os_str());
+    let program = HSTRING::from(program.as_os_str());
     let arguments = HSTRING::from(arguments);
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
-        fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
+        fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_CLASSKEY,
         hwnd: owner,
-        lpVerb: w!("runas"),
+        hkeyClass: class,
+        lpVerb: verb,
         lpFile: PCWSTR(program.as_ptr()),
         lpParameters: PCWSTR(arguments.as_ptr()),
         lpDirectory: PCWSTR(folder.as_ptr()),
@@ -197,7 +297,9 @@ fn run_as_administrator(
     // SAFETY: a complete structure whose strings outlive the call; the process handle it
     // returns is used until it is closed here.
     unsafe {
-        ShellExecuteExW(&mut info)?;
+        let started = ShellExecuteExW(&mut info);
+        let _ = RegCloseKey(class);
+        started?;
         if info.hProcess.is_invalid() {
             return Ok(code);
         }
@@ -211,16 +313,16 @@ fn run_as_administrator(
 
 /// The elevated step: `arguments` are what follows [`FLAG`].
 pub fn run(arguments: &[OsString]) -> ExitCode {
-    let Ok(places) = Places::of_system() else {
+    let Some(places) = enter_system() else {
         return ExitCode::from(UNEXPLAINED);
     };
     // Any other copy has no te-plugin.exe beside it that can be relied on.
     if !places.hold_this_program() || !is_elevated() {
         return ExitCode::from(UNEXPLAINED);
     }
-    let _lock = match lock(&places.install) {
+    let _lock = match lock(&places.install, ADMINISTRATORS_ONLY) {
         Ok(lock) => lock,
-        Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION.0 as i32) => {
+        Err(error) if error.code() == ERROR_SHARING_VIOLATION.to_hresult() => {
             return ExitCode::from(BUSY);
         }
         Err(_) => return ExitCode::from(UNEXPLAINED),
@@ -235,6 +337,16 @@ pub fn run(arguments: &[OsString]) -> ExitCode {
             ExitCode::from(if explained { failure.code } else { UNEXPLAINED })
         }
     }
+}
+
+/// The working folder and the `PATH` are the caller's as well: from here on Windows looks for
+/// DLLs in neither.
+fn enter_system() -> Option<Places> {
+    // SAFETY: a constant flag, before anything else of this program loads a DLL.
+    unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) }.ok()?;
+    let places = Places::of_system().ok()?;
+    std::env::set_current_dir(&places.system).ok()?;
+    Some(places)
 }
 
 fn one_line(reason: &str) -> String {
@@ -264,16 +376,25 @@ fn is_elevated() -> bool {
     }
 }
 
-/// Held for the whole install: two at once would replace each other's files. The system
-/// deletes the file with the handle, also when the process is ended.
-fn lock(install: &Path) -> io::Result<File> {
-    OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .share_mode(0)
-        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE.0 | FILE_FLAG_OPEN_REPARSE_POINT.0)
-        .open(install.join(LOCK))
+/// Held for the whole install: two at once would replace each other's files. The file stays:
+/// a deleted one could not be made again while any program still looks at its attributes. Only
+/// administrators can do more than that with it, such as hold the lock.
+fn lock(install: &Path, security: &str) -> windows::core::Result<File> {
+    let path = HSTRING::from(install.join(LOCK).as_os_str());
+    let security = Security::new(security)?;
+    // SAFETY: the path and the descriptor outlive the call; the new handle has one owner.
+    unsafe {
+        let handle = CreateFileW(
+            &path,
+            GENERIC_WRITE.0,
+            FILE_SHARE_NONE,
+            Some(&security.attributes()),
+            OPEN_ALWAYS,
+            FILE_FLAG_OPEN_REPARSE_POINT,
+            None,
+        )?;
+        Ok(File::from_raw_handle(handle.0))
+    }
 }
 
 fn apply(
@@ -297,27 +418,48 @@ fn apply(
     let work = WorkFolder::new(&places.install, security)
         .map_err(|error| format!("無法建立安裝用的資料夾：{error}"))?;
     for (name, limit) in [(INDEX, MAX_INDEX), (PACKAGE, MAX_PACKAGE)] {
-        copy_regular_file(&folder.join(name), &work.0.join(name), limit)
-            .map_err(|error| format!("無法複製下載的 {name}：{error}"))?;
+        let contents = read_regular_file(&folder.join(name), limit).map_err(|_| UNREADABLE)?;
+        fs::write(work.0.join(name), contents)
+            .map_err(|error| format!("無法寫入安裝用的資料夾：{error}"))?;
     }
     let version = verify(&work.0, channel).map_err(|reason| Failure {
         code: REFUSED,
         reason,
     })?;
-    Ok(install(places, &work.0, &version)?)
+    install(places, &work.0, &version)?;
+    keep_serials(&work.0, &places.install);
+    Ok(())
 }
 
-/// A folder on a drive of this computer, written out in full. Opening one on a server would
-/// sign the administrator in there.
+/// The new version is installed whether this works or not, and the next update tries again.
+fn keep_serials(work: &Path, install: &Path) {
+    let (next, kept) = (work.join(SERIALS), install.join(SERIALS));
+    if fs::rename(&next, &kept).is_err() {
+        // A program that looks at the attributes of the old file can stop that, but not this.
+        let _ = fs::read(&next).and_then(|serials| fs::write(&kept, serials));
+    }
+}
+
+/// A folder on a drive of this computer, written out in full from the letter of the drive or
+/// from `\\\\?\\Volume{...}`. Opening one on a server would sign the administrator in there.
 fn is_local(folder: &Path) -> bool {
     let mut parts = folder.components();
     let Some(Component::Prefix(prefix)) = parts.next() else {
         return false;
     };
-    let Prefix::Disk(letter) = prefix.kind() else {
-        return false;
+    let named = match prefix.kind() {
+        Prefix::Disk(_) => true,
+        Prefix::Verbatim(name) => name
+            .to_str()
+            .is_some_and(|name| name.starts_with("Volume{") && name.ends_with('}')),
+        _ => false,
     };
-    let root = HSTRING::from(format!("{}:\\", char::from(letter)));
+    if !named {
+        return false;
+    }
+    let mut root = prefix.as_os_str().to_owned();
+    root.push("\\");
+    let root = HSTRING::from(root);
     parts.next() == Some(Component::RootDir)
         && parts.all(|part| matches!(part, Component::Normal(_)))
         // SAFETY: a NUL-terminated string that outlives the call.
@@ -355,35 +497,108 @@ fn remove_leftovers(install: &Path) {
 /// Creates `path`, which must not exist, with the access list `security` from the start.
 fn create_folder(path: &Path, security: &str) -> windows::core::Result<()> {
     let path = HSTRING::from(path.as_os_str());
-    let mut descriptor = PSECURITY_DESCRIPTOR::default();
-    // SAFETY: the strings outlive the calls; the descriptor is freed after its only use.
-    unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            &HSTRING::from(security),
-            SDDL_REVISION_1,
-            &mut descriptor,
-            None,
-        )?;
-        let attributes = SECURITY_ATTRIBUTES {
+    let security = Security::new(security)?;
+    // SAFETY: the path and the descriptor outlive the call.
+    unsafe { CreateDirectoryW(&path, Some(&security.attributes())) }
+}
+
+/// A security descriptor Windows allocated.
+struct Security(PSECURITY_DESCRIPTOR);
+
+impl Security {
+    fn new(text: &str) -> windows::core::Result<Self> {
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        // SAFETY: the string outlives the call; the descriptor is freed when dropped.
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                &HSTRING::from(text),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                None,
+            )?;
+        }
+        Ok(Self(descriptor))
+    }
+
+    /// Valid as long as `self`.
+    fn attributes(&self) -> SECURITY_ATTRIBUTES {
+        SECURITY_ATTRIBUTES {
             nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: descriptor.0,
+            lpSecurityDescriptor: self.0.0,
             bInheritHandle: false.into(),
-        };
-        let created = CreateDirectoryW(&path, Some(&attributes));
-        LocalFree(Some(HLOCAL(descriptor.0)));
-        created
+        }
     }
 }
 
-/// Copies a file of the user's to a new one. A link is refused, not followed: it could name
-/// anything the administrator can open. Nor may what is opened act as the administrator.
-fn copy_regular_file(from: &Path, to: &Path, limit: u64) -> io::Result<()> {
-    let source = OpenOptions::new()
-        .read(true)
-        .share_mode(FILE_SHARE_READ.0)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
-        .security_qos_flags(SECURITY_IDENTIFICATION.0)
-        .open(from)?;
+impl Drop for Security {
+    fn drop(&mut self) {
+        // SAFETY: allocated by the conversion in `new` and freed only here.
+        unsafe { LocalFree(Some(HLOCAL(self.0.0))) };
+    }
+}
+
+/// Opens a file for reading. No folder on the way to it, nor the file, may be a link: it could
+/// lead to anything the administrator can open. Nor may what is opened act as the
+/// administrator.
+fn open_without_links(path: &Path) -> io::Result<File> {
+    let mut parts = path.components();
+    let (Some(Component::Prefix(drive)), Some(Component::RootDir)) = (parts.next(), parts.next())
+    else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
+    // The name of a drive is a link itself, so that step is taken first.
+    let mut root = drive.as_os_str().to_owned();
+    root.push("\\");
+    let root = OpenOptions::new()
+        .access_mode(FILE_TRAVERSE.0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
+        .open(root)?;
+    let below: Vec<&OsStr> = parts.map(Component::as_os_str).collect();
+    let mut below: Vec<u16> = below.join(OsStr::new("\\")).encode_wide().collect();
+    let bytes = u16::try_from(below.len() * 2).map_err(|_| io::ErrorKind::InvalidInput)?;
+    let name = UNICODE_STRING {
+        Length: bytes,
+        MaximumLength: bytes,
+        Buffer: PWSTR(below.as_mut_ptr()),
+    };
+    let service = SECURITY_QUALITY_OF_SERVICE {
+        Length: size_of::<SECURITY_QUALITY_OF_SERVICE>() as u32,
+        ImpersonationLevel: SecurityIdentification,
+        ..Default::default()
+    };
+    let attributes = OBJECT_ATTRIBUTES {
+        Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
+        RootDirectory: HANDLE(root.as_raw_handle()),
+        ObjectName: &raw const name,
+        Attributes: OBJ_CASE_INSENSITIVE | OBJ_DONT_REPARSE,
+        SecurityDescriptor: std::ptr::null(),
+        SecurityQualityOfService: &raw const service,
+    };
+    let mut handle = HANDLE::default();
+    let mut status = IO_STATUS_BLOCK::default();
+    // SAFETY: every structure and what it points to outlives the call; the new handle has one
+    // owner.
+    unsafe {
+        NtCreateFile(
+            &mut handle,
+            FILE_GENERIC_READ,
+            &attributes,
+            &mut status,
+            None,
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            FILE_SHARE_READ,
+            FILE_OPEN,
+            FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
+            None,
+            0,
+        )
+        .ok()?;
+        Ok(File::from_raw_handle(handle.0))
+    }
+}
+
+fn read_regular_file(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+    let source = open_without_links(path)?;
     let details = source.metadata()?;
     let special = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE;
     // SAFETY: the handle of the open file.
@@ -391,20 +606,22 @@ fn copy_regular_file(from: &Path, to: &Path, limit: u64) -> io::Result<()> {
     if details.file_attributes() & special.0 != 0 || kind != FILE_TYPE_DISK {
         return Err(io::Error::other("不是一般檔案"));
     }
-    let mut target = OpenOptions::new().write(true).create_new(true).open(to)?;
-    if io::copy(&mut source.take(limit + 1), &mut target)? > limit {
+    let mut contents = Vec::new();
+    if source.take(limit + 1).read_to_end(&mut contents)? as u64 > limit {
         return Err(io::Error::other("檔案太大"));
     }
-    Ok(())
+    Ok(contents)
 }
 
-/// The installed te-plugin.exe checks the signature, that the version is newer, and the size
-/// and SHA-256 of the package, and answers with the version.
+/// The installed te-plugin.exe checks the signature, that the index is not older than the last
+/// one installed from, that the version is newer, and the size and SHA-256 of the package, and
+/// answers with the version.
 fn verify(places: &Places, work: &Path, channel: Channel) -> Result<String, String> {
     let output = clean_command(places, &places.install.join("te-plugin.exe"), work)
         .arg("verify-update")
         .arg(work)
-        .args(["--channel", channel.as_str(), "--json"])
+        .args(["--channel", channel.as_str(), "--json", "--serials"])
+        .arg(places.install.join(SERIALS))
         .output()
         .map_err(|error| format!("無法執行 te-plugin：{error}"))?;
     let version = parse_verified_json(&String::from_utf8_lossy(&output.stdout))?;
@@ -460,8 +677,8 @@ fn quoted(path: &Path) -> String {
     literal + "'"
 }
 
-/// `PSModulePath` comes first: its default includes a folder of the user's, where the next
-/// command would look for its module.
+/// `PSModulePath` comes first: PowerShell adds folders to the one it was given. A script that
+/// ends with `exit 5` throws nothing, but has failed as well.
 fn install_script(package: &Path, files: &Path, version: &str) -> String {
     // As package.ps1 names it.
     let script = quoted(&files.join(format!("te.ime-{version}-windows\\install.ps1")));
@@ -474,7 +691,8 @@ fn install_script(package: &Path, files: &Path, version: &str) -> String {
          try {{ \
            Add-Type -AssemblyName System.IO.Compression.FileSystem; \
            [IO.Compression.ZipFile]::ExtractToDirectory({package}, {files}); \
-           & {script} -Update \
+           & {script} -Update; \
+           if (-not $?) {{ exit $LASTEXITCODE }} \
          }} catch {{ \
            [Console]::Error.WriteLine($_.Exception.Message); \
            exit 1 \
@@ -500,6 +718,11 @@ fn clean_command(places: &Places, program: &Path, temporary: &Path) -> Command {
         .env("ProgramFiles", &places.program_files)
         .env("ProgramData", &places.program_data)
         .env("PATH", search.join(OsStr::new(";")))
+        // Without it PowerShell starts with a folder of the user's in the list.
+        .env(
+            "PSModulePath",
+            places.system.join("WindowsPowerShell\\v1.0\\Modules"),
+        )
         .env("TEMP", temporary)
         .env("TMP", temporary)
         .current_dir(&places.system)
@@ -511,6 +734,15 @@ fn clean_command(places: &Places, program: &Path, temporary: &Path) -> Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, FreeLibrary};
+    use windows::Win32::Security::Authorization::{SE_FILE_OBJECT, SetNamedSecurityInfoW};
+    use windows::Win32::Security::DACL_SECURITY_INFORMATION;
+    use windows::Win32::System::LibraryLoader::LoadLibraryW;
+    use windows::Win32::System::Registry::{
+        HKEY_CLASSES_ROOT, KEY_ALL_ACCESS, REG_SZ, RegLoadAppKeyW, RegOverridePredefKey,
+        RegSetKeyValueW,
+    };
 
     /// The real access list where it can be used, as in CI. Without administrator rights nobody
     /// can make a folder that belongs to them, so there it is one open to everyone.
@@ -547,6 +779,47 @@ mod tests {
         }
     }
 
+    /// This program has no console, so one it starts would open a window of its own, which may
+    /// stay open afterwards.
+    fn without_window(program: &str) -> Command {
+        let mut command = Command::new(program);
+        command.creation_flags(CREATE_NO_WINDOW.0);
+        command
+    }
+
+    /// Another name for a folder, which needs no rights to make.
+    fn link(link: &Path, target: &Path) {
+        let made = without_window("cmd.exe")
+            .raw_arg(format!(
+                "/c mklink /J \"{}\" \"{}\"",
+                link.display(),
+                target.display()
+            ))
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(made.success());
+    }
+
+    /// Set for a test that runs again in a process of its own, because it is about what belongs
+    /// to a whole process.
+    const AGAIN: &str = "TE_SETTINGS_TEST_AGAIN";
+
+    fn again(program: &Path, test: &str, value: impl AsRef<OsStr>) -> Command {
+        let mut command = Command::new(program);
+        command
+            .args(["--exact", &format!("update_install::tests::{test}")])
+            .env(AGAIN, value);
+        command
+    }
+
+    fn passes(command: &mut Command) {
+        let output = command.output().unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{said}");
+        assert!(said.contains("1 passed"), "{said}");
+    }
+
     /// `download/` with an index and a package holding `script` as its install.ps1.
     fn download(folder: &Path, script: &str) -> PathBuf {
         let download = folder.join("download");
@@ -561,7 +834,7 @@ mod tests {
             quoted(&folder.join("source")),
             quoted(&download.join(PACKAGE))
         );
-        let packed = Command::new("powershell.exe")
+        let packed = without_window("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-Command", &pack])
             .status()
             .unwrap();
@@ -584,7 +857,9 @@ mod tests {
 
     #[test]
     fn only_folders_of_this_computer_are_taken() {
-        for folder in ["C:\\Users\\a\\updates\\ready", "c:/a"] {
+        let volume = final_path(&std::env::temp_dir(), VOLUME_NAME_GUID).unwrap();
+        assert!(volume.starts_with("\\\\?\\Volume{"), "{volume}");
+        for folder in ["C:\\Users\\a\\updates\\ready", "c:/a", &volume] {
             assert!(is_local(Path::new(folder)), "{folder}");
         }
         for folder in [
@@ -595,6 +870,9 @@ mod tests {
             "C:\\a\\..\\b",
             "\\\\server\\share\\ready",
             "\\\\?\\C:\\a",
+            "\\\\?\\UNC\\server\\share",
+            "\\\\?\\GLOBALROOT\\a",
+            &format!("{volume}\\..\\a"),
             "\\\\.\\pipe\\a",
         ] {
             assert!(!is_local(Path::new(folder)), "{folder}");
@@ -602,22 +880,166 @@ mod tests {
     }
 
     #[test]
-    fn copies_files_but_no_folders_links_or_large_files() {
+    fn reads_files_but_no_folders_links_or_large_files() {
         let folder = Folder::new();
         let at = |name: &str| folder.0.join(name);
-        fs::write(at("file"), b"12345").unwrap();
-        copy_regular_file(&at("file"), &at("copy"), 5).unwrap();
-        assert_eq!(fs::read(at("copy")).unwrap(), b"12345");
-        assert!(copy_regular_file(&at("file"), &at("large"), 4).is_err());
-        // Never over a file that is there.
-        assert!(copy_regular_file(&at("file"), &at("copy"), 5).is_err());
-        assert!(copy_regular_file(&at("none"), &at("a"), 5).is_err());
-        fs::create_dir(at("folder")).unwrap();
-        assert!(copy_regular_file(&at("folder"), &at("b"), 5).is_err());
-        // Making a link needs developer mode or administrator rights.
-        if std::os::windows::fs::symlink_file(at("file"), at("link")).is_ok() {
-            assert!(copy_regular_file(&at("link"), &at("c"), 5).is_err());
+        fs::create_dir_all(at("王 小明\\ready")).unwrap();
+        let file = at("王 小明\\ready\\file");
+        fs::write(&file, b"12345").unwrap();
+        assert_eq!(read_regular_file(&file, 5).unwrap(), b"12345");
+        let slashes = file.to_string_lossy().replace('\\', "/");
+        assert!(read_regular_file(Path::new(&slashes), 5).is_ok());
+        assert!(read_regular_file(&file, 4).is_err());
+        assert!(read_regular_file(&at("none"), 5).is_err());
+        assert!(read_regular_file(&at("王 小明"), 5).is_err());
+
+        // A link in any place, also to where the file really is.
+        link(&at("profile"), &at("王 小明"));
+        link(&at("ready"), &at("王 小明\\ready"));
+        for linked in ["profile\\ready\\file", "ready\\file"] {
+            assert!(fs::read(at(linked)).is_ok());
+            assert!(read_regular_file(&at(linked), 5).is_err(), "{linked}");
         }
+        // Making one to a file needs developer mode or administrator rights.
+        if std::os::windows::fs::symlink_file(&file, at("link")).is_ok() {
+            assert!(read_regular_file(&at("link"), 5).is_err());
+        }
+
+        // The window follows the links before it asks, so such a profile can still update.
+        let resolve = |name: &str| without_links(at(name).to_str().unwrap());
+        assert_eq!(resolve("profile\\ready"), None);
+        fs::write(at("王 小明\\ready").join(INDEX), b"index").unwrap();
+        let real = resolve("profile\\ready").unwrap();
+        assert!(real.ends_with("\\王 小明\\ready"), "{real}");
+        assert_eq!(real.as_bytes()[1], b':');
+        assert!(is_local(Path::new(&real)));
+        assert_eq!(resolve("none"), None);
+        // The name for a drive without a letter; no test can count on having one.
+        let volume = final_path(&at("profile\\ready"), VOLUME_NAME_GUID).unwrap();
+        assert!(is_local(Path::new(&volume)), "{volume}");
+        let index = read_regular_file(&Path::new(&volume).join(INDEX), 5);
+        assert_eq!(index.unwrap(), b"index");
+    }
+
+    #[test]
+    fn only_the_installed_program_counts_and_not_where_it_was_started_from() {
+        if let Some(value) = std::env::var_os(AGAIN) {
+            let value = value.into_string().unwrap();
+            let (expected, root) = value.split_once(' ').unwrap();
+            let root = Path::new(root);
+            // Now the way this program was started by leads to the installed one.
+            fs::remove_dir(root.join("link")).unwrap();
+            link(&root.join("link"), &root.join("installed"));
+            let held = places(&root.join("installed")).hold_this_program();
+            assert_eq!(held.to_string(), expected);
+            return;
+        }
+        let folder = Folder::new();
+        let this = std::env::current_exe().unwrap();
+        for (name, program) in [
+            ("installed", PROGRAM),
+            ("installed", "te-settings.exe.20260101000000.old"),
+            ("elsewhere", PROGRAM),
+        ] {
+            let _ = fs::create_dir(folder.0.join(name));
+            fs::copy(&this, folder.0.join(name).join(program)).unwrap();
+        }
+        for (target, started, expected) in [
+            ("installed", "installed\\te-settings.exe", "true"),
+            ("installed", "link\\te-settings.exe", "true"),
+            (
+                "installed",
+                "installed\\te-settings.exe.20260101000000.old",
+                "false",
+            ),
+            ("elsewhere", "elsewhere\\te-settings.exe", "false"),
+            ("elsewhere", "link\\te-settings.exe", "false"),
+        ] {
+            let _ = fs::remove_dir(folder.0.join("link"));
+            link(&folder.0.join("link"), &folder.0.join(target));
+            passes(&mut again(
+                &folder.0.join(started),
+                "only_the_installed_program_counts_and_not_where_it_was_started_from",
+                format!("{expected} {}", folder.0.display()),
+            ));
+        }
+    }
+
+    #[test]
+    fn dlls_come_from_neither_the_folder_nor_the_path_of_the_caller() {
+        if std::env::var_os(AGAIN).is_some() {
+            let load = || {
+                // SAFETY: a copy of a DLL of the system, freed before the next use.
+                unsafe { LoadLibraryW(w!("te-probe.dll")).and_then(|dll| FreeLibrary(dll)) }
+            };
+            load().unwrap();
+            let places = enter_system().unwrap();
+            assert!(load().is_err());
+            assert_eq!(std::env::current_dir().unwrap(), places.system);
+            return;
+        }
+        let test = "dlls_come_from_neither_the_folder_nor_the_path_of_the_caller";
+        let folder = Folder::new();
+        let system = Places::of_system().unwrap().system;
+        fs::copy(system.join("version.dll"), folder.0.join("te-probe.dll")).unwrap();
+        let this = std::env::current_exe().unwrap();
+        passes(again(&this, test, "").current_dir(&folder.0));
+        passes(again(&this, test, "").env("PATH", &folder.0));
+    }
+
+    #[test]
+    fn the_registry_of_the_user_does_not_say_how_to_start_a_program() {
+        let system = Places::of_system().unwrap().system;
+        let cmd = system.join("cmd.exe");
+        if let Some(folder) = std::env::var_os(AGAIN) {
+            let hive = HSTRING::from(Path::new(&folder).join("classes").as_os_str());
+            let other = HSTRING::from(format!("\"{}\" /c exit 77", cmd.display()));
+            let set = |root, key, value: &HSTRING| {
+                let bytes = size_of_val::<[u16]>(value) + 2;
+                // SAFETY: a NUL-terminated string and its size in bytes with the NUL.
+                unsafe {
+                    RegSetKeyValueW(
+                        root,
+                        key,
+                        None,
+                        REG_SZ.0,
+                        Some(value.as_ptr().cast()),
+                        bytes as u32,
+                    )
+                }
+                .ok()
+                .unwrap();
+            };
+            // A registry in a file of the test's own stands in for the one Windows puts together
+            // from the user's and the system's, in this process only.
+            let mut root = HKEY::default();
+            // SAFETY: the strings outlive the call; the key stays open until the process ends.
+            unsafe { RegLoadAppKeyW(&hive, &mut root, KEY_ALL_ACCESS.0, 0, None) }
+                .ok()
+                .unwrap();
+            set(root, w!(".exe"), &HSTRING::from("exefile"));
+            set(root, w!("exefile\\shell\\open\\command"), &other);
+            // SAFETY: a key that is open.
+            unsafe { RegOverridePredefKey(HKEY_CLASSES_ROOT, Some(root)) }
+                .ok()
+                .unwrap();
+            // This program opens no window, and ends with 101 for an option it does not know.
+            let this = std::env::current_exe().unwrap();
+            let start =
+                |verb| start_and_wait(HWND::default(), verb, &this, "--no-such-option").unwrap();
+            assert_eq!(start(w!("open")), 101);
+            // Asks nobody where this runs as an administrator already.
+            if is_elevated() {
+                assert_eq!(start(w!("runas")), 101);
+            }
+            return;
+        }
+        let folder = Folder::new();
+        passes(&mut again(
+            &std::env::current_exe().unwrap(),
+            "the_registry_of_the_user_does_not_say_how_to_start_a_program",
+            &folder.0,
+        ));
     }
 
     #[test]
@@ -642,12 +1064,90 @@ mod tests {
     #[test]
     fn one_install_at_a_time() {
         let folder = Folder::new();
-        let first = lock(&folder.0).unwrap();
-        let error = lock(&folder.0).unwrap_err();
-        assert_eq!(error.raw_os_error(), Some(ERROR_SHARING_VIOLATION.0 as i32));
+        let first = lock(&folder.0, access()).unwrap();
+        let error = lock(&folder.0, access()).unwrap_err();
+        assert_eq!(error.code(), ERROR_SHARING_VIOLATION.to_hresult());
+        // Anyone may look at the attributes, and that must not stop the next install.
+        let looking = look_at(&folder.0.join(LOCK));
         drop(first);
-        assert!(names(&folder.0).is_empty());
-        drop(lock(&folder.0).unwrap());
+        drop(lock(&folder.0, access()).unwrap());
+        drop(looking);
+        assert_eq!(names(&folder.0), [LOCK]);
+    }
+
+    fn look_at(path: &Path) -> File {
+        OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES.0)
+            .share_mode(0)
+            .open(path)
+            .unwrap()
+    }
+
+    #[test]
+    fn the_serials_take_the_place_of_the_old_ones() {
+        let folder = Folder::new();
+        let (work, install) = (folder.0.join("work"), folder.0.join("installed"));
+        fs::create_dir(&work).unwrap();
+        fs::create_dir(&install).unwrap();
+        let kept = install.join(SERIALS);
+        for (text, watched) in [("1", false), ("2", false), ("3", true)] {
+            fs::write(work.join(SERIALS), text).unwrap();
+            let looking = watched.then(|| look_at(&kept));
+            keep_serials(&work, &install);
+            drop(looking);
+            assert_eq!(fs::read_to_string(&kept).unwrap(), text);
+        }
+    }
+
+    #[test]
+    fn the_owner_of_a_file_cannot_open_it_for_others() {
+        // An administrator may do everything here.
+        if is_elevated() {
+            return;
+        }
+        let folder = Folder::new();
+        let path = folder.0.join("owned");
+        let list = ADMINISTRATORS_ONLY.strip_prefix("O:BAG:BA").unwrap();
+        // Deleting is for the end of the test.
+        create_folder(&path, &format!("{list}(A;;0x110000;;;WD)")).unwrap();
+        let name = HSTRING::from(path.as_os_str());
+        // SAFETY: a NUL-terminated string that outlives the call; no list means everyone.
+        let changed = unsafe {
+            SetNamedSecurityInfoW(
+                &name,
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                None,
+                None,
+                None,
+                None,
+            )
+        };
+        assert_eq!(changed, ERROR_ACCESS_DENIED);
+        fs::remove_dir(&path).unwrap();
+    }
+
+    #[test]
+    fn programs_start_without_the_modules_of_the_user() {
+        let folder = Folder::new();
+        let places = places(&folder.0);
+        let powershell = places
+            .system
+            .join("WindowsPowerShell\\v1.0\\powershell.exe");
+        let output = clean_command(&places, &powershell, &folder.0)
+            .args(["-NoProfile", "-NonInteractive", "-Command"])
+            .arg("$env:PSModulePath")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stdout).to_lowercase();
+        let folders: Vec<&str> = said.trim().split(';').collect();
+        assert!(!folders.is_empty());
+        for folder in folders {
+            let of_system = [&places.system, &places.program_files]
+                .iter()
+                .any(|place| folder.starts_with(&place.to_string_lossy().to_lowercase()));
+            assert!(of_system, "{folder}");
+        }
     }
 
     #[test]
@@ -673,13 +1173,14 @@ mod tests {
                 // Changing the download now has no effect.
                 fs::write(download.join(PACKAGE), "changed").unwrap();
                 *seen.borrow_mut() = work.to_path_buf();
+                fs::write(work.join(SERIALS), "serial.dev = 7").unwrap();
                 Ok("9.9.9".to_owned())
             },
         )
         .unwrap();
         let work = seen.into_inner();
         assert_eq!(work.parent(), Some(install.as_path()));
-        assert!(names(&install).is_empty());
+        assert_eq!(names(&install), [SERIALS]);
 
         let result = fs::read_to_string(folder.0.join("result.txt")).unwrap();
         let lines: Vec<&str> = result.lines().collect();
@@ -728,7 +1229,10 @@ mod tests {
         );
         let places = places(&install);
         let run = |arguments: &[OsString], verified: Result<&str, &str>| {
-            let verify = |_: &Path, _| verified.map(str::to_owned).map_err(str::to_owned);
+            let verify = |work: &Path, _| {
+                fs::write(work.join(SERIALS), "serial.dev = 7").unwrap();
+                verified.map(str::to_owned).map_err(str::to_owned)
+            };
             let failure = apply(&places, arguments, access(), verify).unwrap_err();
             assert!(names(&install).is_empty());
             (failure.code, failure.reason)
@@ -753,12 +1257,42 @@ mod tests {
             run(&arguments(Path::new("\\\\server\\a"), "dev"), Ok("9.9.9")),
             failed("下載資料夾不正確")
         );
-        let (code, reason) = run(&arguments(&folder.0, "dev"), Ok("9.9.9"));
-        assert_eq!(code, FAILED);
-        assert!(
-            reason.starts_with("無法複製下載的 update.ini："),
-            "{reason}"
-        );
+        // The same words whatever is wrong with the files.
+        let dev = arguments(&folder.0, "dev");
+        assert_eq!(run(&dev, Ok("9.9.9")), failed(UNREADABLE));
+        fs::write(folder.0.join(INDEX), vec![b'x'; MAX_INDEX as usize + 1]).unwrap();
+        assert_eq!(run(&dev, Ok("9.9.9")), failed(UNREADABLE));
+    }
+
+    #[test]
+    fn a_script_that_ends_with_a_code_has_failed() {
+        // Without PATHEXT PowerShell opens a program like a document: in a window, and without
+        // its exit code.
+        let program = "$env:PATHEXT = '.EXE'\n& \"$env:SystemRoot\\System32\\cmd.exe\" /c exit 5";
+        let checked = format!("{program}\nif ($LASTEXITCODE -ne 5) {{ throw 'not run' }}\nexit 0");
+        for (script, failure) in [
+            ("exit 5", Some("install.ps1 沒有完成（結束碼 5）")),
+            (&checked, None),
+            // What a program it ran says is for the script to judge.
+            (program, None),
+            (
+                "Remove-Item C:\\none\\none -ErrorAction SilentlyContinue",
+                None,
+            ),
+        ] {
+            let folder = Folder::new();
+            let install = folder.0.join("installed");
+            fs::create_dir(&install).unwrap();
+            let download = download(&folder.0, &format!("param([switch]$Update)\n{script}\n"));
+            let done = apply(
+                &places(&install),
+                &arguments(&download, "dev"),
+                access(),
+                |_, _| Ok("9.9.9".to_owned()),
+            );
+            let reason = done.err().map(|failure| failure.reason);
+            assert_eq!(reason.as_deref(), failure, "{script}");
+        }
     }
 
     #[test]
@@ -773,18 +1307,7 @@ mod tests {
 
     #[test]
     fn the_access_list_is_valid_and_test_builds_do_not_install() {
-        let mut descriptor = PSECURITY_DESCRIPTOR::default();
-        // SAFETY: constant strings; the descriptor is freed after the check.
-        unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                &HSTRING::from(ADMINISTRATORS_ONLY),
-                SDDL_REVISION_1,
-                &mut descriptor,
-                None,
-            )
-            .unwrap();
-            LocalFree(Some(HLOCAL(descriptor.0)));
-        }
+        Security::new(ADMINISTRATORS_ONLY).unwrap();
         assert!(!can_install());
     }
 }

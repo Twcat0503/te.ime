@@ -3,7 +3,7 @@
 //! Defends against Zip Slip, symlinks, special Unix file modes, encrypted archives,
 //! malformed headers, CRC-32 tampering, oversized files, and Zip Bombs.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -82,6 +82,7 @@ fn extract_entries(
 ) -> Result<PathBuf, String> {
     let mut cursor = cd_start;
     let mut seen_paths = BTreeSet::new();
+    let mut spelled: BTreeMap<String, String> = BTreeMap::new();
     let mut total_uncompressed: usize = 0;
     let mut file_entries: Vec<(String, Vec<u8>, bool)> = Vec::new();
     let mut root_folders: BTreeSet<String> = BTreeSet::new();
@@ -139,6 +140,16 @@ fn extract_entries(
         let rel_parts = validate_archive_path(name, is_dir)?;
         if !seen_paths.insert(name.to_owned()) {
             return Err(format!("ZIP 包含重複項目：{name}"));
+        }
+        // Windows and macOS would put both into one file or folder.
+        for depth in 1..=rel_parts.len() {
+            let path = rel_parts[..depth].join("/");
+            let first = spelled
+                .entry(path.to_lowercase())
+                .or_insert_with(|| path.clone());
+            if *first != path {
+                return Err(format!("ZIP 包含只有大小寫不同的檔名：{first}、{path}"));
+            }
         }
 
         if is_dir {
@@ -264,8 +275,33 @@ fn validate_archive_path(raw: &str, is_dir: bool) -> Result<Vec<&str>, String> {
         if part.is_empty() || *part == "." || *part == ".." {
             return Err(format!("壓縮檔路徑含有無效或越權元件：{raw}"));
         }
+        if means_another_file_on_windows(part) {
+            return Err(format!("壓縮檔含有 Windows 不能使用的檔名：{raw}"));
+        }
     }
     Ok(parts)
+}
+
+/// Windows opens a device for names such as `CON` and `nul.txt`, and drops a dot or a space at
+/// the end. Refused everywhere, so a plugin that installs on one system does on the others.
+fn means_another_file_on_windows(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default();
+    let stem = stem.trim_end_matches(' ').to_ascii_uppercase();
+    let port = stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"))
+        .and_then(|number| {
+            number
+                .chars()
+                .next()
+                .filter(|c| number.len() == c.len_utf8())
+        });
+    name.ends_with(['.', ' '])
+        || matches!(
+            stem.as_str(),
+            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+        )
+        || matches!(port, Some('1'..='9' | '¹' | '²' | '³'))
 }
 
 fn read_local_payload(
@@ -451,6 +487,54 @@ mod tests {
         let last = bad_crc.len() - 1;
         bad_crc[last] ^= 0xff;
         assert!(extract_and_inspect(&bad_crc).is_err());
+    }
+
+    #[test]
+    fn rejects_names_that_are_one_file_or_none_on_windows() {
+        let ini: &[u8] = b"format = 1\nid = demo\nname = Demo\nversion = 1.0\nkind = data\nlicense = MIT\nphrases = words.txt\n";
+        let words = "台灣\tㄊㄞˊ ㄨㄢ\n".as_bytes();
+        let with = |names: &[&str]| {
+            let mut entries = vec![
+                ("demo/plugin.ini", ini, 0o100_644 << 16, false),
+                ("demo/words.txt", words, 0o100_644 << 16, false),
+            ];
+            entries.extend(
+                names
+                    .iter()
+                    .map(|name| (*name, &b"x"[..], 0o100_644 << 16, false)),
+            );
+            extract_and_inspect(&make_zip(&entries)).map(|_| ())
+        };
+        with(&[
+            "demo/console.txt",
+            "demo/com.txt",
+            "demo/com10",
+            "demo/.nul",
+            "demo/ı",
+        ])
+        .unwrap();
+        for names in [
+            &["demo/Words.txt"][..],
+            &["demo/Ä.txt", "demo/ä.txt"],
+            &["Demo/a"],
+        ] {
+            let error = with(names).unwrap_err();
+            assert!(error.contains("大小寫"), "{names:?}: {error}");
+        }
+        for name in [
+            "demo/CON",
+            "demo/nul.txt",
+            "demo/Aux .a",
+            "demo/com1",
+            "demo/LPT9.x",
+            "demo/COM²",
+            "demo/conin$",
+            "demo/words.txt.",
+            "demo/a ",
+        ] {
+            let error = with(&[name]).unwrap_err();
+            assert!(error.contains("Windows"), "{name}: {error}");
+        }
     }
 
     #[test]

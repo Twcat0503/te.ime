@@ -93,15 +93,15 @@
 | `core/te-capi/src/lib.rs` | C ABI 實作：常數（含 `TE_KEY_DELETE`～`TE_KEY_PAGE_DOWN`、ADR-0035 的 `TE_KEY_INSERT`～`TE_KEY_CAPS_LOCK`）、`TeKeyEvent`、`TeEngine`（掛上內建詞庫、英文詞表與共用使用者詞庫，ADR-0025；組字區、讀音、英文補全、送出文字、候選與選字鍵標籤、切換通知的開關）、使用者設定（重讀並套用 `disabled_plugins`、套用到引擎、應用程式身分與模式範圍、前端處理的值；ADR-0023、ADR-0027）、設定視窗用的設定編輯器 `TeSettingsEditor` 與外掛清單 `TePluginInfo`（含 `te_settings_editor_plugin_program_path`）、設定編輯器的按鍵（ADR-0035 決策 6、8、10：動作與風格清單 `te_action`、`te_preset`，按鍵檢查 `te_settings_editor_check_all`／`check_keys`／`finding`，顯示標籤 `te_settings_editor_key_label`，設定問題 `te_settings_editor_problem`，重設 `te_settings_editor_reset`／`reset_keys`／`reset_all`）、匯出與匯入（決策 7：`te_settings_editor_export`／`preview_import`／`import`）、清除記住的詞（ADR-0029）、log callback |
 | `core/te-capi/include/te_ime.h` | cbindgen 產生的 header（不可手改） |
 | `core/te-plugin/Cargo.toml` | 外掛管理指令 crate `te-plugin`（bin；依賴 `te-core`、解 deflate 的 `miniz_oxide`、驗證更新索引簽章的 `ed25519-compact`，Windows 上 windows-rs；ADR-0043 Phase 2–3、ADR-0051） |
-| `core/te-plugin/src/main.rs` | `te-plugin` 指令：`catalog`、`install`、`inspect-source`、`install-source`、`list`、`validate-catalog`、`update-channel`、`check-update`、`download-update`、`verify-update`、`verify-update-index`、`--version`，旗標 `--ime-dir`／`--catalog`／`--overwrite`／`--sha256`／`--channel`／`--json`；安裝前比對目錄宣告的 id、種類與版本，裝完替 te.ime 資料夾加上 AppContainer 讀取權限（Windows 以 `#[path]` 共用 `frontends/windows/src/acl.rs`）；官方目錄 404 的說明；含本機 HTTP 的端對端測試 |
+| `core/te-plugin/src/main.rs` | `te-plugin` 指令：`catalog`、`install`、`inspect-source`、`install-source`、`list`、`validate-catalog`、`update-channel`、`check-update`、`download-update`、`verify-update`、`verify-update-index`、`--version`，旗標 `--ime-dir`／`--catalog`／`--overwrite`／`--sha256`／`--channel`／`--serials`／`--json`；安裝前比對目錄宣告的 id、種類與版本，裝完替 te.ime 資料夾加上 AppContainer 讀取權限（Windows 以 `#[path]` 共用 `frontends/windows/src/acl.rs`）；官方目錄 404 的說明；含本機 HTTP 的端對端測試 |
 | `core/te-plugin/src/catalog.rs` | `catalog.ini` 的解析（`format = 1`、`[plugin.<id>]`、各平台的 `url.*`／`sha256.*`／`size.*`，程式外掛不可用 `url.any`）、非官方目錄的信任降級、目前平台、`min_te_version` 與 SemVer 順序的版本比較（`is_newer`） |
-| `core/te-plugin/src/fetch.rs` | 以系統 `curl`（`--config -`、`--proto =https`、大小上限）下載到私有暫存資料夾並驗證 SHA-256；`github:owner/repo[@tag]` 與 `https://...zip` 來源的解析（release asset 的 `digest` 或同一個 release 的 `SHA256SUMS`）；測試用的環境變數只在 debug 建置讀取 |
-| `core/te-plugin/src/zip.rs` | 不信任內容的 zip 解壓：路徑檢查（Zip Slip、絕對路徑、反斜線、層數）、CRC32、項目數、單檔與總大小、壓縮比上限，解到私有暫存資料夾後檢查描述檔 |
+| `core/te-plugin/src/fetch.rs` | 以系統 `curl`（`-q --config -`、`--proto =https`、大小上限）下載到私有暫存資料夾並驗證 SHA-256；`github:owner/repo[@tag]` 與 `https://...zip` 來源的解析（release asset 的 `digest` 或同一個 release 的 `SHA256SUMS`）；測試用的環境變數只在 debug 建置讀取 |
+| `core/te-plugin/src/zip.rs` | 不信任內容的 zip 解壓：路徑檢查（Zip Slip、絕對路徑、反斜線、層數、只有大小寫不同的名稱、Windows 保留的檔名）、CRC32、項目數、單檔與總大小、壓縮比上限，解到私有暫存資料夾後檢查描述檔 |
 | `core/te-plugin/src/sha256.rs` | SHA-256（只用標準函式庫，含 NIST 測試向量） |
 | `core/te-plugin/src/temp.rs` | 私有暫存資料夾：每次建新的（名稱已存在就換一個）、Unix 上權限 0700、drop 時刪除，讓其他帳號無法在 SHA-256 檢查後換掉檔案 |
 | `core/te-plugin/src/update.rs` | 更新索引 `update.ini`：先驗 Ed25519 簽章再解析，選出這個平台可以更新的版本，檢查下載頁的網址；測試用的網址與公鑰只在 debug 建置讀取（ADR-0051） |
-| `core/te-plugin/src/installer.rs` | 下載 te.ime 的安裝檔到只有自己能讀寫的資料夾、核對大小與 SHA-256；`verify-update` 不連網重新驗證一個下載資料夾，給提升權限的安裝步驟用（ADR-0051） |
-| `core/te-plugin/src/state.rs` | 這台裝置的更新來源與讀過的索引序號，存在 te.ime 資料夾的 `updates.ini`；拒絕比上次舊的索引（ADR-0051） |
+| `core/te-plugin/src/installer.rs` | 下載 te.ime 的安裝檔到只有自己能讀寫的資料夾、核對大小與 SHA-256；`verify-update` 不連網重新驗證一個下載資料夾，給提升權限的安裝步驟用；`--serials` 時核對並準備安裝後要存的索引序號（ADR-0051） |
+| `core/te-plugin/src/state.rs` | 這台裝置的更新來源與讀過的索引序號，存在 te.ime 資料夾的 `updates.ini`；安裝步驟另有自己的序號檔；拒絕比上次舊的索引（ADR-0051） |
 | `core/te-plugin/update-keys.txt` | 可以簽更新索引的公鑰，編進 `te-plugin`，`scripts/update-index.py` 也讀它 |
 | `core/te-plugin/update-keys-dev.txt` | 可以簽開發版索引的公鑰，用法同上；不可和 `update-keys.txt` 重複 |
 
@@ -193,7 +193,7 @@
 | `frontends/windows/build/icon.rs` | 建置時以程式畫出 profile 圖示（不用字型的「te」、深色圓角方塊，9 個尺寸），產生 `.res`（內嵌）與 `.ico`（預覽）；只供 `build.rs` 使用，不進 DLL |
 | `frontends/windows/teime.def` | DLL 匯出表（COM 進入點標為 PRIVATE） |
 | `frontends/windows/build.ps1` | 建置 x64 與 x86 的 `teime.dll` 到 `dist/windows/<arch>/`、x64 的設定程式 `te-settings.exe` 與外掛管理指令 `te-plugin.exe` 到 `dist/windows/`，授權檔放進 `dist/windows/` |
-| `frontends/windows/install.ps1` | 安裝到 Program Files（含授權檔，從 repo 的 `dist/windows/` 或發佈 zip 的同一個資料夾取檔）、安裝設定程式、`te-plugin.exe` 與開始功能表的「te.ime 設定」捷徑、以 regsvr32 註冊並加入使用者的鍵盤清單，結束時列出仍載入舊 DLL 的應用程式；`-Uninstall` 移除；`-Update` 給設定視窗的更新用，只換檔案與註冊（ADR-0051） |
+| `frontends/windows/install.ps1` | 安裝到 Program Files（含授權檔，從 repo 的 `dist/windows/` 或發佈 zip 的同一個資料夾取檔）、安裝設定程式、`te-plugin.exe` 與開始功能表的「te.ime 設定」捷徑、以 regsvr32 註冊並加入使用者的鍵盤清單，任何一步失敗就恢復原本的檔案與註冊，結束時列出仍載入舊 DLL 的應用程式；`-Uninstall` 移除；`-Update` 給設定視窗的更新用，只換檔案與註冊（ADR-0051） |
 | `frontends/windows/package.ps1` | 把 `build.ps1` 的產出（含 `te-plugin.exe`）、授權檔、`install.ps1` 與 `package/` 的檔案包成 `dist/te.ime-<版本>-windows.zip`（ADR-0016）；執行檔需要 C 執行階段的 DLL 時停止（ISSUE-0030） |
 | `frontends/windows/package/` | 發佈 zip 裡給使用者的檔案：`install.cmd`、`uninstall.cmd`（要求系統管理員權限後執行 `install.ps1`）、`README.txt`（安裝說明，打包時填入版本） |
 | `frontends/windows/src/lib.rs` | 模組宣告；鍵位對應以外的模組只在 Windows 編譯 |
@@ -224,7 +224,7 @@
 | `frontends/windows/settings/src/modal.rs` | 自製對話框共用的部分（ADR-0036 決策 9）：建立視窗與控制項、字型與縮放、邊界與間距、輔助使用名稱、訊息迴圈、高對比佈景的文字色與底色、訊息框與詢問 |
 | `frontends/windows/settings/src/focus.rs` | 記住視窗裡最後的鍵盤焦點，切回來、關掉對話框或控制項不能用時還原，更新進行中先留在視窗（ADR-0036 決策 9） |
 | `frontends/windows/settings/src/update_row.rs` | 「更新」區塊的狀態：檢查、下載、安裝與更新來源各階段顯示的文字與按鈕，和測試（不依賴 Win32，ADR-0051） |
-| `frontends/windows/settings/src/update_install.rs` | 安裝下載好的新版：設定視窗以 UAC 啟動的那一端，以及具有系統管理員權限的步驟（複製到只有系統管理員能開啟的資料夾、以 `te-plugin` 重新驗證、執行新套件的 `install.ps1 -Update`），和測試（ADR-0051） |
+| `frontends/windows/settings/src/update_install.rs` | 安裝下載好的新版：設定視窗以 UAC 啟動的那一端，以及具有系統管理員權限的步驟（複製到只有系統管理員能開啟的資料夾、以 `te-plugin` 重新驗證、執行新套件的 `install.ps1 -Update`、記下索引的序號），和測試（ADR-0051） |
 | `frontends/windows/settings/src/dialogs.rs` | 自製對話框的位置（疊在設定視窗中央、不超出工作區）；用預設的應用程式開啟檔案、資料夾與網頁；系統對話框：選擇匯出內容的 task dialog、`IFileSaveDialog`／`IFileOpenDialog`（設定檔、外掛／同步資料夾與 `.exe`/`.lnk` 選擇）、按鍵列「其他…」的選單（ADR-0036 決策 3、7） |
 | `frontends/windows/settings/src/code_apps.rs` | Windows 設定程式「應用程式清單…」Modal 對話框，Code 模式與遊戲模式共用：結構化規則清單、執行中視窗清單、`.exe`/`.lnk` 選擇、名稱的檢查與內建清單檢視（ADR-0042、ADR-0048） |
 | `frontends/windows/settings/src/sync_client.rs` | `te-sync --json` 平台中立 JSON 解析、快速／進階 `local_settings` 拆分與驗證合併、單元測試及 Windows `CREATE_NO_WINDOW` 子行程呼叫器 |
@@ -234,6 +234,7 @@
 | `frontends/windows/settings/src/record.rs` | 錄製按鍵的子視窗（ADR-0036 決策 4）：自己的視窗類別、`WM_GETDLGCODE` 要所有按鍵、沒有輸入內容（te.ime 不組字）、把按鍵交給核心的 `Recorder`、錄到的鍵等放開才交出 |
 | `frontends/windows/settings/src/file.rs` | 存檔：用核心的 `settings::save` 與只寫改過設定的 `settings::save_changes`（保留註解、先寫暫存檔再取代），全部重設與匯入，取代前替設定檔加上 AppContainer 的讀取權限（`src/acl.rs`） |
 | `frontends/windows/settings/src/window.rs` | Win32 設定視窗：標準控制項、系統訊息字型與 DPI、單一執行個體、套用／確定／取消、開啟設定檔、切回視窗時重新載入；tab control 的五個分頁（Ctrl＋Tab 換頁），每頁放在可捲動的子視窗，按鍵列的錄製、「其他…」與還原，設定問題的提示列，全部重設、匯出與匯入，視窗最高到螢幕的工作區，底部按鈕固定、Tab 到的控制項自動捲進畫面；清除記住的詞（先確認）、外掛清單／`sync`「設定同步…」與「外掛目錄…」Modal 入口／開啟外掛資料夾、開啟與存檔時替 te.ime 資料夾加上 AppContainer 的讀取權限（ADR-0026、ADR-0027）；「更新」區塊在另一個執行緒跑 `te-plugin check-update`，以計時器取結果（ADR-0051） |
+| `frontends/windows/settings/tests/install_script.rs` | 以替身的安裝資料夾與 `regsvr32` 執行 `install.ps1 -Update`，讓每個檔案與每次註冊各失敗一次，確認結果是完整的新版或完整的舊版（ADR-0051） |
 
 ## 外掛
 

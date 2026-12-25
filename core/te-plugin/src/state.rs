@@ -13,8 +13,51 @@ const FILE: &str = "updates.ini";
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct State {
     pub channel: Channel,
-    release_serial: Option<u64>,
-    dev_serial: Option<u64>,
+    serials: Serials,
+}
+
+/// The newest index read of each channel; their numbers have nothing to do with each other.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Serials {
+    release: Option<u64>,
+    dev: Option<u64>,
+}
+
+impl Serials {
+    fn read_line(&mut self, key: &str, value: &str) {
+        match key {
+            "serial.release" => self.release = value.parse().ok(),
+            "serial.dev" => self.dev = value.parse().ok(),
+            _ => {}
+        }
+    }
+
+    fn write_to(&self, text: &mut String) {
+        for (channel, serial) in [("release", self.release), ("dev", self.dev)] {
+            if let Some(serial) = serial {
+                let _ = writeln!(text, "serial.{channel} = {serial}");
+            }
+        }
+    }
+
+    /// Whether `serial` is new. One older than what was read before is refused: whoever serves
+    /// it could be holding a newer release back.
+    fn accept(&mut self, channel: Channel, serial: u64) -> Result<bool, String> {
+        let seen = match channel {
+            Channel::Release => &mut self.release,
+            Channel::Dev => &mut self.dev,
+        };
+        if seen.is_some_and(|seen| serial < seen) {
+            return Err("更新資訊比上次讀到的舊，請稍後再試".to_owned());
+        }
+        Ok(seen.replace(serial) != Some(serial))
+    }
+}
+
+fn lines(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    text.lines()
+        .filter_map(|line| line.split_once('='))
+        .map(|(key, value)| (key.trim(), value.trim()))
 }
 
 impl State {
@@ -22,25 +65,18 @@ impl State {
     pub fn load(ime_dir: &Path) -> Self {
         let mut state = Self::default();
         let text = fs::read_to_string(ime_dir.join(FILE)).unwrap_or_default();
-        for (key, value) in text.lines().filter_map(|line| line.split_once('=')) {
-            let value = value.trim();
-            match key.trim() {
-                "channel" => state.channel = Channel::parse(value).unwrap_or_default(),
-                "serial.release" => state.release_serial = value.parse().ok(),
-                "serial.dev" => state.dev_serial = value.parse().ok(),
-                _ => {}
+        for (key, value) in lines(&text) {
+            if key == "channel" {
+                state.channel = Channel::parse(value).unwrap_or_default();
             }
+            state.serials.read_line(key, value);
         }
         state
     }
 
     pub fn save(&self, ime_dir: &Path) -> Result<(), String> {
         let mut text = format!("channel = {}\n", self.channel.as_str());
-        for (channel, serial) in [("release", self.release_serial), ("dev", self.dev_serial)] {
-            if let Some(serial) = serial {
-                let _ = writeln!(text, "serial.{channel} = {serial}");
-            }
-        }
+        self.serials.write_to(&mut text);
         let temporary = ime_dir.join(format!("{FILE}.{}.tmp", std::process::id()));
         fs::create_dir_all(ime_dir)
             .and_then(|()| fs::write(&temporary, text))
@@ -53,21 +89,31 @@ impl State {
 }
 
 /// Remembers the serial of an index just read from `channel`, and refuses one older than
-/// what was read before: whoever serves it could be holding a newer release back.
+/// what was read before.
 pub fn accept_serial(ime_dir: &Path, channel: Channel, serial: u64) -> Result<(), String> {
     let mut state = State::load(ime_dir);
-    let seen = match channel {
-        Channel::Release => &mut state.release_serial,
-        Channel::Dev => &mut state.dev_serial,
+    if state.serials.accept(channel, serial)? {
+        state.save(ime_dir)?;
+    }
+    Ok(())
+}
+
+/// The same for the step that installs, which has a file of its own beside what it installed.
+/// Returns what that file has to hold once an index with `serial` has been installed from.
+pub fn serials_after_install(file: &Path, channel: Channel, serial: u64) -> Result<String, String> {
+    let known = match fs::read(file) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(err) => return Err(format!("無法讀取更新紀錄：{err}")),
     };
-    if seen.is_some_and(|seen| serial < seen) {
-        return Err("更新資訊比上次讀到的舊，請稍後再試".to_owned());
+    let mut serials = Serials::default();
+    for (key, value) in lines(&known) {
+        serials.read_line(key, value);
     }
-    if *seen == Some(serial) {
-        return Ok(());
-    }
-    *seen = Some(serial);
-    state.save(ime_dir)
+    serials.accept(channel, serial)?;
+    let mut text = String::new();
+    serials.write_to(&mut text);
+    Ok(text)
 }
 
 #[cfg(test)]
@@ -103,7 +149,7 @@ mod tests {
             accept(serial).unwrap();
         }
         assert!(accept(6).unwrap_err().contains("比上次讀到的舊"));
-        assert_eq!(State::load(dir.path()).release_serial, Some(7));
+        assert_eq!(State::load(dir.path()).serials.release, Some(7));
         accept_serial(dir.path(), Channel::Dev, 1).unwrap();
     }
 
@@ -120,6 +166,32 @@ mod tests {
         }
         fs::write(dir.path().join(FILE), b"channel = dev\n\xff").unwrap();
         assert_eq!(State::load(dir.path()), State::default());
+    }
+
+    #[test]
+    fn the_installing_step_keeps_both_serials_and_takes_no_older_one() {
+        let dir = PrivateDir::new("te-plugin-state-test").unwrap();
+        let file = dir.path().join("serials.ini");
+        let after = |channel, serial| serials_after_install(&file, channel, serial);
+        assert_eq!(after(Channel::Dev, 3).unwrap(), "serial.dev = 3\n");
+        // Asking changes nothing: the install may still fail.
+        assert!(!file.exists());
+
+        fs::write(&file, "serial.release = 5\nserial.dev = 3\n").unwrap();
+        for (serial, text) in [
+            (5, "serial.release = 5\nserial.dev = 3\n"),
+            (6, "serial.release = 6\nserial.dev = 3\n"),
+        ] {
+            assert_eq!(after(Channel::Release, serial).unwrap(), text);
+        }
+        let older = after(Channel::Release, 4).unwrap_err();
+        assert!(older.contains("比上次讀到的舊"), "{older}");
+        assert!(after(Channel::Dev, 2).is_err());
+
+        // Damage must not stop every update from now on; not being able to look must.
+        fs::write(&file, b"serial.release = \xff\n").unwrap();
+        assert!(after(Channel::Release, 1).is_ok());
+        assert!(serials_after_install(dir.path(), Channel::Release, 9).is_err());
     }
 
     #[test]

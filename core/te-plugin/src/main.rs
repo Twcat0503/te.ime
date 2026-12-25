@@ -46,7 +46,7 @@ const USAGE: &str = "te-plugin：安裝與管理 te.ime 外掛
   te-plugin update-channel [release|dev] [--json]
   te-plugin check-update [--json]
   te-plugin download-update [--json]
-  te-plugin verify-update <資料夾> --channel release|dev [--json]
+  te-plugin verify-update <資料夾> --channel release|dev [--serials <檔案>] [--json]
   te-plugin verify-update-index <update.ini> [--channel release|dev]
   te-plugin --version";
 
@@ -101,6 +101,7 @@ struct Options {
     catalog_url: Option<String>,
     sha256: Option<String>,
     channel: Option<Channel>,
+    serials: Option<PathBuf>,
     overwrite: bool,
     json: bool,
     positional: Vec<String>,
@@ -112,6 +113,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         catalog_url: None,
         sha256: None,
         channel: None,
+        serials: None,
         overwrite: false,
         json: false,
         positional: Vec::new(),
@@ -140,6 +142,11 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                 i += 1;
                 let val = args.get(i).and_then(|val| Channel::parse(val));
                 opts.channel = Some(val.ok_or_else(|| "--channel 要是 release 或 dev".to_owned())?);
+            }
+            "--serials" => {
+                i += 1;
+                let val = args.get(i).ok_or_else(|| "--serials 缺少路徑".to_owned())?;
+                opts.serials = Some(PathBuf::from(val));
             }
             "--overwrite" => opts.overwrite = true,
             "--json" => opts.json = true,
@@ -408,6 +415,9 @@ fn run_with_policy(args: &[String], policy: &FetchPolicy, target: &str) -> Resul
                 target,
                 env!("CARGO_PKG_VERSION"),
             )?;
+            if let Some(installed) = &opts.serials {
+                installer::check_serial(Path::new(folder), installed, channel, found.serial)?;
+            }
             let package = found.package.to_string_lossy();
             Ok(if opts.json {
                 format!(
@@ -1498,12 +1508,61 @@ mod tests {
             std::fs::remove_file(&index_file).unwrap();
         }
 
+        // The step that installs also refuses an index older than the one it installed from.
+        std::fs::write(&index_file, &index).unwrap();
+        let installed = folder.join("installed.ini");
+        let check = || {
+            let serial = verify("0.1.0-beta.12").unwrap().serial;
+            installer::check_serial(folder, &installed, Channel::Release, serial)
+        };
+        check().unwrap();
+        assert!(!installed.exists());
+        let next = folder.join("update-serials.ini");
+        assert_eq!(
+            std::fs::read_to_string(&next).unwrap(),
+            "serial.release = 1\n"
+        );
+        std::fs::remove_file(&next).unwrap();
+        std::fs::write(&installed, "serial.release = 2\n").unwrap();
+        assert!(check().unwrap_err().contains("比上次讀到的舊"));
+        assert!(!next.exists());
+
         use crate::update::tests::sign;
         let body = String::from_utf8(index).unwrap();
         let (_, body) = body.split_once('\n').unwrap();
         let paused = sign(&format!("{body}paused = yes\n"), &test_key());
         std::fs::write(&index_file, paused).unwrap();
         assert!(verify("0.1.0-beta.12").is_err());
+    }
+
+    #[test]
+    fn downloads_do_not_follow_the_curl_settings_of_the_user() {
+        const URL: &str = "TE_PLUGIN_TEST_CURL_URL";
+        if let Ok(url) = std::env::var(URL) {
+            let policy = FetchPolicy {
+                allow_loopback_http: true,
+                github_api_base: None,
+            };
+            let bytes = fetch::download_bytes(&url, None, &policy).unwrap();
+            assert_eq!(bytes, b"contents");
+            return;
+        }
+        let routes = HashMap::from([("/file".to_owned(), b"contents".to_vec())]);
+        let (base, _routes, _requested) = start_logged_http(routes);
+        let home = temp::PrivateDir::new("te-plugin-curlrc").unwrap();
+        let nowhere = "proxy = \"http://127.0.0.1:1\"\nnoproxy = \"\"\n";
+        std::fs::write(home.path().join(".curlrc"), nowhere).unwrap();
+        // In a process of its own: the environment belongs to all tests.
+        let name = "tests::downloads_do_not_follow_the_curl_settings_of_the_user";
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name])
+            .env("CURL_HOME", home.path())
+            .env(URL, format!("{base}/file"))
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{said}");
+        assert!(said.contains("1 passed"), "{said}");
     }
 
     #[test]

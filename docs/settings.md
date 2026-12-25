@@ -461,6 +461,8 @@ te.ime 本體只做基礎功能，其他功能可以自己選擇安裝外掛（[
 
 檢查與下載由另外執行的 `te-plugin` 經系統的 `curl` 進行，輸入法本身不連網。它只從 GitHub 下載更新資訊與安裝檔，不會送出版本、設定或任何打字內容，但 GitHub 看得到你的 IP 位址。更新資訊有簽章，簽章不符時不會使用；安裝檔和更新資訊裡的 SHA-256 不同時不會安裝。
 
+`te-plugin` 不讀取你的 `.curlrc`。要經過 proxy 才能連到 GitHub 時，設定環境變數 `HTTPS_PROXY`，再重新開啟設定視窗。macOS 的設定視窗讀不到寫在 `.zprofile` 等 shell 設定檔裡的變數，要用 `launchctl setenv HTTPS_PROXY <網址>` 設定並重新啟動輸入法，重新開機後要再設定一次（還沒有在 Mac 上試過）。
+
 ## 跨裝置同步
 
 同步外掛 `te-sync` 在你的多台裝置之間同步設定、自訂詞與記住的詞（[ADR-0028](adr/0028-sync-plugin.md)）。資料經由你自己的雲端硬碟資料夾（OneDrive、iCloud Drive、Dropbox、Google Drive、Syncthing 等）或你自己架設的 hub 傳遞，上傳前以你設定的同步密碼加密；te.ime 沒有伺服器，也不需要帳號。輸入法本身不會連網。

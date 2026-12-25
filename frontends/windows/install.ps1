@@ -41,32 +41,44 @@ $regsvr32 = [ordered]@{
     'x86' = Join-Path $env:SystemRoot 'SysWOW64\regsvr32.exe'
 }
 
-# Copied beside the installed file first, so a failed copy leaves the old one in place.
-# Applications that loaded an old DLL, or a settings window still open, keep the old file
-# open; an open file can still be renamed, and the .old files are removed below once free.
-# Returns the new name of the file that was there, if there was one.
-function Install-File([string]$built, [string]$target) {
-    if (-not (Test-Path $built)) {
-        throw "Missing $built; $missingHint."
-    }
-    New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
-    $incoming = "$target.new"
-    Copy-Item $built $incoming -Force
-    # Files extracted from a downloaded zip carry the mark of the web; installed copies should not.
-    Unblock-File $incoming
-    if (Test-Path $target) {
-        $stale = "$target.$(Get-Date -Format 'yyyyMMddHHmmss').old"
-        Move-Item $target $stale
+# Paths under both folders; the DLLs embed the data the licenses under data are for.
+# An install that is cut off while they change places, which takes a moment, can leave some of
+# them missing: install.cmd of the release zip then puts them back.
+$files = @(
+    'LICENSE', 'NOTICE', 'data\mcbopomofo\LICENSE.txt', 'data\scowl\Copyright', 'data\bigram\LICENSE.txt',
+    'x64\teime.dll', 'x86\teime.dll', 'te-settings.exe', 'te-plugin.exe'
+)
+
+# Another program, such as a virus scanner, may hold a file for a moment.
+function Move-File([string]$from, [string]$to, [int]$attempts) {
+    for ($attempt = 1; ; $attempt++) {
         try {
-            Move-Item $incoming $target
+            Move-Item -LiteralPath $from -Destination $to
+            return
         } catch {
-            Move-Item $stale $target
-            throw
+            if ($attempt -ge $attempts) { throw }
+            Start-Sleep -Milliseconds 200
         }
-        return $stale
-    } else {
-        Move-Item $incoming $target
     }
+}
+
+# Only administrators can look into it, and the names in it cannot be guessed, so no program
+# finds a file there and holds it when it has to go back.
+function New-PreviousFolder([string]$folder) {
+    $created = New-Item -ItemType Directory $folder
+    $access = New-Object Security.AccessControl.DirectorySecurity
+    $access.SetSecurityDescriptorSddlForm('D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;RC;;;OW)', 'Access')
+    # Windows PowerShell started by PowerShell 7 by way of another program, such as cmd.exe,
+    # finds the wrong module for Set-Acl; PowerShell 7 has no such method.
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        Set-Acl -LiteralPath $folder -AclObject $access
+    } else {
+        $created.SetAccessControl($access)
+    }
+}
+
+function Get-PreviousName([string]$folder, [string]$file) {
+    return Join-Path $folder "$($file -replace '\\', '-').$([guid]::NewGuid().ToString('N')).old"
 }
 
 function Invoke-Regsvr32([string]$exe, [string[]]$arguments) {
@@ -162,59 +174,125 @@ if ($Uninstall) {
     }
 }
 
-# The license files build.ps1 puts beside the DLLs; the DLLs embed McBopomofo and SCOWLv2 data.
-if (-not $Uninstall) {
-    foreach ($file in @('LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt', 'data/scowl/Copyright', 'data/bigram/LICENSE.txt')) {
-        $license = Join-Path $source $file
-        if (-not (Test-Path $license)) {
-            throw "Missing $license; $missingHint."
+# Installs all files or leaves all as they were. The new ones are copied beside the installed
+# ones; then every installed one is moved away, and only if that worked for all of them do the
+# new ones take their places. Applications that loaded an old DLL, or a settings window still
+# open, keep the old file open; it can still be moved, and is removed below once free.
+function Install-Files {
+    foreach ($file in $files) {
+        if (-not (Test-Path (Join-Path $source $file))) {
+            throw "Missing $(Join-Path $source $file); $missingHint."
         }
-        $target = Join-Path $installDir $file
-        New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
-        Copy-Item $license $target -Force
-        Unblock-File $target
     }
-    Write-Host "==> copied LICENSE, NOTICE and the McBopomofo, SCOWLv2 and bigram licenses to $installDir"
+    $previous = Join-Path $installDir "previous-$([guid]::NewGuid().ToString('N'))"
+    $moved = [ordered]@{}
+    $placed = @()
+    $registered = @()
+    try {
+        foreach ($file in $files) {
+            $target = Join-Path $installDir $file
+            New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+            Copy-Item (Join-Path $source $file) "$target.new" -Force
+            # Files extracted from a downloaded zip carry the mark of the web; installed copies
+            # should not.
+            Unblock-File "$target.new"
+        }
+        New-PreviousFolder $previous
+        foreach ($file in $files) {
+            $target = Join-Path $installDir $file
+            if (Test-Path $target) {
+                $kept = Get-PreviousName $previous $file
+                Move-File $target $kept 5
+                $moved[$file] = $kept
+            }
+        }
+        foreach ($file in $files) {
+            $target = Join-Path $installDir $file
+            Move-File "$target.new" $target 5
+            $placed += $file
+        }
+        foreach ($arch in $regsvr32.Keys) {
+            $dll = Join-Path $installDir "$arch\teime.dll"
+            # Before it is done: a registration that fails may have changed something.
+            $registered += $arch
+            Invoke-Regsvr32 $regsvr32[$arch] @('/s', "`"$dll`"")
+            Write-Host "==> registered $dll"
+        }
+    } catch {
+        $reason = $_
+        $lost = @(Restore-Files $previous $moved $placed $registered)
+        if ($lost.Count -gt 0) {
+            throw "$($reason.Exception.Message) Could not put back the previous $($lost -join ', '); install te.ime again."
+        }
+        throw $reason
+    }
 }
 
-foreach ($arch in $regsvr32.Keys) {
-    $dll = Join-Path $installDir "$arch\teime.dll"
-    if ($Uninstall) {
+# Returns what could not be put back as it was.
+function Restore-Files([string]$previous, $moved, [string[]]$placed, [string[]]$registered) {
+    $lost = @()
+    foreach ($file in $placed) {
+        $target = Join-Path $installDir $file
+        $arch = Split-Path $file
+        try {
+            if ($registered -contains $arch -and -not $moved.Contains($file)) {
+                Invoke-Regsvr32 $regsvr32[$arch] @('/s', '/u', "`"$target`"")
+            }
+        } catch {
+            Write-Host "Could not unregister ${target}: $($_.Exception.Message)"
+        }
+        # Moved and not deleted: an application may have loaded it already. Security software
+        # may also have taken it away.
+        try {
+            if (Test-Path $target) { Move-File $target (Get-PreviousName $previous $file) 25 }
+        } catch {
+            Write-Host "Could not remove ${target}: $($_.Exception.Message)"
+        }
+    }
+    foreach ($file in $moved.Keys) {
+        try {
+            Move-File $moved[$file] (Join-Path $installDir $file) 25
+        } catch {
+            $lost += $file
+        }
+    }
+    foreach ($arch in $registered) {
+        $file = "$arch\teime.dll"
+        if (-not $moved.Contains($file) -or $lost -contains $file) { continue }
+        try {
+            Invoke-Regsvr32 $regsvr32[$arch] @('/s', "`"$(Join-Path $installDir $file)`"")
+        } catch {
+            $lost += "registration of $file"
+        }
+    }
+    foreach ($file in $files) {
+        Remove-Item "$(Join-Path $installDir $file).new" -Force -ErrorAction SilentlyContinue
+    }
+    # It holds the only copy of what could not be put back.
+    if ($lost.Count -eq 0) {
+        Remove-Item $previous -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    return $lost
+}
+
+if ($Uninstall) {
+    foreach ($arch in $regsvr32.Keys) {
+        $dll = Join-Path $installDir "$arch\teime.dll"
         if (Test-Path $dll) {
             Invoke-Regsvr32 $regsvr32[$arch] @('/s', '/u', "`"$dll`"")
             Write-Host "==> unregistered $dll"
         }
-        continue
     }
-    $previous = Install-File (Join-Path $source "$arch\teime.dll") $dll
-    try {
-        Invoke-Regsvr32 $regsvr32[$arch] @('/s', "`"$dll`"")
-    } catch {
-        # Security software may block the new DLL or take it away: the one that worked goes back.
-        if ($previous) {
-            if (Test-Path $dll) { Move-Item $dll "$previous.old" }
-            Move-Item $previous $dll
-        }
-        throw
-    }
-    Write-Host "==> registered $dll"
+} else {
+    Install-Files
+    Write-Host "==> installed te.ime, te-settings.exe, te-plugin.exe and the licenses to $installDir"
 }
 
 # The DLLs open the settings window from the folder above theirs, from the taskbar's mode menu.
 $settingsExe = Join-Path $installDir 'te-settings.exe'
-$pluginCliExe = Join-Path $installDir 'te-plugin.exe'
-if ($Uninstall) {
-    if (Test-Path $shortcut) {
-        Remove-Item $shortcut -Force
-        Write-Host "==> removed the Start menu shortcut"
-    }
-} else {
-    Install-File (Join-Path $source 'te-settings.exe') $settingsExe | Out-Null
-    # The last file to be replaced: te-plugin.exe takes only versions newer than its own, so
-    # after an update that stopped halfway it still finds this version and it can be installed
-    # again.
-    Install-File (Join-Path $source 'te-plugin.exe') $pluginCliExe | Out-Null
-    Write-Host "==> installed $settingsExe and te-plugin.exe"
+if ($Uninstall -and (Test-Path $shortcut)) {
+    Remove-Item $shortcut -Force
+    Write-Host "==> removed the Start menu shortcut"
 }
 if (-not $Uninstall -and -not $Update) {
     # WScript.Shell saves a shortcut under its name in the system code page, which cannot
@@ -245,8 +323,11 @@ if (-not $Uninstall -and -not $Update) {
     }
 }
 
+# Versions before the previous-* folders left their .old files beside the installed ones.
 Get-ChildItem $installDir -Recurse -Filter '*.old' -ErrorAction SilentlyContinue |
     ForEach-Object { Remove-Item $_.FullName -ErrorAction SilentlyContinue }
+Get-ChildItem $installDir -Directory -Filter 'previous-*' -ErrorAction SilentlyContinue |
+    ForEach-Object { Remove-Item $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
 
 if (-not $Uninstall -and -not $Update) {
     try {

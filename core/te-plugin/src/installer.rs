@@ -18,6 +18,7 @@ use crate::temp::{self, PrivateDir};
 use crate::update::{self, Channel, Source};
 
 const INDEX_NAME: &str = "update.ini";
+const SERIALS_NAME: &str = "update-serials.ini";
 const READY: &str = "ready";
 const WORK_PREFIX: &str = "te-update";
 const NO_PACKAGE: &str = "這個平台請從下載頁更新";
@@ -25,6 +26,7 @@ const NO_PACKAGE: &str = "這個平台請從下載頁更新";
 #[derive(Debug)]
 pub struct Verified {
     pub version: String,
+    pub serial: u64,
     pub package: PathBuf,
 }
 
@@ -97,6 +99,7 @@ pub fn download(
     fs::rename(work.path(), &ready).map_err(cannot_store)?;
     Ok(Verified {
         version: verified.version,
+        serial: verified.serial,
         package: ready.join(name),
     })
 }
@@ -134,8 +137,23 @@ pub fn verify(
     read_package(&package, asset)?;
     Ok(Verified {
         version: release.version.clone(),
+        serial: index.serial,
         package,
     })
+}
+
+/// For the installing step, which keeps the serials it installed from in `installed`, where
+/// the user cannot write: an older index, which may offer a release paused since, is refused.
+/// What `installed` has to hold afterwards is left in `folder`, to be moved there only when
+/// the install is done.
+pub fn check_serial(
+    folder: &Path,
+    installed: &Path,
+    channel: Channel,
+    serial: u64,
+) -> Result<(), String> {
+    let text = state::serials_after_install(installed, channel, serial)?;
+    fs::write(folder.join(SERIALS_NAME), text).map_err(|err| format!("無法寫入更新紀錄：{err}"))
 }
 
 fn read_package(path: &Path, asset: &Asset) -> Result<Vec<u8>, String> {
