@@ -62,4 +62,5 @@
   - 讀音提示：打聲調之前不知道是哪一聲，所以依各聲調裡最常見的音節顯示。提示和最後切開的位置不同的比例，標準配置 0.007% → 0.157%。
   - 限制：每個英文字的權重相同，沒有英文的使用頻率可以加權；也沒有看後面接的字。
   - 測試：golden 的 `catsu3`、`catsu4`，以及 `core/te-data/tests/eval.rs` 的 `a_word_ends_before_the_commonest_syllable`，用修改前的引擎跑會失敗。`cargo test --workspace` 634 個、`docker compose run --rm linux` 538 個都通過。`cargo bench -p te-data` 通過，每鍵 P99 最高 0.41 ms，打英文時 0.03 ms（目標 5 ms）。
+  - 隨 PR #16 合併到 `main`（`6b62cfb`），`dev.15` 起的開發版都有。
   - **未驗證**：四個平台的實機打字。

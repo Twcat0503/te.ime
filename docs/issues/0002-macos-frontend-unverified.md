@@ -335,3 +335,5 @@
   - 輸入一次密碼後安裝完成：`te-plugin` 與套件紀錄都是 `dev.10`，app、`te-plugin` 與 `install-update.sh` 都屬於 root，`codesign` 驗證通過，下載的 `.pkg` 的 SHA-256 和索引相同（**已驗證**）。
   - 安裝後建立了 `/Library/Application Support/te.ime`，屬於 root、權限 700（**已驗證**）。裡面序號檔的內容沒有讀過，實機上拒絕比較舊的更新資訊也**未驗證**。
   - 公開的 `dev.10` 不含這次改動，裝好後用的又是舊的 `install-update.sh`，要等下一個開發版。
+- 2026-12-25（macOS 27 的 SDK，PR #17）：前端與安裝檔改在 `xcode-27` 建置。CI 的 `build.sh`、`swift test` 與安裝、升級的檢查通過，公開的 `dev.16` 的 `TeIME` 記錄最低版本 13.0、SDK 27.0（**已驗證**）。在 Mac 上比較過選字窗記錄 15.5 與 27.3 時的截圖，外觀相同（**已驗證**，Mac 端回報）。
+  - **未驗證**：安裝 `dev.16` 之後設定視窗與對話框的外觀、實機打字，以及 macOS 13～15。
