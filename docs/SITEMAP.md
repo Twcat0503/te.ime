@@ -391,6 +391,7 @@
 | `docs/adr/0052-learned-character-strength.md` | ADR-0052：記住的單字依選過的次數靠近最常用的字，選過一次不帶壞其他句子 |
 | `docs/adr/0053-crash-policy.md` | ADR-0053：內部出錯時丟掉組字、把按鍵交給應用程式，同一個引擎出錯三次後只直通；紀錄只寫出錯的位置 |
 | `docs/adr/0054-macos-settings-toolbar-and-sdk.md` | ADR-0054：macOS 用 27 的 SDK 建置，設定視窗改成工具列的分頁，視窗高度跟著內容並記住上次的狀態 |
+| `docs/adr/0055-linux-apt-repository.md` | ADR-0055（提議中）：Linux 的 apt 套件庫放在 GitHub Releases，使用者自己加入，另外用一組 OpenPGP 金鑰簽章 |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |
