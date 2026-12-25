@@ -58,3 +58,32 @@ struct Badge: View {
             .cornerRadius(4)
     }
 }
+
+/// A plugin's homepage.
+struct HomepageLink: View {
+    let address: String
+    let open: (URL) -> Void
+
+    init(_ address: String, open: @escaping (URL) -> Void) {
+        self.address = address
+        self.open = open
+    }
+
+    /// The address comes from the plugin, so only a web page is opened.
+    var body: some View {
+        if let url = SettingsText.webURL(address) {
+            Button {
+                open(url)
+            } label: {
+                Text(verbatim: address)
+                    .font(.caption2)
+            }
+            .buttonStyle(.link)
+        } else {
+            Text(verbatim: address)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+        }
+    }
+}

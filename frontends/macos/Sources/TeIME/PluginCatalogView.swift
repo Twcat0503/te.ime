@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SettingsModel
 import SwiftUI
@@ -198,7 +199,6 @@ final class PluginCatalogViewModel: ObservableObject {
 }
 
 struct PluginCatalogView: View {
-    @Environment(\.dismiss) private var dismiss
     @StateObject private var model: PluginCatalogViewModel
 
     init(imeDirURL: URL) {
@@ -213,21 +213,42 @@ struct PluginCatalogView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(verbatim: "外掛目錄")
-                    .font(.headline)
-                Spacer()
-                if model.isBusy {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-                Button("關閉") {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
+        SettingsSheetFrame(
+            title: "外掛目錄", isBusy: model.isBusy,
+            minSize: CGSize(width: 520, height: 420), idealSize: CGSize(width: 560, height: 500)
+        ) {
+        } content: {
+            catalogContent
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+        }
+        .onAppear {
+            if model.catalog == nil {
+                model.loadCatalog()
             }
+        }
+        .confirmationDialog(
+            Text(verbatim: model.pendingInstall?.title ?? ""),
+            isPresented: confirmationShown,
+            titleVisibility: .visible,
+            presenting: model.pendingInstall
+        ) { pending in
+            Button {
+                model.performPendingInstall(pending)
+            } label: {
+                Text(verbatim: pending.actionLabel)
+            }
+            Button(role: .cancel) {
+            } label: {
+                Text(verbatim: "取消")
+            }
+        } message: { pending in
+            Text(verbatim: pending.detailMessage)
+        }
+    }
 
+    private var catalogContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 TextField("目錄網址", text: $model.catalogURLInput)
                     .textFieldStyle(.roundedBorder)
@@ -247,12 +268,8 @@ struct PluginCatalogView: View {
                         .foregroundStyle(.orange)
                         .accessibilityHidden(true)
                     Text(verbatim: "非官方目錄，未經 te.ime 審核。")
-                        .font(.caption)
+                        .font(.callout)
                 }
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.orange.opacity(0.12))
-                .cornerRadius(6)
             }
 
             if let errorMessage = model.errorMessage {
@@ -278,19 +295,28 @@ struct PluginCatalogView: View {
                 }
             }
             .listStyle(.inset)
-            .frame(minHeight: 240)
+            .frame(minHeight: 100)
 
             DisclosureGroup("從網址安裝", isExpanded: $model.showThirdPartySection) {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        TextField("github:owner/repo 或 https://…/plugin.zip", text: $model.thirdPartySpec)
-                            .textFieldStyle(.roundedBorder)
-                        TextField("SHA-256", text: $model.thirdPartySha256)
-                            .textFieldStyle(.roundedBorder)
-                        Button("檢查") {
-                            model.inspectThirdParty()
+                    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+                        GridRow {
+                            Text(verbatim: "網址")
+                            TextField("github:owner/repo 或 https://…/plugin.zip", text: $model.thirdPartySpec)
+                                .textFieldStyle(.roundedBorder)
+                                .accessibilityLabel(Text(verbatim: "網址"))
+                                .gridCellColumns(2)
                         }
-                        .disabled(model.isBusy)
+                        GridRow {
+                            Text(verbatim: "SHA-256")
+                            TextField("SHA-256", text: $model.thirdPartySha256)
+                                .textFieldStyle(.roundedBorder)
+                                .accessibilityLabel(Text(verbatim: "SHA-256"))
+                            Button("檢查") {
+                                model.inspectThirdParty()
+                            }
+                            .disabled(model.isBusy)
+                        }
                     }
                     if let info = model.inspectedSource {
                         HStack(alignment: .center, spacing: 10) {
@@ -310,7 +336,7 @@ struct PluginCatalogView: View {
                             Button(CatalogModel.sourceInstallAction(info) + "…") {
                                 model.requestThirdPartyInstall()
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.bordered)
                             .disabled(model.isBusy)
                         }
                         .padding(8)
@@ -320,31 +346,6 @@ struct PluginCatalogView: View {
                 }
                 .padding(.top, 6)
             }
-        }
-        .padding(16)
-        .frame(minWidth: 680, minHeight: 520)
-        .onAppear {
-            if model.catalog == nil {
-                model.loadCatalog()
-            }
-        }
-        .confirmationDialog(
-            Text(verbatim: model.pendingInstall?.title ?? ""),
-            isPresented: confirmationShown,
-            titleVisibility: .visible,
-            presenting: model.pendingInstall
-        ) { pending in
-            Button {
-                model.performPendingInstall(pending)
-            } label: {
-                Text(verbatim: pending.actionLabel)
-            }
-            Button(role: .cancel) {
-            } label: {
-                Text(verbatim: "取消")
-            }
-        } message: { pending in
-            Text(verbatim: pending.detailMessage)
         }
     }
 
@@ -377,10 +378,11 @@ struct PluginCatalogView: View {
                         .font(.caption)
                 }
                 if let homepage = plugin.homepage, !homepage.isEmpty {
-                    Text(verbatim: homepage)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
+                    HomepageLink(homepage) { url in
+                        if !NSWorkspace.shared.open(url) {
+                            model.errorMessage = "無法開啟瀏覽器"
+                        }
+                    }
                 }
                 if !plugin.supported {
                     Text(verbatim: "不支援")
@@ -394,7 +396,7 @@ struct PluginCatalogView: View {
             } label: {
                 Text(verbatim: CatalogModel.installAction(plugin))
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.bordered)
             .controlSize(.small)
             .disabled(model.isBusy || !plugin.supported)
         }

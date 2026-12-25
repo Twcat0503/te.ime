@@ -60,7 +60,7 @@ struct SettingsPluginsPage: SettingsRows {
                                         .foregroundStyle(.secondary)
                                 }
                                 if let homepage = plugin.homepage {
-                                    homepageLine(homepage)
+                                    HomepageLink(homepage) { store.openPage($0) }
                                 }
                             }
                         }
@@ -111,25 +111,6 @@ struct SettingsPluginsPage: SettingsRows {
                     confirm(.installPlugin(inspected))
                 }
             }
-        }
-    }
-
-    /// The address comes from the plugin, so only a web page is opened.
-    @ViewBuilder
-    private func homepageLine(_ homepage: String) -> some View {
-        if let url = SettingsText.webURL(homepage) {
-            Button {
-                store.openPage(url)
-            } label: {
-                Text(verbatim: homepage)
-                    .font(.caption2)
-            }
-            .buttonStyle(.link)
-        } else {
-            Text(verbatim: homepage)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
         }
     }
 }

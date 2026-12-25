@@ -65,7 +65,7 @@ final class UpdateChecker: ObservableObject {
                 }
             } catch {
                 message = "無法讀取更新來源：\(error.localizedDescription)"
-                announce(message ?? "")
+                announce(message ?? "", in: nil)
             }
             isBusy = false
         }
@@ -82,7 +82,7 @@ final class UpdateChecker: ObservableObject {
                 message = nil
             } catch {
                 message = "無法變更更新來源：\(error.localizedDescription)"
-                announce(message ?? "")
+                announce(message ?? "", in: nil)
             }
             isBusy = false
         }
@@ -101,7 +101,9 @@ final class UpdateChecker: ObservableObject {
                 message = UpdateModel.failure(error.localizedDescription)
             }
             isBusy = false
-            announce([statusLine, pluginLine].compactMap { $0 }.joined(separator: "，"))
+            // The rows appear below the button that has the focus.
+            announce(
+                [statusLine, pluginLine].compactMap { $0 }.joined(separator: "，"), in: nil)
         }
     }
 
@@ -131,7 +133,7 @@ final class UpdateChecker: ObservableObject {
                 message = UpdateModel.updateFailure(error.localizedDescription)
             }
             isBusy = false
-            announce(message ?? "")
+            announce(message ?? "", in: nil)
         }
     }
 
@@ -139,16 +141,5 @@ final class UpdateChecker: ObservableObject {
     func forgetInstalled(_ plugins: [SettingsStore.Plugin]) {
         let versions = Dictionary(plugins.map { ($0.id, $0.version) }, uniquingKeysWith: { $1 })
         result = result?.removingInstalled(versions)
-    }
-
-    /// The rows appear below the button that has the focus, so VoiceOver would not read them.
-    private func announce(_ text: String) {
-        guard let window = NSApp.keyWindow else { return }
-        NSAccessibility.post(
-            element: window, notification: .announcementRequested,
-            userInfo: [
-                .announcement: text,
-                .priority: NSAccessibilityPriorityLevel.high.rawValue,
-            ])
     }
 }

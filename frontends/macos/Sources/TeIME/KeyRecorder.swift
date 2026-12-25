@@ -101,7 +101,7 @@ final class KeyRecorderView: NSStackView {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.monitor != nil else { return }
             self.window?.makeFirstResponder(self.box)
-            self.box.announce(self.box.text)
+            announce(self.box.text, in: self.window)
         }
     }
 
@@ -141,7 +141,7 @@ final class KeyRecorderView: NSStackView {
             break
         case .unnamed:
             box.text = SettingsText.unnamedKey
-            box.announce(box.text)
+            announce(box.text, in: window)
         case .key(let key):
             if event.type == .keyDown {
                 held = (key, event.keyCode)
@@ -244,14 +244,5 @@ private final class KeyRecorderBox: NSView {
         text.draw(
             at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2),
             withAttributes: attributes)
-    }
-
-    func announce(_ message: String) {
-        NSAccessibility.post(
-            element: window ?? self, notification: .announcementRequested,
-            userInfo: [
-                .announcement: message,
-                .priority: NSAccessibilityPriorityLevel.high.rawValue,
-            ])
     }
 }

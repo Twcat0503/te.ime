@@ -33,6 +33,8 @@ final class SyncSettingsViewModel: ObservableObject {
     @Published var autostartEnabled = false
     @Published var autostartEvery: UInt64 = 300
 
+    private static let reading = "讀取中…"
+
     private let client: SyncClient
 
     init(programURL: URL, imeDirURL: URL) {
@@ -42,14 +44,13 @@ final class SyncSettingsViewModel: ObservableObject {
     func loadStatus() async {
         busy = true
         statusFailed = false
-        feedback = "讀取中…"
+        feedback = Self.reading
         defer { busy = false }
         do {
             apply(status: try await client.status())
             feedback = ""
         } catch {
-            statusFailed = true
-            fail("無法讀取同步狀態", error)
+            readFailed(error)
         }
     }
 
@@ -198,12 +199,13 @@ final class SyncSettingsViewModel: ObservableObject {
         do {
             let latest = try await client.status()
             if keepingChoices {
+                statusFailed = false
                 status = latest
             } else {
                 apply(status: latest)
             }
         } catch {
-            fail("無法讀取同步狀態", error)
+            readFailed(error)
         }
     }
 
@@ -216,16 +218,28 @@ final class SyncSettingsViewModel: ObservableObject {
 
     /// Input that is missing or does not match; nothing was sent to te-sync.
     private func warn(_ message: String) {
-        feedback = message
+        feedback = ""
         alert = Alert(title: "跨裝置同步", message: message)
     }
 
+    /// What the user asked for failed: the alert gives the reason.
     private func fail(_ title: String, _ error: Error) {
-        feedback = error.localizedDescription
+        feedback = title
         alert = Alert(title: title, message: error.localizedDescription)
     }
 
+    /// Reading the status raises no alert: the status line and the line under it say so, after
+    /// what an action has reported there.
+    private func readFailed(_ error: Error) {
+        statusFailed = true
+        let reason = error.localizedDescription
+        // loadStatus leaves its own progress text there.
+        feedback = feedback.isEmpty || feedback == Self.reading ? reason : "\(feedback)\n\(reason)"
+        announce("無法讀取同步狀態，\(reason)", in: nil)
+    }
+
     private func apply(status: SyncStatus) {
+        statusFailed = false
         self.status = status
         applyOptions(status.options)
         autostartEnabled = status.autostart.enabled
@@ -281,7 +295,6 @@ struct HelpButton: NSViewRepresentable {
 
 struct SyncSettingsView: View {
     @StateObject private var vm: SyncSettingsViewModel
-    @Environment(\.dismiss) private var dismiss
     @State private var confirmingForget = false
 
     init(programURL: URL, imeDirURL: URL) {
@@ -290,41 +303,19 @@ struct SyncSettingsView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            if !vm.feedback.isEmpty {
-                HStack {
-                    Text(verbatim: vm.feedback)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                Divider()
-            }
-            if let status = vm.status {
-                if status.disabled {
-                    disabledView
-                } else if !status.configured {
-                    setupView
-                } else {
-                    dashboardView(status)
-                }
-            } else if vm.statusFailed {
-                failedView
-            } else {
-                VStack {
-                    if vm.busy {
-                        ProgressView()
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+        SettingsSheetFrame(
+            title: "跨裝置同步", subtitle: statusLine, isBusy: vm.busy,
+            minSize: CGSize(width: 480, height: 360), idealSize: CGSize(width: 520, height: 480)
+        ) {
+            // Beside 關閉, where a message that comes or goes moves nothing above it.
+            Text(verbatim: vm.feedback)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        } content: {
+            statusContent
         }
-        .frame(width: 580, height: 620)
         .task {
             await vm.loadStatus()
         }
@@ -362,36 +353,33 @@ struct SyncSettingsView: View {
         }
     }
 
-    private var header: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: "跨裝置同步")
-                    .font(.headline)
-                Text(verbatim: statusLine)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
+    private var statusContent: some View {
+        VStack(spacing: 0) {
+            Divider()
+            if let status = vm.status {
+                if status.disabled {
+                    disabledView
+                } else if !status.configured {
+                    setupView
+                } else {
+                    dashboardView(status)
+                }
+            } else if vm.statusFailed {
+                failedView
+            } else {
+                VStack {
+                    if vm.busy {
+                        ProgressView()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            Spacer()
-            if vm.busy {
-                ProgressView()
-                    .controlSize(.small)
-            }
-            Button {
-                dismiss()
-            } label: {
-                Text(verbatim: "關閉")
-            }
-            .keyboardShortcut(.cancelAction)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
     }
 
     private var statusLine: String {
-        guard let status = vm.status else { return vm.statusFailed ? "無法讀取同步狀態" : "讀取中…" }
+        if vm.statusFailed { return "無法讀取同步狀態" }
+        guard let status = vm.status else { return "讀取中…" }
         if status.disabled { return "已停用" }
         if !status.configured { return "尚未設定" }
         return "\(status.backend == "hub" ? "自架 hub" : "共用資料夾")：\(status.target)"
