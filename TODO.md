@@ -53,7 +53,7 @@
 - [ ] IBus、Fcitx5 的輸入法圖示（2026-12-12：`frontends/linux/te-ime.svg`，容器的安裝與描述檔檢查通過；桌面上的顯示未確認）
 - [ ] KDE Plasma + Fcitx5 實機打字（檢查清單：ISSUE-0015）
 - [ ] macOS 實機打字
-- [ ] macOS 登入後 te.ime 沒有接上系統，完全打不了字（[ISSUE-0035](docs/issues/0035-macos-login-no-keys.md)；2026-12-26 找到原因並修正，開發版 dev.45 起包含；安裝後重新登入未驗證）
+- [ ] macOS 登入後 te.ime 沒有接上系統，完全打不了字（[ISSUE-0035](docs/issues/0035-macos-login-no-keys.md)；2026-12-26 找到原因並修正，開發版 dev.45 起包含；安裝後登入 1 次正常，再觀察幾次才關閉）
 - [ ] 各平台的實機檢查清單（devlog 紀錄）
 - [ ] 主流應用程式實機相容性前移檢查（Electron／VS Code、Chrome／Edge、Office、Windows Terminal／Linux 終端機）
 
