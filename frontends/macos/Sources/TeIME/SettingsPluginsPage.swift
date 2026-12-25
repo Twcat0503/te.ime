@@ -92,6 +92,8 @@ struct SettingsPluginsPage: SettingsRows {
                         } label: {
                             Text(verbatim: "移除…")
                         }
+                        .accessibilityLabel(
+                            Text(verbatim: SettingsText.pluginAction("移除", plugin.name)))
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                     }

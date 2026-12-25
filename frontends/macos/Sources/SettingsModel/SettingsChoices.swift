@@ -366,6 +366,34 @@ public enum SettingsText {
         "還原「\(action)」"
     }
 
+    /// The button of a plugin's row, for VoiceOver: the same button repeats on every row.
+    public static func pluginAction(_ action: String, _ plugin: String) -> String {
+        "\(action)「\(plugin)」"
+    }
+
+    /// The key symbols of `keys` (core/te-core/src/keymap.rs) in words, for VoiceOver:
+    /// "⌃⇧↩、F2" is "Control Shift Return、F2".
+    public static func spokenKeys(_ keys: String) -> String {
+        let words: [Character: String] = [
+            "⌃": "Control", "⌥": "Option", "⇧": "Shift", "⌘": "Command", "↩": "Return",
+            "⇥": "Tab", "⎋": "Esc", "⌫": "Delete", "⌦": "Forward Delete", "↖": "Home",
+            "↘": "End", "⇞": "Page Up", "⇟": "Page Down", "←": "向左鍵", "→": "向右鍵",
+            "↑": "向上鍵", "↓": "向下鍵",
+        ]
+        return keys.components(separatedBy: "、").map { key in
+            var parts: [String] = []
+            var rest = Substring(key)
+            while let first = rest.first, let word = words[first] {
+                parts.append(word)
+                rest = rest.dropFirst()
+            }
+            if !rest.isEmpty {
+                parts.append(String(rest))
+            }
+            return parts.joined(separator: " ")
+        }.joined(separator: "、")
+    }
+
     public static func problemsSummary(count: Int) -> String {
         "設定檔有 \(count) 處無效"
     }

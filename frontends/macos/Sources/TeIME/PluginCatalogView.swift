@@ -252,6 +252,7 @@ struct PluginCatalogView: View {
             HStack(spacing: 8) {
                 TextField("目錄網址", text: $model.catalogURLInput)
                     .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel(Text(verbatim: "目錄網址"))
                 Button("載入") {
                     model.loadCatalog()
                 }
@@ -405,6 +406,10 @@ struct PluginCatalogView: View {
             } label: {
                 Text(verbatim: CatalogModel.installAction(plugin))
             }
+            .accessibilityLabel(
+                Text(
+                    verbatim: SettingsText.pluginAction(
+                        CatalogModel.installAction(plugin), plugin.name)))
             .buttonStyle(.bordered)
             .controlSize(.small)
             .disabled(model.isBusy || !plugin.supported)

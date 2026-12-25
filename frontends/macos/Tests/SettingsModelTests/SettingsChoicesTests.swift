@@ -233,6 +233,14 @@ final class SettingsChoicesTests: XCTestCase {
         XCTAssertEqual(SettingsText.codeAppCount(12), "12 個")
     }
 
+    func testSpokenNames() {
+        XCTAssertEqual(SettingsText.pluginAction("移除", "範例"), "移除「範例」")
+        XCTAssertEqual(SettingsText.spokenKeys("無"), "無")
+        XCTAssertEqual(SettingsText.spokenKeys("單按 Shift"), "單按 Shift")
+        XCTAssertEqual(SettingsText.spokenKeys("⌃⇧↩、F2"), "Control Shift Return、F2")
+        XCTAssertEqual(SettingsText.spokenKeys("⌃A、⇧Space、↓"), "Control A、Shift Space、向下鍵")
+    }
+
     func testPluginMetadataAndConfirmations() {
         XCTAssertEqual(
             SettingsText.pluginMeta(license: "Apache-2.0", author: "維護者"),

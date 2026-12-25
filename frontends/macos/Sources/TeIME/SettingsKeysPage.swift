@@ -97,6 +97,7 @@ struct SettingsKeysPage: SettingsRows {
                     .fixedSize()
             } else {
                 Text(verbatim: action.keys)
+                    .accessibilityLabel(Text(verbatim: SettingsText.spokenKeys(action.keys)))
                     .multilineTextAlignment(.trailing)
                     .textSelection(.enabled)
                 keyControls(action)
