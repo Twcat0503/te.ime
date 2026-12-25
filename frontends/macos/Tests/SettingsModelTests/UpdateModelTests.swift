@@ -109,6 +109,16 @@ final class UpdateModelTests: XCTestCase {
         XCTAssertEqual(newer.removingInstalled([:]), newer)
     }
 
+    func testTellsAboutTheNewLoginBeforeTheInstall() {
+        XCTAssertEqual(UpdateModel.installQuestion, "安裝後要登出再登入，繼續？")
+        XCTAssertEqual(
+            UpdateModel.installConsequence("0.1.0-beta.14"),
+            "0.1.0-beta.14 重新登入後才會生效，請先儲存其他 App 的工作。")
+        XCTAssertEqual(
+            UpdateModel.installConsequence(nil),
+            "新版重新登入後才會生效，請先儲存其他 App 的工作。")
+    }
+
     func testParsesTheChannelAndTheDownload() throws {
         XCTAssertEqual(try UpdateModel.parseChannel(#"{"ok":true,"channel":"dev"}"#), .dev)
         XCTAssertEqual(try UpdateModel.parseChannel(#"{"ok":true,"channel":"release"}"#), .release)

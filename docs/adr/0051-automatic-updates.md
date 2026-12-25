@@ -116,7 +116,7 @@
   - 結束碼：0 完成、1 失敗、2 另一個更新正在安裝、3 下載的檔案沒有通過驗證（沒有改變任何東西）、4 失敗而且沒有寫下原因（例如不是由安裝的那一份執行）。1 與 3 的原因以一行文字寫在安裝資料夾的 `update-error.txt`，由設定視窗顯示。
 - **macOS**：以系統的密碼視窗執行 app 裡的 `install-update.sh`，用 `installer` 安裝。app 是 `/Library/Input Methods/TeIME.app`，而且其中的 `install-update.sh` 與 `te-plugin` 都屬於 root 時，才顯示「下載並安裝」。執行 `osascript` 時不帶使用者的環境變數。
   - 裝好之後，把索引的序號存在 `/Library/Application Support/te.ime/update-serials.ini`，發行版與開發版分開記；之後不接受比較舊的索引。這個檔案只有 root 能讀寫，放在 app 外面，因為安裝會換掉整個 app，而且簽章涵蓋 app 裡的每個檔案。刪除 app 時它會留下。
-- **生效的時間**：Windows 是重新開啟應用程式之後，macOS 是登出再登入之後；都不會自己重新啟動。
+- **生效的時間**：Windows 是重新開啟應用程式之後，macOS 是登出再登入之後；都不會自己重新啟動。macOS 在下載前先跳出提醒，說明安裝後要登出再登入，按「取消」就不下載（維護者 2026-12-26 決定；之前只在安裝後以一行文字說明）。
 
 ## 第 3 期的實作（進行中）
 

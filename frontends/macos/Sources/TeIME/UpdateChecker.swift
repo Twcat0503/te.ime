@@ -31,6 +31,10 @@ final class UpdateChecker: ObservableObject {
         result.flatMap(UpdateModel.pluginLine)
     }
 
+    var newVersion: String? {
+        result?.version
+    }
+
     var hasPluginUpdates: Bool {
         result?.plugins.isEmpty == false && result?.pluginsError == nil
     }

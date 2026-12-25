@@ -129,6 +129,7 @@ public enum UpdateModel {
     public static let autoQuestion = "自動檢查更新？"
     public static let autoConsequence = "每天連到 GitHub 檢查一次，有新版時通知。"
     public static let notificationsDenied = "系統設定未允許通知"
+    public static let installQuestion = "安裝後要登出再登入，繼續？"
 
     public static func parse(_ text: String) throws -> UpdateCheck {
         try CatalogModel.decodeChecked(UpdateCheck.self, from: text)
@@ -217,6 +218,11 @@ public enum UpdateModel {
 
     public static func failure(_ reason: String) -> String {
         "無法檢查更新：\(reason)"
+    }
+
+    /// Told before the install, as the user may have work open in other applications.
+    public static func installConsequence(_ version: String?) -> String {
+        "\(version.map { "\($0) " } ?? "新版")重新登入後才會生效，請先儲存其他 App 的工作。"
     }
 
     public static func installed(_ version: String) -> String {

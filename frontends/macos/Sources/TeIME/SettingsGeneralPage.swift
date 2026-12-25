@@ -6,6 +6,7 @@ struct SettingsGeneralPage: SettingsRows {
     @ObservedObject var updates: UpdateChecker
     let confirm: (SettingsView.Confirmation) -> Void
     let present: (SettingsView.Sheet) -> Void
+    @State private var asksToInstall = false
 
     var body: some View {
         Form {
@@ -149,8 +150,8 @@ struct SettingsGeneralPage: SettingsRows {
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                 Spacer(minLength: 8)
-                if updates.offersInstall, let imeDir = store.imeDirURL {
-                    button("下載並安裝") { updates.install(imeDirURL: imeDir) }
+                if updates.offersInstall, store.imeDirURL != nil {
+                    button("下載並安裝…") { asksToInstall = true }
                         .buttonStyle(.borderedProminent)
                         .disabled(updates.isBusy)
                 }
@@ -159,6 +160,22 @@ struct SettingsGeneralPage: SettingsRows {
                         .disabled(updates.isBusy)
                 }
             }
+            .alert(Text(verbatim: UpdateModel.installQuestion), isPresented: $asksToInstall) {
+                Button {
+                    if let imeDir = store.imeDirURL {
+                        updates.install(imeDirURL: imeDir)
+                    }
+                } label: {
+                    Text(verbatim: "下載並安裝")
+                }
+                Button(role: .cancel) {
+                } label: {
+                    Text(verbatim: "取消")
+                }
+            } message: {
+                Text(verbatim: UpdateModel.installConsequence(updates.newVersion))
+            }
+            .dialogSeverity(.critical)
         }
         if let plugins = updates.pluginLine {
             HStack(spacing: 8) {
