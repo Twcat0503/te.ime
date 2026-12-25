@@ -122,12 +122,17 @@ struct SettingsGeneralPage: SettingsRows {
         }
         if let status = updates.statusLine {
             HStack(spacing: 8) {
+                if updates.isBusy {
+                    ProgressView()
+                        .controlSize(.small)
+                }
                 Text(verbatim: status)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                 Spacer(minLength: 8)
                 if updates.offersInstall, let imeDir = store.imeDirURL {
                     button("下載並安裝") { updates.install(imeDirURL: imeDir) }
+                        .buttonStyle(.borderedProminent)
                         .disabled(updates.isBusy)
                 }
                 if let page = updates.downloadPage {
