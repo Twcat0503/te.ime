@@ -27,6 +27,8 @@ use windows::core::{BOOL, HSTRING, Interface, PCWSTR, w};
 use crate::{choices, window};
 
 const IDOK: i32 = 1;
+const BUTTON_NOTIFY: i32 = 110;
+const BUTTON_OFF: i32 = 111;
 const RADIO_ALL: i32 = 100;
 const RADIO_KEYS: i32 = 101;
 
@@ -125,6 +127,44 @@ pub fn ask_export(owner: HWND) -> Option<Vec<Section>> {
         return None;
     }
     Some(export_sections(radio == RADIO_KEYS, with_plugins.as_bool()))
+}
+
+/// Whether to look for updates in the background; closing the dialog means no.
+pub fn ask_auto_update(owner: HWND) -> bool {
+    let title = HSTRING::from(choices::TITLE);
+    let instruction = HSTRING::from(choices::AUTO_QUESTION);
+    let content = HSTRING::from(choices::AUTO_CONSEQUENCE);
+    let (notify, off) = (
+        HSTRING::from(choices::AUTO_NOTIFY),
+        HSTRING::from(choices::AUTO_OFF),
+    );
+    let buttons = [
+        TASKDIALOG_BUTTON {
+            nButtonID: BUTTON_NOTIFY,
+            pszButtonText: PCWSTR(notify.as_ptr()),
+        },
+        TASKDIALOG_BUTTON {
+            nButtonID: BUTTON_OFF,
+            pszButtonText: PCWSTR(off.as_ptr()),
+        },
+    ];
+    let config = TASKDIALOGCONFIG {
+        cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
+        hwndParent: owner,
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
+        pszWindowTitle: PCWSTR(title.as_ptr()),
+        pszMainInstruction: PCWSTR(instruction.as_ptr()),
+        pszContent: PCWSTR(content.as_ptr()),
+        cButtons: buttons.len() as u32,
+        pButtons: buttons.as_ptr(),
+        nDefaultButton: BUTTON_OFF,
+        ..Default::default()
+    };
+    let mut button = 0;
+    // SAFETY: the configuration and every string and array it points to outlive the modal
+    // call; the output is writable.
+    let asked = unsafe { TaskDialogIndirect(&config, Some(&mut button), None, None) };
+    asked.is_ok() && button == BUTTON_NOTIFY
 }
 
 /// Where to save an export; `None` when cancelled.

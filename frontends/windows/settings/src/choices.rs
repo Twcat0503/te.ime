@@ -33,6 +33,11 @@ pub const VERSION: &str = "版本：";
 pub const CHECK_UPDATE: &str = "檢查更新(&H)";
 pub const CHECKING_UPDATE: &str = "檢查中…";
 pub const UPDATE_SOURCE: &str = "更新來源(&Y)：";
+pub const AUTO_UPDATE: &str = "自動更新(&1)：";
+pub const AUTO_QUESTION: &str = "自動檢查更新？";
+pub const AUTO_CONSEQUENCE: &str = "每天連到 GitHub 檢查一次，有新版時通知。";
+pub const AUTO_NOTIFY: &str = "通知(&N)";
+pub const AUTO_OFF: &str = "關閉(&C)";
 pub const INSTALL_UPDATE: &str = "下載並安裝(&Z)";
 pub const DOWNLOADING_UPDATE: &str = "下載中…";
 pub const INSTALLING_UPDATE: &str = "安裝中…";
@@ -1230,6 +1235,7 @@ mod tests {
                     Row::Update => vec![
                         CHECK_UPDATE,
                         UPDATE_SOURCE,
+                        AUTO_UPDATE,
                         INSTALL_UPDATE,
                         OPEN_RELEASE,
                         UPDATE_PLUGINS,

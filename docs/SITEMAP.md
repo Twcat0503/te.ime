@@ -234,7 +234,9 @@
 | `frontends/windows/settings/src/controls.rs` | 設定視窗與對話框共用的控制項操作：縮放、讀寫文字、勾選、顯示與啟用 |
 | `frontends/windows/settings/src/modal.rs` | 自製對話框共用的部分（ADR-0036 決策 9）：建立視窗與控制項、字型與縮放、邊界與間距、輔助使用名稱、訊息迴圈、高對比佈景的文字色與底色、訊息框與詢問 |
 | `frontends/windows/settings/src/focus.rs` | 記住視窗裡最後的鍵盤焦點，切回來、關掉對話框或控制項不能用時還原，更新進行中先留在視窗（ADR-0036 決策 9） |
-| `frontends/windows/settings/src/update_row.rs` | 「更新」區塊的狀態：檢查、下載、安裝與更新來源各階段顯示的文字與按鈕，和測試（不依賴 Win32，ADR-0051） |
+| `frontends/windows/settings/src/schedule.rs` | 「自動更新」的工作排程：以 `schtasks` 建立、核對與刪除這個帳號自己的 `te.ime\update-<SID>`，每 4 小時執行 `te-settings.exe --background-update`（ADR-0051 第 3 期） |
+| `frontends/windows/settings/src/notice.rs` | 排程執行的部分：判斷計量付費的連線、執行 `te-plugin background-update`，有新的版本時以 `Shell_NotifyIcon` 通知，按下後開啟設定視窗（ADR-0051 第 3 期） |
+| `frontends/windows/settings/src/update_row.rs` | 「更新」區塊的狀態：檢查、下載、安裝、更新來源與自動更新各階段顯示的文字與按鈕，和測試（不依賴 Win32，ADR-0051） |
 | `frontends/windows/settings/src/update_install.rs` | 安裝下載好的新版：設定視窗以 UAC 啟動的那一端，以及具有系統管理員權限的步驟（複製到只有系統管理員能開啟的資料夾、以 `te-plugin` 重新驗證、執行新套件的 `install.ps1 -Update`、記下索引的序號），和測試（ADR-0051） |
 | `frontends/windows/settings/src/dialogs.rs` | 自製對話框的位置（疊在設定視窗中央、不超出工作區）；用預設的應用程式開啟檔案、資料夾與網頁；系統對話框：選擇匯出內容的 task dialog、`IFileSaveDialog`／`IFileOpenDialog`（設定檔、外掛／同步資料夾與 `.exe`/`.lnk` 選擇）、按鍵列「其他…」的選單（ADR-0036 決策 3、7） |
 | `frontends/windows/settings/src/code_apps.rs` | Windows 設定程式「應用程式清單…」Modal 對話框，Code 模式與遊戲模式共用：結構化規則清單、執行中視窗清單、`.exe`/`.lnk` 選擇、名稱的檢查與內建清單檢視（ADR-0042、ADR-0048） |

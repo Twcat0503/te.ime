@@ -34,8 +34,10 @@ mod focus;
 mod keymap;
 #[cfg(windows)]
 mod modal;
+mod notice;
 #[cfg(windows)]
 mod record;
+mod schedule;
 mod sync_client;
 #[cfg(windows)]
 mod sync_dialog;
@@ -55,6 +57,13 @@ fn main() -> std::process::ExitCode {
             .is_some_and(|first| first == update_install::FLAG)
         {
             return update_install::run(&arguments[1..]);
+        }
+        if arguments
+            .first()
+            .is_some_and(|first| first == schedule::FLAG)
+        {
+            notice::run();
+            return std::process::ExitCode::SUCCESS;
         }
         window::run();
     }

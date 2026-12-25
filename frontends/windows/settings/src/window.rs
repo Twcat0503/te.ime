@@ -73,7 +73,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
-use crate::catalog_client::{self, Channel, UpdateCheck};
+use crate::catalog_client::{self, Auto, Channel, UpdateCheck};
 use crate::choices::{
     self, AppList, Check, Command, List, MAX_BUTTONS, PAGES, PluginCheck, Row, Value,
 };
@@ -82,13 +82,13 @@ use crate::controls::{checked, enable, scale, send, set_check, set_text, show, t
 use crate::dialogs::{self, MenuItem};
 use crate::update_install;
 use crate::update_row::{Step, Updates};
-use crate::{file, focus, record};
+use crate::{file, focus, record, schedule};
 
 const CLASS: PCWSTR = w!("te.ime.settings");
 const PANEL_CLASS: PCWSTR = w!("te.ime.settings.panel");
 const MUTEX: PCWSTR = w!("Local\\te.ime.settings");
 /// MAKEINTRESOURCE(1): the icon group build.rs links in.
-const ICON: PCWSTR = PCWSTR(std::ptr::without_provenance(1));
+pub const ICON: PCWSTR = PCWSTR(std::ptr::without_provenance(1));
 
 /// `IsDialogMessageW` sends IDOK for Enter and IDCANCEL for Esc.
 const ID_OK: u16 = 1;
@@ -275,6 +275,9 @@ struct UpdateRow {
     check: HWND,
     source_label: HWND,
     source: HWND,
+    /// Hidden with its label unless this is the installed program.
+    auto_label: HWND,
+    auto: HWND,
     /// What the check found; hidden until there is something to say, like the rest below.
     status: HWND,
     install: HWND,
@@ -568,13 +571,14 @@ impl App {
         }
         for page in &pages {
             for item in &page.items {
-                if let Item::List { control, .. }
-                | Item::Update(UpdateRow {
-                    source: control, ..
-                }) = item
-                {
+                let lists: &[HWND] = match item {
+                    Item::List { control, .. } => &[*control],
+                    Item::Update(row) => &[row.source, row.auto],
+                    _ => &[],
+                };
+                for list in lists {
                     // SAFETY: our own control; the procedure lives as long as the program.
-                    let _ = unsafe { SetWindowSubclass(*control, Some(list_proc), 0, 0) };
+                    let _ = unsafe { SetWindowSubclass(*list, Some(list_proc), 0, 0) };
                 }
             }
         }
@@ -630,7 +634,7 @@ impl App {
         app.set_dirty(false);
         app.show_problems();
         app.show_words_problems();
-        app.read_update_source();
+        app.read_update_settings();
         app
     }
 
@@ -929,15 +933,75 @@ impl App {
         unsafe { SetTimer(Some(self.window), UPDATE_TIMER, UPDATE_POLL_MS, None) };
     }
 
-    fn read_update_source(&mut self) {
-        self.updates.read_channel();
+    fn read_update_settings(&mut self) {
+        self.updates.read_settings();
         self.work_on_update(|te_plugin, steps| {
-            let channel = te_plugin(&["update-channel", "--json"])
-                .and_then(|reply| catalog_client::parse_channel_json(&reply));
+            let settings = te_plugin(&["update-channel", "--json"])
+                .and_then(|reply| catalog_client::parse_channel_json(&reply))
+                .and_then(|channel| {
+                    let reply = te_plugin(&["auto-update", "--json"])?;
+                    Ok((channel, catalog_client::parse_auto_json(&reply)?))
+                });
+            let on = matches!(settings, Ok((_, Some(Auto::Notify | Auto::Download))));
+            if on && update_install::can_install() {
+                // Removing te.ime takes the task away but leaves the choice. A failure shows
+                // when the user chooses again.
+                let _ = schedule::ensure();
+            }
             // The window may be gone by now, here and below.
-            let _ = steps.send(Step::Channel(channel));
+            let _ = steps.send(Step::Settings(settings));
         });
         self.show_update();
+    }
+
+    /// After the settings were read: asks a user who has not chosen yet. One who has chosen to
+    /// be told may have missed the notification, so the window looks by itself.
+    fn follow_update_settings(&mut self) {
+        if self.updates.take_question() {
+            let auto = if dialogs::ask_auto_update(self.window) {
+                Auto::Notify
+            } else {
+                Auto::Off
+            };
+            self.set_auto_update(auto);
+        } else if self.updates.auto().is_some_and(|auto| auto != Auto::Off) {
+            self.check_update();
+        }
+    }
+
+    /// Takes effect at once, like the source. The task comes before the choice and goes after
+    /// it, so whichever step fails, nothing runs that the user did not choose.
+    fn set_auto_update(&mut self, chosen: Auto) {
+        if self.updates.busy() {
+            return;
+        }
+        self.updates.start_auto();
+        self.work_on_update(move |te_plugin, steps| {
+            let store = || {
+                let reply = te_plugin(&["auto-update", chosen.as_str(), "--json"])?;
+                catalog_client::parse_auto_json(&reply)?;
+                Ok(chosen)
+            };
+            let set = if chosen == Auto::Off {
+                store().and_then(|chosen| schedule::remove().map(|()| chosen))
+            } else {
+                schedule::ensure().and_then(|()| store())
+            };
+            let _ = steps.send(Step::Auto(set));
+        });
+        self.show_update();
+    }
+
+    fn auto_update_chosen(&mut self) {
+        let Some(row) = self.update_row() else {
+            return;
+        };
+        let chosen = usize::try_from(send(row.auto, CB_GETCURSEL, 0, 0))
+            .ok()
+            .and_then(|index| Auto::ALL.get(index).copied());
+        if let Some(chosen) = chosen.filter(|chosen| Some(*chosen) != self.updates.auto()) {
+            self.set_auto_update(chosen);
+        }
     }
 
     /// Takes effect at once, as te-plugin keeps it: it is not one of the settings that 套用
@@ -1000,9 +1064,13 @@ impl App {
     }
 
     fn poll_update(&mut self) {
+        let mut settings_read = false;
         while let Some(steps) = &self.update_steps {
             match steps.try_recv() {
-                Ok(step) => self.updates.take(step),
+                Ok(step) => {
+                    settings_read |= matches!(step, Step::Settings(Ok(_)));
+                    self.updates.take(step);
+                }
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => self.updates.lost(),
             }
@@ -1013,6 +1081,9 @@ impl App {
         }
         // SAFETY: the timer `work_on_update` set on our own window.
         let _ = unsafe { KillTimer(Some(self.window), UPDATE_TIMER) };
+        if settings_read {
+            self.follow_update_settings();
+        }
     }
 
     /// Shows what the last action found, or that one is running.
@@ -1034,6 +1105,14 @@ impl App {
             enable(control, !busy && source.is_some());
         }
         send(row.source, CB_SETCURSEL, source.unwrap_or(usize::MAX), 0);
+        let auto = self
+            .updates
+            .auto()
+            .and_then(|auto| Auto::ALL.iter().position(|known| *known == auto));
+        for control in [row.auto_label, row.auto] {
+            enable(control, !busy && auto.is_some());
+        }
+        send(row.auto, CB_SETCURSEL, auto.unwrap_or(usize::MAX), 0);
         for (button, shown) in [
             (row.install, self.updates.offers_install()),
             (row.open, self.updates.page().is_some()),
@@ -1389,6 +1468,11 @@ impl App {
                             place(row.source_label, left, y, px(LABEL_WIDTH), px(ROW_HEIGHT));
                             place_list(row.source, y);
                             y += px(ROW_HEIGHT);
+                            if is_shown(row.auto) {
+                                place(row.auto_label, left, y, px(LABEL_WIDTH), px(ROW_HEIGHT));
+                                place_list(row.auto, y);
+                                y += px(ROW_HEIGHT);
+                            }
                         }
                     }
                 }
@@ -1632,6 +1716,8 @@ impl App {
                         row.check,
                         row.source_label,
                         row.source,
+                        row.auto_label,
+                        row.auto,
                         row.status,
                         row.install,
                         row.open,
@@ -1768,8 +1854,8 @@ impl App {
                     Item::Marks { marks } => marks.iter().any(|(_, c)| *c == control),
                     Item::Keys(row) => [row.record, row.more, row.restore].contains(&control),
                     Item::Update(row) => {
-                        [row.check, row.source, row.install, row.open, row.catalog]
-                            .contains(&control)
+                        let buttons = [row.check, row.install, row.open, row.catalog];
+                        buttons.contains(&control) || [row.source, row.auto].contains(&control)
                     }
                     Item::Heading(_) | Item::WordsProblems(_) => false,
                 };
@@ -1835,14 +1921,19 @@ impl App {
                 }
             }
             Item::Button { command, .. } if code == BN_CLICKED => self.run(*command),
-            Item::Update(row) if control == row.source => {
+            Item::Update(row) if control == row.source || control == row.auto => {
+                let is_source = control == row.source;
                 // Arrow keys in the open list only move along it until it closes, and closing it
                 // without a choice leaves the list where they moved it.
                 let open = send(control, CB_GETDROPPEDSTATE, 0, 0) != 0;
                 if code == CBN_SELENDCANCEL {
                     self.show_update();
                 } else if code == CBN_CLOSEUP || (code == CBN_SELCHANGE && !open) {
-                    self.set_update_source();
+                    if is_source {
+                        self.set_update_source();
+                    } else {
+                        self.auto_update_chosen();
+                    }
                 }
                 Ok(())
             }
@@ -2445,6 +2536,10 @@ fn create_row(panel: HWND, row: Row, ids: &mut Ids, items: &mut Vec<Item>) {
         Row::Marks => items.push(Item::Marks { marks: Vec::new() }),
         Row::Update => {
             let text = |text| child(panel, w!("STATIC"), text, SS_NOPREFIX.0, 0);
+            let list = |id| {
+                let style = WS_TABSTOP.0 | WS_VSCROLL.0 | CBS_DROPDOWNLIST as u32;
+                child(panel, w!("COMBOBOX"), "", style, id)
+            };
             let row = UpdateRow {
                 label: child(panel, w!("STATIC"), choices::VERSION, static_style, 0),
                 version: text(env!("CARGO_PKG_VERSION")),
@@ -2456,13 +2551,15 @@ fn create_row(panel: HWND, row: Row, ids: &mut Ids, items: &mut Vec<Item>) {
                     SS_CENTERIMAGE.0,
                     0,
                 ),
-                source: child(
+                source: list(ids.next()),
+                auto_label: child(
                     panel,
-                    w!("COMBOBOX"),
-                    "",
-                    WS_TABSTOP.0 | WS_VSCROLL.0 | CBS_DROPDOWNLIST as u32,
-                    ids.next(),
+                    w!("STATIC"),
+                    choices::AUTO_UPDATE,
+                    SS_CENTERIMAGE.0,
+                    0,
                 ),
+                auto: list(ids.next()),
                 status: text(""),
                 install: button(choices::INSTALL_UPDATE, BS_PUSHBUTTON, ids.next()),
                 open: button(choices::OPEN_RELEASE, BS_PUSHBUTTON, ids.next()),
@@ -2478,6 +2575,13 @@ fn create_row(panel: HWND, row: Row, ids: &mut Ids, items: &mut Vec<Item>) {
             for channel in Channel::ALL {
                 let label = HSTRING::from(channel.label());
                 send(row.source, CB_ADDSTRING, 0, label.as_ptr() as isize);
+            }
+            for auto in Auto::ALL {
+                let label = HSTRING::from(auto.label());
+                send(row.auto, CB_ADDSTRING, 0, label.as_ptr() as isize);
+            }
+            for control in [row.auto_label, row.auto] {
+                show(control, update_install::can_install());
             }
             items.push(Item::Update(row));
         }

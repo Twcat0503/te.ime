@@ -90,6 +90,39 @@ impl Channel {
     }
 }
 
+/// What happens in the background (docs/adr/0051-automatic-updates.md decision 1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Auto {
+    Off,
+    Notify,
+    Download,
+}
+
+impl Auto {
+    pub const ALL: [Self; 3] = [Self::Off, Self::Notify, Self::Download];
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|auto| auto.as_str() == text)
+    }
+
+    /// As te-plugin takes it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Notify => "notify",
+            Self::Download => "download",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "關閉（預設）",
+            Self::Notify => "通知",
+            Self::Download => "自動下載",
+        }
+    }
+}
+
 /// What `te-plugin download-update` left to install.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Download {
@@ -433,6 +466,29 @@ pub fn parse_channel_json(text: &str) -> Result<Channel, String> {
         .ok_or_else(|| UNREADABLE.to_owned())
 }
 
+/// `None` as long as the user has not chosen.
+pub fn parse_auto_json(text: &str) -> Result<Option<Auto>, String> {
+    let root = parse_root_object(text)?;
+    match root.get("auto") {
+        Some(Json::Null) => Ok(None),
+        Some(Json::Str(auto)) => Auto::parse(auto).map(Some).ok_or(UNREADABLE.to_owned()),
+        _ => Err(UNREADABLE.to_owned()),
+    }
+}
+
+/// What `te-plugin background-update` found that the user has not been told of; `None` when
+/// there is nothing to say.
+pub fn parse_background_json(text: &str) -> Result<Option<UpdateCheck>, String> {
+    let root = parse_root_object(text)?;
+    if get_bool(&root, "announce") != Some(true) {
+        return Ok(None);
+    }
+    match root.get("updates") {
+        Some(Json::Object(updates)) => update_check(updates).map(Some),
+        _ => Err(UNREADABLE.to_owned()),
+    }
+}
+
 pub fn parse_download_json(text: &str) -> Result<Download, String> {
     let root = parse_root_object(text)?;
     let filled = |key| get_opt_str(&root, key).filter(|text| !text.is_empty());
@@ -448,19 +504,22 @@ pub fn parse_verified_json(text: &str) -> Result<String, String> {
 }
 
 pub fn parse_update_json(text: &str) -> Result<UpdateCheck, String> {
-    let root = parse_root_object(text)?;
-    let release = match get_opt_str(&root, "update_error") {
+    update_check(&parse_root_object(text)?)
+}
+
+fn update_check(root: &BTreeMap<String, Json>) -> Result<UpdateCheck, String> {
+    let release = match get_opt_str(root, "update_error") {
         Some(error) => Err(error),
-        None if get_bool(&root, "update_available").unwrap_or(false) => {
-            let version = get_opt_str(&root, "version").ok_or(UNREADABLE)?;
+        None if get_bool(root, "update_available").unwrap_or(false) => {
+            let version = get_opt_str(root, "version").ok_or(UNREADABLE)?;
             Ok(Some(NewRelease {
                 version,
-                page: get_opt_str(&root, "page_url").filter(|url| url.starts_with(RELEASE_PAGES)),
+                page: get_opt_str(root, "page_url").filter(|url| url.starts_with(RELEASE_PAGES)),
             }))
         }
         None => Ok(None),
     };
-    let plugins = match (get_opt_str(&root, "plugins_error"), root.get("plugins")) {
+    let plugins = match (get_opt_str(root, "plugins_error"), root.get("plugins")) {
         (Some(error), _) => Err(error),
         (None, Some(Json::Array(list))) => Ok(list
             .iter()
@@ -478,8 +537,8 @@ pub fn parse_update_json(text: &str) -> Result<UpdateCheck, String> {
         (None, _) => Ok(Vec::new()),
     };
     Ok(UpdateCheck {
-        channel: get_opt_str(&root, "channel").and_then(|channel| Channel::parse(&channel)),
-        current: get_opt_str(&root, "current_version"),
+        channel: get_opt_str(root, "channel").and_then(|channel| Channel::parse(&channel)),
+        current: get_opt_str(root, "current_version"),
         release,
         plugins,
     })
@@ -920,6 +979,37 @@ mod tests {
             "無法檢查更新：無法連線"
         );
         assert_eq!(check.plugins_text(), None);
+    }
+
+    #[test]
+    fn the_automatic_update_choice_is_read() {
+        assert_eq!(parse_auto_json(r#"{"ok":true,"auto":null}"#), Ok(None));
+        for auto in Auto::ALL {
+            let reply = format!(r#"{{"ok":true,"auto":"{}"}}"#, auto.as_str());
+            assert_eq!(parse_auto_json(&reply), Ok(Some(auto)));
+        }
+        for reply in [r#"{"ok":true,"auto":"always"}"#, r#"{"ok":true}"#, ""] {
+            assert!(parse_auto_json(reply).is_err(), "{reply}");
+        }
+    }
+
+    #[test]
+    fn a_background_check_tells_only_what_is_new() {
+        let reply = |announce| {
+            format!(
+                r#"{{"ok":true,"checked":true,"announce":{announce},"downloaded":null,"download_error":null,"plugin_updates":[],"updates":{{"ok":true,"channel":"dev","current_version":"0.1.0-beta.12","update_available":true,"version":"0.1.0-beta.13","page_url":null,"update_error":null,"plugins":[{{"id":"sync","name":"設定同步","version":"2"}}],"plugins_error":null}}}}"#
+            )
+        };
+        let found = parse_background_json(&reply(true)).unwrap().unwrap();
+        assert_eq!(found.release_text(""), "有新版 0.1.0-beta.13");
+        assert_eq!(
+            found.plugins_text().as_deref(),
+            Some("外掛有新版：設定同步")
+        );
+        assert_eq!(parse_background_json(&reply(false)), Ok(None));
+        let not_now = r#"{"ok":true,"checked":false}"#;
+        assert_eq!(parse_background_json(not_now), Ok(None));
+        assert!(parse_background_json(r#"{"ok":true,"announce":true}"#).is_err());
     }
 
     #[test]

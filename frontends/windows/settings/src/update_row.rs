@@ -1,13 +1,15 @@
 //! What the update rows of the window show and offer, apart from their controls
 //! (docs/adr/0051-automatic-updates.md).
 
-use crate::catalog_client::{Channel, UpdateCheck, installed_text};
+use crate::catalog_client::{Auto, Channel, UpdateCheck, installed_text};
 use crate::choices;
 
 /// What the thread that works for the rows sends.
 #[derive(Debug)]
 pub enum Step {
-    Channel(Result<Channel, String>),
+    /// The source, and what the user chose to happen in the background, if anything yet.
+    Settings(Result<(Channel, Option<Auto>), String>),
+    Auto(Result<Auto, String>),
     Checked(UpdateCheck),
     /// The download is complete; the administrator prompt comes next.
     Installing,
@@ -17,7 +19,8 @@ pub enum Step {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Work {
-    ReadingChannel,
+    ReadingSettings,
+    ChangingAuto,
     Checking,
     Downloading,
     Installing,
@@ -29,6 +32,9 @@ pub struct Updates {
     /// Whether this program is the installed one, which alone can install.
     can_install: bool,
     channel: Option<Channel>,
+    auto: Option<Auto>,
+    /// The user has never been asked.
+    ask: bool,
     work: Option<Work>,
     check: Option<UpdateCheck>,
     /// How the last action ended, in place of the check's answer.
@@ -52,8 +58,25 @@ impl Updates {
         self.channel
     }
 
-    pub fn read_channel(&mut self) {
-        self.work = Some(Work::ReadingChannel);
+    /// What happens in the background: nothing until the user has chosen. Unknown until
+    /// te-plugin has said it, and to a program that is not the installed one: a task for it
+    /// would start whatever lies there later.
+    pub fn auto(&self) -> Option<Auto> {
+        self.auto.filter(|_| self.can_install)
+    }
+
+    /// Whether to ask the user now, which happens once.
+    pub fn take_question(&mut self) -> bool {
+        self.can_install && std::mem::take(&mut self.ask)
+    }
+
+    pub fn read_settings(&mut self) {
+        self.work = Some(Work::ReadingSettings);
+    }
+
+    pub fn start_auto(&mut self) {
+        self.work = Some(Work::ChangingAuto);
+        self.outcome = None;
     }
 
     pub fn start_check(&mut self) {
@@ -70,9 +93,17 @@ impl Updates {
     pub fn take(&mut self, step: Step) {
         self.work = None;
         match step {
-            Step::Channel(Ok(channel)) => self.channel = Some(channel),
-            Step::Channel(Err(error)) => {
-                self.outcome = Some(format!("無法讀取更新來源：{error}"));
+            Step::Settings(Ok((channel, auto))) => {
+                self.channel = Some(channel);
+                self.ask = auto.is_none();
+                self.auto = Some(auto.unwrap_or(Auto::Off));
+            }
+            Step::Settings(Err(error)) => {
+                self.outcome = Some(format!("無法讀取更新設定：{error}"));
+            }
+            Step::Auto(Ok(auto)) => self.auto = Some(auto),
+            Step::Auto(Err(error)) => {
+                self.outcome = Some(format!("無法變更自動更新：{error}"));
             }
             Step::Checked(check) => {
                 self.channel = check.channel.or(self.channel);
@@ -95,7 +126,8 @@ impl Updates {
         let error = "te-plugin 執行失敗".to_owned();
         match self.work {
             None => {}
-            Some(Work::ReadingChannel) => self.take(Step::Channel(Err(error))),
+            Some(Work::ReadingSettings) => self.take(Step::Settings(Err(error))),
+            Some(Work::ChangingAuto) => self.take(Step::Auto(Err(error))),
             Some(Work::Checking) => self.take(Step::Checked(UpdateCheck::failed(error))),
             Some(Work::Downloading | Work::Installing) => self.take(Step::Installed(Err(error))),
         }
@@ -125,7 +157,7 @@ impl Updates {
             Some(Work::Checking) => return Some(choices::CHECKING_UPDATE.to_owned()),
             Some(Work::Downloading) => return Some(choices::DOWNLOADING_UPDATE.to_owned()),
             Some(Work::Installing) => return Some(choices::INSTALLING_UPDATE.to_owned()),
-            Some(Work::ReadingChannel) | None => {}
+            Some(Work::ReadingSettings | Work::ChangingAuto) | None => {}
         }
         self.outcome
             .clone()
@@ -191,11 +223,11 @@ mod tests {
     #[test]
     fn a_check_and_an_install_from_start_to_end() {
         let mut updates = Updates::new(true);
-        updates.read_channel();
+        updates.read_settings();
         assert!(updates.busy());
         assert_eq!((updates.channel(), updates.status(RUNNING)), (None, None));
-        updates.take(Step::Channel(Ok(Channel::Release)));
-        assert!(!updates.busy());
+        updates.take(Step::Settings(Ok((Channel::Release, Some(Auto::Off)))));
+        assert!(!updates.busy() && !updates.take_question());
         assert_eq!(updates.channel(), Some(Channel::Release));
 
         updates.start_check();
@@ -262,13 +294,46 @@ mod tests {
     }
 
     #[test]
+    fn the_user_is_asked_once_and_only_by_the_installed_program() {
+        let unasked = || Step::Settings(Ok((Channel::Release, None)));
+        let mut updates = Updates::new(true);
+        assert!(!updates.take_question());
+        updates.take(unasked());
+        assert_eq!(updates.auto(), Some(Auto::Off));
+        assert!(updates.take_question());
+        assert!(!updates.take_question());
+        let mut elsewhere = Updates::new(false);
+        elsewhere.take(unasked());
+        assert_eq!(elsewhere.auto(), None);
+        assert!(!elsewhere.take_question());
+    }
+
+    #[test]
+    fn a_choice_that_cannot_be_stored_leaves_the_old_one() {
+        let mut updates = Updates::new(true);
+        updates.take(Step::Settings(Ok((Channel::Release, Some(Auto::Notify)))));
+        updates.start_auto();
+        assert!(updates.busy());
+        updates.take(Step::Auto(Err("無法建立工作排程".to_owned())));
+        assert_eq!(updates.auto(), Some(Auto::Notify));
+        assert_eq!(status(&updates), "無法變更自動更新：無法建立工作排程");
+        updates.start_auto();
+        updates.take(Step::Auto(Ok(Auto::Download)));
+        assert_eq!(updates.auto(), Some(Auto::Download));
+        assert_eq!(updates.status(RUNNING), None);
+    }
+
+    #[test]
     fn a_thread_that_dies_ends_its_work() {
         let mut updates = Updates::new(true);
         updates.lost();
         assert_eq!(updates.status(RUNNING), None);
-        updates.read_channel();
+        updates.read_settings();
         updates.lost();
-        assert_eq!(status(&updates), "無法讀取更新來源：te-plugin 執行失敗");
+        assert_eq!(status(&updates), "無法讀取更新設定：te-plugin 執行失敗");
+        updates.start_auto();
+        updates.lost();
+        assert_eq!(status(&updates), "無法變更自動更新：te-plugin 執行失敗");
         updates.start_check();
         updates.lost();
         assert_eq!(status(&updates), "無法檢查更新：te-plugin 執行失敗");

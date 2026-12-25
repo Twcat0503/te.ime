@@ -131,7 +131,7 @@ impl Places {
         Ok(Self {
             install: program_files.join("te.ime"),
             windows: known_folder(&FOLDERID_Windows)?,
-            system: known_folder(&FOLDERID_System)?,
+            system: system_folder()?,
             program_files,
             program_data: known_folder(&FOLDERID_ProgramData)?,
         })
@@ -179,6 +179,11 @@ fn known_folder(id: &GUID) -> Result<PathBuf, String> {
 /// without administrator rights can change.
 pub fn can_install() -> bool {
     Places::of_system().is_ok_and(|places| places.hold_this_program())
+}
+
+/// `System32`, whatever the environment says.
+pub fn system_folder() -> Result<PathBuf, String> {
+    known_folder(&FOLDERID_System)
 }
 
 /// Installs the download in `folder` behind the administrator prompt and waits for the end.

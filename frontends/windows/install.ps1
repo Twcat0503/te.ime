@@ -172,6 +172,12 @@ if ($Uninstall) {
     if ([TeIme.Input]::InstallLayoutOrTip($tip, $ILOT_UNINSTALL)) {
         Write-Host "==> removed te.ime from the keyboard list"
     }
+    # te-settings.exe adds one for each account that chose to look for updates.
+    Get-ScheduledTask -TaskPath '\te.ime\' -TaskName 'update-*' -ErrorAction SilentlyContinue |
+        ForEach-Object {
+            $_ | Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue
+            Write-Host "==> removed the task $($_.TaskName)"
+        }
 }
 
 # Installs all files or leaves all as they were. The new ones are copied beside the installed
