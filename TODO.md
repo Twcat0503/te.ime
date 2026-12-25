@@ -53,6 +53,7 @@
 - [ ] IBus、Fcitx5 的輸入法圖示（2026-12-12：`frontends/linux/te-ime.svg`，容器的安裝與描述檔檢查通過；桌面上的顯示未確認）
 - [ ] KDE Plasma + Fcitx5 實機打字（檢查清單：ISSUE-0015）
 - [ ] macOS 實機打字
+- [ ] macOS 登入後 te.ime 沒有接上系統，完全打不了字（[ISSUE-0035](docs/issues/0035-macos-login-no-keys.md)；2026-12-26 遇到一次，原因未知）
 - [ ] 各平台的實機檢查清單（devlog 紀錄）
 - [ ] 主流應用程式實機相容性前移檢查（Electron／VS Code、Chrome／Edge、Office、Windows Terminal／Linux 終端機）
 
@@ -266,7 +267,7 @@
 - [ ] 可選外掛進階 N-gram 語法資料包與選配本機輕量 AI（SLM／ONNX）獨立校對行程探索（M6；[研究 17](docs/research/17-project-review-and-ime-landscape.md)）
 - [ ] 更新 te.ime 與外掛（[ADR-0051](docs/adr/0051-automatic-updates.md) 已接受；M5，研究 12）
   - [x] 維護者決定四項：預設關閉並在第一次開啟設定視窗時詢問、Windows 先不簽章、macOS 留在 `/Library`、私鑰放在 GitHub 並手動核准（2026-12-23）
-  - [ ] 第 1 期：簽章的更新索引、三個平台的「檢查更新」（剩發行版的第一次簽章）
+  - [x] 第 1 期：簽章的更新索引、三個平台的「檢查更新」（2026-12-26）
     - [x] `te-plugin check-update`、`scripts/update-index.py`、`update-index.yml`，Windows 與 Linux 的設定視窗（2026-12-23）
     - [x] macOS 的設定視窗（2026-12-23 合併，PR #3；安裝後的「檢查更新」與「更新來源」在 2026-12-24 已驗證，開啟下載頁與 VoiceOver 未驗證，[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)）
     - [x] 產生發行版的主要與備用金鑰、設定需要核准的 environment `update-signing`、把兩把公鑰放進程式（2026-12-24，[CONTRIBUTING](CONTRIBUTING.md) 的「更新索引的金鑰」）
@@ -275,7 +276,7 @@
     - [x] beta.13 發佈說明的 macOS 解除安裝，加上刪除 `/Library/Application Support/te.ime`（需要系統管理員權限，裡面是更新索引的序號）（2026-12-25，`docs/releases/v0.1.0-beta.13.md`）
     - [x] beta.13 發佈前再看一次發佈說明：macOS 的「自動更新」合併後要改寫，實機測過的項目要更新（2026-12-25，對照 ISSUE-0002、0010 與 0015；之後有新的實機結果再補）
     - [x] beta.13 發佈後，把官方外掛目錄的同步外掛從 beta.10 更新到 beta.13（發佈說明請使用者從「外掛目錄…」更新）（2026-12-25，目錄 repo `ff04d23`）
-    - [ ] 第一次以 workflow 簽章並推到 `updates` 分支後，從安裝的版本實際檢查一次（2026-12-25 已簽章；公開的 `dev.32` 的 `te-plugin` 查得到 beta.13，還沒從裝好的設定視窗檢查）
+    - [x] 第一次以 workflow 簽章並推到 `updates` 分支後，從安裝的版本實際檢查一次（2026-12-25 簽章；2026-12-26 在 Mac 上從設定視窗以「發行版」更新到 beta.13，[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)）
   - [ ] 第 2 期：在設定視窗下載並安裝（Windows、macOS）、開發版、Linux 的 apt 套件庫
     - [x] 「更新來源」與開發版：推送到 `main` 後自動簽章並發佈（2026-12-23，維護者決定；`dev.yml`）
     - [x] macOS 的「下載並安裝」（2026-12-23；2026-12-24 從設定視窗由 `dev.2` 更新到 `dev.3`、再到 `dev.5` 已驗證，[ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)）
