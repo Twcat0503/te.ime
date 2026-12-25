@@ -286,8 +286,8 @@
     - [x] `te-plugin auto-update` 與 `background-update`：選擇、每天最多一次的檢查、下載 te.ime 的安裝檔（2026-12-25）
     - [x] 外掛自動更新：來自官方目錄、沒有改過的外掛；同步正在執行時等它結束（2026-12-25）
     - [ ] Windows：詢問、「自動更新」選單、排程、通知、計量付費連線的判斷（2026-12-25 已實作，PR #23；安裝後由排程自己執行與計量付費的連線未驗證，[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)）
-    - [ ] macOS：同上。設定視窗的分頁已經改版（[ADR-0054](docs/adr/0054-macos-settings-toolbar-and-sdk.md)，PR #19，2026-12-25）；應用程式清單、「外掛目錄」與「跨裝置同步」視窗的改版在 PR #21
-    - [ ] Linux：同上，te.ime 只通知不下載（2026-12-25 已實作；真的桌面、真的 systemd 未驗證，[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)）
+    - [ ] macOS：同上。設定視窗的分頁已經改版（[ADR-0054](docs/adr/0054-macos-settings-toolbar-and-sdk.md)，PR #19，2026-12-25）；應用程式清單、「外掛目錄」與「跨裝置同步」視窗的改版（PR #21）與輔助使用（PR #22）也已合併
+    - [ ] Linux：同上，te.ime 只通知不下載（2026-12-25 已實作，PR #24；真的桌面、真的 systemd 未驗證，[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md)）
   - [ ] 之後：夜間安裝（等 Windows 有程式碼簽章，或 macOS 改變安裝位置）
 - [ ] 當機處理政策（M5；[ADR-0053](docs/adr/0053-crash-policy.md) 已接受）
   - [x] panic 只記位置、不記訊息（2026-12-23）
