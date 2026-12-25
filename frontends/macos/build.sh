@@ -9,11 +9,27 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 PKG="$ROOT/frontends/macos"
 APP="$ROOT/dist/macos/TeIME.app"
 TARGET_DIR=${CARGO_TARGET_DIR:-$ROOT/target}
+MIN_MACOS=$(plutil -extract LSMinimumSystemVersion raw "$PKG/Resources/Info.plist")
+SDK=$(xcrun --sdk macosx --show-sdk-version)
+
+# macOS picks the look of the windows by the SDK recorded in the executable. Before 26 that is
+# the old one on every system, so an older Xcode would silently change what users see.
+if [ "${SDK%%.*}" -lt 26 ]; then
+    echo "macOS SDK $SDK is too old; te.ime needs Xcode or the Command Line Tools 26 or later" >&2
+    exit 1
+fi
 
 cargo build --manifest-path "$ROOT/Cargo.toml" -p te-capi --release
 cargo build --manifest-path "$ROOT/Cargo.toml" -p te-plugin --release
-swift build --package-path "$PKG" -c release -Xlinker -L"$TARGET_DIR/release"
+# SwiftPM's Swift Build engine records the deployment target as the SDK; name both.
+swift build --package-path "$PKG" -c release -Xlinker -L"$TARGET_DIR/release" \
+    -Xlinker -platform_version -Xlinker macos -Xlinker "$MIN_MACOS" -Xlinker "$SDK"
 BIN="$(swift build --package-path "$PKG" -c release --show-bin-path)/TeIME"
+RECORDED=$(xcrun vtool -show-build "$BIN" | awk '$1 == "minos" || $1 == "sdk" { printf "%s ", $2 }')
+if [ "$RECORDED" != "$MIN_MACOS $SDK " ]; then
+    echo "$BIN records macOS and SDK '$RECORDED', expected '$MIN_MACOS $SDK '" >&2
+    exit 1
+fi
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources"

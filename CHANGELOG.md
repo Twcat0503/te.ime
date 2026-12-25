@@ -18,6 +18,7 @@
 
 ### Changed
 
+- macOS 版改用 macOS 27 的 SDK 建置：在 macOS 26 以上，設定視窗與對話框改成新系統的外觀（Liquid Glass）。最低需求不變，仍是 macOS 13。自己建置時需要 Xcode 或 Command Line Tools 26 以上。
 - `te-plugin` 下載時不再讀取使用者的 `.curlrc`。要經過 proxy 時，請設定環境變數 `HTTPS_PROXY`（[設定說明](docs/settings.md)）。
 - 安裝外掛時，拒絕含有「只有大小寫不同的檔名」或 Windows 保留檔名（例如 `CON`、`nul.txt`）的壓縮檔。
 - macOS 與 Linux 的設定視窗：「開啟設定檔」從視窗底部移到「一般」分頁的「設定檔」區塊，和匯出、匯入、重設放在一起。Windows 照舊在底部。

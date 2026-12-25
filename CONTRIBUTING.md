@@ -13,7 +13,7 @@
 | [rustup](https://rustup.rs/) | 核心開發；版本由 `rust-toolchain.toml` 自動安裝 | 想在容器外跑 `cargo`、或要編輯器即時檢查時 |
 | [uv](https://docs.astral.sh/uv/)（或 Python ≥ 3.11） | `scripts/logtool.py`（只用標準函式庫）；以 `uvx` 執行 `reuse lint` | 改文件或紀錄時；加入檔案或授權時 |
 | [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) 0.22.3 | 依賴的授權、重複版本、來源與安全公告（`cargo install cargo-deny --locked --version 0.22.3`） | 改 Rust 依賴時（CI 一定會跑） |
-| Xcode Command Line Tools | macOS 前端（Swift、InputMethodKit） | 改 macOS 前端時，只能在 Mac 上 |
+| Xcode 或 Command Line Tools 26 以上（macOS SDK 26 以上） | macOS 前端（Swift、InputMethodKit） | 改 macOS 前端時，只能在 Mac 上 |
 | Visual Studio Build Tools（C++ 建置工具，含 Windows SDK） | Windows 前端（MSVC 連結器）；Windows 上跑 `cargo` 也需要 | 在 Windows 上開發時 |
 
 編輯器設定已放在 repo：`.editorconfig`、`.clang-format`（C／C++）、`.swift-format`、`.vscode/`（建議的擴充套件與共用設定）。

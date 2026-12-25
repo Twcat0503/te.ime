@@ -48,7 +48,7 @@ Rust 共用核心 + C ABI + 各平台原生薄殼前端；Windows 前端是 Rust
 | Corrosion | v0.6.1 | `CMakeLists.txt` |
 | windows-rs | `windows`、`windows-core` 0.101.0 | `frontends/windows/Cargo.toml` |
 | Windows 建置工具 | Visual Studio Build Tools 2026（MSVC 與 Windows SDK） | CONTRIBUTING、CI 的 `windows-2025` |
-| 容器／CI 基底 | `ubuntu:24.04`、`ubuntu-24.04`、`macos-15`、`windows-2025` | Dockerfile、`.github/workflows/ci.yml` |
+| 容器／CI 基底 | `ubuntu:24.04`、`ubuntu-24.04`、`macos-15`（核心）、`xcode-27`（macOS 前端與安裝檔；macOS 27、Xcode 27.1、SDK 27.0）、`windows-2025` | Dockerfile、`.github/workflows/ci.yml`、`.github/workflows/release.yml` |
 | 最低執行環境 | Windows 10 22H2／Windows 11（x64，含 x86 app）；macOS 13；Ubuntu 24.04（IBus ≥ 1.5.29、Fcitx5 ≥ 5.1.7、GTK ≥ 4.10） | ADR-0008、`Package.swift`、`frontends/*/CMakeLists.txt`、`frontends/linux/settings/CMakeLists.txt` |
 | Python（工具） | ≥ 3.11，以 `uv run` 執行，只用標準函式庫 | `scripts/logtool.py` |
 

@@ -12,7 +12,7 @@
 
 ## 重現／驗證方式
 
-1. 在 Mac 或 CI（macos-15）執行 `sh frontends/macos/build.sh`，應產生 `dist/macos/TeIME.app` 並通過 `codesign --verify`。
+1. 在 Mac 或 CI（xcode-27）執行 `sh frontends/macos/build.sh`，應產生 `dist/macos/TeIME.app` 並通過 `codesign --verify`。
 2. 有 Mac 時：`sh frontends/macos/build.sh --install`，到「系統設定 → 鍵盤 → 輸入方式」加入 te.ime，在 TextEdit 以智慧注音打 `su3cl3` + Enter 應出現「你好」（內建詞庫，[ADR-0013](../adr/0013-builtin-dictionary.md)）；單按 Shift 切到英文後打 `abc` 應直接輸出英文。
 3. `log stream --predicate 'subsystem == "io.github.twcat0503.inputmethod.TeIME"'` 應看到 `te.ime started`。
 4. 有 Mac 時：輸入法選單的「設定…」應開啟設定視窗，分頁是「一般」「按鍵」「標點」「詞庫與英文」「外掛」；視窗只放標籤，每個標籤的說明在 [te.ime 設定](../settings.md)。
