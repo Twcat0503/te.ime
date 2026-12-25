@@ -48,6 +48,10 @@
 
 macOS「Code 模式 App」視窗的「＋」是「加入 App」，「－」是「移除」。
 
+每列重複的按鈕帶上那一列的名稱（目前只有 macOS）：「移除「X」」「安裝「X」」「錄製「X」」「「X」的其他操作」。
+
+macOS 的按鍵符號讀成鍵名，用空白隔開，例如 ⌃⇧↩ 是「Control Shift Return」：⌃ Control、⌥ Option、⇧ Shift、⌘ Command、↩ Return、⇥ Tab、⎋ Esc、⌫ Delete、⌦ Forward Delete、↖ Home、↘ End、⇞ Page Up、⇟ Page Down；方向鍵是「向左鍵」「向右鍵」「向上鍵」「向下鍵」。
+
 「標點」分頁的符號，螢幕報讀不一定讀得出來，所以另外取名（目前只有 macOS）。表裡沒有的符號照原樣交給螢幕報讀。
 
 | 符號 | 名稱 | 符號 | 名稱 |
