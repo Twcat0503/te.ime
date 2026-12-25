@@ -44,5 +44,5 @@
 | [ISSUE-0031](0031-menu-action-after-panic.md) | 從輸入法選單操作時內部出錯，組字區的殘字不會消失 | 處理中 | infra | 低 | 2026-12-24 |
 | [ISSUE-0032](0032-windows-shared-mode-refused.md) | 系統不提供共用的中英模式時，Windows 前端完全不能打字 | 處理中 | windows | 中 | 2026-12-24 |
 | [ISSUE-0033](0033-windows-menu-stale-after-activation.md) | 剛啟動時，Windows 選單的遊戲模式沒有打勾，選了反而關掉 | 處理中 | windows | 低 | 2026-12-24 |
-| [ISSUE-0034](0034-code-mode-rule-and-shared-mode.md) | 從選單改 Code 模式的規則後，中英模式可能和共用的不同 | 未處理 | windows | 低 | 2026-12-25 |
+| [ISSUE-0034](0034-code-mode-rule-and-shared-mode.md) | 從選單改 Code 模式的規則後，中英模式可能和共用的不同 | 處理中 | windows | 低 | 2026-12-25 |
 <!-- logtool:index:end -->

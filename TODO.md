@@ -29,7 +29,7 @@
 - [ ] Windows TSF 前端骨架：x64＋x86 建置、鍵位對應測試、`regsvr32` 註冊（[ADR-0008](docs/adr/0008-windows-tsf-frontend.md)；記事本核心打字已驗證，32 位元、非記事本 app 與完整清單見 [ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)）
 - [ ] Windows 實機打字與檢查清單（[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)），含 32 位元 app（2026-12-07 記事本：組字、轉換、候選窗、單按 Shift、工作列左鍵、失焦送出通過；之後另外測過右鍵選單的內容（2026-12-10）與「全形標點」（2026-12-14）、Edge 的組字中快捷鍵與 Word 的自動更正（2026-12-22）、32 位元 WinForms 文字框的組字中快捷鍵（2026-12-22，開發版 DLL）；其他 app 與 32 位元 app 的完整清單、輸入法關閉、縮放與高對比未測）
 - [ ] 系統不提供共用的中英模式時，Windows 前端完全不能打字（[ISSUE-0032](docs/issues/0032-windows-shared-mode-refused.md)；2026-12-24 已改成沿用最後的模式，隔離的桌面已驗證，剩安裝後的打字）
-- [ ] 從選單改 Code 模式的規則後，中英模式可能和共用的不同（[ISSUE-0034](docs/issues/0034-code-mode-rule-and-shared-mode.md)，還沒有修）
+- [ ] 從選單改 Code 模式的規則後，中英模式可能和共用的不同（[ISSUE-0034](docs/issues/0034-code-mode-rule-and-shared-mode.md)；2026-12-25 已修正並有單元測試，剩安裝後的確認）
 - [x] 記事本開新分頁時 te.ime 變成關閉（[ISSUE-0011](docs/issues/0011-shift-tap-lost-after-ctrl-n.md)；新執行緒啟動後鍵盤被關閉，改為第一次取得焦點時重新開啟，2026-12-07 記事本實機確認）
 - [x] 組字中 Ctrl+A 後 Backspace 刪不掉選取的文字（[ISSUE-0012](docs/issues/0012-ctrl-a-backspace-in-composition.md)；Windows 在快捷鍵前先送出組字，2026-12-08 記事本實機確認）
 - [ ] Windows 讀音提示框、模式指示（`GUID_LBI_INPUTMODE`）、組字底線、圖示、按鍵過濾、自動加入鍵盤清單、輸入法關閉時的切換（[ADR-0009](docs/adr/0009-windows-closed-keyboard.md)）（2026-12-05、12-06 實測失敗；12-07 記事本重測：讀音提示框、模式指示的左鍵與單按 Shift、中／英圖示通過；右鍵選單的內容（12-10）與「全形標點」（12-14）通過；輸入法關閉、按鍵過濾未測）

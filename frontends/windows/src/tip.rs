@@ -572,12 +572,19 @@ fn app_scope_should_publish(scope: ModeScope, forced: Option<Mode>) -> bool {
     scope == ModeScope::App && forced.is_some()
 }
 
+/// The mode of an engine in Code mode: a host that stays in Code mode goes on with it.
+fn code_mode_choice(state: &RefCell<State>) -> Option<Mode> {
+    let s = state.borrow();
+    s.engine.code_mode().then(|| s.engine.mode())
+}
+
 /// Game mode and Code mode for the host. Game mode wins where both match, and then Code mode
-/// sets no mode either.
+/// sets no mode either. With `mode_scope = global` only a Code mode that starts in English has
+/// a mode of its own, `choice` or else English; every other host shares its mode.
 fn apply_code_focus_decision(
     state: &RefCell<State>,
     settings: &Settings,
-    prev_mode: Option<Mode>,
+    choice: Option<Mode>,
     app_mode_uninitialized: bool,
 ) -> Option<Mode> {
     let game = GAME_TRACKER
@@ -590,9 +597,13 @@ fn apply_code_focus_decision(
             &settings.game_mode_apps,
             &settings.game_mode_exclude_apps,
         );
-    let (current_mode, app_scope) = {
+    let (current_mode, app_scope, shared) = {
         let s = state.borrow();
-        (s.engine.mode(), s.mode_scope == ModeScope::App)
+        (
+            s.engine.mode(),
+            s.mode_scope == ModeScope::App,
+            s.mode_compartment.clone(),
+        )
     };
     let decision = CODE_TRACKER
         .lock()
@@ -608,29 +619,34 @@ fn apply_code_focus_decision(
             app_scope,
             app_mode_uninitialized,
         );
-    let effective_entry = match_app_entry(
+    // No rule matches after Code mode was turned on by hand: the tracker takes the same entry.
+    let entry = match_app_entry(
         host_exe_name(),
         false,
         settings.code_mode_auto_ide,
         &settings.code_mode_apps,
         &settings.code_mode_exclude_apps,
         settings.code_mode_entry,
-    );
+    )
+    .unwrap_or(settings.code_mode_entry);
     let forced = if game { None } else { decision.force_mode };
-    {
-        let mut s = state.borrow_mut();
-        s.engine.set_game_mode(game);
-        s.engine
-            .set_code_mode(code_mode_beside(game, decision.code_mode));
-        if let Some(mode) = forced {
-            s.engine.set_mode(mode);
-        } else if !game
-            && !app_scope
-            && decision.code_mode
-            && effective_entry == Some(CodeModeEntry::English)
-        {
-            s.engine.set_mode(prev_mode.unwrap_or(Mode::English));
-        }
+    let code_mode = code_mode_beside(game, decision.code_mode);
+    let mode = if app_scope {
+        forced
+    } else if code_mode && entry == CodeModeEntry::English {
+        forced.or(choice).or(Some(Mode::English))
+    } else {
+        // What the tracker saved on the way in may be older than the shared mode.
+        stored_mode(ModeScope::Global, shared.as_ref())
+            .ok()
+            .flatten()
+            .or(forced)
+    };
+    let mut s = state.borrow_mut();
+    s.engine.set_game_mode(game);
+    s.engine.set_code_mode(code_mode);
+    if let Some(mode) = mode {
+        s.engine.set_mode(mode);
     }
     forced
 }
@@ -678,7 +694,8 @@ fn follow_app_rule(state: &RefCell<State>, settings: &Settings) {
     };
     let app_mode_uninitialized =
         scope == ModeScope::App && PROCESS_MODE.load(Ordering::Relaxed) < 0;
-    let forced = apply_code_focus_decision(state, settings, None, app_mode_uninitialized);
+    let choice = code_mode_choice(state);
+    let forced = apply_code_focus_decision(state, settings, choice, app_mode_uninitialized);
     if app_scope_should_publish(scope, forced)
         && let Some(mode) = forced
     {
@@ -1215,11 +1232,11 @@ impl TextService_Impl {
 
     /// Updates developer Code mode (and optional `code_mode_entry = english` / per-app entry) from
     /// the host `.exe` name and current settings.
-    fn follow_code_mode(&self, app_mode_uninitialized: bool, prev_mode: Option<Mode>) {
+    fn follow_code_mode(&self, app_mode_uninitialized: bool, choice: Option<Mode>) {
         let settings = settings::current();
         let scope = self.state.borrow().mode_scope;
         let forced =
-            apply_code_focus_decision(&self.state, &settings, prev_mode, app_mode_uninitialized);
+            apply_code_focus_decision(&self.state, &settings, choice, app_mode_uninitialized);
         if app_scope_should_publish(scope, forced) {
             self.publish_mode();
         }
@@ -1361,10 +1378,10 @@ impl TextService_Impl {
             return;
         }
         self.apply_settings();
-        let prev_mode = self.state.borrow().engine.mode();
+        let choice = code_mode_choice(&self.state);
         let app_mode_uninitialized = self.app_mode_uninitialized();
         self.follow_stored_mode();
-        self.follow_code_mode(app_mode_uninitialized, Some(prev_mode));
+        self.follow_code_mode(app_mode_uninitialized, choice);
         self.follow_stored_punctuation();
         let (button, code_mode, thread_mgr) = {
             let state = self.state.borrow();
@@ -2271,6 +2288,105 @@ mod tests {
             stored_mode(ModeScope::App, None).unwrap(),
             Some(Mode::English)
         );
+    }
+
+    /// `rule` names the setting the host is listed in.
+    fn follow_rule(state: &RefCell<State>, rule: &str) {
+        let host = host_exe_name().unwrap();
+        let file = format!("code_mode_entry = english\n{rule} = {host}");
+        follow_app_rule(state, &Settings::parse(&file, Platform::Windows).settings);
+    }
+
+    /// The host in a Code mode that starts in English, while the applications share 中.
+    fn in_english_code_mode() -> (ComObject<FakeCompartment>, RefCell<State>) {
+        let compartment = ComObject::new(FakeCompartment::default());
+        *compartment.value.lock().unwrap() = Some(mode_value(Mode::Smart));
+        let mut state = State::new(Engine::new());
+        state.mode_compartment = Some(compartment.to_interface());
+        let state = RefCell::new(state);
+        follow_rule(&state, "code_mode_apps");
+        assert!(state.borrow().engine.code_mode());
+        assert_eq!(state.borrow().engine.mode(), Mode::English);
+        (compartment, state)
+    }
+
+    #[test]
+    fn the_host_shares_the_mode_again_once_a_rule_ends_code_mode() {
+        let _alone = exclusive();
+        for rule in ["code_mode_exclude_apps", "game_mode_apps"] {
+            for shared in [Mode::Smart, Mode::English] {
+                let (compartment, state) = in_english_code_mode();
+                *compartment.value.lock().unwrap() = Some(mode_value(shared));
+                follow_rule(&state, rule);
+                assert!(!state.borrow().engine.code_mode(), "{rule}");
+                assert_eq!(state.borrow().engine.mode(), shared, "{rule}");
+                assert_eq!(
+                    *compartment.value.lock().unwrap(),
+                    Some(mode_value(shared)),
+                    "{rule}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_last_known_mode_is_used_when_code_mode_ends_while_tsf_is_silent() {
+        let _alone = exclusive();
+        let (compartment, state) = in_english_code_mode();
+        store_mode(
+            ModeScope::Global,
+            Some(&compartment.to_interface()),
+            0,
+            Mode::English,
+        );
+        compartment.silent.store(true, Ordering::Relaxed);
+        follow_rule(&state, "code_mode_exclude_apps");
+        assert_eq!(state.borrow().engine.mode(), Mode::English);
+    }
+
+    #[test]
+    fn a_rule_that_changes_nothing_keeps_the_mode_chosen_in_code_mode() {
+        let _alone = exclusive();
+        let (_, state) = in_english_code_mode();
+        for mode in [Mode::Smart, Mode::English] {
+            state.borrow_mut().engine.set_mode(mode);
+            follow_rule(&state, "code_mode_apps");
+            assert!(state.borrow().engine.code_mode());
+            assert_eq!(state.borrow().engine.mode(), mode);
+        }
+    }
+
+    #[test]
+    fn code_mode_starts_in_english_again_after_a_break() {
+        let _alone = exclusive();
+        let (_, state) = in_english_code_mode();
+        state.borrow_mut().engine.set_mode(Mode::Smart);
+        state.borrow_mut().engine.set_code_mode(false);
+        follow_rule(&state, "code_mode_apps");
+        assert_eq!(state.borrow().engine.mode(), Mode::English);
+
+        follow_rule(&state, "game_mode_apps");
+        assert_eq!(state.borrow().engine.mode(), Mode::Smart);
+        follow_rule(&state, "code_mode_apps");
+        assert_eq!(state.borrow().engine.mode(), Mode::English);
+    }
+
+    #[test]
+    fn code_mode_turned_on_by_hand_keeps_its_mode_like_one_from_a_rule() {
+        let _alone = exclusive();
+        let (_, state) = in_english_code_mode();
+        follow_rule(&state, "code_mode_exclude_apps");
+        state.borrow_mut().engine.set_code_mode(true);
+        CODE_TRACKER
+            .lock()
+            .unwrap()
+            .record_manual_toggle(host_exe_name(), false, true);
+        for mode in [Mode::English, Mode::Smart] {
+            state.borrow_mut().engine.set_mode(mode);
+            follow_rule(&state, "code_mode_exclude_apps");
+            assert!(state.borrow().engine.code_mode());
+            assert_eq!(state.borrow().engine.mode(), mode);
+        }
     }
 
     #[test]
