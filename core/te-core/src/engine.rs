@@ -11,7 +11,7 @@ use crate::log_target;
 use crate::punctuation::{MarkSet, PunctuationMap, PunctuationPreset};
 use crate::user_dict::{END_OF_RUN, ENGLISH_CONTEXT, UserDictionary};
 use crate::wordlist::WordList;
-use crate::zhuyin::{Syllable, Symbol, Tone, ZhuyinLayout};
+use crate::zhuyin::{Syllable, Symbol, TONES, Tone, ZhuyinLayout};
 
 /// Input mode. There is deliberately no Zhuyin-only mode: Smart mode itself tells whether the
 /// user is typing Zhuyin or English, and a lone Shift tap switches to plain English and back
@@ -2821,13 +2821,23 @@ impl Engine {
         let known = self.known_syllables()?;
         let layout = &self.behavior.zhuyin_layout;
         self.find_split(allow_word, &user_words, |tail| {
-            split_syllable(layout, tail, Some(tone)).filter(|s| s.code().is_some_and(&known))
+            let syllable = split_syllable(layout, tail, Some(tone))?;
+            let code = syllable.code().filter(|&code| known(code))?;
+            Some((syllable, self.syllable_count(code)))
+        })
+    }
+
+    /// How often the dictionary saw the characters of the syllable `code`.
+    fn syllable_count(&self, code: u16) -> u64 {
+        self.dictionary.as_deref().map_or(0, |dictionary| {
+            let counts = dictionary.lookup(&[code]).map(|e| u64::from(e.count));
+            counts.sum()
         })
     }
 
     /// The syllable a tone key would split off `keys`, without its tone, for the reading hint
     /// (docs/adr/0021-zhuyin-after-english.md). It searches as the split does, with the tone
-    /// left open, so the two agree on where the word ends.
+    /// left open: where words end in several places, the commonest syllable of any tone decides.
     fn split_hint(&self) -> Option<Syllable> {
         if !self.behavior.smart_english {
             return None;
@@ -2838,7 +2848,13 @@ impl Engine {
         let known = self.known_syllables()?;
         let layout = &self.behavior.zhuyin_layout;
         let (at, syllable) = self.find_split(true, &user_words, |tail| {
-            split_syllable(layout, tail, None).filter(|s| s.completable(&known))
+            let syllable = split_syllable(layout, tail, None).filter(|s| s.completable(&known))?;
+            let count = TONES
+                .into_iter()
+                .filter_map(|tone| split_syllable(layout, tail, Some(tone))?.code())
+                .map(|code| self.syllable_count(code))
+                .max();
+            Some((syllable, count.unwrap_or(0)))
         })?;
         // A short tail is no hint, not a reason to try a shorter word with a longer tail:
         // `catsu3` splits as `cats` and one key, so `catsu` shows nothing.
@@ -2846,16 +2862,17 @@ impl Engine {
     }
 
     /// Where `keys` split into a listed word or a number and a tail that `tail_syllable`
-    /// accepts, with the syllable it returns: the longest word, or after a number the longest
-    /// tail. A word may also be one that the user or a data pack listed, which `user_words`
-    /// gives as numbers of keys from [`Engine::user_word_ends`]. Not when
-    /// `keys` are a word themselves, or a letter typed with Shift is in the tail. The split and
-    /// its reading hint both search here.
+    /// accepts, with the syllable it returns. Where words of several lengths do, the highest
+    /// count that comes with the syllable wins, then the longest word; after a number the longest
+    /// tail does. A word may also be one that the user or a data pack listed, which `user_words`
+    /// gives as numbers of keys from [`Engine::user_word_ends`]. Not when `keys` are a word
+    /// themselves, or a letter typed with Shift is in the tail. The split and its reading hint
+    /// both search here.
     fn find_split(
         &self,
         allow_word: bool,
         user_words: &[usize],
-        tail_syllable: impl Fn(&[char]) -> Option<Syllable>,
+        tail_syllable: impl Fn(&[char]) -> Option<(Syllable, u64)>,
     ) -> Option<(usize, Syllable)> {
         if self.code_mode
             && (!self.keys.chars().all(|c| c.is_ascii_alphabetic())
@@ -2869,6 +2886,7 @@ impl Engine {
             return None;
         }
         let shifted_end = self.shifted.last().map_or(0, |&at| at + 1);
+        let mut after_word: Option<(usize, Syllable, u64)> = None;
         let mut after_number = None;
         for at in split_ends(keys.len()).rev() {
             if at < shifted_end {
@@ -2883,15 +2901,18 @@ impl Engine {
             if !is_number && !is_word {
                 continue;
             }
-            let Some(syllable) = tail_syllable(tail) else {
+            let Some((syllable, count)) = tail_syllable(tail) else {
                 continue;
             };
-            if is_word {
-                return Some((at, syllable));
+            if is_number {
+                after_number = Some((at, syllable));
+            } else if after_word.as_ref().is_none_or(|(.., most)| count > *most) {
+                after_word = Some((at, syllable, count));
             }
-            after_number = Some((at, syllable));
         }
-        after_number
+        after_word
+            .map(|(at, syllable, _)| (at, syllable))
+            .or(after_number)
     }
 
     /// Reads `keys` again from the start, as after Backspace.

@@ -4,6 +4,7 @@
 //! docs/adr/0017-smart-english-detection.md). Latency needs a release build:
 //! `cargo bench -p te-data`.
 
+use te_core::{Engine, Key, KeyEvent};
 use te_dict::eval;
 
 /// Raise these when the conversion improves, and record the new numbers in the ADR.
@@ -43,7 +44,7 @@ fn accuracy_does_not_regress() {
 /// edits at most. Raise them when detection improves, and record the numbers in ADR-0015.
 const MIXED_AT_LEAST: &[(&str, usize, usize)] = &[
     ("english", 52, 2),
-    ("mixed", 67, 21),
+    ("mixed", 68, 19),
     ("number", 44, 6),
     ("punctuation", 29, 3),
 ];
@@ -62,6 +63,29 @@ fn every_mixed_reading_is_listed_in_the_dictionary() {
         .map(|run| (run.line, run.text.clone()))
         .collect();
     assert!(unlisted.is_empty(), "lines and text: {unlisted:?}");
+}
+
+/// Keys that split after words of several lengths, the reading shown before the last key, and
+/// what they become (docs/issues/0028-english-split-takes-a-longer-word.md).
+#[test]
+fn a_word_ends_before_the_commonest_syllable() {
+    for (keys, last, reading, typed) in [
+        ("macej/", Key::Space, "ㄍㄨㄥ", "mac公"),
+        ("blanchedji", Key::Char('3'), "ㄨㄛ", "blanched我"),
+        ("batul", Key::Char('4'), "ㄧㄠ", "bat要"),
+        // One key after the word shows no reading
+        ("catsu", Key::Char('3'), "", "cats以"),
+    ] {
+        let mut engine = Engine::new();
+        engine.set_dictionary(te_data::dictionary());
+        engine.set_word_list(te_data::word_list());
+        for key in keys.chars().map(Key::Char) {
+            engine.process_key(KeyEvent::press(key));
+        }
+        assert_eq!(engine.reading(), reading, "{keys}");
+        engine.process_key(KeyEvent::press(last));
+        assert_eq!(engine.preedit(), typed, "{keys}");
+    }
 }
 
 #[test]

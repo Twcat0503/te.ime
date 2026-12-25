@@ -101,7 +101,8 @@
 - [x] 擴充轉換與混打評測集至 500+ 句，加入不變式與損壞檔案的隨機測試（[研究 17](docs/research/17-project-review-and-ime-landscape.md)；2026-12-23：轉換 420 句、混打 213 句，數字在 [ADR-0015](docs/adr/0015-conversion-evaluation-and-latency.md)；隨機測試用標準函式庫自己寫，沒有加 `proptest` 與 `cargo-fuzz`，一般的 `cargo test` 就會跑）
   - [ ] 智慧模式的英文誤切（[ISSUE-0028](docs/issues/0028-english-split-takes-a-longer-word.md)）
     - [x] `standup` 加空白：加進自訂英文詞或資料包的字不再被切開（2026-12-23）
-    - [ ] `Mac工作`：比較不同切法，要先量切對與誤切的比例
+    - [x] `Mac工作`：有多種切法時取最常見的音節（2026-12-25 維護者同意採用；混打評測的中英夾雜 67／80 → 68／80）
+    - [ ] 新的切法在四個平台實機打字
   - [x] Code 模式在運算子、左括號、逗號後面的數字變成中文，例如 `user_id = 284`（[ISSUE-0029](docs/issues/0029-code-mode-number-after-operator.md)，2026-12-23）
   - [ ] Code 模式其餘會變成中文的：數字後面的單字母（`2 * n`）、`return`、`:`、`; ` 後面的數字、帶字母的數字（`1u64`）；要不要做由維護者決定（ISSUE-0029 的「還沒處理的」）
 

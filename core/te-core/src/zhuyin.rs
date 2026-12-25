@@ -15,7 +15,7 @@ const MEDIALS: [char; 3] = ['ㄧ', 'ㄨ', 'ㄩ'];
 const RIMES: [char; 13] = [
     'ㄚ', 'ㄛ', 'ㄜ', 'ㄝ', 'ㄞ', 'ㄟ', 'ㄠ', 'ㄡ', 'ㄢ', 'ㄣ', 'ㄤ', 'ㄥ', 'ㄦ',
 ];
-const TONES: [Tone; 5] = [
+pub(crate) const TONES: [Tone; 5] = [
     Tone::First,
     Tone::Second,
     Tone::Third,

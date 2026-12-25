@@ -81,7 +81,7 @@
 | `core/te-data/eval/sentences.tsv` | 轉換評測集：專案自寫的 420 行常用句與詞（`文字<TAB>讀音`，本調、一字一音節；ADR-0015） |
 | `core/te-data/eval/learning.tsv` | 學習評測用的句子：專案自寫的常用句，多半是「在／再」「的／得／地」「做／作」這類要靠前後文的字，以及左邊相同、右邊不同的句子（格式同 `sentences.tsv`；ADR-0049、ADR-0050） |
 | `core/te-data/eval/mixed.tsv` | 中英混打評測集：專案自寫的英文、中英夾雜、數字、標點共 213 行（`類別<TAB>輸入`，中文寫成 `{文字\|讀音}`，標點以按鍵輸入；ADR-0017、ADR-0020） |
-| `core/te-data/tests/eval.rs` | 兩個評測集對內建詞庫：讀音都列在詞庫裡、準確度不低於記錄的數字（中英混打依類別） |
+| `core/te-data/tests/eval.rs` | 兩個評測集對內建詞庫：讀音都列在詞庫裡、準確度不低於記錄的數字（中英混打依類別）；英文後面有多種切法時取最常見的音節（ISSUE-0028） |
 | `core/te-data/tests/learning.rs` | 學習評測：修正過的句子再打一次、其他句子、連續使用三輪的錯句數不比記錄的數字差，選最長的候選與只改一個字各跑一次（ADR-0049、ADR-0050） |
 | `core/te-data/tests/user_words.rs` | 以內建詞庫檢查自訂英文詞（只有字母）：打完按 Space 不切開、混打評測集沒有變差（ISSUE-0028） |
 | `core/te-data/tests/invariants.rs` | 以隨機按鍵、設定與切換打內建詞庫，檢查顯示、游標、候選與送出的文字前後一致，沒有吃字或當機；回合數與種子同 `damage/mod.rs` |

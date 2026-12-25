@@ -422,8 +422,10 @@ const WORD_LIST_CASES: &[Case] = &[
     // The keys after the split are read afresh
     Case { keys: "iphoneq9 5l", document: "", preedit: "iphone拍5l" },
     Case { keys: "iphoneq9 5l4{bs}", document: "", preedit: "iphone拍" },
-    // Several ways to split: the longest word, or after a number the longest syllable
-    Case { keys: "catsu3", document: "", preedit: "cats以" },
+    // Several ways to split: before the commonest syllable, whichever word is longer
+    // (docs/issues/0028-english-split-takes-a-longer-word.md), or after a number the longest one
+    Case { keys: "catsu3", document: "", preedit: "cat你" },
+    Case { keys: "catsu4", document: "", preedit: "cats意" },
     Case { keys: "25l4", document: "", preedit: "2照" },
     // No split: a listed word as a whole, a word not listed, a syllable of digit keys only,
     // a one-key syllable ended by Space, a letter typed with Shift
@@ -1127,7 +1129,7 @@ const WORD_LIST_READINGS: &[(&str, &str)] = &[
     // A single key after the word shows nothing: it would flash in the middle of most words
     ("iphoneq", ""),
     ("iphoneu", ""),
-    // The longest word decides, as in the split (`catsu3`): `cats` and one key, not `cat` and two
+    // The commonest syllable of any tone decides: ㄧˋ, so `cats` and one key, not `cat` and two
     ("catsu", ""),
     // No hint where the split does not happen: a letter typed with Shift in the tail, digit keys
     // only, a tail that is no syllable, a listed word as a whole
