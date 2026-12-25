@@ -21,7 +21,7 @@ Rust 共用核心 + C ABI + 各平台原生薄殼前端；Windows 前端是 Rust
 | `core/te-dict/` | 詞庫工具 `te-dict`：來源文字與詞對建成唯讀詞庫、查詢、匯入小麥注音資料、計數詞對、轉換評測 |
 | `core/te-data/` | 內建詞庫：建置時把 `data/mcbopomofo/` 轉成詞庫並嵌入，各前端預設掛上（[ADR-0013](docs/adr/0013-builtin-dictionary.md)）；評測集與 `cargo bench`（[ADR-0015](docs/adr/0015-conversion-evaluation-and-latency.md)） |
 | `data/` | 第三方詞庫資料，原樣保存並附授權（[data-sources](docs/data-sources.md)） |
-| `core/te-plugin/` | `te-plugin` 指令：外掛目錄與安裝、檢查與下載更新、驗證更新索引的簽章。由設定視窗執行，輸入法本體不連網（[ADR-0043](docs/adr/0043-plugin-distribution-and-management.md)、[ADR-0051](docs/adr/0051-automatic-updates.md)） |
+| `core/te-plugin/` | `te-plugin` 指令：外掛目錄與安裝、檢查與下載更新、驗證更新索引的簽章。由設定視窗與背景的更新檢查執行，輸入法本體不連網（[ADR-0043](docs/adr/0043-plugin-distribution-and-management.md)、[ADR-0051](docs/adr/0051-automatic-updates.md)） |
 | `core/te-capi/` | C ABI（staticlib `libte_ime.a`）；`include/te_ime.h` 由 cbindgen 產生 |
 | `frontends/macos/` | Swift + InputMethodKit（SwiftPM，`build.sh` 組成 `.app`） |
 | `frontends/ibus/` | IBus engine（C／GObject） |

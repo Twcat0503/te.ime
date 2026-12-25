@@ -49,7 +49,7 @@
 
 ## 擴充（外掛）
 
-本體只維持基礎功能（[ADR-0024](../adr/0024-extensions-and-sync.md)）。外掛只有兩種：**資料包**（核心讀取、只接受核心定義的格式、不含程式）與**獨立程式**（在輸入法以外的行程執行，只透過 te.ime 資料夾裡的檔案往來，可以連網，例如跨裝置同步）。不載入第三方程式到輸入法的行程裡；改變按鍵行為的功能照舊寫在 `te-core`、以設定開關。輸入法本體的行程永遠不連網；設定視窗要連網的動作（外掛目錄、檢查與下載更新）由 `te-plugin` 指令執行（[ADR-0043](../adr/0043-plugin-distribution-and-management.md)、[ADR-0051](../adr/0051-automatic-updates.md)）。
+本體只維持基礎功能（[ADR-0024](../adr/0024-extensions-and-sync.md)）。外掛只有兩種：**資料包**（核心讀取、只接受核心定義的格式、不含程式）與**獨立程式**（在輸入法以外的行程執行，只透過 te.ime 資料夾裡的檔案往來，可以連網，例如跨裝置同步）。不載入第三方程式到輸入法的行程裡；改變按鍵行為的功能照舊寫在 `te-core`、以設定開關。輸入法本體的行程永遠不連網；設定視窗要連網的動作（外掛目錄、檢查與下載更新），以及使用者開啟「自動更新」後的背景檢查，由另外執行的 `te-plugin` 指令處理；背景檢查在 Windows 與 Linux 由系統的排程啟動，在 macOS 由輸入法的行程啟動（[ADR-0043](../adr/0043-plugin-distribution-and-management.md)、[ADR-0051](../adr/0051-automatic-updates.md)）。
 
 ```text
  te.ime 資料夾（%APPDATA%\te.ime、~/Library/Application Support/te.ime、~/.config/te.ime）

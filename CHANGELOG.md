@@ -10,9 +10,10 @@
 - Windows 與 macOS 可以直接從設定視窗更新：有新版時按「下載並安裝」，核對簽章後，在 Windows 確認「使用者帳戶控制」、在 macOS 輸入密碼，就會裝好。Windows 重新開啟應用程式後生效，macOS 要登出再登入。te.ime 不會自己安裝（[設定說明](docs/settings.md)、[ADR-0051](docs/adr/0051-automatic-updates.md)）。
 - 「更新來源」（Windows 與 macOS）：預設是「發行版」；選「開發版」會收到每次改動後自動建置的版本，還沒有經過實機測試。
 - `te-plugin check-update`、`update-channel`、`download-update`、`verify-update`：在命令列檢查、選擇更新來源、下載與核對。
-- `te-plugin auto-update`、`background-update`：選擇要不要在背景檢查更新，以及給系統排程執行的檢查。選「自動下載」時，也會更新來自官方目錄、沒有改過的外掛。預設關閉；Windows 與 Linux 已接上設定視窗與排程，macOS 還沒有。
+- `te-plugin auto-update`、`background-update`：選擇要不要在背景檢查更新，以及給系統排程執行的檢查。選「自動下載」時，也會更新來自官方目錄、沒有改過的外掛。預設關閉；三個平台都已接上設定視窗與排程。
 - Windows 的「自動更新」：第一次打開設定視窗時詢問一次，之後在「一般」分頁的「更新」區塊選「關閉（預設）」「通知」或「自動下載」。開啟後每天檢查一次，有新版時通知；沒有開啟就不會在背景連網（[設定說明](docs/settings.md)、[ADR-0051](docs/adr/0051-automatic-updates.md)）。
 - Linux 的「自動更新」：詢問與檢查的方式和 Windows 相同，選項是「關閉（預設）」「通知」「通知並更新外掛」。te.ime 本身仍由系統的套件管理，只通知、不下載。排程是套件附的 systemd 使用者 timer，沒有開啟就不會執行。
+- macOS 的「自動更新」：詢問、選項與檢查的方式和 Windows 相同，通知要先在系統的詢問視窗允許。檢查由執行中的輸入法另外執行 `te-plugin`，不加登入項目；沒有開啟就不會在背景連網。
 - `install.ps1 -Update`：只換檔案與註冊，不動鍵盤清單與開始功能表。
 - `te-plugin verify-update --serials <檔案>`：同時拒絕比上次安裝時舊的更新資訊。
 - 設定視窗「詞庫與英文」分頁加上「自訂詞」區塊：可以直接開啟自訂詞檔與自訂英文詞檔，還沒有檔案時會先建立一份附寫法說明的檔案。有格式不正確的行時會列出行號（[設定說明](docs/settings.md)）。

@@ -167,7 +167,7 @@
 | `frontends/macos/Resources/Info.plist` | IMK 輸入法 bundle 設定（含圖示標籤「te」與圖示檔名；`LSUIElement`，才能顯示設定視窗，ADR-0029） |
 | `frontends/macos/Resources/en.lproj/InfoPlist.strings`、`frontends/macos/Resources/zh-Hant.lproj/InfoPlist.strings` | 輸入方式的顯示名稱「te.ime 注音」（沒有時系統設定與選單列顯示 input mode ID） |
 | `frontends/macos/Sources/CTeIME/module.modulemap` | 把 `te_ime.h` 匯入 Swift |
-| `frontends/macos/Sources/TeIME/main.swift` | 啟動 `IMKServer` |
+| `frontends/macos/Sources/TeIME/main.swift` | 啟動 `IMKServer` 與背景的更新檢查 |
 | `frontends/macos/Sources/HintLayout/HintLayout.swift` | 不依賴 AppKit 的彈出視窗幾何：候選頁的列標（核心給的選字鍵）、UTF-8 游標換成 UTF-16、靠近文字的位置與螢幕夾限、候選清單的版面（列、強調色膠囊、分隔線、捲動指示）與點選列 |
 | `frontends/macos/Sources/TeIME/InputController.swift` | IMK 控制器：按鍵處理、組字與游標、讀音提示框（沒有讀音時顯示英文補全）、候選窗與滑鼠點選、模式切換通知、送出、啟用時讀設定（以 bundle ID 當 App 身分，字級乘上 `font_scale`）、輸入法選單的「設定…」 |
 | `frontends/macos/Sources/TeIME/HintPanel.swift` | 讀音提示框、候選窗、模式切換徽章的浮動面板，樣式照 macOS 的注音輸入法（系統毛玻璃材質、淡入淡出；不搶焦點、系統動態色、限制在螢幕可見範圍） |
@@ -181,13 +181,14 @@
 | `frontends/macos/Sources/SettingsModel/SettingsChoices.swift` | 不依賴 AppKit 的設定視窗選項：設定檔的名稱、五個分頁與其工具列圖示、還原上次的分頁、視窗高度的計算、每個清單的文字與值、設定檔寫了不在清單裡的數字或選字鍵時插入清單、檢查結果與設定問題的文字、標點的 VoiceOver 名稱、外掛首頁網址的檢查（ADR-0029、ADR-0036） |
 | `frontends/macos/Sources/SettingsModel/SyncModel.swift` | 不依賴 AppKit 的 `te-sync --json` `Codable` 模型、快速本機欄位／排程選項清單與 `local_settings` 拆分／驗證合併及摘要文字 |
 | `frontends/macos/Sources/SettingsModel/CatalogModel.swift` | 不依賴 AppKit 的 `te-plugin --json` `Codable` 模型、來源／種類／狀態標籤、大小文字與安裝確認文字 |
-| `frontends/macos/Sources/SettingsModel/UpdateModel.swift` | 不依賴 AppKit 的更新檢查、更新來源與下載結果的解析、顯示文字、執行安裝步驟的指令、安裝錯誤的判讀，以及下載頁網址的檢查（ADR-0051） |
+| `frontends/macos/Sources/SettingsModel/UpdateModel.swift` | 不依賴 AppKit 的更新檢查、更新來源、「自動更新」與下載結果的解析、顯示文字與通知的內容、執行安裝步驟的指令、安裝錯誤的判讀，以及下載頁網址的檢查（ADR-0051） |
 | `frontends/macos/Sources/TeIME/SettingsFilePanels.swift` | 匯出與匯入設定的檔案面板（ADR-0036 決策 7）：`NSSavePanel` 與選擇匯出內容的 accessory view、`NSOpenPanel`，都以 sheet 開啟 |
 | `frontends/macos/Sources/TeIME/SettingsStore.swift` | 設定視窗的資料：經 C ABI 的 `te_settings_editor_*` 讀寫設定（改了就存）、各動作的鍵（核心的標籤）與檢查結果、錄製與加入、移除、還原按鍵、設定問題、重設按鍵與全部重設、匯出與匯入、外掛清單／執行檔路徑與開關、清除記住的詞、用「文字編輯」開啟設定檔、開啟外掛資料夾 |
 | `frontends/macos/Sources/TeIME/SyncClient.swift` | 以背景 `Task.detached` 與 `Process` 非同步呼叫 `te-sync`（經 stdin 傳遞秘密、同時抽空 stdout/stderr 避免 deadlock） |
 | `frontends/macos/Sources/TeIME/SyncSettingsView.swift` | SwiftUI「設定同步…」sheet：停用提示、共用資料夾（`NSOpenPanel`）／自架 hub 設定精靈、同步開關、6 項快速與進階 `local_settings` 開關、`autostart` 排程與停止同步的確認；讀不到狀態只寫在視窗裡，按下的操作失敗才跳提示 |
 | `frontends/macos/Sources/TeIME/PluginCatalogClient.swift` | 在背景以 `Process` 呼叫 `.app` 內的 `Contents/Helpers/te-plugin`（同時抽空 stdout／stderr；release 建置不讀 `TE_PLUGIN_BIN`） |
-| `frontends/macos/Sources/TeIME/UpdateChecker.swift` | 設定視窗「更新」區塊的狀態；按下才檢查，結果送給 VoiceOver |
+| `frontends/macos/Sources/TeIME/UpdateChecker.swift` | 設定視窗「更新」區塊的狀態；按下（或開啟「自動更新」後打開視窗時）才檢查，結果送給 VoiceOver；「自動更新」的選擇與通知權限的狀態 |
+| `frontends/macos/Sources/TeIME/UpdateNotifier.swift` | 輸入法行程裡的背景更新檢查：每 4 小時執行 `te-plugin background-update`（沒有網路時等連上，計量付費的連線加 `--metered`），有新版時送系統通知，按下後開啟設定視窗（ADR-0051） |
 | `frontends/macos/Sources/TeIME/Announcement.swift` | 把文字交給 VoiceOver 念出 |
 | `frontends/macos/Sources/TeIME/FocusScroller.swift` | 用 Tab 移動焦點時，把頁面捲到有焦點的控制項；設定視窗與三個 sheet 都用 |
 | `frontends/macos/Sources/TeIME/PluginCatalogView.swift` | SwiftUI「外掛目錄…」sheet：官方與自訂目錄、外掛清單與詳細資料、安裝與更新前的確認、第三方來源先檢視再以同一個 SHA-256 安裝（ADR-0043） |
@@ -202,11 +203,11 @@
 | `frontends/macos/Sources/TeIME/SettingsPunctuationPage.swift` | 設定視窗的標點分頁 |
 | `frontends/macos/Sources/TeIME/SettingsRows.swift` | 設定視窗各分頁共用的選單、開關、按鈕與名稱旁的標記、外掛首頁連結（後兩個外掛目錄也用），以及顯示錯誤訊息的 modifier |
 | `frontends/macos/Sources/TeIME/SettingsSheetFrame.swift` | 設定視窗三個 sheet 共用的外框：標題、內容，以及下方的「關閉」列（含進行中指示），可調整大小 |
-| `frontends/macos/Sources/TeIME/SettingsWindowController.swift` | 輸入法行程裡唯一的設定視窗：工具列切換分頁（記住上次的分頁）、視窗高度跟著分頁（記住使用者拉的高度與位置）；每次開啟、取得焦點時，以及按鍵或選單切換全形／半形時重讀設定檔，移到最前面；建立「檔案」（⌘W 關閉）與「編輯」選單，欄位才能用 Cmd+V 等快捷鍵 |
+| `frontends/macos/Sources/TeIME/SettingsWindowController.swift` | 輸入法行程裡唯一的設定視窗：工具列切換分頁（記住上次的分頁）、視窗高度跟著分頁（記住使用者拉的高度與位置）；每次開啟、取得焦點時，以及按鍵或選單切換全形／半形時重讀設定檔，移到最前面；第一次開啟時問「自動檢查更新？」，從通知開啟時捲到「更新」區塊；建立「檔案」（⌘W 關閉）與「編輯」選單，欄位才能用 Cmd+V 等快捷鍵 |
 | `frontends/macos/Tests/SettingsModelTests/SettingsChoicesTests.swift` | `SettingsModel` 的 XCTest（`swift test`） |
 | `frontends/macos/Tests/SettingsModelTests/SyncModelTests.swift` | `SyncModel` 的 JSON 解析與 `local_settings` helpers XCTest（`swift test`） |
 | `frontends/macos/Tests/SettingsModelTests/CatalogModelTests.swift` | `CatalogModel` 的 JSON 解析、標籤與確認文字 XCTest（`swift test`） |
-| `frontends/macos/Tests/SettingsModelTests/UpdateModelTests.swift` | `UpdateModel` 的 JSON 解析、顯示文字、下載頁網址與安裝指令的環境 XCTest（`swift test`） |
+| `frontends/macos/Tests/SettingsModelTests/UpdateModelTests.swift` | `UpdateModel` 的 JSON 解析、顯示文字、通知的內容、下載頁網址與安裝指令的環境 XCTest（`swift test`） |
 | `frontends/macos/Tests/InstallUpdateTests/InstallUpdateTests.swift` | 以替身的 `te-plugin` 與 `installer` 測試 `install-update.sh`（`swift test`） |
 | `frontends/windows/Cargo.toml` | Windows TSF 前端 crate（cdylib `teime.dll`；windows-rs 只在 Windows 啟用） |
 | `frontends/windows/build.rs` | MSVC 連結時套用 `teime.def`，並把建置時畫出的 profile 圖示資源（`.res`）交給連結器內嵌進 DLL；非 MSVC 目標略過 |
