@@ -57,6 +57,7 @@
 - 記住選過的字：改對一次少見的字，不會再把其他句子的常用字換掉。以前改一次「藥」，「蛋糕要放進冰箱」就會變成「蛋糕藥放進冰箱」。少見的字要多選幾次才會到處出現；同一句再打一次照舊記得（[ISSUE-0024](docs/issues/0024-one-choice-spoils-other-sentences.md)）。
 - 記住的詞檔裡有損壞的時間時，之後選的詞不會再全部失效；損壞的那一行會略過。
 - `te-plugin`：收到異常的回應時顯示錯誤，不會直接結束。
+- 跨裝置同步：以 `http://` 連到 hub 時，連線被重設會自動再試一次，不會讓整次同步失敗。Linux 6.19 以前的核心偶爾會重設剛建立的連線。要更新同步外掛才有效。
 - 跨裝置同步：hub 網址的 IPv6 位址後面漏打冒號時會說網址不正確，以前會連到預設的埠。要更新同步外掛才有效。
 - 英文後面不加空白直接打注音時，更常切在對的地方，例如 `Mac工作` 以前會變成「Mace翁作」。後面接很少見的音節時可能反而切錯，例如 `thing物`；打完英文先按空白、再按 Backspace，就能接著打注音（[ISSUE-0028](docs/issues/0028-english-split-takes-a-longer-word.md)、[ADR-0019](docs/adr/0019-split-english-before-zhuyin.md)）。
 - 自訂英文詞與資料包的英文詞：智慧注音不會再把它們切成中文。例如把 `standup` 加進自訂英文詞之後，打 `standup` 加空白就是 `standup`，以前仍會變成「stand因」（[ISSUE-0028](docs/issues/0028-english-split-takes-a-longer-word.md)、[ADR-0047](docs/adr/0047-developer-abbreviations-with-digits.md)）。

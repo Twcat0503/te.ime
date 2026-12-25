@@ -185,8 +185,17 @@ impl Client {
             }
             return self.curl(method, &path, body, with_secret);
         }
-        let stream = self.connect(&self.private_addresses()?)?;
-        self.plain(stream, method, &path, body, with_secret)
+        let addresses = self.private_addresses()?;
+        let exchange = || {
+            let stream = self.connect(&addresses)?;
+            self.plain(stream, method, &path, body, with_secret)
+        };
+        match exchange() {
+            // Linux before 6.19 now and then resets a connection it has just accepted, whatever
+            // the hub does. Asking again is safe: items are only read, or written whole.
+            Err(error) if error.kind() == io::ErrorKind::ConnectionReset => exchange(),
+            result => result,
+        }
     }
 
     /// Only these are ever connected to. A name may have a public address too, as machines on
@@ -585,6 +594,35 @@ mod tests {
             let error = client(&url).check_hub().unwrap_err().to_string();
             asked.join().unwrap();
             assert!(error.contains(expected), "{error}");
+        }
+    }
+
+    /// macOS ends a connection closed with unread data without a reset.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_reset_connection_is_tried_once_more() {
+        for resets in [1, 2] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let hub = std::thread::spawn(move || {
+                for _ in 0..resets {
+                    let (stream, _) = listener.accept().unwrap();
+                    stream.peek(&mut [0]).unwrap();
+                }
+                if resets == 1 {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    let _ = stream.read(&mut [0; 1024]).unwrap();
+                    let ok = b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nok\n";
+                    stream.write_all(ok).unwrap();
+                }
+            });
+            // Checked before the thread is joined: it waits for ever for a try that is not made
+            let checked = client(&url).check_hub();
+            match resets {
+                1 => checked.unwrap(),
+                _ => assert!(checked.unwrap_err().to_string().contains("連線中斷")),
+            }
+            hub.join().unwrap();
         }
     }
 
