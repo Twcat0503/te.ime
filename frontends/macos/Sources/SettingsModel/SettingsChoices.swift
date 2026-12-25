@@ -75,6 +75,47 @@ public enum SettingsPage: String, CaseIterable, Sendable {
     }
 }
 
+extension SettingsPage {
+    /// The page left open last time; the first one when there is none or it is gone.
+    public init(restoring name: String?) {
+        self = name.flatMap(SettingsPage.init(rawValue:)) ?? .general
+    }
+
+    /// The SF Symbol of its toolbar button; all of them exist on macOS 13.
+    public var symbol: String {
+        switch self {
+        case .general: return "gearshape"
+        case .keys: return "keyboard"
+        case .punctuation: return "quote.closing"
+        case .dictionary: return "character.book.closed"
+        case .plugins: return "puzzlepiece.extension"
+        }
+    }
+}
+
+public enum SettingsWindowLayout {
+    public static let width: CGFloat = 600
+    public static let defaultHeight: CGFloat = 640
+    public static let minimumHeight: CGFloat = 240
+
+    /// The page at its full height, unless that is more than the user has made the window
+    /// (0 when they have not) or than the screen has room for.
+    public static func contentHeight(page: CGFloat, preferred: CGFloat, available: CGFloat) -> CGFloat {
+        min(page, max(chosen(preferred), minimumHeight), available)
+    }
+
+    /// The height to remember after the user has resized the window to `height`. It can only be
+    /// as high as the page, so a page shown in full, or one that is low anyway, does not ask for
+    /// lower windows on the higher pages.
+    public static func preferredHeight(resizedTo height: CGFloat, page: CGFloat, preferred: CGFloat) -> CGFloat {
+        height < page && page > defaultHeight ? height : max(height, chosen(preferred))
+    }
+
+    private static func chosen(_ preferred: CGFloat) -> CGFloat {
+        preferred > 0 ? preferred : defaultHeight
+    }
+}
+
 public enum SettingsChoices {
     public static let shiftToggles = [
         Choice("both", "左右皆可"),

@@ -22,6 +22,46 @@ final class SettingsChoicesTests: XCTestCase {
         XCTAssertEqual(SettingsChoices.cursorsAfterChoose.first?.value, "stay")
     }
 
+    func testTheLastPageIsRestored() {
+        for page in SettingsPage.allCases {
+            XCTAssertEqual(SettingsPage(restoring: page.rawValue), page)
+        }
+        XCTAssertEqual(SettingsPage(restoring: nil), .general)
+        XCTAssertEqual(SettingsPage(restoring: "gone"), .general)
+    }
+
+    func testEveryPageHasItsOwnSymbol() {
+        let symbols = SettingsPage.allCases.map(\.symbol)
+        XCTAssertFalse(symbols.contains(""))
+        XCTAssertEqual(Set(symbols).count, symbols.count)
+    }
+
+    func testTheWindowIsAsHighAsThePageWithinLimits() {
+        let height = { (page: CGFloat, preferred: CGFloat, available: CGFloat) in
+            SettingsWindowLayout.contentHeight(page: page, preferred: preferred, available: available)
+        }
+        let tall: CGFloat = 2000
+        XCTAssertEqual(height(300, 0, 1000), 300)
+        XCTAssertEqual(height(300, 800, 1000), 300)
+        XCTAssertEqual(height(tall, 0, 1000), SettingsWindowLayout.defaultHeight)
+        XCTAssertEqual(height(tall, 800, 1000), 800)
+        XCTAssertEqual(height(tall, 800, 500), 500)
+        XCTAssertEqual(height(tall, 0, 500), 500)
+        XCTAssertEqual(height(tall, 100, 1000), SettingsWindowLayout.minimumHeight)
+    }
+
+    func testResizingOnALowPageKeepsTheHeightOfTheOthers() {
+        func remembered(_ height: CGFloat, page: CGFloat, preferred: CGFloat = 0) -> CGFloat {
+            SettingsWindowLayout.preferredHeight(resizedTo: height, page: page, preferred: preferred)
+        }
+        XCTAssertEqual(remembered(500, page: 900), 500)
+        XCTAssertEqual(remembered(500, page: 900, preferred: 800), 500)
+        XCTAssertEqual(remembered(900, page: 900, preferred: 800), 900)
+        XCTAssertEqual(remembered(700, page: 700, preferred: 800), 800)
+        XCTAssertEqual(remembered(250, page: 250), SettingsWindowLayout.defaultHeight)
+        XCTAssertEqual(remembered(240, page: 250, preferred: 800), 800)
+    }
+
     func testGuideURL() {
         XCTAssertEqual(
             SettingsText.guideURL.absoluteString,
