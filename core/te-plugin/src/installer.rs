@@ -55,6 +55,11 @@ fn package_name(target: &str) -> Result<&'static str, String> {
     }
 }
 
+/// Whether te.ime can be installed from here at all; Linux leaves that to the system.
+pub fn has_package(target: &str) -> bool {
+    package_name(target).is_ok()
+}
+
 /// Puts the newest release of `source` into `parent/ready`, which replaces what was there
 /// only after the new content has been verified.
 pub fn download(

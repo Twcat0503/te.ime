@@ -6,6 +6,7 @@
 #[cfg(windows)]
 #[path = "../../../frontends/windows/src/acl.rs"]
 mod acl;
+mod background;
 mod catalog;
 #[cfg(test)]
 #[path = "../../te-core/tests/damage/mod.rs"]
@@ -22,6 +23,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use te_core::plugins::{self, Kind, Plugin};
 use te_core::settings;
@@ -29,7 +31,7 @@ use te_core::settings;
 use crate::catalog::{Catalog, CatalogEntry, OFFICIAL_CATALOG_URL, current_target};
 use crate::fetch::FetchPolicy;
 use crate::sha256::sha256_hex;
-use crate::state::State;
+use crate::state::{AutoUpdate, State};
 use crate::update::{Channel, Release};
 
 const ENV_CATALOG_URL: &str = "TE_PLUGIN_CATALOG_URL";
@@ -44,7 +46,9 @@ const USAGE: &str = "te-plugin：安裝與管理 te.ime 外掛
   te-plugin list [--json]
   te-plugin validate-catalog <catalog.ini> [--json]
   te-plugin update-channel [release|dev] [--json]
+  te-plugin auto-update [off|notify|download] [--json]
   te-plugin check-update [--json]
+  te-plugin background-update [--metered] [--json]
   te-plugin download-update [--json]
   te-plugin verify-update <資料夾> --channel release|dev [--serials <檔案>] [--json]
   te-plugin verify-update-index <update.ini> [--channel release|dev]
@@ -103,6 +107,7 @@ struct Options {
     channel: Option<Channel>,
     serials: Option<PathBuf>,
     overwrite: bool,
+    metered: bool,
     json: bool,
     positional: Vec<String>,
 }
@@ -115,6 +120,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         channel: None,
         serials: None,
         overwrite: false,
+        metered: false,
         json: false,
         positional: Vec::new(),
     };
@@ -149,6 +155,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                 opts.serials = Some(PathBuf::from(val));
             }
             "--overwrite" => opts.overwrite = true,
+            "--metered" => opts.metered = true,
             "--json" => opts.json = true,
             "--version" | "-V" | "--help" | "-h" => opts.positional.push(args[i].clone()),
             flag if flag.starts_with('-') => {
@@ -341,21 +348,79 @@ fn run_with_policy(args: &[String], policy: &FetchPolicy, target: &str) -> Resul
                 Some(d) => d.clone(),
                 None => default_ime_dir()?,
             };
-            let mut state = State::load(&ime_dir);
-            if let Some(value) = opts.positional.get(1) {
-                state.channel = Channel::parse(value)
-                    .ok_or_else(|| "更新來源要是 release 或 dev".to_owned())?;
-                // Every later check would say that nothing is newer.
-                if state.channel == Channel::Dev && target.starts_with("linux-") {
-                    return Err("這個平台沒有開發版".to_owned());
+            let channel = match opts.positional.get(1) {
+                None => State::load(&ime_dir).channel,
+                Some(value) => {
+                    let channel = Channel::parse(value)
+                        .ok_or_else(|| "更新來源要是 release 或 dev".to_owned())?;
+                    // Every later check would say that nothing is newer.
+                    if channel == Channel::Dev && target.starts_with("linux-") {
+                        return Err("這個平台沒有開發版".to_owned());
+                    }
+                    State::change(&ime_dir, |state| {
+                        if state.channel != channel {
+                            state.channel = channel;
+                            state.checked = None;
+                        }
+                        Ok(channel)
+                    })?
                 }
-                state.save(&ime_dir)?;
-            }
-            let channel = state.channel.as_str();
+            };
+            let channel = channel.as_str();
             Ok(if opts.json {
                 format!("{{\"ok\":true,\"channel\":\"{channel}\"}}")
             } else {
                 channel.to_owned()
+            })
+        }
+        "auto-update" => {
+            let ime_dir = match &opts.ime_dir {
+                Some(d) => d.clone(),
+                None => default_ime_dir()?,
+            };
+            let auto = match opts.positional.get(1) {
+                None => State::load(&ime_dir).auto,
+                Some(value) => {
+                    let auto = AutoUpdate::parse(value)
+                        .ok_or_else(|| "自動更新要是 off、notify 或 download".to_owned())?;
+                    State::change(&ime_dir, |state| {
+                        state.auto = Some(auto);
+                        Ok(state.auto)
+                    })?
+                }
+            };
+            let auto = auto.map(AutoUpdate::as_str);
+            Ok(if opts.json {
+                format!("{{\"ok\":true,\"auto\":{}}}", json_opt(auto))
+            } else {
+                auto.unwrap_or("還沒有選擇").to_owned()
+            })
+        }
+        "background-update" => {
+            let ime_dir = match &opts.ime_dir {
+                Some(d) => d.clone(),
+                None => default_ime_dir()?,
+            };
+            let url = opts.catalog_url.unwrap_or_else(default_catalog_url);
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(|_| "系統時間不正確".to_owned())?;
+            let found = background::run(&background::Job {
+                ime_dir: &ime_dir,
+                downloads: &installer::updates_dir()?,
+                source: &update::Source::from_env(State::load(&ime_dir).channel)?,
+                catalog_url: &url,
+                policy,
+                target,
+                current: env!("CARGO_PKG_VERSION"),
+                metered: opts.metered,
+                now: now.as_secs(),
+            })?;
+            Ok(match (found, opts.json) {
+                (Some(found), true) => found.to_json(),
+                (Some(found), false) => found.to_text(),
+                (None, true) => "{\"ok\":true,\"checked\":false}".to_owned(),
+                (None, false) => "這次不檢查".to_owned(),
             })
         }
         "check-update" => {
@@ -1324,16 +1389,22 @@ mod tests {
         assert_eq!(channel_on("linux-x64", &["release"]), is("release"));
     }
 
-    /// An index on the loopback server that offers `package` as `version` for macOS.
+    /// An index on the loopback server that offers `package` as `version`.
     fn offer(base: &str, serial: u64, version: &str, path: &str, package: &[u8]) -> Vec<u8> {
         use crate::update::tests::{sign, test_key};
 
+        let (sha256, size) = (sha256_hex(package), package.len());
+        let asset = |target: &str| {
+            format!(
+                "url.{target} = {base}{path}\nsha256.{target} = {sha256}\nsize.{target} = {size}\n"
+            )
+        };
         let body = format!(
             "format = 1\nserial = {serial}\n[release.{version}]\n\
              page = https://github.com/Twcat0503/te.ime/releases/tag/v{version}\n\
-             url.macos-arm64 = {base}{path}\nsha256.macos-arm64 = {}\nsize.macos-arm64 = {}\n",
-            sha256_hex(package),
-            package.len()
+             {}{}",
+            asset("macos-arm64"),
+            asset("linux-x64-ibus"),
         );
         sign(&body, &test_key())
     }
@@ -1444,6 +1515,254 @@ mod tests {
             "0.1.0-beta.12",
         );
         assert!(linux.is_err());
+    }
+
+    /// A device on `0.1.0-beta.12` with the plugin `tech-terms` 1.0.0, and the server it asks.
+    struct Device {
+        dir: temp::PrivateDir,
+        base: String,
+        routes: Served,
+        requested: Requested,
+    }
+
+    const DAY: u64 = 24 * 60 * 60;
+    const START: u64 = 1_798_000_000;
+
+    impl Device {
+        fn new() -> Self {
+            let dir = temp::PrivateDir::new("te-plugin-background").unwrap();
+            let pack = dir.path().join("te.ime/plugins/tech-terms");
+            std::fs::create_dir_all(&pack).unwrap();
+            std::fs::write(
+                pack.join("plugin.ini"),
+                "format = 1\nid = tech-terms\nname = 詞表\nversion = 1.0.0\nkind = data\n\
+                 license = MIT\nenglish_phrases = words.txt\n",
+            )
+            .unwrap();
+            std::fs::write(pack.join("words.txt"), "Rust\n").unwrap();
+            let (base, routes, requested) = start_logged_http(HashMap::new());
+            let device = Self {
+                dir,
+                base,
+                routes,
+                requested,
+            };
+            device.offer_te_ime(1, "0.1.0-beta.13");
+            device.offer_plugin("1.0.0");
+            device
+        }
+
+        fn serve(&self, path: &str, body: Vec<u8>) {
+            self.routes.lock().unwrap().insert(path.to_owned(), body);
+        }
+
+        fn offer_te_ime(&self, serial: u64, version: &str) {
+            let package = version.as_bytes();
+            self.serve("/te.ime.pkg", package.to_vec());
+            let index = offer(&self.base, serial, version, "/te.ime.pkg", package);
+            self.serve("/update.ini", index);
+        }
+
+        fn offer_plugin(&self, version: &str) {
+            let catalog = format!(
+                "format = 1\n[plugin.tech-terms]\nname = 詞表\nversion = {version}\nkind = data\n\
+                 trust = official\nlicense = MIT\nurl.any = https://example.com/t.zip\n\
+                 sha256.any = {}\n",
+                "0".repeat(64)
+            );
+            self.serve("/catalog.ini", catalog.into_bytes());
+        }
+
+        fn ime_dir(&self) -> PathBuf {
+            self.dir.path().join("te.ime")
+        }
+
+        fn choose(&self, auto: &str) {
+            let args = ["auto-update", auto, "--ime-dir"].map(str::to_owned);
+            let folder = self.ime_dir().to_string_lossy().into_owned();
+            let args: Vec<_> = args.into_iter().chain([folder]).collect();
+            run_with_policy(&args, &FetchPolicy::default(), "macos-arm64").unwrap();
+        }
+
+        fn requests(&self) -> Vec<String> {
+            let mut asked = std::mem::take(&mut *self.requested.lock().unwrap());
+            asked.sort();
+            asked
+        }
+
+        fn run_on(&self, target: &str, now: u64, metered: bool) -> Result<Option<String>, String> {
+            background::run(&background::Job {
+                ime_dir: &self.ime_dir(),
+                downloads: &self.dir.path().join("downloads"),
+                source: &update::Source {
+                    channel: Channel::Release,
+                    url: format!("{}/update.ini", self.base),
+                    keys: vec![crate::update::tests::test_key().pk],
+                },
+                catalog_url: &format!("{}/catalog.ini", self.base),
+                policy: &FetchPolicy {
+                    allow_loopback_http: true,
+                    github_api_base: None,
+                },
+                target,
+                current: "0.1.0-beta.12",
+                metered,
+                now,
+            })
+            .map(|found| found.map(|found| found.to_json()))
+        }
+
+        fn run(&self, now: u64) -> Option<String> {
+            self.run_on("macos-arm64", now, false).unwrap()
+        }
+    }
+
+    fn announces(found: Option<String>) -> bool {
+        found.unwrap().contains("\"announce\":true")
+    }
+
+    #[test]
+    fn nothing_is_checked_in_the_background_until_the_user_says_so() {
+        let device = Device::new();
+        assert_eq!(device.run(START), None);
+        device.choose("off");
+        assert_eq!(device.run(START), None);
+        assert!(device.requests().is_empty());
+
+        device.choose("notify");
+        assert!(announces(device.run(START)));
+        assert_eq!(device.requests(), ["/catalog.ini", "/update.ini"]);
+        device.choose("off");
+        assert_eq!(device.run(START + 9 * DAY), None);
+        assert!(device.requests().is_empty());
+    }
+
+    #[test]
+    fn the_background_check_runs_once_a_day() {
+        let device = Device::new();
+        device.choose("notify");
+        assert!(device.run(START).is_some());
+        for now in [START, START + 60, START + 19 * 60 * 60] {
+            assert_eq!(device.run(now), None);
+        }
+        // The scheduler may be early, and the clock may have been ahead.
+        assert!(device.run(START + DAY - 600).is_some());
+        assert!(device.run(START - 30 * DAY).is_some());
+
+        // Following the other channel does not wait for tomorrow.
+        assert_eq!(device.run(START - 30 * DAY + 60), None);
+        for channel in ["dev", "release"] {
+            let folder = device.ime_dir().to_string_lossy().into_owned();
+            let args = ["update-channel", channel, "--ime-dir", &folder].map(str::to_owned);
+            run_with_policy(&args, &FetchPolicy::default(), "macos-arm64").unwrap();
+        }
+        assert!(device.run(START - 30 * DAY + 120).is_some());
+
+        // Without the index nothing was learnt, so the next run tries again.
+        device.routes.lock().unwrap().remove("/update.ini");
+        let failed = device.run(START).unwrap();
+        assert!(failed.contains("還沒有更新資訊"), "{failed}");
+        assert!(device.run(START + 60).is_some());
+        device.routes.lock().unwrap().clear();
+        assert!(device.run_on("macos-arm64", START + 120, false).is_err());
+    }
+
+    #[test]
+    fn each_version_is_announced_once() {
+        let device = Device::new();
+        device.choose("notify");
+        let mut now = START;
+        let mut next_day = || {
+            now += DAY;
+            announces(device.run(now))
+        };
+        assert!(next_day());
+        assert!(!next_day());
+        device.offer_plugin("1.2.0");
+        assert!(next_day());
+        assert!(!next_day());
+
+        // A half that fails for a day must not be announced again once it is back.
+        let catalog = device
+            .routes
+            .lock()
+            .unwrap()
+            .remove("/catalog.ini")
+            .unwrap();
+        assert!(!next_day());
+        device.serve("/catalog.ini", catalog);
+        assert!(!next_day());
+        let index = device.routes.lock().unwrap().remove("/update.ini").unwrap();
+        assert!(!next_day());
+        device.serve("/update.ini", index);
+        assert!(!next_day());
+
+        device.offer_te_ime(2, "0.1.0-beta.14");
+        assert!(next_day());
+        assert!(!next_day());
+    }
+
+    #[test]
+    fn the_installer_is_downloaded_only_when_chosen_and_not_on_a_metered_connection() {
+        let device = Device::new();
+        let ready = device.dir.path().join("downloads/ready/te.ime.pkg");
+        device.choose("notify");
+        let found = device.run(START).unwrap();
+        assert!(found.contains("\"downloaded\":null,\"download_error\":null"));
+
+        device.choose("download");
+        for (target, metered) in [("macos-arm64", true), ("linux-x64", false)] {
+            let folder = device.ime_dir();
+            State::change(&folder, |state| {
+                state.checked = None;
+                Ok(())
+            })
+            .unwrap();
+            let found = device.run_on(target, START, metered).unwrap().unwrap();
+            assert!(found.contains("\"version\":\"0.1.0-beta.13\""), "{found}");
+            assert!(found.contains("\"downloaded\":null,\"download_error\":null"));
+        }
+        assert!(!device.requests().contains(&"/te.ime.pkg".to_owned()));
+        assert!(!ready.exists());
+
+        let found = device.run(START + DAY).unwrap();
+        assert!(
+            found.contains("\"downloaded\":\"0.1.0-beta.13\""),
+            "{found}"
+        );
+        assert_eq!(std::fs::read(&ready).unwrap(), b"0.1.0-beta.13");
+        assert!(device.requests().contains(&"/te.ime.pkg".to_owned()));
+        assert!(device.run(START + 2 * DAY).is_some());
+        assert!(!device.requests().contains(&"/te.ime.pkg".to_owned()));
+
+        // The user still hears of a version that could not be downloaded.
+        device.offer_te_ime(2, "0.1.0-beta.14");
+        device.serve("/te.ime.pkg", b"0.1.0-beta.1x".to_vec());
+        let found = device.run(START + 3 * DAY).unwrap();
+        assert!(found.contains("\"downloaded\":null"), "{found}");
+        assert!(found.contains("SHA-256"), "{found}");
+        assert!(announces(Some(found)));
+        assert_eq!(std::fs::read(&ready).unwrap(), b"0.1.0-beta.13");
+    }
+
+    #[test]
+    fn the_choice_of_automatic_updates_is_unknown_until_made() {
+        let dir = temp::PrivateDir::new("te-plugin-auto").unwrap();
+        let auto = |value: &[&str]| {
+            let folder = dir.path().to_string_lossy().into_owned();
+            let mut args = vec!["auto-update".to_owned()];
+            args.extend(value.iter().map(|v| (*v).to_owned()));
+            args.extend(["--json".to_owned(), "--ime-dir".to_owned(), folder]);
+            run_with_policy(&args, &FetchPolicy::default(), "linux-x64")
+        };
+        assert_eq!(auto(&[]).unwrap(), "{\"ok\":true,\"auto\":null}");
+        assert!(auto(&["always"]).is_err());
+        assert_eq!(auto(&[]).unwrap(), "{\"ok\":true,\"auto\":null}");
+        for value in ["off", "notify", "download"] {
+            let stored = format!("{{\"ok\":true,\"auto\":\"{value}\"}}");
+            assert_eq!(auto(&[value]).unwrap(), stored);
+            assert_eq!(auto(&[]).unwrap(), stored);
+        }
     }
 
     #[test]

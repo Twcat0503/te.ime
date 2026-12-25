@@ -101,7 +101,8 @@
 | `core/te-plugin/src/temp.rs` | 私有暫存資料夾：每次建新的（名稱已存在就換一個）、Unix 上權限 0700、drop 時刪除，讓其他帳號無法在 SHA-256 檢查後換掉檔案 |
 | `core/te-plugin/src/update.rs` | 更新索引 `update.ini`：先驗 Ed25519 簽章再解析，選出這個平台可以更新的版本，檢查下載頁的網址；測試用的網址與公鑰只在 debug 建置讀取（ADR-0051） |
 | `core/te-plugin/src/installer.rs` | 下載 te.ime 的安裝檔到只有自己能讀寫的資料夾、核對大小與 SHA-256；`verify-update` 不連網重新驗證一個下載資料夾，給提升權限的安裝步驟用；`--serials` 時核對並準備安裝後要存的索引序號（ADR-0051） |
-| `core/te-plugin/src/state.rs` | 這台裝置的更新來源與讀過的索引序號，存在 te.ime 資料夾的 `updates.ini`；安裝步驟另有自己的序號檔；拒絕比上次舊的索引（ADR-0051） |
+| `core/te-plugin/src/background.rs` | `background-update`：給系統排程執行的檢查，每天最多一次、同一版只通知一次，選「自動下載」時先下載安裝檔（ADR-0051 第 3 期） |
+| `core/te-plugin/src/state.rs` | 這台裝置的更新來源、「自動更新」的選擇、上次背景檢查與通知過的版本、讀過的索引序號，存在 te.ime 資料夾的 `updates.ini`，以 `updates.lock` 排隊寫入；安裝步驟另有自己的序號檔；拒絕比上次舊的索引（ADR-0051） |
 | `core/te-plugin/update-keys.txt` | 可以簽更新索引的公鑰，編進 `te-plugin`，`scripts/update-index.py` 也讀它 |
 | `core/te-plugin/update-keys-dev.txt` | 可以簽開發版索引的公鑰，用法同上；不可和 `update-keys.txt` 重複 |
 

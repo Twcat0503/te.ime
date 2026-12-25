@@ -1,23 +1,62 @@
 //! What this device remembers about updates, in `updates.ini` of the te.ime folder. It is
-//! deliberately not settings.ini, which te-sync copies to other devices: the channel followed
-//! and the indexes already read belong to this device alone.
+//! deliberately not settings.ini, which te-sync copies to other devices: the channel followed,
+//! what may happen in the background and the indexes already read belong to this device alone.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::fs;
 use std::path::Path;
+use std::time::{Duration, Instant};
+use std::{fs, io};
+
+use te_core::settings;
 
 use crate::update::Channel;
 
 const FILE: &str = "updates.ini";
+const ANNOUNCED: &str = "announced.";
+const LOCK_WAIT: Duration = Duration::from_secs(5);
 
-#[derive(Debug, Default, PartialEq, Eq)]
+/// What may happen without the user asking for it each time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoUpdate {
+    Off,
+    Notify,
+    Download,
+}
+
+impl AutoUpdate {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "off" => Some(Self::Off),
+            "notify" => Some(Self::Notify),
+            "download" => Some(Self::Download),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Notify => "notify",
+            Self::Download => "download",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct State {
     pub channel: Channel,
+    /// `None` until the user has answered, which counts as off.
+    pub auto: Option<AutoUpdate>,
+    /// When the last background check read the index, in seconds since 1970.
+    pub checked: Option<u64>,
+    /// The versions the user has been told about, by plugin or `te.ime`.
+    pub announced: BTreeMap<String, String>,
     serials: Serials,
 }
 
 /// The newest index read of each channel; their numbers have nothing to do with each other.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Serials {
     release: Option<u64>,
     dev: Option<u64>,
@@ -40,9 +79,9 @@ impl Serials {
         }
     }
 
-    /// Whether `serial` is new. One older than what was read before is refused: whoever serves
-    /// it could be holding a newer release back.
-    fn accept(&mut self, channel: Channel, serial: u64) -> Result<bool, String> {
+    /// One older than what was read before is refused: whoever serves it could be holding a
+    /// newer release back.
+    fn accept(&mut self, channel: Channel, serial: u64) -> Result<(), String> {
         let seen = match channel {
             Channel::Release => &mut self.release,
             Channel::Dev => &mut self.dev,
@@ -50,7 +89,8 @@ impl Serials {
         if seen.is_some_and(|seen| serial < seen) {
             return Err("更新資訊比上次讀到的舊，請稍後再試".to_owned());
         }
-        Ok(seen.replace(serial) != Some(serial))
+        *seen = Some(serial);
+        Ok(())
     }
 }
 
@@ -66,20 +106,51 @@ impl State {
         let mut state = Self::default();
         let text = fs::read_to_string(ime_dir.join(FILE)).unwrap_or_default();
         for (key, value) in lines(&text) {
-            if key == "channel" {
-                state.channel = Channel::parse(value).unwrap_or_default();
+            match key {
+                "channel" => state.channel = Channel::parse(value).unwrap_or_default(),
+                "auto" => state.auto = AutoUpdate::parse(value),
+                "checked" => state.checked = value.parse().ok(),
+                _ => {
+                    if let Some(name) = key.strip_prefix(ANNOUNCED) {
+                        state.announced.insert(name.to_owned(), value.to_owned());
+                    }
+                }
             }
             state.serials.read_line(key, value);
         }
         state
     }
 
-    pub fn save(&self, ime_dir: &Path) -> Result<(), String> {
+    /// Changes what is stored while no other `te-plugin` can: a background check that ends
+    /// just as the user switches it off must not put the old choice back.
+    pub fn change<T>(
+        ime_dir: &Path,
+        change: impl FnOnce(&mut Self) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let _lock = lock(ime_dir).map_err(|err| format!("無法儲存更新狀態：{err}"))?;
+        let before = Self::load(ime_dir);
+        let mut state = before.clone();
+        let result = change(&mut state)?;
+        if state != before {
+            state.save(ime_dir)?;
+        }
+        Ok(result)
+    }
+
+    fn save(&self, ime_dir: &Path) -> Result<(), String> {
         let mut text = format!("channel = {}\n", self.channel.as_str());
+        if let Some(auto) = self.auto {
+            let _ = writeln!(text, "auto = {}", auto.as_str());
+        }
+        if let Some(checked) = self.checked {
+            let _ = writeln!(text, "checked = {checked}");
+        }
+        for (name, version) in &self.announced {
+            let _ = writeln!(text, "{ANNOUNCED}{name} = {version}");
+        }
         self.serials.write_to(&mut text);
         let temporary = ime_dir.join(format!("{FILE}.{}.tmp", std::process::id()));
-        fs::create_dir_all(ime_dir)
-            .and_then(|()| fs::write(&temporary, text))
+        fs::write(&temporary, text)
             .and_then(|()| fs::rename(&temporary, ime_dir.join(FILE)))
             .map_err(|err| {
                 let _ = fs::remove_file(&temporary);
@@ -88,14 +159,23 @@ impl State {
     }
 }
 
+/// `hold_lock` gives up as soon as someone typing would notice. Nobody types here, and a choice
+/// just made must not be lost to a check that is storing its result.
+fn lock(ime_dir: &Path) -> io::Result<impl Sized + use<>> {
+    let started = Instant::now();
+    loop {
+        match settings::hold_lock(&ime_dir.join(FILE)) {
+            Err(err)
+                if err.kind() == io::ErrorKind::WouldBlock && started.elapsed() < LOCK_WAIT => {}
+            held => return held,
+        }
+    }
+}
+
 /// Remembers the serial of an index just read from `channel`, and refuses one older than
 /// what was read before.
 pub fn accept_serial(ime_dir: &Path, channel: Channel, serial: u64) -> Result<(), String> {
-    let mut state = State::load(ime_dir);
-    if state.serials.accept(channel, serial)? {
-        state.save(ime_dir)?;
-    }
-    Ok(())
+    State::change(ime_dir, |state| state.serials.accept(channel, serial))
 }
 
 /// The same for the step that installs, which has a file of its own beside what it installed.
@@ -130,15 +210,87 @@ mod tests {
 
         accept_serial(&ime_dir, Channel::Release, 5).unwrap();
         accept_serial(&ime_dir, Channel::Dev, 2).unwrap();
-        let mut state = State::load(&ime_dir);
-        state.channel = Channel::Dev;
-        state.save(&ime_dir).unwrap();
+        let set = |change: &dyn Fn(&mut State)| {
+            State::change(&ime_dir, |state| {
+                change(state);
+                Ok(state.clone())
+            })
+            .unwrap()
+        };
+        let text = || fs::read_to_string(ime_dir.join(FILE)).unwrap();
+        set(&|state| state.channel = Channel::Dev);
         assert_eq!(
-            fs::read_to_string(ime_dir.join(FILE)).unwrap(),
+            text(),
             "channel = dev\nserial.release = 5\nserial.dev = 2\n"
         );
-        assert_eq!(State::load(&ime_dir), state);
-        assert_eq!(fs::read_dir(&ime_dir).unwrap().count(), 1);
+
+        let stored = set(&|state| {
+            state.auto = Some(AutoUpdate::Notify);
+            state.checked = Some(1_798_000_000);
+            state.announced = BTreeMap::from([
+                ("te.ime".to_owned(), "0.1.0-beta.13".to_owned()),
+                ("tech-terms".to_owned(), "1.2.0".to_owned()),
+            ]);
+        });
+        assert_eq!(
+            text(),
+            "channel = dev\nauto = notify\nchecked = 1798000000\n\
+             announced.te.ime = 0.1.0-beta.13\nannounced.tech-terms = 1.2.0\n\
+             serial.release = 5\nserial.dev = 2\n"
+        );
+        assert_eq!(State::load(&ime_dir), stored);
+        let mut names: Vec<_> = fs::read_dir(&ime_dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["updates.ini", "updates.lock"]);
+    }
+
+    #[test]
+    fn changes_made_at_the_same_time_all_stay() {
+        let dir = PrivateDir::new("te-plugin-state-test").unwrap();
+        std::thread::scope(|scope| {
+            for writer in 0..4 {
+                let dir = dir.path();
+                scope.spawn(move || {
+                    for step in 0..10 {
+                        State::change(dir, |state| {
+                            let name = format!("plugin-{writer}-{step}");
+                            state.announced.insert(name, "1.0.0".to_owned());
+                            Ok(())
+                        })
+                        .unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(State::load(dir.path()).announced.len(), 40);
+    }
+
+    #[test]
+    fn a_change_waits_for_another_one_to_end() {
+        let dir = PrivateDir::new("te-plugin-state-test").unwrap();
+        let held = lock(dir.path()).unwrap();
+        std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| accept_serial(dir.path(), Channel::Release, 4));
+            std::thread::sleep(Duration::from_millis(400));
+            assert_eq!(State::load(dir.path()), State::default());
+            drop(held);
+            waiting.join().unwrap().unwrap();
+        });
+        assert_eq!(State::load(dir.path()).serials.release, Some(4));
+    }
+
+    #[test]
+    fn a_refused_change_stores_nothing() {
+        let dir = PrivateDir::new("te-plugin-state-test").unwrap();
+        let refused = State::change(dir.path(), |state| {
+            state.auto = Some(AutoUpdate::Download);
+            Err::<(), _>("no".to_owned())
+        });
+        assert!(refused.is_err());
+        assert_eq!(State::load(dir.path()), State::default());
     }
 
     #[test]
@@ -160,6 +312,7 @@ mod tests {
             "",
             "\u{0}\u{1}",
             "channel = beta\nserial.release = -1\nserial.dev = x\n",
+            "auto = always\nchecked = yesterday\n",
         ] {
             fs::write(dir.path().join(FILE), text).unwrap();
             assert_eq!(State::load(dir.path()), State::default(), "{text:?}");
