@@ -183,10 +183,11 @@
 | `frontends/macos/Sources/TeIME/PluginCatalogClient.swift` | 在背景以 `Process` 呼叫 `.app` 內的 `Contents/Helpers/te-plugin`（同時抽空 stdout／stderr；release 建置不讀 `TE_PLUGIN_BIN`） |
 | `frontends/macos/Sources/TeIME/UpdateChecker.swift` | 設定視窗「更新」區塊的狀態；按下才檢查，結果送給 VoiceOver |
 | `frontends/macos/Sources/TeIME/Announcement.swift` | 把文字交給 VoiceOver 念出 |
+| `frontends/macos/Sources/TeIME/FocusScroller.swift` | 用 Tab 移動焦點時，把頁面捲到有焦點的控制項；設定視窗與三個 sheet 都用 |
 | `frontends/macos/Sources/TeIME/PluginCatalogView.swift` | SwiftUI「外掛目錄…」sheet：官方與自訂目錄、外掛清單與詳細資料、安裝與更新前的確認、第三方來源先檢視再以同一個 SHA-256 安裝（ADR-0043） |
 | `frontends/macos/Sources/TeIME/AppPickerSupport.swift` | macOS Code 模式 `.app` 選擇器與執行中 App 讀取工具（ADR-0042） |
 | `frontends/macos/Sources/TeIME/SettingsView.swift` | SwiftUI 的設定畫面外框：放目前分頁的捲動區並回報高度、清除記住的詞、兩種重設、外掛安裝／移除與匯入的確認、沒有 sheet 時的錯誤訊息、「App 清單…」「設定同步…」「外掛目錄…」的 `.sheet` 與重載（ADR-0036、ADR-0043） |
-| `frontends/macos/Sources/TeIME/SettingsCodeApps.swift` | Code 模式 App 規則的 sheet：規則清單與內建清單；「＋」選單（選擇 App、執行中與最近使用的 App、輸入 Bundle ID）、「－」與 Delete 鍵移除、拖放 App |
+| `frontends/macos/Sources/TeIME/SettingsCodeApps.swift` | Code 模式 App 規則的 sheet：規則清單與內建清單；「＋」選單（選擇 App、執行中與最近使用的 App、輸入 Bundle ID）、「－」與 Delete 鍵移除、下方的「規則」選單、拖放 App |
 | `frontends/macos/Sources/TeIME/SettingsDictionaryPage.swift` | 設定視窗的詞庫分頁：記住的詞、自訂詞檔、智慧判斷、英文候選 |
 | `frontends/macos/Sources/TeIME/SettingsGeneralPage.swift` | 設定視窗的「一般」分頁：中英切換、模式、Code 模式（含開啟 App 清單）、外觀、更新、設定檔的匯出匯入與重設 |
 | `frontends/macos/Sources/TeIME/SettingsKeysPage.swift` | 設定視窗的按鍵分頁：按鍵風格與鍵盤配置、按鍵列（還原、錄製、「其他…」）與加入前的詢問、重設按鍵 |

@@ -283,18 +283,27 @@ struct PluginCatalogView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            List {
-                if let plugins = model.catalog?.plugins {
-                    if plugins.isEmpty {
-                        Text(verbatim: "沒有外掛")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(plugins) { plugin in
-                        pluginRow(plugin)
+            // Not a List: Tab never reaches the buttons in its rows.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let plugins = model.catalog?.plugins {
+                        if plugins.isEmpty {
+                            Text(verbatim: "沒有外掛")
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(plugins) { plugin in
+                            if plugin.id != plugins.first?.id {
+                                Divider()
+                            }
+                            pluginRow(plugin)
+                        }
                     }
                 }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .listStyle(.inset)
+            .background(Color(nsColor: .controlBackgroundColor))
+            .cornerRadius(6)
             .frame(minHeight: 100)
 
             DisclosureGroup("從網址安裝", isExpanded: $model.showThirdPartySection) {

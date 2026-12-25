@@ -49,6 +49,10 @@ struct SettingsCodeApps: View {
             }
             .disabled(selection == nil)
             .accessibilityLabel(Text(verbatim: "移除"))
+            // Not in the row: with a control in the selected row, Tab never leaves the list.
+            if let rule = store.codeAppRules.first(where: { $0.id == selection }) {
+                actionPicker(rule)
+            }
         } content: {
             ruleList
                 .padding(.horizontal, 16)
@@ -190,22 +194,19 @@ struct SettingsCodeApps: View {
 
     private func codeAppRuleRow(_ rule: SettingsStore.CodeAppRuleItem) -> some View {
         let info = resolveAppInfo(for: rule.pattern, isBuiltIn: rule.isBuiltIn)
-        let actionBinding = Binding(
-            get: { rule.actionKey },
-            set: { newAction in
-                store.setCodeAppRule(rule.pattern, actionKey: newAction)
-            }
-        )
         return HStack(spacing: 8) {
-            if let icon = info.icon {
-                Image(nsImage: icon)
-                    .resizable()
-                    .frame(width: 18, height: 18)
-            } else {
-                Image(systemName: "app.dashed")
-                    .frame(width: 18, height: 18)
-                    .foregroundStyle(.secondary)
+            Group {
+                if let icon = info.icon {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .frame(width: 18, height: 18)
+                } else {
+                    Image(systemName: "app.dashed")
+                        .frame(width: 18, height: 18)
+                        .foregroundStyle(.secondary)
+                }
             }
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     Text(verbatim: info.name)
@@ -222,17 +223,29 @@ struct SettingsCodeApps: View {
                 }
             }
             Spacer(minLength: 8)
-            Picker(selection: actionBinding) {
-                ForEach(SettingsChoices.codeAppRuleActions, id: \.value) { choice in
-                    Text(verbatim: choice.label).tag(choice.value)
-                }
-            } label: {
-                Text(verbatim: info.name)
-            }
-            .labelsHidden()
-            .frame(width: 120)
+            Text(
+                verbatim: SettingsChoices.codeAppRuleActions
+                    .first { $0.value == rule.actionKey }?.label ?? rule.actionKey
+            )
+            .foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func actionPicker(_ rule: SettingsStore.CodeAppRuleItem) -> some View {
+        Picker(
+            selection: Binding(
+                get: { rule.actionKey },
+                set: { store.setCodeAppRule(rule.pattern, actionKey: $0) })
+        ) {
+            ForEach(SettingsChoices.codeAppRuleActions, id: \.value) { choice in
+                Text(verbatim: choice.label).tag(choice.value)
+            }
+        } label: {
+            Text(verbatim: "規則")
+        }
+        .fixedSize()
     }
 
     private func runningAppsPopover(_ apps: [ResolvedAppInfo]) -> some View {

@@ -78,6 +78,7 @@ private struct ResizableSheet: NSViewRepresentable {
     final class SheetView: NSView {
         private let minSize: CGSize
         private let idealSize: CGSize
+        private var focusScroller: FocusScroller?
 
         init(minSize: CGSize, idealSize: CGSize) {
             self.minSize = minSize
@@ -92,6 +93,7 @@ private struct ResizableSheet: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            focusScroller = window.map(FocusScroller.init)
             // After SwiftUI has set up the sheet, which would undo it.
             DispatchQueue.main.async { [weak self] in
                 guard let self, let window = self.window, let content = window.contentView

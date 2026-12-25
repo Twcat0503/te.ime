@@ -25,6 +25,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSToolbarDeleg
     private let navigation = SettingsNavigation(
         page: SettingsPage(restoring: UserDefaults.standard.string(forKey: pageKey)))
     private var window: NSWindow?
+    private var focusScroller: FocusScroller?
     /// What the page needs to show without scrolling.
     private var contentHeight: CGFloat = 0
     /// An animated `setFrame` reports a live resize of its own, which is not the user's.
@@ -194,6 +195,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSToolbarDeleg
         window.center()
         window.setFrameAutosaveName("Settings")
         self.window = window
+        focusScroller = FocusScroller(window)
         select(navigation.page)
         fit()
         return window
