@@ -227,6 +227,12 @@ final class SettingsChoicesTests: XCTestCase {
         }
     }
 
+    func testCodeAppCount() {
+        XCTAssertEqual(SettingsText.codeAppCount(0), "無")
+        XCTAssertEqual(SettingsText.codeAppCount(1), "1 個")
+        XCTAssertEqual(SettingsText.codeAppCount(12), "12 個")
+    }
+
     func testPluginMetadataAndConfirmations() {
         XCTAssertEqual(
             SettingsText.pluginMeta(license: "Apache-2.0", author: "維護者"),

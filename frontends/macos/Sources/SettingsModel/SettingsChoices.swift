@@ -388,6 +388,10 @@ public enum SettingsText {
         joined([license, author ?? ""])
     }
 
+    public static func codeAppCount(_ count: Int) -> String {
+        count == 0 ? "無" : "\(count) 個"
+    }
+
     public static func pluginKindLabel(isProgram: Bool) -> String {
         isProgram ? "程式" : "資料包"
     }

@@ -5,7 +5,7 @@ struct SettingsGeneralPage: SettingsRows {
     @ObservedObject var store: SettingsStore
     @ObservedObject var updates: UpdateChecker
     let confirm: (SettingsView.Confirmation) -> Void
-    let present: (SettingsView.PluginSheet) -> Void
+    let present: (SettingsView.Sheet) -> Void
 
     var body: some View {
         Form {
@@ -31,7 +31,15 @@ struct SettingsGeneralPage: SettingsRows {
                 toggle("自動開啟", SettingKey.codeModeAutoIde)
                 picker("起始模式", SettingKey.codeModeEntry, SettingsChoices.codeModeEntries)
                 toggle("Esc 切回英文", SettingKey.codeVimMode)
-                SettingsCodeApps(store: store)
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        Text(verbatim: SettingsText.codeAppCount(store.codeAppRules.count))
+                            .foregroundStyle(.secondary)
+                        button("App 清單…") { present(.codeApps) }
+                    }
+                } label: {
+                    Text(verbatim: "App 規則")
+                }
             } header: {
                 Text(verbatim: "Code 模式")
             }

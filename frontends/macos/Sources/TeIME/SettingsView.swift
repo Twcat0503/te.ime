@@ -71,9 +71,10 @@ struct SettingsView: View {
         }
     }
 
-    enum PluginSheet: Identifiable {
+    enum Sheet: Identifiable {
         case sync(programURL: URL, imeDirURL: URL)
         case catalog(imeDirURL: URL)
+        case codeApps
 
         var id: String {
             switch self {
@@ -81,6 +82,8 @@ struct SettingsView: View {
                 return "sync:\(programURL.path):\(imeDirURL.path)"
             case .catalog(let imeDirURL):
                 return "catalog:\(imeDirURL.path)"
+            case .codeApps:
+                return "codeApps"
             }
         }
     }
@@ -90,7 +93,7 @@ struct SettingsView: View {
     let fit: @MainActor (CGFloat) -> Void
     @StateObject private var updates = UpdateChecker()
     @State private var confirming: Confirmation?
-    @State private var activePluginSheet: PluginSheet?
+    @State private var activeSheet: Sheet?
 
     var body: some View {
         // The page at its full height in one scroll view, so that the window can fit it. A
@@ -120,21 +123,10 @@ struct SettingsView: View {
         } message: { confirmation in
             Text(verbatim: confirmation.detail)
         }
-        .alert(
-            Text(verbatim: store.message?.title ?? ""), isPresented: messageShown,
-            presenting: store.message
-        ) { _ in
-            Button {
-            } label: {
-                Text(verbatim: "好")
-            }
-        } message: { message in
-            if let detail = message.detail {
-                Text(verbatim: detail)
-            }
-        }
+        // An alert cannot appear over a sheet.
+        .settingsMessage(store, enabled: activeSheet == nil)
         .sheet(
-            item: $activePluginSheet,
+            item: $activeSheet,
             onDismiss: {
                 store.reload()
                 updates.forgetInstalled(store.plugins)
@@ -145,6 +137,8 @@ struct SettingsView: View {
                 SyncSettingsView(programURL: programURL, imeDirURL: imeDirURL)
             case .catalog(let imeDirURL):
                 PluginCatalogView(imeDirURL: imeDirURL)
+            case .codeApps:
+                SettingsCodeApps(store: store)
             }
         }
     }
@@ -155,22 +149,18 @@ struct SettingsView: View {
         case .general:
             SettingsGeneralPage(
                 store: store, updates: updates, confirm: { confirming = $0 },
-                present: { activePluginSheet = $0 })
+                present: { activeSheet = $0 })
         case .keys: SettingsKeysPage(store: store, confirm: { confirming = $0 })
         case .punctuation: SettingsPunctuationPage(store: store)
         case .dictionary: SettingsDictionaryPage(store: store, confirm: { confirming = $0 })
         case .plugins:
             SettingsPluginsPage(
-                store: store, confirm: { confirming = $0 }, present: { activePluginSheet = $0 })
+                store: store, confirm: { confirming = $0 }, present: { activeSheet = $0 })
         }
     }
 
     private var confirmingShown: Binding<Bool> {
         Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } })
-    }
-
-    private var messageShown: Binding<Bool> {
-        Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })
     }
 
     private func perform(_ confirmation: Confirmation) {

@@ -87,3 +87,37 @@ struct HomepageLink: View {
         }
     }
 }
+
+/// Shows `store.message` in an alert, then clears it.
+private struct SettingsMessage: ViewModifier {
+    @ObservedObject var store: SettingsStore
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        content.alert(
+            Text(verbatim: store.message?.title ?? ""), isPresented: shown,
+            presenting: store.message
+        ) { _ in
+            Button {
+            } label: {
+                Text(verbatim: "好")
+            }
+        } message: { message in
+            if let detail = message.detail {
+                Text(verbatim: detail)
+            }
+        }
+    }
+
+    private var shown: Binding<Bool> {
+        Binding(
+            get: { enabled && store.message != nil }, set: { if !$0 { store.message = nil } })
+    }
+}
+
+extension View {
+    /// `enabled` is false where another view shows the message.
+    func settingsMessage(_ store: SettingsStore, enabled: Bool) -> some View {
+        modifier(SettingsMessage(store: store, enabled: enabled))
+    }
+}

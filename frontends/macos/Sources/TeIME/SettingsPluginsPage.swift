@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 struct SettingsPluginsPage: SettingsRows {
     @ObservedObject var store: SettingsStore
     let confirm: (SettingsView.Confirmation) -> Void
-    let present: (SettingsView.PluginSheet) -> Void
+    let present: (SettingsView.Sheet) -> Void
     @State private var isPluginDropTargeted = false
 
     var body: some View {
