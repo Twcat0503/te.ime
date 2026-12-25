@@ -15,7 +15,7 @@ Windows 設定程式是 Rust，直接用 `te-core` 讀寫設定檔（保留使�
 
 1. **設定檔的編輯放在核心，經 C ABI 給前端**（`te_settings_editor_*`）：開啟時讀一次設定檔與外掛清單；以設定檔的名稱與值（`"shift_toggle"`、`"right"`）讀寫單一設定，值由核心檢查，不合法時回傳 false、不改變；存檔用 `te_core::settings::save`（與 Windows 設定程式同一個函式：保留使用者的行、先寫 `.ini.new` 再改名）；`TePluginInfo` 列出外掛的 ID、名稱、版本、種類、無法使用的原因與是否啟用；`te_settings_editor_set_plugin_enabled` 改 `disabled_plugins`（不在清單上的 ID 保留原位，同 Windows）。清除記住的詞是 `te_user_words_forget`（[ADR-0026](0026-forgetting-and-the-shared-folder.md) 的 `forget_learned`，並立刻重讀這個行程的使用者詞庫）。之後 Linux 的設定介面可以沿用。
 
-2. **設定視窗在輸入法行程裡**，用 SwiftUI 的分組表單（`Form` + `.formStyle(.grouped)`，macOS 13 起），外觀接近「系統設定」。macOS 上一個輸入法行程服務所有 app，所以設定存檔後，各 app 下次取得焦點（`activateServer`）時就會讀到；不另外做一個設定 app，安裝與簽章都不用改。
+2. **設定視窗在輸入法行程裡**，用 SwiftUI 的分組表單（`Form` + `.formStyle(.grouped)`，macOS 13 起），外觀接近「系統設定」。macOS 上一個輸入法行程服務所有 app，所以設定存檔後，各 app 下次取得焦點（`activateServer`）時就會讀到；不另外做一個設定 app，安裝與簽章都不用改。（2026-12-25 起，表單放在工具列的分頁裡，見 [ADR-0054](0054-macos-settings-toolbar-and-sdk.md)。）
 
 3. **從輸入法選單開啟**：te.ime 是目前的輸入方式時，選單列的輸入法選單有「te.ime 設定…」（`IMKInputController.menu()`）；系統呼叫 `showPreferences:` 時也打開同一個視窗。Info.plist 的 `LSBackgroundOnly` 改成 `LSUIElement`：純背景的 app 不適合顯示可操作的視窗，`LSUIElement` 一樣沒有 Dock 圖示（小麥注音也是這樣做）。
 
