@@ -649,6 +649,86 @@ static void update_checks_report_te_ime_and_the_plugins_apart(void) {
           "a new version without its number: %s", err);
 }
 
+static void the_choice_of_automatic_updates_is_read(void) {
+    static const char *const names[] = {"off", "notify", "download"};
+    char err[256] = "";
+    char json[128];
+    TeAutoUpdate choice = TE_AUTO_OFF;
+    CHECK(te_auto_update_parse_json("{\"ok\":true,\"auto\":null}", &choice, err, sizeof(err)) &&
+              choice == TE_AUTO_UNSET,
+          "not asked yet: %d %s", (int)choice, err);
+    for (int i = 0; i < 3; i++) {
+        snprintf(json, sizeof(json), "{\"ok\":true,\"auto\":\"%s\"}", names[i]);
+        CHECK(te_auto_update_parse_json(json, &choice, err, sizeof(err)) && (int)choice == i,
+              "%s: %d %s", names[i], (int)choice, err);
+        CHECK(strcmp(te_auto_update_name(choice), names[i]) == 0, "name of %d", i);
+    }
+    CHECK(!te_auto_update_parse_json("{\"ok\":true,\"auto\":\"always\"}", &choice, err,
+                                     sizeof(err)),
+          "an unknown choice");
+    CHECK(!te_auto_update_parse_json("{\"ok\":true}", &choice, err, sizeof(err)), "no choice");
+    CHECK(!te_auto_update_parse_json("{\"ok\":false,\"error\":\"無法寫入\"}", &choice, err,
+                                     sizeof(err)) &&
+              strcmp(err, "無法寫入") == 0,
+          "failed: %s", err);
+}
+
+#define SYNC_PLUGIN                                                                                \
+    "{\"id\":\"sync\",\"name\":\"設定同步\",\"installed_version\":\"1\",\"version\":\"2\"}"
+
+static bool parse_background(TeUpdateCheck *check, const char *announce, bool available,
+                             const char *update_error, const char *plugins) {
+    char json[2048];
+    char err[256] = "";
+    bool told = false;
+    snprintf(json, sizeof(json),
+             "{\"ok\":true,\"checked\":true,\"announce\":%s,\"downloaded\":null,"
+             "\"download_error\":null,\"plugin_updates\":[],\"updates\":{\"ok\":true,"
+             "\"channel\":\"release\",\"current_version\":\"0.1.0-beta.12\","
+             "\"update_available\":%s,\"version\":%s,\"page_url\":\"" UPDATE_PAGE "\","
+             "\"update_error\":%s,\"plugins\":[%s],\"plugins_error\":null}}",
+             announce, available ? "true" : "false", available ? "\"0.1.0-beta.13\"" : "null",
+             update_error, plugins);
+    CHECK(te_background_parse_json(json, &told, check, err, sizeof(err)), "background: %s", err);
+    return told;
+}
+
+static void a_background_check_tells_only_what_is_new(void) {
+    static TeUpdateCheck check;
+    char title[TE_UPDATE_TEXT_MAX];
+    char text[TE_UPDATE_TEXT_MAX];
+    CHECK(parse_background(&check, "true", true, "null", SYNC_PLUGIN), "both are new");
+    CHECK(te_update_notice(&check, title, text, sizeof(title)) &&
+              strcmp(title, "有新版 0.1.0-beta.13") == 0 &&
+              strcmp(text, "外掛有新版：設定同步") == 0,
+          "both: %s / %s", title, text);
+    CHECK(parse_background(&check, "true", true, "null", ""), "te.ime is new");
+    CHECK(te_update_notice(&check, title, text, sizeof(title)) &&
+              strcmp(title, "有新版 0.1.0-beta.13") == 0 && text[0] == '\0',
+          "te.ime: %s / %s", title, text);
+    CHECK(parse_background(&check, "true", false, "\"無法連線\"", SYNC_PLUGIN), "a plugin is new");
+    CHECK(te_update_notice(&check, title, text, sizeof(title)) &&
+              strcmp(title, "外掛有新版：設定同步") == 0 && text[0] == '\0',
+          "a plugin: %s / %s", title, text);
+
+    CHECK(!parse_background(&check, "false", true, "null", SYNC_PLUGIN), "told before");
+    CHECK(!te_update_notice(&check, title, text, sizeof(title)), "told before: %s", title);
+    char err[256] = "";
+    bool told = true;
+    CHECK(te_background_parse_json("{\"ok\":true,\"checked\":false}", &told, &check, err,
+                                   sizeof(err)) &&
+              !told,
+          "not checked: %s", err);
+    CHECK(!te_background_parse_json("{\"ok\":true,\"announce\":true}", &told, &check, err,
+                                    sizeof(err)) &&
+              !told,
+          "nothing to tell of");
+    CHECK(!te_background_parse_json("{\"ok\":false,\"error\":\"無法連線\"}", &told, &check, err,
+                                    sizeof(err)) &&
+              !told && strcmp(err, "無法連線") == 0,
+          "failed: %s", err);
+}
+
 /* A name longer than its field ends on a character boundary, with nothing after the cut. */
 static void catalog_model_cuts_long_text_between_characters(void) {
     char name[512] = "a";
@@ -755,6 +835,8 @@ int main(void) {
     catalog_model_cuts_long_text_between_characters();
     replies_nested_without_end_are_refused();
     update_checks_report_te_ime_and_the_plugins_apart();
+    the_choice_of_automatic_updates_is_read();
+    a_background_check_tells_only_what_is_new();
     size_t all_count = 0;
     const TeRow *all_rows = te_settings_rows(TE_FRAMEWORK_FCITX5, &all_count);
     int found_code_apps = 0;

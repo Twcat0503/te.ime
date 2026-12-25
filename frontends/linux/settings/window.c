@@ -1225,10 +1225,14 @@ static void add_plugins(State *state, GtkWidget *content, const char *open_label
 
 static void add_update(State *state, GtkWidget *section) {
     char *dir = ime_dir();
-    state->version_row = te_update_version_row_new(dir, G_CALLBACK(on_browse_catalog_clicked));
+    state->version_row = te_update_version_row_new(dir, state->framework,
+                                                   G_CALLBACK(on_browse_catalog_clicked));
     g_free(dir);
     section_add(section, state->version_row);
     gtk_box_append(GTK_BOX(section), te_update_results_new(state->version_row));
+    GtkWidget *automatic = te_update_auto_row_new(state->version_row);
+    if (automatic != NULL)
+        section_add(section, automatic);
 }
 
 static GtkWidget *page_new(GtkWidget *stack, const TeRow *row) {
@@ -1476,4 +1480,5 @@ void te_settings_window_present(GtkApplication *app, TeFramework framework) {
     g_free(page);
     show_derived(window);
     gtk_window_present(window);
+    te_update_window_opened(state->version_row);
 }

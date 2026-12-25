@@ -4,6 +4,7 @@
 #include <gtk/gtk.h>
 #include <te_ime.h>
 
+#include "background.h"
 #include "window.h"
 
 /* One window for both copies of the program: a second start brings it to the front. */
@@ -35,6 +36,8 @@ int main(int argc, char **argv) {
         printf("te.ime settings %s\n", te_version());
         return 0;
     }
+    if (argc > 1 && strcmp(argv[1], "--background-update") == 0)
+        return te_background_run(framework_of(argv[0]), argv[0]);
     te_log_set_callback(log_sink, NULL, TE_LOG_WARN);
     GtkApplication *app = gtk_application_new(APP_ID, G_APPLICATION_DEFAULT_FLAGS);
     g_signal_connect(app, "activate", G_CALLBACK(on_activate),

@@ -120,7 +120,7 @@
 
 ## 第 3 期的實作（進行中）
 
-已完成的是 `te-plugin` 裡和平台無關的部分（2026-12-25）。Windows 的設定視窗、排程與通知同日接上，見本節最後；macOS 與 Linux 還沒有。
+已完成的是 `te-plugin` 裡和平台無關的部分（2026-12-25）。Windows 與 Linux 的設定視窗、排程與通知同日接上，見本節最後；macOS 還沒有。
 
 - **`te-plugin auto-update [off|notify|download]`**：讀取或變更「自動更新」。還沒選過時 `--json` 回報 `null`，設定視窗依此決定要不要詢問；沒選過視為關閉。
 - **`te-plugin background-update [--metered]`**：給系統排程執行，做完就結束。
@@ -143,7 +143,16 @@
   - **計量付費的連線**以 `INetworkCostManager` 判斷，系統沒有回答時視為不是。
   - 移除 te.ime 時，`install.ps1 -Uninstall` 刪除所有帳號的這個排程。選擇本身留在 te.ime 資料夾，重新安裝後打開設定視窗就會補回排程。
 
-還沒做：macOS 與 Linux 的詢問與「自動更新」選單、排程、通知。
+- **Linux**（2026-12-25），和 Windows 不同的地方：
+  - **選單的第三項是「通知並更新外掛」**：te.ime 由套件管理（決策 12），「自動下載」會讓人以為新版已經下載好。存進 `updates.ini` 的值仍是 `download`。
+  - **排程**是套件裝在 `/usr/lib/systemd/user` 的 service 與 timer，預設不啟用；設定視窗以 `systemctl --user enable --now` 與 `disable --now` 切換。不像同步那樣寫進使用者的設定資料夾：移除套件時單元檔跟著消失，不會留下還在執行的排程，更新套件時也會跟著換。每 4 小時一次，再加最多 1 小時的隨機延遲；`Persistent=true` 讓關機或休眠時錯過的那一次補跑。
+  - IBus 與 Fcitx5 的套件各有一組，因為兩個套件不能裝同一個檔案。兩組都啟用時，一天最多檢查一次與同一版只通知一次仍由 `te-plugin` 把關。
+  - **只有裝好的那一份，而且系統由 systemd 啟動時**才詢問與顯示選單。
+  - **通知**走 `org.freedesktop.Notifications`。先問它有沒有在執行再檢查更新，否則沒有桌面的登入（例如 SSH）會把「同一版只通知一次」用掉。通知的泡泡消失後可能還在桌面的通知清單裡，所以和 Windows 一樣最多等 4 小時。
+  - **按下通知後，由同一個行程換成設定視窗**：service 的主要行程結束時，systemd 會結束它啟動的其他行程。
+  - **計量付費的連線**以 GLib 的 `GNetworkMonitor` 判斷，沒有新增依賴。
+
+還沒做：macOS 的詢問與「自動更新」選單、排程、通知。
 
 ## 維護者的決定（2026-12-23）
 

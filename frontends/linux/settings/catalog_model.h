@@ -75,6 +75,26 @@ void te_update_plugins_text(const TeUpdateCheck *check, char *out, size_t out_ca
 /* Drops plugin `id` when `version` is the one the check found. */
 void te_update_forget_plugin(TeUpdateCheck *check, const char *id, const char *version);
 
+/* What te.ime may do about updates by itself; UNSET until the user has been asked. */
+typedef enum {
+    TE_AUTO_OFF,
+    TE_AUTO_NOTIFY,
+    TE_AUTO_DOWNLOAD,
+    TE_AUTO_UNSET,
+} TeAutoUpdate;
+
+/* As te-plugin takes it. */
+const char *te_auto_update_name(TeAutoUpdate choice);
+/* The reply of `te-plugin auto-update`. */
+bool te_auto_update_parse_json(const char *json, TeAutoUpdate *out, char *err, size_t err_cap);
+/* The reply of `te-plugin background-update`; `announce` is false when it found nothing the
+ * user has not been told of, and `out` is then empty. */
+bool te_background_parse_json(const char *json, bool *announce, TeUpdateCheck *out, char *err,
+                              size_t err_cap);
+/* The title and the text of the notification; the text is empty when the title says it all.
+ * False when there is no new version. */
+bool te_update_notice(const TeUpdateCheck *check, char *title, char *text, size_t cap);
+
 bool te_catalog_parse_response_json(const char *json, TeCatalogResponse *out, char *err,
                                     size_t err_cap);
 bool te_catalog_parse_install_json(const char *json, TePluginInstallResult *out, char *err,

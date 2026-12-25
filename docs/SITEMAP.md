@@ -146,12 +146,18 @@
 | `frontends/linux/settings/key_rows.c` | 按鍵列（ADR-0036 決策 2～4）：核心的標籤與檢查結果、錄製（視窗 capture 階段的按鍵、按住的鍵等放開才結束）、「其他…」選單、改過才顯示的還原、加入前的詢問 |
 | `frontends/linux/settings/transfer.h` | 「匯出…」與「匯入…」的進入點（`te_export_settings`、`te_import_settings`） |
 | `frontends/linux/settings/transfer.c` | 匯出與匯入設定（ADR-0036 決策 7）：選擇匯出內容的視窗、非同步的 `GtkFileDialog`、匯入前的詢問（內容可以捲動，由檢查過檔案的那個編輯器匯入） |
-| `frontends/linux/settings/update_rows.h` | 「更新」區塊的介面：版本列、檢查結果、外掛更新後重新整理 |
-| `frontends/linux/settings/update_rows.c` | 「更新」區塊：按下才非同步執行 `te-plugin check-update`、結果列與「開啟下載頁」「外掛目錄…」、檢查後把焦點還給按鈕、GTK 4.14 起通知螢幕報讀（ADR-0051） |
+| `frontends/linux/settings/update_rows.h` | 「更新」區塊的介面：版本列、檢查結果、「自動更新」選單、打開視窗後的詢問與檢查、外掛更新後重新整理 |
+| `frontends/linux/settings/update_rows.c` | 「更新」區塊：按下（或開啟「自動更新」後打開視窗時）非同步執行 `te-plugin check-update`、結果列與「開啟下載頁」「外掛目錄…」、檢查後把焦點還給按鈕、GTK 4.14 起通知螢幕報讀；「自動更新」的詢問、選單與先後順序：先啟用 timer 才記下選擇，關閉時相反（ADR-0051） |
+| `frontends/linux/settings/schedule.h` | 檢查更新的 systemd 使用者 timer 的介面：能不能用、啟用與停用的指令 |
+| `frontends/linux/settings/schedule.c` | 只有裝好的那一份、系統由 systemd 啟動時才能用；IBus 與 Fcitx5 各自的 timer 名稱（ADR-0051） |
+| `frontends/linux/settings/background.h` | timer 執行的背景檢查的介面（`te_background_run`） |
+| `frontends/linux/settings/background.c` | 執行 `te-plugin background-update`（計量付費的連線加 `--metered`），有新版時以 `org.freedesktop.Notifications` 通知，等到按下去或 4 小時，按下後換成設定視窗（ADR-0051） |
+| `frontends/linux/settings/update.service.in` | 檢查更新的 systemd 使用者 service 範本；IBus 與 Fcitx5 套件各裝一份 |
+| `frontends/linux/settings/update.timer.in` | 每 4 小時執行一次的 timer 範本；套件不啟用它，由設定視窗啟用 |
 | `frontends/linux/settings/window.h` | 設定視窗的介面：`te_settings_window_present` |
 | `frontends/linux/settings/window_internal.h` | `window.c`、`key_rows.c` 與 `transfer.c` 共用的視窗狀態、存檔、重讀、訊息與詢問對話框 |
 | `frontends/linux/settings/window.c` | GTK 4 設定視窗：`GtkStack` 與側欄的五個分頁、分組的列、下拉選單與開關（改了就經 `te_settings_editor_*` 存檔）、設定問題的提示列、「匯出…」「匯入…」（`transfer.c`）、重設按鍵與全部重設的確認、清除記住的詞的確認、外掛開關與 `sync` 外掛「設定同步…」按鈕、「外掛目錄…」按鈕（兩者關閉後都重讀設定檔）、以預設的應用程式開啟設定檔與外掛資料夾；視窗變成作用中時重讀設定檔、就地更新控制項（ADR-0034、ADR-0036、ADR-0043） |
-| `frontends/linux/settings/main.c` | 進入點：`--version`（不需要畫面）、核心 log 轉到 GLib、單一執行個體的 `GtkApplication`、依程式名稱分辨 IBus 或 Fcitx5 |
+| `frontends/linux/settings/main.c` | 進入點：`--version` 與 `--background-update`（不需要畫面）、核心 log 轉到 GLib、單一執行個體的 `GtkApplication`、依程式名稱分辨 IBus 或 Fcitx5 |
 | `frontends/linux/settings/ibus-setup-teime.desktop.in` | GNOME 設定開啟 IBus 輸入來源設定時找的 desktop 檔（`NoDisplay`） |
 | `frontends/macos/Package.swift` | SwiftPM 設定（不使用 `.xcodeproj`）：`CTeIME`、`HintLayout`、`KeyMapping`、`SettingsModel`、`TeIME`、`HintLayoutTests`、`KeyMappingTests`、`SettingsModelTests` |
 | `frontends/macos/build.sh` | 建置 Rust 核心、`te-plugin` 與 Swift，組成 `.app`（含授權檔、在地化名稱、建置時畫的圖示，`te-plugin` 放在 `Contents/Helpers/`）、ad-hoc 簽章（helper 先簽、再以 `--deep` 檢查）、選用安裝 |
@@ -307,7 +313,7 @@
 | --- | --- |
 | `docker/linux-dev/Dockerfile` | Ubuntu 24.04 開發容器（Rust、cbindgen、IBus／Fcitx5 開發套件，非 root） |
 | `scripts/linux-deps.sh` | Linux 建置與打包依賴（容器與 CI 共用；含 GTK 4、CPack 用的 `file`） |
-| `scripts/linux-check.sh` | 一鍵驗證：fmt、clippy、test、header、建置、ctest、安裝（含授權檔）、煙霧測試（圖示、設定程式與 Fcitx5 的 `Configurable`、前端） |
+| `scripts/linux-check.sh` | 一鍵驗證：fmt、clippy、test、header、建置、ctest、安裝（含授權檔）、煙霧測試（圖示、設定程式與 Fcitx5 的 `Configurable`、檢查更新的 timer 沒有啟用、前端） |
 | `scripts/linux-package.sh` | 以 CPack 建出 `te-ime-ibus`、`te-ime-fcitx5` 兩個 `.deb` 到 `dist/linux/`，列出欄位與內容（ADR-0016） |
 | `scripts/bigram-corpus.py` | 詞對語料的前處理（只用標準函式庫、不連網）：從維護者下載的四個來源快照取出漢字段落、排除簡體為主的文章與含評測句的段落，在緊鄰數字的一端標 `<NUM>`，寫到 repo 外給 `te-dict count-pairs`（ADR-0031、ADR-0045） |
 | `scripts/package-plugins.py` | 建置並驗證標準外掛 `.zip` 封裝（ADR-0043 Phase 1：`te-sync` 三平台版與資料包；只用標準函式庫，含 Zip Slip／權限／描述檔檢查與 `self-test`） |

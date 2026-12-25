@@ -70,6 +70,20 @@ for conf in addon inputmethod; do
     grep -qx "Configurable=True" "$STAGE/usr/share/fcitx5/$conf/teime.conf"
 done
 
+step "smoke: the update timers run the settings programs and are not enabled"
+UNITS="$STAGE/usr/lib/systemd/user"
+grep -qx 'ExecStart="/usr/libexec/ibus-setup-teime" --background-update' \
+    "$UNITS/ibus-teime-update.service"
+grep -qx 'ExecStart="/usr/libexec/te-ime-fcitx5-settings" --background-update' \
+    "$UNITS/te-ime-fcitx5-update.service"
+for unit in ibus-teime-update te-ime-fcitx5-update; do
+    grep -qx "OnCalendar=.*" "$UNITS/$unit.timer"
+done
+if [ -n "$(find "$UNITS" -type l)" ] || [ -d "$UNITS/timers.target.wants" ]; then
+    echo "a package must not enable its update timer" >&2
+    exit 1
+fi
+
 step "smoke: IBus engine runs and links the core"
 "$STAGE/usr/libexec/ibus-engine-teime" --version
 

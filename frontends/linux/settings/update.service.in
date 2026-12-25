@@ -1,0 +1,6 @@
+[Unit]
+Description=te.ime update check
+Documentation=https://github.com/Twcat0503/te.ime/blob/main/docs/settings.md
+
+[Service]
+ExecStart="@TEIME_UPDATE_PROGRAM@" --background-update

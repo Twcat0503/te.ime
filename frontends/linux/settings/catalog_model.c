@@ -603,12 +603,12 @@ static bool parse_inspect(const char *json, TePluginInspectResult *out, char *er
     return true;
 }
 
-static bool parse_update(const char *json, TeUpdateCheck *out, char *err, size_t err_cap) {
-    memset(out, 0, sizeof(*out));
-    if (!extract_root_meta(json, err, err_cap))
-        return false;
+/* `json` starts with the object, whose whole text was read once already. */
+static bool parse_update_obj(const char *json, TeUpdateCheck *out) {
     bool available = false;
     const char *p = skip_ws(json);
+    if (*p != '{')
+        return false;
     p = skip_ws(p + 1);
     char key[64];
     for (;;) {
@@ -651,6 +651,63 @@ static bool parse_update(const char *json, TeUpdateCheck *out, char *err, size_t
     return !available || out->version[0] != '\0';
 }
 
+static bool parse_update(const char *json, TeUpdateCheck *out, char *err, size_t err_cap) {
+    memset(out, 0, sizeof(*out));
+    return extract_root_meta(json, err, err_cap) && parse_update_obj(json, out);
+}
+
+/* The value of `name` in the root object, which was read once already; NULL without one. */
+static const char *root_value(const char *json, const char *name) {
+    const char *p = skip_ws(skip_ws(json) + 1);
+    char key[64];
+    while (parse_json_string(&p, key, sizeof(key))) {
+        p = skip_ws(skip_ws(p) + 1);
+        if (strcmp(key, name) == 0)
+            return p;
+        if (!skip_json_value(&p))
+            return NULL;
+        p = skip_ws(p);
+        if (*p != ',')
+            return NULL;
+        p = skip_ws(p + 1);
+    }
+    return NULL;
+}
+
+static const char *const AUTO_NAMES[] = {"off", "notify", "download"};
+
+static bool parse_auto(const char *json, TeAutoUpdate *out, char *err, size_t err_cap) {
+    *out = TE_AUTO_UNSET;
+    if (!extract_root_meta(json, err, err_cap))
+        return false;
+    const char *value = root_value(json, "auto");
+    char name[16];
+    if (value == NULL || !parse_json_opt_string(&value, name, sizeof(name)))
+        return false;
+    for (size_t i = 0; i < sizeof(AUTO_NAMES) / sizeof(AUTO_NAMES[0]); i++) {
+        if (strcmp(name, AUTO_NAMES[i]) == 0)
+            *out = (TeAutoUpdate)i;
+    }
+    return *out != TE_AUTO_UNSET || name[0] == '\0';
+}
+
+static bool parse_background(const char *json, bool *announce, TeUpdateCheck *out, char *err,
+                             size_t err_cap) {
+    *announce = false;
+    memset(out, 0, sizeof(*out));
+    if (!extract_root_meta(json, err, err_cap))
+        return false;
+    bool found = false;
+    const char *value = root_value(json, "announce");
+    if (value != NULL && !parse_json_bool(&value, &found))
+        return false;
+    if (!found)
+        return true;
+    value = root_value(json, "updates");
+    *announce = value != NULL && parse_update_obj(value, out);
+    return *announce;
+}
+
 /* Every reply that cannot be read gets one message; only an `error` text that te-plugin itself
  * sent is shown as it is. */
 static bool parsed(bool ok, char *err, size_t err_cap) {
@@ -685,6 +742,32 @@ bool te_catalog_parse_inspect_json(const char *json, TePluginInspectResult *out,
 bool te_update_parse_json(const char *json, TeUpdateCheck *out, char *err, size_t err_cap) {
     clear_text(err, err_cap);
     return parsed(parse_update(json, out, err, err_cap), err, err_cap);
+}
+
+const char *te_auto_update_name(TeAutoUpdate choice) {
+    return choice < TE_AUTO_UNSET ? AUTO_NAMES[choice] : AUTO_NAMES[TE_AUTO_OFF];
+}
+
+bool te_auto_update_parse_json(const char *json, TeAutoUpdate *out, char *err, size_t err_cap) {
+    clear_text(err, err_cap);
+    return parsed(parse_auto(json, out, err, err_cap), err, err_cap);
+}
+
+bool te_background_parse_json(const char *json, bool *announce, TeUpdateCheck *out, char *err,
+                              size_t err_cap) {
+    clear_text(err, err_cap);
+    return parsed(parse_background(json, announce, out, err, err_cap), err, err_cap);
+}
+
+bool te_update_notice(const TeUpdateCheck *check, char *title, char *text, size_t cap) {
+    bool release = check->error[0] == '\0' && check->version[0] != '\0';
+    bool plugins = check->plugins_error[0] == '\0' && check->plugin_count > 0;
+    title[0] = text[0] = '\0';
+    if (release)
+        te_update_release_text(check, title, cap);
+    if (plugins)
+        te_update_plugins_text(check, release ? text : title, cap);
+    return release || plugins;
 }
 
 void te_update_release_text(const TeUpdateCheck *check, char *out, size_t out_cap) {
