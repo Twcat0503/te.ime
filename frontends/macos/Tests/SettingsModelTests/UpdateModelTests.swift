@@ -136,6 +136,42 @@ final class UpdateModelTests: XCTestCase {
         XCTAssertEqual(UpdateModel.installFailure("osascript: no"), "無法更新：osascript: no")
     }
 
+    /// Runs the command itself, only without asking for the password.
+    func testTheInstallingScriptGetsNothingFromTheEnvironment() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("te-ime 更新's \(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("script.sh")
+        try "/usr/bin/env\necho \"$1|$2\"\n"
+            .write(to: script, atomically: true, encoding: .utf8)
+
+        setenv("TE_IME_TEST", "inherited", 1)
+        defer { unsetenv("TE_IME_TEST") }
+
+        let command = UpdateModel.installCommand(
+            script: script.path, folder: folder.path, channel: .dev)
+        XCTAssertEqual(command.environment, [:])
+        let administrator = " with administrator privileges"
+        XCTAssertTrue(command.arguments[1].contains(administrator))
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = command.executableURL
+        process.arguments = command.arguments.map {
+            $0.replacingOccurrences(of: administrator, with: "")
+        }
+        process.environment = command.environment
+        process.standardOutput = output
+        try process.run()
+        let said = String(
+            decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+
+        XCTAssertEqual(process.terminationStatus, 0)
+        XCTAssertTrue(said.contains("\(folder.path)|dev"), said)
+        XCTAssertFalse(said.contains("inherited"), said)
+    }
+
     func testOffersTheInstallOnlyFromTheInstalledCopy() {
         let path = UpdateModel.installedBundlePath
         XCTAssertTrue(UpdateModel.canInstall(bundlePath: path, scriptOwner: 0, helperOwner: 0))

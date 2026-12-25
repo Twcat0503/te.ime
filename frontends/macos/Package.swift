@@ -23,5 +23,6 @@ let package = Package(
         .testTarget(name: "KeyMappingTests", dependencies: ["KeyMapping"], path: "Tests/KeyMappingTests"),
         .testTarget(
             name: "SettingsModelTests", dependencies: ["SettingsModel"], path: "Tests/SettingsModelTests"),
+        .testTarget(name: "InstallUpdateTests", path: "Tests/InstallUpdateTests"),
     ]
 )

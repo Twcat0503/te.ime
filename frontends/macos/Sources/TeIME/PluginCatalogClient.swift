@@ -44,7 +44,8 @@ enum PluginCatalogClient {
 
     static func run(helperURL: URL, imeDirURL: URL, arguments: [String]) async throws -> String {
         let output = try await runProcess(
-            executableURL: helperURL, arguments: ["--ime-dir", imeDirURL.path] + arguments)
+            executableURL: helperURL, arguments: ["--ime-dir", imeDirURL.path] + arguments,
+            environment: nil)
         if !output.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return output.stdout
         }
@@ -54,13 +55,19 @@ enum PluginCatalogClient {
         throw PluginCatalogClientError("te-plugin 沒有回應（結束碼 \(output.status)）")
     }
 
-    /// Waits on a Dispatch thread, so the main thread keeps serving keys.
-    static func runProcess(executableURL: URL, arguments: [String]) async throws -> ProcessOutput {
+    /// Waits on a Dispatch thread, so the main thread keeps serving keys. Without an
+    /// `environment` the process gets the one of te.ime.
+    static func runProcess(
+        executableURL: URL, arguments: [String], environment: [String: String]?
+    ) async throws -> ProcessOutput {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let process = Process()
                 process.executableURL = executableURL
                 process.arguments = arguments
+                if let environment {
+                    process.environment = environment
+                }
                 process.standardInput = FileHandle.nullDevice
 
                 let stdoutPipe = Pipe()

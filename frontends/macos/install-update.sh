@@ -7,6 +7,8 @@ set -eu
 umask 077
 
 HELPER="/Library/Input Methods/TeIME.app/Contents/Helpers/te-plugin"
+# Not inside the app: the package replaces it, and its signature covers every file in it.
+SERIALS="/Library/Application Support/te.ime/update-serials.ini"
 
 fail() {
     echo "$1" >&2
@@ -39,5 +41,7 @@ trap '/bin/rm -rf "$WORK"' EXIT
 /bin/cp -RP "$FOLDER/update.ini" "$FOLDER/te.ime.pkg" "$WORK/"
 require_file "$WORK/update.ini"
 require_file "$WORK/te.ime.pkg"
-"$HELPER" verify-update "$WORK" --channel "$CHANNEL" >/dev/null
+"$HELPER" verify-update "$WORK" --channel "$CHANNEL" --serials "$SERIALS" >/dev/null
 /usr/sbin/installer -pkg "$WORK/te.ime.pkg" -target / >&2
+# The new version is installed whether this works or not, and the next update tries again.
+{ /bin/mkdir -p "${SERIALS%/*}" && /bin/mv -f "$WORK/update-serials.ini" "$SERIALS"; } || :

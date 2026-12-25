@@ -155,7 +155,7 @@
 | `frontends/macos/build.sh` | 建置 Rust 核心、`te-plugin` 與 Swift，組成 `.app`（含授權檔、在地化名稱、建置時畫的圖示，`te-plugin` 放在 `Contents/Helpers/`）、ad-hoc 簽章（helper 先簽、再以 `--deep` 檢查）、選用安裝 |
 | `frontends/macos/make-icon.swift` | 建置時畫輸入方式的 template 圖示 `MenuIcon.pdf`（22×16 pt，和系統的輸入方式徽章同大小）與 `.app` 的圖示 `AppIcon.icns`（10 種尺寸，配 `CFBundleIconFile`） |
 | `frontends/macos/package.sh` | 把 `TeIME.app` 包成安裝到 `/Library/Input Methods` 的 `.pkg`（不可搬移、未簽章；檢查 `Info.plist` 版本與 `Cargo.toml` 一致；ADR-0016） |
-| `frontends/macos/install-update.sh` | 以系統管理員身分安裝下載好的新版：複製到只有 root 能讀寫的資料夾、以 `te-plugin verify-update` 重新驗證，再執行 `installer`；放在 `.app` 的 `Contents/Resources/`，由設定視窗呼叫（ADR-0051） |
+| `frontends/macos/install-update.sh` | 以系統管理員身分安裝下載好的新版：複製到只有 root 能讀寫的資料夾、以 `te-plugin verify-update` 重新驗證，再執行 `installer`，成功後記下索引的序號；放在 `.app` 的 `Contents/Resources/`，由設定視窗呼叫（ADR-0051） |
 | `frontends/macos/Resources/Info.plist` | IMK 輸入法 bundle 設定（含圖示標籤「te」與圖示檔名；`LSUIElement`，才能顯示設定視窗，ADR-0029） |
 | `frontends/macos/Resources/en.lproj/InfoPlist.strings`、`frontends/macos/Resources/zh-Hant.lproj/InfoPlist.strings` | 輸入方式的顯示名稱「te.ime 注音」（沒有時系統設定與選單列顯示 input mode ID） |
 | `frontends/macos/Sources/CTeIME/module.modulemap` | 把 `te_ime.h` 匯入 Swift |
@@ -173,7 +173,7 @@
 | `frontends/macos/Sources/SettingsModel/SettingsChoices.swift` | 不依賴 AppKit 的設定視窗選項：設定檔的名稱、五個分頁、每個清單的文字與值、設定檔寫了不在清單裡的數字或選字鍵時插入清單、檢查結果與設定問題的文字（ADR-0029、ADR-0036） |
 | `frontends/macos/Sources/SettingsModel/SyncModel.swift` | 不依賴 AppKit 的 `te-sync --json` `Codable` 模型、快速本機欄位／排程選項清單與 `local_settings` 拆分／驗證合併及摘要文字 |
 | `frontends/macos/Sources/SettingsModel/CatalogModel.swift` | 不依賴 AppKit 的 `te-plugin --json` `Codable` 模型、來源／種類／狀態標籤、大小文字與安裝確認文字 |
-| `frontends/macos/Sources/SettingsModel/UpdateModel.swift` | 不依賴 AppKit 的更新檢查、更新來源與下載結果的解析、顯示文字、安裝錯誤的判讀，以及下載頁網址的檢查（ADR-0051） |
+| `frontends/macos/Sources/SettingsModel/UpdateModel.swift` | 不依賴 AppKit 的更新檢查、更新來源與下載結果的解析、顯示文字、執行安裝步驟的指令、安裝錯誤的判讀，以及下載頁網址的檢查（ADR-0051） |
 | `frontends/macos/Sources/TeIME/SettingsFilePanels.swift` | 匯出與匯入設定的檔案面板（ADR-0036 決策 7）：`NSSavePanel` 與選擇匯出內容的 accessory view、`NSOpenPanel`，都以 sheet 開啟 |
 | `frontends/macos/Sources/TeIME/SettingsStore.swift` | 設定視窗的資料：經 C ABI 的 `te_settings_editor_*` 讀寫設定（改了就存）、各動作的鍵（核心的標籤）與檢查結果、錄製與加入、移除、還原按鍵、設定問題、重設按鍵與全部重設、匯出與匯入、外掛清單／執行檔路徑與開關、清除記住的詞、用「文字編輯」開啟設定檔、開啟外掛資料夾 |
 | `frontends/macos/Sources/TeIME/SyncClient.swift` | 以背景 `Task.detached` 與 `Process` 非同步呼叫 `te-sync`（經 stdin 傳遞秘密、同時抽空 stdout/stderr 避免 deadlock） |
@@ -187,7 +187,8 @@
 | `frontends/macos/Tests/SettingsModelTests/SettingsChoicesTests.swift` | `SettingsModel` 的 XCTest（`swift test`） |
 | `frontends/macos/Tests/SettingsModelTests/SyncModelTests.swift` | `SyncModel` 的 JSON 解析與 `local_settings` helpers XCTest（`swift test`） |
 | `frontends/macos/Tests/SettingsModelTests/CatalogModelTests.swift` | `CatalogModel` 的 JSON 解析、標籤與確認文字 XCTest（`swift test`） |
-| `frontends/macos/Tests/SettingsModelTests/UpdateModelTests.swift` | `UpdateModel` 的 JSON 解析、顯示文字與下載頁網址 XCTest（`swift test`） |
+| `frontends/macos/Tests/SettingsModelTests/UpdateModelTests.swift` | `UpdateModel` 的 JSON 解析、顯示文字、下載頁網址與安裝指令的環境 XCTest（`swift test`） |
+| `frontends/macos/Tests/InstallUpdateTests/InstallUpdateTests.swift` | 以替身的 `te-plugin` 與 `installer` 測試 `install-update.sh`（`swift test`） |
 | `frontends/windows/Cargo.toml` | Windows TSF 前端 crate（cdylib `teime.dll`；windows-rs 只在 Windows 啟用） |
 | `frontends/windows/build.rs` | MSVC 連結時套用 `teime.def`，並把建置時畫出的 profile 圖示資源（`.res`）交給連結器內嵌進 DLL；非 MSVC 目標略過 |
 | `frontends/windows/build/icon.rs` | 建置時以程式畫出 profile 圖示（不用字型的「te」、深色圓角方塊，9 個尺寸），產生 `.res`（內嵌）與 `.ico`（預覽）；只供 `build.rs` 使用，不進 DLL |

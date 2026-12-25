@@ -270,6 +270,7 @@
     - [x] 產生發行版的主要與備用金鑰、設定需要核准的 environment `update-signing`、把兩把公鑰放進程式（2026-12-24，[CONTRIBUTING](CONTRIBUTING.md) 的「更新索引的金鑰」）
     - [ ] 維護者離線保存備用金鑰，確認讀得出來後刪除電腦上的私鑰（在 beta.13 之前）
     - [x] 公鑰合併到 `main` 之後，把 repo 變數 `UPDATE_SIGNING` 設成 `on`（在 beta.13 之前）（2026-12-25）
+    - [ ] beta.13 發佈說明的 macOS 解除安裝，加上刪除 `/Library/Application Support/te.ime`（需要系統管理員權限，裡面是更新索引的序號）
     - [ ] 第一次以 workflow 簽章並推到 `updates` 分支後，從安裝的版本實際檢查一次
   - [ ] 第 2 期：在設定視窗下載並安裝（Windows、macOS）、開發版、Linux 的 apt 套件庫
     - [x] 「更新來源」與開發版：推送到 `main` 後自動簽章並發佈（2026-12-23，維護者決定；`dev.yml`）

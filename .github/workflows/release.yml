@@ -290,6 +290,7 @@ jobs:
           fi
           cat "$unsigned/error"
           grep -q '簽章' "$unsigned/error"
+          sudo test ! -e "/Library/Application Support/te.ime/update-serials.ini"
           codesign --verify --deep "/Library/Input Methods/TeIME.app"
           sudo rm -rf "/Library/Input Methods/TeIME.app"
       - name: package and verify macOS te-sync plugin

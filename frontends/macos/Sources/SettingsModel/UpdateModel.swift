@@ -26,6 +26,15 @@ public enum UpdateChannel: String, CaseIterable, Decodable, Sendable {
     }
 }
 
+/// How osascript is started to install an update.
+public struct InstallCommand: Equatable, Sendable {
+    public let executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+    public let arguments: [String]
+    /// Empty, as nothing the user set may reach a step that runs as root. Clearing it in the
+    /// command would be too late: `do shell script` starts a shell of its own first.
+    public let environment: [String: String] = [:]
+}
+
 /// What `te-plugin download-update --json` left to install.
 public struct UpdateDownload: Decodable, Equatable, Sendable {
     public let version: String
@@ -131,6 +140,21 @@ public enum UpdateModel {
 
     public static func updateFailure(_ reason: String) -> String {
         "無法更新：\(reason)"
+    }
+
+    /// Runs install-update.sh as root, behind the administrator prompt.
+    public static func installCommand(
+        script: String, folder: String, channel: UpdateChannel
+    ) -> InstallCommand {
+        // The arguments are never part of this text, and AppleScript quotes them for the shell.
+        let appleScript = """
+            on run argv
+                do shell script "/bin/sh " & quoted form of item 1 of argv & " " & ¬
+                    quoted form of item 2 of argv & " " & quoted form of item 3 of argv ¬
+                    with prompt "te.ime 要安裝新版" with administrator privileges
+            end run
+            """
+        return InstallCommand(arguments: ["-e", appleScript, script, folder, channel.rawValue])
     }
 
     /// The status for what a failed `do shell script` left on the standard error of osascript,

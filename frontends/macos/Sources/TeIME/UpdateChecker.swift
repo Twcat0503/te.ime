@@ -10,16 +10,6 @@ final class UpdateChecker: ObservableObject {
     /// The bundle's own version has no pre-release part, so this is the core's.
     static let currentVersion = String(cString: te_version())
 
-    /// The arguments are the script, the folder and the channel. They are never part of this
-    /// text, and AppleScript quotes them for the shell.
-    private static let installAppleScript = """
-        on run argv
-            do shell script "/bin/sh " & quoted form of item 1 of argv & " " & ¬
-                quoted form of item 2 of argv & " " & quoted form of item 3 of argv ¬
-                with prompt "te.ime 要安裝新版" with administrator privileges
-        end run
-        """
-
     @Published private(set) var isBusy = false
     @Published private(set) var channel = UpdateChannel.release
     @Published private var result: UpdateCheck?
@@ -126,12 +116,11 @@ final class UpdateChecker: ObservableObject {
             do {
                 let download = try await PluginCatalogClient.downloadUpdate(imeDirURL: imeDirURL)
                 message = UpdateModel.installing
+                let command = UpdateModel.installCommand(
+                    script: Self.installScriptURL.path, folder: download.folder, channel: channel)
                 let output = try await PluginCatalogClient.runProcess(
-                    executableURL: URL(fileURLWithPath: "/usr/bin/osascript"),
-                    arguments: [
-                        "-e", Self.installAppleScript, Self.installScriptURL.path,
-                        download.folder, channel.rawValue,
-                    ])
+                    executableURL: command.executableURL, arguments: command.arguments,
+                    environment: command.environment)
                 if output.status == 0 {
                     result = nil
                     message = UpdateModel.installed(download.version)
