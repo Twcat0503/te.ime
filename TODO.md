@@ -256,6 +256,7 @@
 - [x] 測試版 v0.1.0-beta.10：含數字的開發者縮寫（ADR-0047）、Windows 的遊戲模式（ADR-0048）、數字與英文前後的選字（ADR-0045、ADR-0046）、同步的連線訊息與 hub 架設說明（ISSUE-0023）、不支援 TSF 的應用程式少字（ISSUE-0022）。由 release workflow 在 CI 建置、做安裝測試後公開成 pre-release（2026-12-22，[發佈說明](docs/releases/v0.1.0-beta.10.md)；CI `50957031385`、`workflow_dispatch` 試跑 `50956303449`、tag release `50957454844`）；官方外掛目錄的同步外掛更新到 beta.10，並收錄 `dev-terms`
 - [x] 測試版 v0.1.0-beta.11：記住選過的字看左右文（ISSUE-0024）、macOS 與 Linux 設定視窗的錄製按鍵與匯出匯入（ADR-0036）、Fcitx5 的大寫（ISSUE-0025）、Linux 組字中的快捷鍵。由 release workflow 在 CI 建置、做安裝測試後公開成 pre-release（2026-12-22，[發佈說明](docs/releases/v0.1.0-beta.11.md)）
 - [x] 測試版 v0.1.0-beta.12：Minecraft 26.3 使用 OpenGL 時遊玩中跳出候選窗（ISSUE-0021）、`te-sync setup --replace`、`.deb` 建議安裝 `curl`。由 release workflow 在 CI 建置、做安裝測試後公開成 pre-release（2026-12-23，[發佈說明](docs/releases/v0.1.0-beta.12.md)）
+- [ ] 測試版 v0.1.0-beta.13：檢查更新與自動更新（ADR-0051）、Code 模式的符號、數字與單字母變數（ISSUE-0026、ISSUE-0027、ISSUE-0029）、英文後面直接接注音的切分、記住選過的單字（ADR-0052）、三個平台的設定視窗（[發佈說明](docs/releases/v0.1.0-beta.13.md)）
 - [x] `te-sync setup` 在這台裝置已經設定過時先拒絕，加上 `--replace` 才取代原本的同步設定（2026-12-22，[ADR-0028](docs/adr/0028-sync-plugin.md)；v0.1.0-beta.12）
 - [ ] 實際下載安裝最新測試版的安裝檔與同步外掛 `.zip`，在實機打字並跑 [ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md) 的清單（Windows zip 安裝過 beta.5、beta.7、beta.10 與 beta.11；macOS 的 `.pkg` 安裝過 beta.11 與 beta.12，結果在 ISSUE-0002 的 2026-12-22 與 12-23；Ubuntu 的兩個 `.deb` 還沒實際下載安裝過；Ubuntu 一併確認設定視窗從 GNOME 頂列選單、GNOME 設定、Fcitx5 選單開啟，以及輸入法圖示）
 - [x] `.deb` 把 `curl` 列為 `Recommends`，`apt` 預設會一起裝（2026-12-22，維護者決定；[ADR-0016](docs/adr/0016-beta-release-packaging.md)；v0.1.0-beta.12）
@@ -272,7 +273,7 @@
     - [x] 維護者離線保存備用金鑰，確認讀得出來後刪除電腦上的私鑰（在 beta.13 之前）（2026-12-25）
     - [x] 公鑰合併到 `main` 之後，把 repo 變數 `UPDATE_SIGNING` 設成 `on`（在 beta.13 之前）（2026-12-25）
     - [x] beta.13 發佈說明的 macOS 解除安裝，加上刪除 `/Library/Application Support/te.ime`（需要系統管理員權限，裡面是更新索引的序號）（2026-12-25，`docs/releases/v0.1.0-beta.13.md`）
-    - [ ] beta.13 發佈前再看一次發佈說明：macOS 的「自動更新」合併後要改寫，實機測過的項目要更新
+    - [x] beta.13 發佈前再看一次發佈說明：macOS 的「自動更新」合併後要改寫，實機測過的項目要更新（2026-12-25，對照 ISSUE-0002、0010 與 0015；之後有新的實機結果再補）
     - [ ] beta.13 發佈後，把官方外掛目錄的同步外掛從 beta.10 更新到 beta.13（發佈說明請使用者從「外掛目錄…」更新）
     - [ ] 第一次以 workflow 簽章並推到 `updates` 分支後，從安裝的版本實際檢查一次
   - [ ] 第 2 期：在設定視窗下載並安裝（Windows、macOS）、開發版、Linux 的 apt 套件庫

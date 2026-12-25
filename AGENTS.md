@@ -6,7 +6,7 @@
 
 在 Windows、macOS 與 Linux（Ubuntu 等）提供行為一致的中英智慧輸入法：智慧模式不用切換就能中英混打；記住的詞與詞典可經外掛跨裝置同步（`te-sync`，[ADR-0028](docs/adr/0028-sync-plugin.md)，未放進安裝檔）；按鍵、注音鍵盤配置、標點、英文選詞與開發者 Code 模式可自訂（[ADR-0035](docs/adr/0035-keymap-actions-and-presets.md)～[ADR-0042](docs/adr/0042-code-mode.md) 已接受並完成核心／主要介面，其餘進階項目與實機驗證持續進行中）。
 
-- 目前階段：已發佈測試版 v0.1.0-beta.12；M1 實機打字（Windows、Linux、macOS）尚未全部完成，客製化的功能都已實作，剩實機驗證（[roadmap](docs/planning/roadmap.md)）
+- 目前階段：已發佈測試版 v0.1.0-beta.13；M1 實機打字（Windows、Linux、macOS）尚未全部完成，客製化的功能都已實作，剩實機驗證（[roadmap](docs/planning/roadmap.md)）
 - 需求：[docs/planning/requirements.md](docs/planning/requirements.md)；模式規格：[ADR-0003](docs/adr/0003-smart-and-english-modes.md)
 - 目標：輕量、維護性佳、原生相容；使用者的詞可以跨裝置同步，行為可以自訂，預設行為不因此改變
 - 授權：Apache-2.0（[LICENSE](LICENSE)、[NOTICE](NOTICE)、[ADR-0007](docs/adr/0007-project-license-apache-2.md)）
