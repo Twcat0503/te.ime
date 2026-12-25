@@ -13,6 +13,7 @@ mod catalog;
 mod damage;
 mod fetch;
 mod installer;
+mod plugin_update;
 mod sha256;
 mod state;
 mod temp;
@@ -216,7 +217,9 @@ fn run_with_policy(args: &[String], policy: &FetchPolicy, target: &str) -> Resul
                 .iter()
                 .find(|e| e.id == *id)
                 .ok_or_else(|| format!("目錄裡找不到外掛：{id}"))?;
-            let plugin = install_from_catalog(&ime_dir, entry, opts.overwrite, policy, target)?;
+            let official = catalog::is_official_catalog_url(&url);
+            let plugin =
+                install_from_catalog(&ime_dir, entry, opts.overwrite, policy, target, official)?;
             if opts.json {
                 Ok(format_install_json(&plugin, entry.trust.as_str()))
             } else {
@@ -413,8 +416,10 @@ fn run_with_policy(args: &[String], policy: &FetchPolicy, target: &str) -> Resul
                 policy,
                 target,
                 current: env!("CARGO_PKG_VERSION"),
+                official_catalog: catalog::is_official_catalog_url(&url),
                 metered: opts.metered,
                 now: now.as_secs(),
+                patience: background::PATIENCE,
             })?;
             Ok(match (found, opts.json) {
                 (Some(found), true) => found.to_json(),
@@ -519,10 +524,8 @@ struct Updates {
 }
 
 struct PluginUpdate {
-    id: String,
-    name: String,
     installed: String,
-    version: String,
+    entry: CatalogEntry,
 }
 
 fn check_updates(
@@ -575,10 +578,8 @@ fn plugin_updates(
         .filter_map(|e| {
             let have = installed.get(&e.id)?;
             catalog::is_newer(&e.version, have).then(|| PluginUpdate {
-                id: e.id.clone(),
-                name: e.name.clone(),
                 installed: have.clone(),
-                version: e.version.clone(),
+                entry: e.clone(),
             })
         })
         .collect()
@@ -600,7 +601,7 @@ impl Updates {
                     let _ = write!(
                         out,
                         "\n「{}」有新版 {}，已安裝 {}",
-                        p.name, p.version, p.installed
+                        p.entry.name, p.entry.version, p.installed
                     );
                 }
             }
@@ -620,10 +621,10 @@ impl Updates {
             .map(|p| {
                 format!(
                     "{{\"id\":{},\"name\":{},\"installed_version\":{},\"version\":{}}}",
-                    json_opt(Some(&p.id)),
-                    json_opt(Some(&p.name)),
+                    json_opt(Some(&p.entry.id)),
+                    json_opt(Some(&p.entry.name)),
                     json_opt(Some(&p.installed)),
-                    json_opt(Some(&p.version)),
+                    json_opt(Some(&p.entry.version)),
                 )
             })
             .collect();
@@ -693,12 +694,15 @@ fn describe_catalog_error(err: String, official: bool) -> String {
     }
 }
 
+/// `official` says that `entry` is from the official catalog, so that later versions of it may
+/// be installed without asking.
 fn install_from_catalog(
     ime_dir: &Path,
     entry: &CatalogEntry,
     overwrite: bool,
     policy: &FetchPolicy,
     target: &str,
+    official: bool,
 ) -> Result<Plugin, String> {
     if !entry.compatible_with(env!("CARGO_PKG_VERSION")) {
         return Err(format!(
@@ -744,6 +748,10 @@ fn install_from_catalog(
     let installed = plugins::install_from_folder(ime_dir, &extracted.plugin_dir, overwrite)
         .map_err(|e| format!("無法安裝外掛：{}", e))?;
     allow_app_containers(ime_dir);
+    if official {
+        // Without the note the plugin works all the same; its updates are only announced.
+        let _ = plugin_update::remember(ime_dir, &installed.id);
+    }
     Ok(installed)
 }
 
@@ -1573,6 +1581,71 @@ mod tests {
             self.serve("/catalog.ini", catalog.into_bytes());
         }
 
+        /// The same with files that can be installed: the plugin's own `files` and its
+        /// descriptor, which has the lines `more` too.
+        fn offer_files(&self, version: &str, more: &str, files: &[(&str, &[u8])]) {
+            let kind = if more.contains("program = ") {
+                "program"
+            } else {
+                "data"
+            };
+            let descriptor = format!(
+                "format = 1\nid = tech-terms\nname = 詞表\nversion = {version}\nkind = {kind}\n\
+                 license = MIT\n{more}\n"
+            );
+            let names: Vec<_> = files
+                .iter()
+                .map(|(name, _)| format!("tech-terms/{name}"))
+                .collect();
+            let mut entries = vec![("tech-terms/plugin.ini", descriptor.as_bytes())];
+            entries.extend(
+                names
+                    .iter()
+                    .map(String::as_str)
+                    .zip(files.iter().map(|f| f.1)),
+            );
+            let zip = make_stored_zip(&entries);
+            let catalog = format!(
+                "format = 1\n[plugin.tech-terms]\nname = 詞表\nversion = {version}\nkind = {kind}\n\
+                 trust = official\nlicense = MIT\nurl.macos-arm64 = {}/pack.zip\n\
+                 sha256.macos-arm64 = {}\n",
+                self.base,
+                sha256_hex(&zip)
+            );
+            self.serve("/pack.zip", zip);
+            self.serve("/catalog.ini", catalog.into_bytes());
+        }
+
+        fn offer_words(&self, version: &str) {
+            let words = format!("Rust\nterm-{version}\n");
+            let files = [("words.txt", words.as_bytes())];
+            self.offer_files(version, "english_phrases = words.txt", &files);
+        }
+
+        fn policy() -> FetchPolicy {
+            FetchPolicy {
+                allow_loopback_http: true,
+                github_api_base: None,
+            }
+        }
+
+        /// Installs what is on offer, as the catalog of the settings window does.
+        fn install(&self, official: bool) {
+            let url = format!("{}/catalog.ini", self.base);
+            let catalog = fetch_catalog(&url, &Self::policy()).unwrap();
+            let entry = &catalog.entries[0];
+            let (dir, policy) = (self.ime_dir(), Self::policy());
+            install_from_catalog(&dir, entry, true, &policy, "macos-arm64", official).unwrap();
+        }
+
+        fn pack(&self) -> PathBuf {
+            self.ime_dir().join("plugins/tech-terms")
+        }
+
+        fn installed(&self) -> String {
+            installed_versions(&self.ime_dir())["tech-terms"].clone()
+        }
+
         fn ime_dir(&self) -> PathBuf {
             self.dir.path().join("te.ime")
         }
@@ -1591,6 +1664,16 @@ mod tests {
         }
 
         fn run_on(&self, target: &str, now: u64, metered: bool) -> Result<Option<String>, String> {
+            self.run_with(target, now, metered, true)
+        }
+
+        fn run_with(
+            &self,
+            target: &str,
+            now: u64,
+            metered: bool,
+            official_catalog: bool,
+        ) -> Result<Option<String>, String> {
             background::run(&background::Job {
                 ime_dir: &self.ime_dir(),
                 downloads: &self.dir.path().join("downloads"),
@@ -1600,14 +1683,13 @@ mod tests {
                     keys: vec![crate::update::tests::test_key().pk],
                 },
                 catalog_url: &format!("{}/catalog.ini", self.base),
-                policy: &FetchPolicy {
-                    allow_loopback_http: true,
-                    github_api_base: None,
-                },
+                policy: &Self::policy(),
                 target,
                 current: "0.1.0-beta.12",
+                official_catalog,
                 metered,
                 now,
+                patience: std::time::Duration::from_millis(50),
             })
             .map(|found| found.map(|found| found.to_json()))
         }
@@ -1743,6 +1825,183 @@ mod tests {
         assert!(found.contains("SHA-256"), "{found}");
         assert!(announces(Some(found)));
         assert_eq!(std::fs::read(&ready).unwrap(), b"0.1.0-beta.13");
+    }
+
+    /// A device that chose to download and has 1.0.0 from the official catalog.
+    fn device_with_words() -> Device {
+        let device = Device::new();
+        device.offer_te_ime(1, "0.1.0-beta.12");
+        device.offer_words("1.0.0");
+        device.install(true);
+        device.choose("download");
+        device
+    }
+
+    #[test]
+    fn a_plugin_of_the_official_catalog_is_replaced_without_asking() {
+        let device = device_with_words();
+        assert!(!announces(device.run(START)));
+        for (day, version) in [(1, "1.1.0"), (2, "1.2.0")] {
+            device.offer_words(version);
+            let found = device.run(START + day * DAY).unwrap();
+            assert!(
+                found.contains(&format!(
+                    "\"announce\":false,\"downloaded\":null,\"download_error\":null,\
+                     \"plugin_updates\":[{{\"id\":\"tech-terms\",\"name\":\"詞表\",\
+                     \"version\":\"{version}\",\"error\":null}}]"
+                )),
+                "{found}"
+            );
+            assert!(found.contains("\"plugins\":[]"), "{found}");
+            assert_eq!(device.installed(), version);
+            let words = std::fs::read_to_string(device.pack().join("words.txt")).unwrap();
+            assert!(words.contains(version), "{words}");
+        }
+    }
+
+    #[test]
+    fn other_plugins_are_only_announced() {
+        type Change = fn(&Device);
+        let cases: [(&str, Change); 7] = [
+            ("not from the official catalog", |device| {
+                device.install(false)
+            }),
+            ("a changed file", |device| {
+                std::fs::write(device.pack().join("words.txt"), "Rust\nmine\n").unwrap();
+            }),
+            ("a file more", |device| {
+                std::fs::write(device.pack().join("notes.txt"), "mine").unwrap();
+            }),
+            ("a file less", |device| {
+                let license = device.pack().join("LICENSE");
+                std::fs::write(&license, "MIT").unwrap();
+                plugin_update::remember(&device.ime_dir(), "tech-terms").unwrap();
+                std::fs::remove_file(license).unwrap();
+            }),
+            ("a folder more", |device| {
+                std::fs::create_dir(device.pack().join("mine")).unwrap();
+            }),
+            ("only notifications wanted", |device| {
+                device.choose("notify")
+            }),
+            ("no note, as from an older te-plugin", |device| {
+                State::change(&device.ime_dir(), |state| {
+                    state.catalog_plugins.clear();
+                    Ok(())
+                })
+                .unwrap();
+            }),
+        ];
+        for (name, change) in cases {
+            let device = device_with_words();
+            if name.starts_with("not from") {
+                device.offer_files(
+                    "1.0.0",
+                    "english_phrases = words.txt",
+                    &[("words.txt", b"another\n")],
+                );
+            }
+            change(&device);
+            device.offer_words("1.1.0");
+            let found = device.run(START).unwrap();
+            assert!(found.contains("\"plugin_updates\":[]"), "{name}: {found}");
+            assert!(announces(Some(found)), "{name}");
+            assert_eq!(device.installed(), "1.0.0", "{name}");
+        }
+
+        let device = device_with_words();
+        device.offer_words("1.1.0");
+        for (day, metered, official) in [(0, true, true), (1, false, false)] {
+            let found = device.run_with("macos-arm64", START + day * DAY, metered, official);
+            assert!(found.unwrap().unwrap().contains("\"plugin_updates\":[]"));
+            assert_eq!(device.installed(), "1.0.0");
+        }
+        // What Finder leaves behind is nobody's change.
+        std::fs::write(device.pack().join(".DS_Store"), "x").unwrap();
+        device.run(START + 2 * DAY).unwrap();
+        assert_eq!(device.installed(), "1.1.0");
+    }
+
+    #[test]
+    fn a_data_pack_does_not_become_a_program_without_asking() {
+        let device = device_with_words();
+        device.offer_files("1.1.0", "program = tool", &[("tool", b"a program")]);
+        let found = device.run(START).unwrap();
+        assert!(found.contains("\"plugin_updates\":[]"), "{found}");
+        assert!(announces(Some(found)));
+        assert_eq!(device.installed(), "1.0.0");
+    }
+
+    #[test]
+    fn a_plugin_that_cannot_be_replaced_stays_and_is_announced() {
+        let device = device_with_words();
+        device.offer_words("1.1.0");
+        let zip = device.routes.lock().unwrap().remove("/pack.zip").unwrap();
+        device.serve("/pack.zip", b"something else".to_vec());
+        let found = device.run(START).unwrap();
+        assert!(found.contains("SHA-256"), "{found}");
+        assert!(found.contains("\"installed_version\":\"1.0.0\""), "{found}");
+        assert!(announces(Some(found)));
+        assert_eq!(device.installed(), "1.0.0");
+
+        device.serve("/pack.zip", zip);
+        assert!(!announces(device.run(START + DAY)));
+        assert_eq!(device.installed(), "1.1.0");
+    }
+
+    /// macOS lets a running program be replaced, and the old one runs on.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_running_program_is_left_alone_until_it_ends() {
+        use std::process::{Command, Stdio};
+
+        let (from, arguments): (PathBuf, &[&str]) = if cfg!(windows) {
+            let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
+            (system.join("System32/ping.exe"), &["-n", "60", "127.0.0.1"])
+        } else {
+            (PathBuf::from("/bin/sleep"), &["60"])
+        };
+        let program = std::fs::read(from).unwrap();
+        let device = Device::new();
+        device.offer_te_ime(1, "0.1.0-beta.12");
+        let offer = |version| {
+            device.offer_files(version, "program = tool.exe", &[("tool.exe", &program)]);
+        };
+        std::fs::remove_dir_all(device.pack()).unwrap();
+        offer("1.0.0");
+        device.install(true);
+        device.choose("download");
+        offer("1.1.0");
+
+        let path = device.pack().join("tool.exe");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut command = Command::new(&path);
+        command.args(arguments).stdout(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        let mut running = command.spawn().unwrap();
+        let found = device.run(START).unwrap();
+        running.kill().unwrap();
+        running.wait().unwrap();
+        assert!(found.contains("\"error\":\"外掛正在執行\""), "{found}");
+        assert!(announces(Some(found)));
+        assert_eq!(device.installed(), "1.0.0");
+
+        assert!(!announces(device.run(START + DAY)));
+        assert_eq!(device.installed(), "1.1.0");
+        let left: Vec<_> = std::fs::read_dir(device.ime_dir().join("plugins"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["tech-terms"]);
     }
 
     #[test]

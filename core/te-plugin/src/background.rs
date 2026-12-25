@@ -3,16 +3,19 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::Duration;
 
 use crate::fetch::FetchPolicy;
 use crate::state::{AutoUpdate, State};
 use crate::update::{Channel, Source};
-use crate::{Updates, check_updates, installer, json_opt};
+use crate::{Updates, check_updates, installer, json_opt, plugin_update};
 
 /// Less than a day, or a scheduler running a little early would skip every other day.
 const MIN_INTERVAL_SECONDS: u64 = 20 * 60 * 60;
 /// No plugin can have this ID: a dot is not allowed in one.
 const TE_IME: &str = "te.ime";
+/// How long the program of a plugin, such as a sync, may take to end.
+pub const PATIENCE: Duration = Duration::from_secs(60);
 
 pub struct Job<'a> {
     pub ime_dir: &'a Path,
@@ -22,10 +25,13 @@ pub struct Job<'a> {
     pub policy: &'a FetchPolicy,
     pub target: &'a str,
     pub current: &'a str,
-    /// The connection is paid for by volume, so nothing large is downloaded.
+    /// Whether `catalog_url` is the official catalog, whose plugins may be replaced.
+    pub official_catalog: bool,
+    /// The connection is paid for by volume, so nothing is downloaded but the two indexes.
     pub metered: bool,
     /// Seconds since 1970.
     pub now: u64,
+    pub patience: Duration,
 }
 
 pub struct Outcome {
@@ -34,6 +40,15 @@ pub struct Outcome {
     announce: bool,
     /// The version that is ready to install, or why it is not; `None` when none was wanted.
     download: Option<Result<String, String>>,
+    plugins: Vec<Replaced>,
+}
+
+/// A plugin that was replaced by a newer version, or why it was not.
+struct Replaced {
+    id: String,
+    name: String,
+    version: String,
+    result: Result<(), String>,
 }
 
 /// `None` when nothing was to be done, in which case the network was not used.
@@ -42,7 +57,7 @@ pub fn run(job: &Job) -> Result<Option<Outcome>, String> {
     if !wanted(&state) || !due(state.checked, job.now) {
         return Ok(None);
     }
-    let updates = check_updates(
+    let mut updates = check_updates(
         job.ime_dir,
         job.source,
         job.catalog_url,
@@ -50,11 +65,11 @@ pub fn run(job: &Job) -> Result<Option<Outcome>, String> {
         job.target,
         job.current,
     )?;
-    let Some((auto, announce)) = record(job.ime_dir, job.source.channel, &updates, job.now)? else {
+    let Some(auto) = record_check(job.ime_dir, job.source.channel, &updates, job.now)? else {
         return Ok(None);
     };
-    let download = (auto == AutoUpdate::Download
-        && !job.metered
+    let may_download = auto == AutoUpdate::Download && !job.metered;
+    let download = (may_download
         && matches!(updates.te_ime, Ok(Some(_)))
         && installer::has_package(job.target))
     .then(|| {
@@ -68,11 +83,49 @@ pub fn run(job: &Job) -> Result<Option<Outcome>, String> {
         )
         .map(|found| found.version)
     });
+    let plugins = if may_download && job.official_catalog {
+        replace_plugins(job, &mut updates)
+    } else {
+        Vec::new()
+    };
+    let announce = record_announced(job.ime_dir, job.source.channel, &updates)?;
     Ok(Some(Outcome {
         updates,
         announce,
         download,
+        plugins,
     }))
+}
+
+/// Takes the plugins that were replaced out of `updates`; the rest is still on offer.
+fn replace_plugins(job: &Job, updates: &mut Updates) -> Vec<Replaced> {
+    let mut replaced = Vec::new();
+    let Ok(plugins) = &mut updates.plugins else {
+        return replaced;
+    };
+    plugins.retain(|update| {
+        let entry = &update.entry;
+        let Some(installed) = plugin_update::replaceable(job.ime_dir, entry) else {
+            return true;
+        };
+        let result = plugin_update::replace(
+            job.ime_dir,
+            &installed,
+            entry,
+            job.policy,
+            job.target,
+            job.patience,
+        );
+        let on_offer = result.is_err();
+        replaced.push(Replaced {
+            id: entry.id.clone(),
+            name: entry.name.clone(),
+            version: entry.version.clone(),
+            result,
+        });
+        on_offer
+    });
+    replaced
 }
 
 fn wanted(state: &State) -> bool {
@@ -87,31 +140,42 @@ fn due(checked: Option<u64>, now: u64) -> bool {
     })
 }
 
-/// Stores what was found and says whether to tell the user. `None` when the user switched
-/// checking off or chose the other channel in the meantime.
-fn record(
+/// `None` when the user switched checking off or chose the other channel in the meantime.
+fn still_wanted(state: &State, channel: Channel) -> Option<AutoUpdate> {
+    state
+        .auto
+        .filter(|_| wanted(state) && state.channel == channel)
+}
+
+/// Stores that the check was made, unless the user no longer wants it.
+fn record_check(
     ime_dir: &Path,
     channel: Channel,
     updates: &Updates,
     now: u64,
-) -> Result<Option<(AutoUpdate, bool)>, String> {
+) -> Result<Option<AutoUpdate>, String> {
     State::change(ime_dir, |state| {
-        let Some(auto) = state.auto.filter(|_| wanted(state)) else {
-            return Ok(None);
-        };
-        if state.channel != channel {
-            return Ok(None);
-        }
+        let auto = still_wanted(state, channel);
         // An index that could not be read is tried again the next time, not a day later.
-        if updates.te_ime.is_ok() {
+        if auto.is_some() && updates.te_ime.is_ok() {
             state.checked = Some(now);
+        }
+        Ok(auto)
+    })
+}
+
+/// Stores what is on offer and says whether any of it is new to the user.
+fn record_announced(ime_dir: &Path, channel: Channel, updates: &Updates) -> Result<bool, String> {
+    State::change(ime_dir, |state| {
+        if still_wanted(state, channel).is_none() {
+            return Ok(false);
         }
         let found = announceable(updates, &state.announced);
         let announce = found
             .iter()
             .any(|(name, version)| state.announced.get(name) != Some(version));
         state.announced = found;
-        Ok(Some((auto, announce)))
+        Ok(announce)
     })
 }
 
@@ -134,7 +198,11 @@ fn announceable(
     }
     match &updates.plugins {
         Ok(plugins) => {
-            found.extend(plugins.iter().map(|p| (p.id.clone(), p.version.clone())));
+            found.extend(
+                plugins
+                    .iter()
+                    .map(|p| (p.entry.id.clone(), p.entry.version.clone())),
+            );
         }
         Err(_) => {
             found.extend(
@@ -160,7 +228,31 @@ impl Outcome {
             Some(Err(err)) => out.push_str(&format!("\n無法下載：{err}")),
             None => {}
         }
+        for plugin in &self.plugins {
+            let (name, version) = (&plugin.name, &plugin.version);
+            match &plugin.result {
+                Ok(()) => out.push_str(&format!("\n已更新「{name}」到 {version}")),
+                Err(err) => out.push_str(&format!("\n無法更新「{name}」：{err}")),
+            }
+        }
         out
+    }
+
+    fn plugins_json(&self) -> String {
+        let plugins: Vec<String> = self
+            .plugins
+            .iter()
+            .map(|p| {
+                format!(
+                    "{{\"id\":{},\"name\":{},\"version\":{},\"error\":{}}}",
+                    json_opt(Some(&p.id)),
+                    json_opt(Some(&p.name)),
+                    json_opt(Some(&p.version)),
+                    json_opt(p.result.as_ref().err().map(String::as_str)),
+                )
+            })
+            .collect();
+        plugins.join(",")
     }
 
     pub fn to_json(&self) -> String {
@@ -168,10 +260,11 @@ impl Outcome {
         let error = self.download.as_ref().and_then(|d| d.as_ref().err());
         format!(
             "{{\"ok\":true,\"checked\":true,\"announce\":{},\"downloaded\":{},\
-             \"download_error\":{},\"updates\":{}}}",
+             \"download_error\":{},\"plugin_updates\":[{}],\"updates\":{}}}",
             self.announce,
             json_opt(downloaded.map(String::as_str)),
             json_opt(error.map(String::as_str)),
+            self.plugins_json(),
             self.updates.to_json(),
         )
     }
@@ -181,6 +274,7 @@ impl Outcome {
 mod tests {
     use super::*;
     use crate::temp::PrivateDir;
+    use crate::update::Release;
 
     #[test]
     fn a_choice_made_during_the_check_wins() {
@@ -188,7 +282,13 @@ mod tests {
         let updates = Updates {
             current: "0.1.0-beta.12".to_owned(),
             channel: Channel::Release,
-            te_ime: Ok(None),
+            te_ime: Ok(Some(Release {
+                version: "0.1.0-beta.13".to_owned(),
+                date: None,
+                page: String::new(),
+                paused: false,
+                assets: BTreeMap::new(),
+            })),
             plugins: Ok(Vec::new()),
         };
         let store = |auto, channel| {
@@ -199,7 +299,8 @@ mod tests {
             })
             .unwrap();
         };
-        let record = || record(dir.path(), Channel::Release, &updates, 5).unwrap();
+        let record = || record_check(dir.path(), Channel::Release, &updates, 5).unwrap();
+        let announce = || record_announced(dir.path(), Channel::Release, &updates).unwrap();
         for (auto, channel) in [
             (Some(AutoUpdate::Off), Channel::Release),
             (None, Channel::Release),
@@ -207,10 +308,15 @@ mod tests {
         ] {
             store(auto, channel);
             assert_eq!(record(), None);
-            assert_eq!(State::load(dir.path()).checked, None);
+            assert!(!announce());
+            let state = State::load(dir.path());
+            assert_eq!(state.checked, None);
+            assert!(state.announced.is_empty());
         }
         store(Some(AutoUpdate::Notify), Channel::Release);
-        assert_eq!(record(), Some((AutoUpdate::Notify, false)));
+        assert_eq!(record(), Some(AutoUpdate::Notify));
         assert_eq!(State::load(dir.path()).checked, Some(5));
+        assert!(announce());
+        assert!(!announce());
     }
 }

@@ -14,6 +14,7 @@ use crate::update::Channel;
 
 const FILE: &str = "updates.ini";
 const ANNOUNCED: &str = "announced.";
+const CATALOG: &str = "catalog.";
 const LOCK_WAIT: Duration = Duration::from_secs(5);
 
 /// What may happen without the user asking for it each time.
@@ -52,6 +53,8 @@ pub struct State {
     pub checked: Option<u64>,
     /// The versions the user has been told about, by plugin or `te.ime`.
     pub announced: BTreeMap<String, String>,
+    /// The plugins installed from the official catalog, with what their files held.
+    pub catalog_plugins: BTreeMap<String, String>,
     serials: Serials,
 }
 
@@ -113,6 +116,10 @@ impl State {
                 _ => {
                     if let Some(name) = key.strip_prefix(ANNOUNCED) {
                         state.announced.insert(name.to_owned(), value.to_owned());
+                    } else if let Some(id) = key.strip_prefix(CATALOG) {
+                        state
+                            .catalog_plugins
+                            .insert(id.to_owned(), value.to_owned());
                     }
                 }
             }
@@ -147,6 +154,9 @@ impl State {
         }
         for (name, version) in &self.announced {
             let _ = writeln!(text, "{ANNOUNCED}{name} = {version}");
+        }
+        for (id, contents) in &self.catalog_plugins {
+            let _ = writeln!(text, "{CATALOG}{id} = {contents}");
         }
         self.serials.write_to(&mut text);
         let temporary = ime_dir.join(format!("{FILE}.{}.tmp", std::process::id()));
@@ -231,11 +241,13 @@ mod tests {
                 ("te.ime".to_owned(), "0.1.0-beta.13".to_owned()),
                 ("tech-terms".to_owned(), "1.2.0".to_owned()),
             ]);
+            state.catalog_plugins = BTreeMap::from([("tech-terms".to_owned(), "0f".to_owned())]);
         });
         assert_eq!(
             text(),
             "channel = dev\nauto = notify\nchecked = 1798000000\n\
              announced.te.ime = 0.1.0-beta.13\nannounced.tech-terms = 1.2.0\n\
+             catalog.tech-terms = 0f\n\
              serial.release = 5\nserial.dev = 2\n"
         );
         assert_eq!(State::load(&ime_dir), stored);
