@@ -1,13 +1,13 @@
 # ADR-0055: Linux 的 apt 套件庫
 
-- 狀態：提議中
+- 狀態：已接受
 - 日期：2026-12-25
 - 範圍：infra
 - 取代：—
 
 ## 背景
 
-[ADR-0051](0051-automatic-updates.md) 決策 12 決定為 Linux 建立簽章過的 apt 套件庫，放在哪裡、用什麼金鑰還沒有決定。現況：
+[ADR-0051](0051-automatic-updates.md) 決策 12 決定為 Linux 建立簽章過的 apt 套件庫，但沒有決定放在哪裡、用什麼金鑰。現況：
 
 - 更新 te.ime 要自己下載 `.deb`，再以 `sudo apt install ./…` 安裝。設定視窗只能通知有新版，按下去是下載頁。
 - `.deb` 的版本號已經把 `-` 換成 `~`（`0.1.0~beta.12`），`apt` 會把之後的正式版當成比測試版新，不用再改。
@@ -16,7 +16,7 @@
 
 ## 決策
 
-以下是提案，維護者還沒有同意。
+維護者 2026-12-25 同意以下做法，還沒有實作。
 
 1. **放在 GitHub Releases，不另外架站**。索引放在固定的 pre-release `apt`，做法和開發版的 `dev` 相同。`.deb` 不複製，索引直接指向各版本原本的檔案：
 
@@ -48,7 +48,7 @@
 
 | 選項 | 優點 | 缺點 |
 | --- | --- | --- |
-| **GitHub Releases（提案）** | 不用新的服務或 repo；`.deb` 只有一份 | 換索引的幾秒鐘內，`apt update` 可能顯示 `Hash Sum mismatch`，再執行一次就好 |
+| **GitHub Releases（採用）** | 不用新的服務或 repo；`.deb` 只有一份 | 換索引的幾秒鐘內，`apt update` 可能顯示 `Hash Sum mismatch`，再執行一次就好 |
 | GitHub Pages | 一次換掉整個套件庫，沒有上面的空窗 | `.deb` 要另外複製一份，每版約 15 MB；網站的上限是 1 GB；要多維護一個 repo 或分支 |
 | Launchpad PPA | Ubuntu 使用者熟悉，加入只要一行指令 | 要在 Launchpad 上從原始碼建置，沒有專案固定的 Rust 版本，也不能連網下載 crate |
 | 維持現狀 | 不用做事，也沒有新的金鑰 | 每次更新都要自己下載 |
