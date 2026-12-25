@@ -358,12 +358,12 @@ struct PluginCatalogView: View {
                     Text(verbatim: plugin.version)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    badge(CatalogModel.trustLabel(plugin.trust), highlighted: plugin.trust == "official")
-                    badge(CatalogModel.kindLabel(plugin.kind), highlighted: false)
+                    Badge(CatalogModel.trustLabel(plugin.trust), highlighted: plugin.trust == "official")
+                    Badge(CatalogModel.kindLabel(plugin.kind))
                     if plugin.updateAvailable {
-                        badge("可更新", highlighted: true)
+                        Badge("可更新", highlighted: true)
                     } else if plugin.installed {
-                        badge("已安裝", highlighted: false)
+                        Badge("已安裝")
                     }
                 }
                 let meta = CatalogModel.rowMeta(plugin)
@@ -399,16 +399,5 @@ struct PluginCatalogView: View {
             .disabled(model.isBusy || !plugin.supported)
         }
         .padding(.vertical, 4)
-    }
-
-    private func badge(_ text: String, highlighted: Bool) -> some View {
-        Text(verbatim: text)
-            .font(.caption2)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(
-                highlighted ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.12)
-            )
-            .cornerRadius(4)
     }
 }

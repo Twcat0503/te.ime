@@ -9,6 +9,7 @@ struct SettingsGeneralPage: SettingsRows {
 
     var body: some View {
         Form {
+            ProblemsSection(store: store)
             Section {
                 picker("單按 Shift", SettingKey.shiftToggle, SettingsChoices.shiftToggles)
                 picker(

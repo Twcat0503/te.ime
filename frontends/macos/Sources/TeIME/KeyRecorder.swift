@@ -56,6 +56,7 @@ final class KeyRecorderView: NSStackView {
         spacing = 8
         addArrangedSubview(box)
         addArrangedSubview(cancelButton)
+        box.heightAnchor.constraint(equalTo: cancelButton.heightAnchor).isActive = true
     }
 
     @available(*, unavailable)
@@ -198,6 +199,7 @@ private final class KeyRecorderBox: NSView {
 
     init(name: String) {
         super.init(frame: .zero)
+        focusRingType = .exterior
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(name)
@@ -211,14 +213,28 @@ private final class KeyRecorderBox: NSView {
 
     override var acceptsFirstResponder: Bool { true }
 
-    override var intrinsicContentSize: NSSize { NSSize(width: 160, height: 22) }
+    /// The height comes from the button beside it.
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: 160, height: NSView.noIntrinsicMetric)
+    }
+
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        outline.fill()
+    }
+
+    private var outline: NSBezierPath {
+        // Half a point in, so a 1 pt stroke stays inside the bounds.
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5)
+    }
 
     override func draw(_ dirtyRect: NSRect) {
-        let border = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 5, yRadius: 5)
+        let border = outline
         NSColor.textBackgroundColor.setFill()
         border.fill()
-        NSColor.controlAccentColor.setStroke()
-        border.lineWidth = 2
+        NSColor.separatorColor.setStroke()
+        border.lineWidth = 1
         border.stroke()
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: NSFont.systemFontSize(for: .small)),

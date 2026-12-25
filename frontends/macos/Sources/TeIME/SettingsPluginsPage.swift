@@ -10,6 +10,7 @@ struct SettingsPluginsPage: SettingsRows {
 
     var body: some View {
         Form {
+            ProblemsSection(store: store)
             Section {
                 HStack(spacing: 8) {
                     if let imeDir = store.imeDirURL {
@@ -24,8 +25,14 @@ struct SettingsPluginsPage: SettingsRows {
                             confirm(.installPlugin(inspected))
                         }
                     }
-                    button("重新整理") { store.reloadPlugins() }
-                    button("開啟資料夾") { store.openPluginsFolder() }
+                    Menu {
+                        button("重新整理") { store.reloadPlugins() }
+                        button("開啟資料夾") { store.openPluginsFolder() }
+                    } label: {
+                        Text(verbatim: "其他…")
+                    }
+                    .fixedSize()
+                    .accessibilityLabel(Text(verbatim: "外掛的其他操作"))
                 }
                 if store.plugins.isEmpty {
                     Text(verbatim: "還沒有外掛")
@@ -53,10 +60,7 @@ struct SettingsPluginsPage: SettingsRows {
                                         .foregroundStyle(.secondary)
                                 }
                                 if let homepage = plugin.homepage {
-                                    Text(verbatim: homepage)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .textSelection(.enabled)
+                                    homepageLine(homepage)
                                 }
                             }
                         }
@@ -107,6 +111,25 @@ struct SettingsPluginsPage: SettingsRows {
                     confirm(.installPlugin(inspected))
                 }
             }
+        }
+    }
+
+    /// The address comes from the plugin, so only a web page is opened.
+    @ViewBuilder
+    private func homepageLine(_ homepage: String) -> some View {
+        if let url = SettingsText.webURL(homepage) {
+            Button {
+                store.openPage(url)
+            } label: {
+                Text(verbatim: homepage)
+                    .font(.caption2)
+            }
+            .buttonStyle(.link)
+        } else {
+            Text(verbatim: homepage)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
         }
     }
 }

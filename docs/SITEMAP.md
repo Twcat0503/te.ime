@@ -171,7 +171,7 @@
 | `frontends/macos/Sources/TeIME/CoreEngine.swift` | 核心引擎的 Swift 包裝（組字與 UTF-16 游標、讀音、英文補全、候選頁、模式、讀設定） |
 | `frontends/macos/Sources/TeIME/Log.swift` | os_log 轉接 |
 | `frontends/macos/Tests/HintLayoutTests/HintLayoutTests.swift` | `HintLayout` 的 XCTest（`swift test`，CI 的 macOS job） |
-| `frontends/macos/Sources/SettingsModel/SettingsChoices.swift` | 不依賴 AppKit 的設定視窗選項：設定檔的名稱、五個分頁與其工具列圖示、還原上次的分頁、視窗高度的計算、每個清單的文字與值、設定檔寫了不在清單裡的數字或選字鍵時插入清單、檢查結果與設定問題的文字（ADR-0029、ADR-0036） |
+| `frontends/macos/Sources/SettingsModel/SettingsChoices.swift` | 不依賴 AppKit 的設定視窗選項：設定檔的名稱、五個分頁與其工具列圖示、還原上次的分頁、視窗高度的計算、每個清單的文字與值、設定檔寫了不在清單裡的數字或選字鍵時插入清單、檢查結果與設定問題的文字、標點的 VoiceOver 名稱、外掛首頁網址的檢查（ADR-0029、ADR-0036） |
 | `frontends/macos/Sources/SettingsModel/SyncModel.swift` | 不依賴 AppKit 的 `te-sync --json` `Codable` 模型、快速本機欄位／排程選項清單與 `local_settings` 拆分／驗證合併及摘要文字 |
 | `frontends/macos/Sources/SettingsModel/CatalogModel.swift` | 不依賴 AppKit 的 `te-plugin --json` `Codable` 模型、來源／種類／狀態標籤、大小文字與安裝確認文字 |
 | `frontends/macos/Sources/SettingsModel/UpdateModel.swift` | 不依賴 AppKit 的更新檢查、更新來源與下載結果的解析、顯示文字、執行安裝步驟的指令、安裝錯誤的判讀，以及下載頁網址的檢查（ADR-0051） |
@@ -183,14 +183,15 @@
 | `frontends/macos/Sources/TeIME/UpdateChecker.swift` | 設定視窗「更新」區塊的狀態；按下才檢查，結果送給 VoiceOver |
 | `frontends/macos/Sources/TeIME/PluginCatalogView.swift` | SwiftUI「外掛目錄…」sheet：官方與自訂目錄、外掛清單與詳細資料、安裝與更新前的確認、第三方來源先檢視再以同一個 SHA-256 安裝（ADR-0043） |
 | `frontends/macos/Sources/TeIME/AppPickerSupport.swift` | macOS Code 模式 `.app` 選擇器與執行中 App 讀取工具（ADR-0042） |
-| `frontends/macos/Sources/TeIME/SettingsView.swift` | SwiftUI 的設定畫面外框：設定問題的提示列、放目前分頁的捲動區並回報高度、清除記住的詞、兩種重設、外掛安裝／移除與匯入的確認、錯誤訊息、「設定同步…」與「外掛目錄…」的 `.sheet` 與重載（ADR-0036、ADR-0043） |
+| `frontends/macos/Sources/TeIME/SettingsView.swift` | SwiftUI 的設定畫面外框：放目前分頁的捲動區並回報高度、清除記住的詞、兩種重設、外掛安裝／移除與匯入的確認、錯誤訊息、「設定同步…」與「外掛目錄…」的 `.sheet` 與重載（ADR-0036、ADR-0043） |
 | `frontends/macos/Sources/TeIME/SettingsCodeApps.swift` | 「一般」分頁裡 Code 模式的 App 規則：選擇或拖放 App、執行中與最近使用的 App、手動輸入 Bundle ID、內建清單 |
 | `frontends/macos/Sources/TeIME/SettingsDictionaryPage.swift` | 設定視窗的詞庫分頁：記住的詞、自訂詞檔、智慧判斷、英文候選 |
 | `frontends/macos/Sources/TeIME/SettingsGeneralPage.swift` | 設定視窗的「一般」分頁：中英切換、模式、Code 模式、外觀、更新、設定檔的匯出匯入與重設 |
-| `frontends/macos/Sources/TeIME/SettingsKeysPage.swift` | 設定視窗的按鍵分頁：按鍵風格與鍵盤配置、按鍵列（錄製、「其他…」、還原）與加入前的詢問、重設按鍵 |
+| `frontends/macos/Sources/TeIME/SettingsKeysPage.swift` | 設定視窗的按鍵分頁：按鍵風格與鍵盤配置、按鍵列（還原、錄製、「其他…」）與加入前的詢問、重設按鍵 |
 | `frontends/macos/Sources/TeIME/SettingsPluginsPage.swift` | 設定視窗的外掛分頁：外掛清單與開關、從資料夾安裝（含拖放）、移除、「外掛目錄…」與「設定同步…」按鈕 |
+| `frontends/macos/Sources/TeIME/SettingsProblems.swift` | 設定視窗每個分頁最上方的設定問題區段：摘要、「查看…」與開啟設定檔的提示 |
 | `frontends/macos/Sources/TeIME/SettingsPunctuationPage.swift` | 設定視窗的標點分頁 |
-| `frontends/macos/Sources/TeIME/SettingsRows.swift` | 設定視窗各分頁共用的選單、開關、按鈕列與「內建」標記 |
+| `frontends/macos/Sources/TeIME/SettingsRows.swift` | 設定視窗各分頁共用的選單、開關、按鈕與名稱旁的標記（外掛目錄也用） |
 | `frontends/macos/Sources/TeIME/SettingsWindowController.swift` | 輸入法行程裡唯一的設定視窗：工具列切換分頁（記住上次的分頁）、視窗高度跟著分頁（記住使用者拉的高度與位置）；每次開啟、取得焦點時，以及按鍵或選單切換全形／半形時重讀設定檔，移到最前面；建立「檔案」（⌘W 關閉）與「編輯」選單，欄位才能用 Cmd+V 等快捷鍵 |
 | `frontends/macos/Tests/SettingsModelTests/SettingsChoicesTests.swift` | `SettingsModel` 的 XCTest（`swift test`） |
 | `frontends/macos/Tests/SettingsModelTests/SyncModelTests.swift` | `SyncModel` 的 JSON 解析與 `local_settings` helpers XCTest（`swift test`） |

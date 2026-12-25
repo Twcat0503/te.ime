@@ -162,7 +162,7 @@ struct SettingsCodeApps: View {
                     Text(verbatim: info.name)
                         .lineLimit(1)
                     if rule.isBuiltIn {
-                        BuiltInBadge()
+                        Badge("內建")
                     }
                 }
                 if info.name != rule.pattern {
@@ -214,7 +214,7 @@ struct SettingsCodeApps: View {
                                         Text(verbatim: app.name)
                                             .lineLimit(1)
                                         if app.isBuiltIn {
-                                            BuiltInBadge()
+                                            Badge("內建")
                                         }
                                     }
                                     Text(verbatim: app.id)

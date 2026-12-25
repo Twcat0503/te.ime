@@ -20,15 +20,24 @@ struct SettingsKeysPage: SettingsRows {
 
     var body: some View {
         Form {
+            ProblemsSection(store: store)
             Section {
                 picker("按鍵風格", SettingKey.preset, store.presets)
-                picker(
-                    "注音鍵盤", SettingKey.zhuyinLayout,
-                    SettingsChoices.zhuyinLayouts(
-                        builtIn: store.builtInZhuyinLayouts,
-                        custom: store.customZhuyinLayouts,
-                        current: value(SettingKey.zhuyinLayout)))
-                button("開啟鍵位資料夾") { store.openKeymapsFolder() }
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        button("開啟鍵位資料夾") { store.openKeymapsFolder() }
+                        picker(
+                            "注音鍵盤", SettingKey.zhuyinLayout,
+                            SettingsChoices.zhuyinLayouts(
+                                builtIn: store.builtInZhuyinLayouts,
+                                custom: store.customZhuyinLayouts,
+                                current: value(SettingKey.zhuyinLayout)))
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                } label: {
+                    Text(verbatim: "注音鍵盤")
+                }
                 picker(
                     "選字鍵", SettingKey.candidateSelectKeys,
                     SettingsChoices.selectKeys(current: value(SettingKey.candidateSelectKeys)))
@@ -97,6 +106,12 @@ struct SettingsKeysPage: SettingsRows {
 
     @ViewBuilder
     private func keyControls(_ action: SettingsStore.KeyAction) -> some View {
+        button("還原") { store.restoreKeys(action.id) }
+            .controlSize(.small)
+            .disabled(!action.isCustom)
+            .opacity(action.isCustom ? 1 : 0)
+            .accessibilityLabel(Text(verbatim: SettingsText.restoreName(action.label)))
+            .accessibilityHidden(!action.isCustom)
         button("錄製") { store.record(action.id) }
             .controlSize(.small)
             .accessibilityLabel(Text(verbatim: SettingsText.recordName(action.label)))
@@ -121,12 +136,6 @@ struct SettingsKeysPage: SettingsRows {
         .controlSize(.small)
         .fixedSize()
         .accessibilityLabel(Text(verbatim: SettingsText.moreName(action.label)))
-        button("還原") { store.restoreKeys(action.id) }
-            .controlSize(.small)
-            .disabled(!action.isCustom)
-            .opacity(action.isCustom ? 1 : 0)
-            .accessibilityLabel(Text(verbatim: SettingsText.restoreName(action.label)))
-            .accessibilityHidden(!action.isCustom)
     }
 
     private var keyQuestionShown: Binding<Bool> {

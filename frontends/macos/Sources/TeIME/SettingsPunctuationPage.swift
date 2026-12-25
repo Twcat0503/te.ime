@@ -6,6 +6,7 @@ struct SettingsPunctuationPage: SettingsRows {
 
     var body: some View {
         Form {
+            ProblemsSection(store: store)
             Section {
                 picker("標點風格", SettingKey.punctuationPreset, store.punctuationPresets)
                 toggle("全形標點", SettingKey.chinesePunctuation)
@@ -16,8 +17,12 @@ struct SettingsPunctuationPage: SettingsRows {
                     ForEach(store.marks) { mark in
                         Toggle(isOn: store.mark(mark.key)) {
                             Text(verbatim: mark.fullWidth)
+                                .font(.system(size: 20))
+                                .frame(minWidth: 24, minHeight: 24)
+                                .contentShape(Rectangle())
                         }
                         .toggleStyle(.checkbox)
+                        .accessibilityLabel(Text(verbatim: SettingsText.markName(mark.fullWidth)))
                         .help(mark.typed)
                     }
                 }

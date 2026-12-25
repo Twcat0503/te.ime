@@ -207,6 +207,26 @@ final class SettingsChoicesTests: XCTestCase {
         XCTAssertEqual(SettingsText.problemsSummary(count: 2), "設定檔有 2 處無效")
     }
 
+    func testMarkNames() {
+        let marks = ["，", "。", "、", "；", "：", "？", "！", "「", "」", "『", "』", "（", "）", "～"]
+        let names = [
+            "逗號", "句號", "頓號", "分號", "冒號", "問號", "驚嘆號",
+            "左引號", "右引號", "左雙引號", "右雙引號", "左括號", "右括號", "波浪號",
+        ]
+        XCTAssertEqual(marks.map(SettingsText.markName), names)
+        XCTAssertEqual(Set(names).count, marks.count)
+        XCTAssertEqual(SettingsText.markName("……"), "……")
+    }
+
+    func testOnlyWebAddressesAreOpened() {
+        for address in ["https://example.com/plugin", "http://example.com"] {
+            XCTAssertEqual(SettingsText.webURL(address)?.absoluteString, address)
+        }
+        for address in ["https:///path", "example.com", "javascript:alert(1)", "file:///etc/hosts", ""] {
+            XCTAssertNil(SettingsText.webURL(address), address)
+        }
+    }
+
     func testPluginMetadataAndConfirmations() {
         XCTAssertEqual(
             SettingsText.pluginMeta(license: "Apache-2.0", author: "維護者"),

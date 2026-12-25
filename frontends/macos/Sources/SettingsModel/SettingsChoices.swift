@@ -303,6 +303,25 @@ public enum SettingsText {
     public static let guideURL = URL(
         string: "https://github.com/Twcat0503/te.ime/blob/main/docs/settings.md")!
 
+    private static let markNames = [
+        "，": "逗號", "。": "句號", "、": "頓號", "；": "分號", "：": "冒號", "？": "問號",
+        "！": "驚嘆號", "「": "左引號", "」": "右引號", "『": "左雙引號", "』": "右雙引號",
+        "（": "左括號", "）": "右括號", "～": "波浪號",
+    ]
+
+    /// What VoiceOver calls a punctuation mark; a custom mark reads as itself.
+    public static func markName(_ fullWidth: String) -> String {
+        markNames[fullWidth] ?? fullWidth
+    }
+
+    /// `text` as an address a browser may be given, or nil.
+    public static func webURL(_ text: String) -> URL? {
+        guard let url = URL(string: text), let scheme = url.scheme?.lowercased(),
+            scheme == "http" || scheme == "https", let host = url.host, !host.isEmpty
+        else { return nil }
+        return url
+    }
+
     public static func finding(level: Int, keyLabel: String?, description: String) -> String {
         let name = levels.indices.contains(level) ? levels[level] : levels[levels.count - 1]
         guard let keyLabel else {

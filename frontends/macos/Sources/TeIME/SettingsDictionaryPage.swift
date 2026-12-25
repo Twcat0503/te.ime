@@ -7,6 +7,7 @@ struct SettingsDictionaryPage: SettingsRows {
 
     var body: some View {
         Form {
+            ProblemsSection(store: store)
             Section {
                 toggle("記住選過的詞", SettingKey.learning)
                 toggle("記住英文詞", SettingKey.englishLearning)
@@ -15,9 +16,15 @@ struct SettingsDictionaryPage: SettingsRows {
                 Text(verbatim: "記住的詞")
             }
             Section {
-                HStack(spacing: 8) {
+                LabeledContent {
                     button("開啟自訂詞檔") { store.openCustomWords(english: false) }
+                } label: {
+                    Text(verbatim: "自訂詞")
+                }
+                LabeledContent {
                     button("開啟自訂英文詞檔") { store.openCustomWords(english: true) }
+                } label: {
+                    Text(verbatim: "自訂英文詞")
                 }
                 if !store.wordsProblems.isEmpty {
                     Text(verbatim: store.wordsProblems)

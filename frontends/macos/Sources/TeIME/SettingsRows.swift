@@ -37,14 +37,24 @@ extension SettingsRows {
     }
 }
 
-/// Marks an app that is on the built-in list.
-struct BuiltInBadge: View {
+/// A short label beside a name.
+struct Badge: View {
+    private let text: String
+    private let highlighted: Bool
+
+    init(_ text: String, highlighted: Bool = false) {
+        self.text = text
+        self.highlighted = highlighted
+    }
+
     var body: some View {
-        Text(verbatim: "內建")
+        Text(verbatim: text)
             .font(.caption2)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 1)
-            .background(Color.secondary.opacity(0.18))
-            .cornerRadius(3)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(
+                highlighted ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.12)
+            )
+            .cornerRadius(4)
     }
 }
