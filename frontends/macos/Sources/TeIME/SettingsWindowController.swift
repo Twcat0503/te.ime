@@ -6,6 +6,8 @@ import SwiftUI
 @MainActor
 final class SettingsNavigation: ObservableObject {
     @Published var page: SettingsPage
+    /// Set to scroll to the updates.
+    @Published var showsUpdates = false
 
     init(page: SettingsPage) {
         self.page = page
@@ -22,6 +24,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSToolbarDeleg
     private static let heightKey = "SettingsHeight"
 
     private let store = SettingsStore()
+    private let updates = UpdateChecker()
     private let navigation = SettingsNavigation(
         page: SettingsPage(restoring: UserDefaults.standard.string(forKey: pageKey)))
     private var window: NSWindow?
@@ -47,7 +50,36 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSToolbarDeleg
         if !wasVisible {
             // AppKit would put the insertion point in the first text field of the page.
             window.makeFirstResponder(nil)
+            if let imeDir = store.imeDirURL {
+                updates.opened(imeDirURL: imeDir) { [weak self] in
+                    await self?.askAboutAutoUpdate()
+                }
+            }
         }
+    }
+
+    /// The notification about a new version was clicked.
+    func showUpdates() {
+        let wasVisible = window?.isVisible == true
+        select(.general)
+        show()
+        navigation.showsUpdates = true
+        if wasVisible, let imeDir = store.imeDirURL {
+            updates.check(imeDirURL: imeDir)
+        }
+    }
+
+    /// nil when the window is gone or shows something else, perhaps this question. An alert of SwiftUI would make 「通知」 the default button,
+    /// and Return must not be what allows connecting.
+    private func askAboutAutoUpdate() async -> AutoUpdate? {
+        guard let window, window.isVisible, window.attachedSheet == nil else { return nil }
+        let alert = NSAlert()
+        alert.messageText = UpdateModel.autoQuestion
+        alert.informativeText = UpdateModel.autoConsequence
+        alert.addButton(withTitle: "通知").keyEquivalent = ""
+        alert.addButton(withTitle: "關閉").keyEquivalent = "\u{1b}"
+        let answer = await alert.beginSheetModal(for: window)
+        return answer == .alertFirstButtonReturn ? .notify : .off
     }
 
     /// The toggle key or the input menu saved the width of punctuation as the setting
@@ -62,6 +94,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSToolbarDeleg
     /// edited by hand while another window had the focus.
     func windowDidBecomeKey(_ notification: Notification) {
         store.reload()
+        updates.refreshPermission()
     }
 
     /// Only as high as the page needs. The limits of the window itself would be simpler, but the
@@ -169,7 +202,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSToolbarDeleg
     }
 
     private func makeWindow() -> NSWindow {
-        let view = SettingsView(store: store, navigation: navigation) { [weak self] height in
+        let view = SettingsView(store: store, navigation: navigation, updates: updates) {
+            [weak self] height in
             guard let self, height != self.contentHeight else { return }
             self.contentHeight = height
             self.fit()

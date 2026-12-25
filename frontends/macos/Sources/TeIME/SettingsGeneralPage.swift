@@ -82,7 +82,7 @@ struct SettingsGeneralPage: SettingsRows {
         .formStyle(.grouped)
     }
 
-    /// Nothing is checked until the button is pressed (docs/adr/0051-automatic-updates.md).
+    /// Nothing is checked unasked unless the user chose it (docs/adr/0051-automatic-updates.md).
     @ViewBuilder
     private var updateRows: some View {
         LabeledContent {
@@ -115,9 +115,28 @@ struct SettingsGeneralPage: SettingsRows {
             Text(verbatim: "更新來源")
         }
         .disabled(updates.isBusy || store.imeDirURL == nil)
-        .onAppear {
-            if let imeDir = store.imeDirURL {
-                updates.loadChannel(imeDirURL: imeDir)
+        Picker(
+            selection: Binding(
+                get: { updates.auto ?? .off },
+                set: { auto in
+                    if let imeDir = store.imeDirURL {
+                        updates.setAuto(auto, imeDirURL: imeDir)
+                    }
+                })
+        ) {
+            ForEach(AutoUpdate.allCases, id: \.self) { auto in
+                Text(verbatim: auto.label).tag(auto)
+            }
+        } label: {
+            Text(verbatim: "自動更新")
+        }
+        .disabled(updates.isBusy || store.imeDirURL == nil)
+        if updates.notificationsDenied {
+            HStack(spacing: 8) {
+                Text(verbatim: UpdateModel.notificationsDenied)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                button("開啟系統設定") { openNotificationSettings() }
             }
         }
         if let status = updates.statusLine {
@@ -151,6 +170,14 @@ struct SettingsGeneralPage: SettingsRows {
                     button("外掛目錄…") { present(.catalog(imeDirURL: imeDir)) }
                 }
             }
+        }
+    }
+
+    private func openNotificationSettings() {
+        let id = Bundle.main.bundleIdentifier ?? ""
+        let address = "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(id)"
+        if let url = URL(string: address) {
+            NSWorkspace.shared.open(url)
         }
     }
 }

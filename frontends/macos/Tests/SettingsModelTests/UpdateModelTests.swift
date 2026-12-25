@@ -190,4 +190,66 @@ final class UpdateModelTests: XCTestCase {
             UpdateModel.offersInstall(
                 UpdateCheck(updateAvailable: true, updateError: "簽章不符"), canInstall: true))
     }
+
+    func testReadsTheAutomaticChoice() throws {
+        XCTAssertEqual(AutoUpdate.allCases.map(\.label), ["關閉（預設）", "通知", "自動下載"])
+        XCTAssertNil(try UpdateModel.parseAuto(#"{"ok":true,"auto":null}"#))
+        for choice in AutoUpdate.allCases {
+            XCTAssertEqual(
+                try UpdateModel.parseAuto(#"{"ok":true,"auto":"\#(choice.rawValue)"}"#), choice)
+        }
+        XCTAssertThrowsError(try UpdateModel.parseAuto(#"{"ok":true,"auto":"install"}"#))
+        XCTAssertThrowsError(try UpdateModel.parseAuto(#"{"ok":true}"#))
+        XCTAssertThrowsError(try UpdateModel.parseAuto(#"{"ok":false,"error":"無法讀取"}"#)) { error in
+            XCTAssertEqual(error.localizedDescription, "無法讀取")
+        }
+    }
+
+    func testReadsWhatABackgroundUpdateAnnounces() throws {
+        let updates = """
+            "updates":{"ok":true,"update_available":true,"version":"0.1.0-beta.13",\
+            "update_error":null,"plugins":[],"plugins_error":null}
+            """
+        let found = try UpdateModel.parseBackground(
+            #"{"ok":true,"checked":true,"announce":true,\#(updates)}"#)
+        XCTAssertEqual(found?.version, "0.1.0-beta.13")
+        XCTAssertNil(
+            try UpdateModel.parseBackground(
+                #"{"ok":true,"checked":true,"announce":false,\#(updates)}"#))
+        XCTAssertNil(try UpdateModel.parseBackground(#"{"ok":true,"checked":false}"#))
+        XCTAssertThrowsError(
+            try UpdateModel.parseBackground(#"{"ok":true,"checked":true,"announce":true}"#))
+    }
+
+    func testTheNoticeNamesWhatIsNew() {
+        let plugins = [
+            PluginUpdate(id: "sync", name: "設定同步", version: "2"),
+            PluginUpdate(id: "dev-terms", name: "開發者縮寫", version: "2"),
+        ]
+        let pluginLine = "外掛有新版：設定同步、開發者縮寫"
+        let release = UpdateCheck(updateAvailable: true, version: "0.1.0-beta.13")
+        XCTAssertEqual(
+            UpdateModel.notice(release),
+            UpdateNotice(title: "有新版 0.1.0-beta.13", body: "按這裡開啟設定"))
+        XCTAssertEqual(
+            UpdateModel.notice(UpdateCheck(updateAvailable: false, plugins: plugins)),
+            UpdateNotice(title: pluginLine, body: "按這裡開啟設定"))
+        XCTAssertEqual(
+            UpdateModel.notice(
+                UpdateCheck(updateAvailable: true, version: "0.1.0-beta.13", plugins: plugins)),
+            UpdateNotice(title: "有新版 0.1.0-beta.13", body: pluginLine))
+        XCTAssertEqual(
+            UpdateModel.notice(
+                UpdateCheck(updateAvailable: true, updateError: "無法連線", plugins: plugins)),
+            UpdateNotice(title: pluginLine, body: "按這裡開啟設定"))
+        XCTAssertEqual(
+            UpdateModel.notice(
+                UpdateCheck(
+                    updateAvailable: true, version: "0.1.0-beta.13", plugins: plugins,
+                    pluginsError: "無法連線")),
+            UpdateNotice(title: "有新版 0.1.0-beta.13", body: "按這裡開啟設定"))
+        XCTAssertNil(UpdateModel.notice(UpdateCheck(updateAvailable: false)))
+        XCTAssertNil(
+            UpdateModel.notice(UpdateCheck(updateAvailable: false, pluginsError: "無法連線")))
+    }
 }

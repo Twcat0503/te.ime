@@ -165,11 +165,20 @@ final class SettingsStore: ObservableObject {
     private var importer: SettingsEditor?
 
     var settingsURL: URL? {
-        te_settings_path().map { URL(fileURLWithPath: String(cString: $0)) }
+        Self.settingsFileURL
     }
 
     var imeDirURL: URL? {
-        settingsURL?.deletingLastPathComponent()
+        Self.imeDirURL
+    }
+
+    /// Also for what needs the folder without a store.
+    static var imeDirURL: URL? {
+        settingsFileURL?.deletingLastPathComponent()
+    }
+
+    private static var settingsFileURL: URL? {
+        te_settings_path().map { URL(fileURLWithPath: String(cString: $0)) }
     }
 
     /// `PLUGINS_DIR` of te-core, beside the settings file.

@@ -150,6 +150,30 @@ enum PluginCatalogClient {
         return try UpdateModel.parseChannel(output)
     }
 
+    /// nil when the user has not chosen.
+    static func autoUpdate(imeDirURL: URL, set auto: AutoUpdate?) async throws -> AutoUpdate? {
+        let helper = try findHelperURL()
+        var args = ["auto-update"]
+        if let auto {
+            args.append(auto.rawValue)
+        }
+        args.append("--json")
+        let output = try await run(helperURL: helper, imeDirURL: imeDirURL, arguments: args)
+        return try UpdateModel.parseAuto(output)
+    }
+
+    /// The daily check, which te-plugin skips unless it is chosen and due.
+    static func backgroundUpdate(imeDirURL: URL, metered: Bool) async throws -> UpdateCheck? {
+        let helper = try findHelperURL()
+        var args = ["background-update"]
+        if metered {
+            args.append("--metered")
+        }
+        args.append("--json")
+        let output = try await run(helperURL: helper, imeDirURL: imeDirURL, arguments: args)
+        return try UpdateModel.parseBackground(output)
+    }
+
     static func downloadUpdate(imeDirURL: URL) async throws -> UpdateDownload {
         let helper = try findHelperURL()
         let output = try await run(

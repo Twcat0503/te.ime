@@ -11,6 +11,9 @@ guard let server = IMKServer(name: connectionName, bundleIdentifier: Bundle.main
     exit(1)
 }
 
+// Before `run`, as a click on a notification may be what started the process.
+MainActor.assumeIsolated { UpdateNotifier.shared.start() }
+
 Log.app.info("te.ime started")
 withExtendedLifetime(server) {
     NSApplication.shared.run()

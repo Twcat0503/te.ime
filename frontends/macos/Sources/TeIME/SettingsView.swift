@@ -88,20 +88,27 @@ struct SettingsView: View {
         }
     }
 
+    private static let pageID = "page"
+
     @ObservedObject var store: SettingsStore
     @ObservedObject var navigation: SettingsNavigation
+    @ObservedObject var updates: UpdateChecker
     let fit: @MainActor (CGFloat) -> Void
-    @StateObject private var updates = UpdateChecker()
     @State private var confirming: Confirmation?
     @State private var activeSheet: Sheet?
 
     var body: some View {
         // The page at its full height in one scroll view, so that the window can fit it. A
         // grouped form scrolls by itself and would not tell its height.
-        ScrollView {
-            content(navigation.page)
-                .fixedSize(horizontal: false, vertical: true)
-                .background(HeightReader())
+        ScrollViewReader { proxy in
+            ScrollView {
+                content(navigation.page)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background(HeightReader())
+                    .id(Self.pageID)
+            }
+            .onAppear { showUpdates(proxy) }
+            .onChange(of: navigation.showsUpdates) { _ in showUpdates(proxy) }
         }
         .frame(width: SettingsWindowLayout.width)
         .onPreferenceChange(HeightKey.self) { height in
@@ -157,6 +164,13 @@ struct SettingsView: View {
             SettingsPluginsPage(
                 store: store, confirm: { confirming = $0 }, present: { activeSheet = $0 })
         }
+    }
+
+    /// They are near the end of the 「一般」 page.
+    private func showUpdates(_ proxy: ScrollViewProxy) {
+        guard navigation.showsUpdates else { return }
+        proxy.scrollTo(Self.pageID, anchor: .bottom)
+        navigation.showsUpdates = false
     }
 
     private var confirmingShown: Binding<Bool> {

@@ -26,6 +26,32 @@ public enum UpdateChannel: String, CaseIterable, Decodable, Sendable {
     }
 }
 
+/// What te.ime does about new versions without being asked.
+public enum AutoUpdate: String, CaseIterable, Decodable, Sendable {
+    case off
+    case notify
+    case download
+
+    public var label: String {
+        switch self {
+        case .off: return "關閉（預設）"
+        case .notify: return "通知"
+        case .download: return "自動下載"
+        }
+    }
+}
+
+/// The text of the notification about new versions.
+public struct UpdateNotice: Equatable, Sendable {
+    public let title: String
+    public let body: String
+
+    public init(title: String, body: String) {
+        self.title = title
+        self.body = body
+    }
+}
+
 /// How osascript is started to install an update.
 public struct InstallCommand: Equatable, Sendable {
     public let executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
@@ -100,6 +126,9 @@ public enum UpdateModel {
     public static let checking = "檢查中…"
     public static let downloading = "下載中…"
     public static let installing = "安裝中…"
+    public static let autoQuestion = "自動檢查更新？"
+    public static let autoConsequence = "每天連到 GitHub 檢查一次，有新版時通知。"
+    public static let notificationsDenied = "系統設定未允許通知"
 
     public static func parse(_ text: String) throws -> UpdateCheck {
         try CatalogModel.decodeChecked(UpdateCheck.self, from: text)
@@ -110,6 +139,62 @@ public enum UpdateModel {
             let channel: UpdateChannel
         }
         return try CatalogModel.decodeChecked(Response.self, from: text).channel
+    }
+
+    /// nil when the user has not chosen.
+    public static func parseAuto(_ text: String) throws -> AutoUpdate? {
+        struct Response: Decodable {
+            let auto: AutoUpdate?
+
+            enum CodingKeys: CodingKey {
+                case auto
+            }
+
+            // The synthesized decoder would take a missing key for null.
+            init(from decoder: Decoder) throws {
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                auto = try values.decode(AutoUpdate?.self, forKey: .auto)
+            }
+        }
+        return try CatalogModel.decodeChecked(Response.self, from: text).auto
+    }
+
+    /// What a `background-update` found that is to be announced, or nil.
+    public static func parseBackground(_ text: String) throws -> UpdateCheck? {
+        struct Response: Decodable {
+            let updates: UpdateCheck?
+
+            enum CodingKeys: CodingKey {
+                case announce
+                case updates
+            }
+
+            init(from decoder: Decoder) throws {
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                let announce = try values.decodeIfPresent(Bool.self, forKey: .announce) ?? false
+                updates = announce ? try values.decode(UpdateCheck.self, forKey: .updates) : nil
+            }
+        }
+        return try CatalogModel.decodeChecked(Response.self, from: text).updates
+    }
+
+    /// nil when neither te.ime nor a plugin has a new version.
+    public static func notice(_ check: UpdateCheck) -> UpdateNotice? {
+        var lines: [String] = []
+        if check.updateError == nil && check.updateAvailable {
+            lines.append(releaseLine(check))
+        }
+        if check.pluginsError == nil, let plugins = pluginLine(check) {
+            lines.append(plugins)
+        }
+        guard let title = lines.first else {
+            return nil
+        }
+        return UpdateNotice(title: title, body: lines.count > 1 ? lines[1] : "按這裡開啟設定")
+    }
+
+    private static func releaseLine(_ check: UpdateCheck) -> String {
+        check.version.map { "有新版 \($0)" } ?? "有新版"
     }
 
     public static func parseDownload(_ text: String) throws -> UpdateDownload {
@@ -127,7 +212,7 @@ public enum UpdateModel {
             }
             return "已是最新版本"
         }
-        return check.version.map { "有新版 \($0)" } ?? "有新版"
+        return releaseLine(check)
     }
 
     public static func failure(_ reason: String) -> String {
