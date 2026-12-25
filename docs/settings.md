@@ -22,7 +22,7 @@ Microsoft Store 應用程式（例如 Microsoft Store 的搜尋框）用的 te.i
 | macOS | `~/Library/Application Support/te.ime/settings.ini` |
 | Linux | `$XDG_CONFIG_HOME/te.ime/settings.ini`；沒設 `XDG_CONFIG_HOME` 時是 `~/.config/te.ime/settings.ini` |
 
-解除安裝不會刪除設定檔，不需要時自己刪掉即可。
+解除安裝不會刪除設定檔，不需要時自己刪掉即可。Windows 可以從「設定 → 應用程式 → 已安裝的應用程式」找到 te.ime，按「解除安裝」（[ADR-0056](adr/0056-windows-installed-apps.md)），結果和執行安裝檔裡的 `uninstall.cmd` 相同。
 
 ## 格式
 

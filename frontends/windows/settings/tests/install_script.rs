@@ -8,10 +8,10 @@ use std::fs::{self, File, OpenOptions};
 use std::hash::{BuildHasher, Hasher};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::thread;
 
-const FILES: [&str; 9] = [
+const FILES: [&str; 11] = [
     "LICENSE",
     "NOTICE",
     "data\\mcbopomofo\\LICENSE.txt",
@@ -21,6 +21,8 @@ const FILES: [&str; 9] = [
     "x86\\teime.dll",
     "te-settings.exe",
     "te-plugin.exe",
+    "install.ps1",
+    "uninstall.cmd",
 ];
 
 const PROGRAMS: [&str; 2] = ["te-settings.exe", "te-plugin.exe"];
@@ -41,6 +43,7 @@ const REGSVR32: &str = "@echo off\r\n\
 const PROGRAM: &str = "@echo off\r\n\
     echo %~1>>\"%~dp0%~n0.txt\"\r\n\
     if \"%~n0\"==\"%TE_TEST_FAIL%\" exit 5\r\n\
+    if \"%~n0\"==\"te-plugin.exe\" echo te-plugin 9.9.9-test\r\n\
     exit 0\r\n";
 
 const FILE_SHARE_READ: u32 = 1;
@@ -159,6 +162,21 @@ impl Computer {
         found
     }
 
+    fn registry_key(&self) -> String {
+        format!(
+            "HKCU\\Software\\{}",
+            self.0.file_name().unwrap().to_string_lossy()
+        )
+    }
+
+    /// A value of the entry in the installed apps.
+    fn installed_app(&self, value: &str) -> Option<String> {
+        let output = reg(&["query", &self.registry_key(), "/v", value]);
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        let line = text.lines().find(|line| line.trim().starts_with(value))?;
+        Some(line.split("    ").last()?.trim().to_owned())
+    }
+
     /// What the last registration of an architecture was, and of which DLL.
     fn registered(&self, arch: &str) -> Option<String> {
         let log = fs::read_to_string(self.0.join(arch).join("log.txt")).ok()?;
@@ -168,8 +186,17 @@ impl Computer {
 
 impl Drop for Computer {
     fn drop(&mut self) {
+        let _ = reg(&["delete", &self.registry_key(), "/f"]);
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+fn reg(arguments: &[&str]) -> Output {
+    let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+    Command::new(system.join("reg.exe"))
+        .args(arguments)
+        .output()
+        .unwrap()
 }
 
 fn write(path: &Path, contents: &str) {
@@ -214,6 +241,10 @@ fn script() -> String {
             "Test-Program (Join-Path $env:TE_TEST_ROOT \"programs\\$program.cmd\")",
         ),
         (
+            "'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\te.ime'",
+            "\"HKCU:\\Software\\$(Split-Path $env:TE_TEST_ROOT -Leaf)\"",
+        ),
+        (
             "            Move-Item -LiteralPath $from",
             "            if ($from -eq $env:TE_TEST_FAIL -and $script:failed++ -lt [int]$env:TE_TEST_TIMES) { throw 'refused' }\n\
              \x20           Move-Item -LiteralPath $from",
@@ -223,7 +254,9 @@ fn script() -> String {
     }
     assert!(script.is_ascii());
     // Nothing may lead to the copy installed on this computer.
-    assert!(!script.contains("$env:ProgramFiles") && !script.contains("$env:SystemRoot"));
+    for place in ["$env:ProgramFiles", "$env:SystemRoot", "HKLM:"] {
+        assert!(!script.contains(place), "{place}");
+    }
     script
 }
 
@@ -241,7 +274,13 @@ fn is_administrator() -> bool {
 fn all(version: &str) -> Vec<(String, String)> {
     let mut files: Vec<_> = FILES
         .iter()
-        .map(|file| ((*file).to_owned(), format!("{version} {file}")))
+        .map(|file| {
+            let contents = match (version, *file) {
+                ("new", "install.ps1") => script(),
+                _ => format!("{version} {file}"),
+            };
+            ((*file).to_owned(), contents)
+        })
         .collect();
     files.sort();
     files
@@ -288,6 +327,28 @@ fn an_update_replaces_every_file_and_registers_the_new_dlls() {
         let asked = fs::read_to_string(computer.0.join("programs").join(format!("{program}.txt")));
         assert_eq!(asked.unwrap().trim(), "--version", "{program}");
     }
+}
+
+#[test]
+fn the_installed_apps_name_the_version_and_how_to_remove_it() {
+    let computer = Computer::with_an_old_version();
+    assert!(computer.update("te-plugin.exe", 0).is_err());
+    assert_eq!(computer.installed_app("DisplayName"), None);
+
+    computer.update("", 0).unwrap();
+    let value = |name: &str| computer.installed_app(name).unwrap();
+    assert_eq!(value("DisplayName"), "te.ime");
+    assert_eq!(value("DisplayVersion"), "9.9.9-test");
+    assert_eq!(value("NoModify"), "0x1");
+    let size = u32::from_str_radix(value("EstimatedSize").trim_start_matches("0x"), 16);
+    assert!((1..1000).contains(&size.unwrap()));
+    let remove = value("UninstallString").to_lowercase();
+    let script = computer.installed("uninstall.cmd");
+    let script = script.to_string_lossy().to_lowercase();
+    assert!(
+        remove.ends_with(&format!("\\system32\\cmd.exe\" /d /c \"{script}\"")),
+        "{remove}"
+    );
 }
 
 #[test]
@@ -358,6 +419,10 @@ fn a_file_that_cannot_be_put_in_place_leaves_the_old_version() {
 #[test]
 fn a_file_missing_from_the_package_changes_nothing() {
     on_every_file(|file| {
+        // Without the script itself nothing runs.
+        if file == "install.ps1" {
+            return;
+        }
         let computer = Computer::with_an_old_version();
         fs::remove_file(computer.0.join("package").join(file)).unwrap();
         let error = computer.update("", 0).unwrap_err();

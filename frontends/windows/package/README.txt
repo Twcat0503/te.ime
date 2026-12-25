@@ -26,7 +26,8 @@ https://github.com/Twcat0503/te.ime/releases
 也可以下載新的 zip，再執行一次 install.cmd；設定不受影響。
 
 解除安裝
-按兩下 uninstall.cmd，在「使用者帳戶控制」按「是」。設定檔會留著，不需要時可以自己刪除。
+在「設定 → 應用程式 → 已安裝的應用程式」找到 te.ime，按「解除安裝」，或按兩下 uninstall.cmd。
+在「使用者帳戶控制」按「是」。設定檔會留著，不需要時可以自己刪除。
 
 安裝位置：Program Files\te.ime（x64 與 x86 兩個 DLL，64 位元與 32 位元的應用程式都能用；
 te-settings.exe 是設定視窗）

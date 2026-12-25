@@ -121,7 +121,7 @@ jobs:
           }
           & (Join-Path $package 'install.ps1')
           if (-not (Test-Path $tip)) { throw 'TSF profile was not registered' }
-          foreach ($file in 'x64/teime.dll', 'x86/teime.dll', 'te-settings.exe', 'te-plugin.exe', 'LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt', 'data/scowl/Copyright', 'data/bigram/LICENSE.txt') {
+          foreach ($file in 'x64/teime.dll', 'x86/teime.dll', 'te-settings.exe', 'te-plugin.exe', 'LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt', 'data/scowl/Copyright', 'data/bigram/LICENSE.txt', 'install.ps1', 'uninstall.cmd') {
             if (-not (Test-Path (Join-Path $env:ProgramFiles "te.ime/$file"))) { throw "$file was not installed" }
           }
           & (Join-Path $env:ProgramFiles 'te.ime/te-plugin.exe') --version
@@ -131,6 +131,9 @@ jobs:
           $shortcuts = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'te.ime*.lnk'
           if (-not (Test-Path $shortcuts)) { throw 'the Start menu shortcut was not added' }
           Remove-Item $shortcuts
+          # Versions from before this entry get it from an update.
+          $app = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\te.ime'
+          Remove-Item $app
           $system = Join-Path $env:SystemRoot 'System32'
           $start = New-Object Diagnostics.ProcessStartInfo (Join-Path $system 'WindowsPowerShell\v1.0\powershell.exe')
           $start.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command `"`$env:PSModulePath = `$PSHOME + '\Modules'; & '$package\install.ps1' -Update`""
@@ -146,6 +149,7 @@ jobs:
           if ($script.ExitCode -ne 0) { throw "install.ps1 -Update ended with $($script.ExitCode)" }
           if (-not (Test-Path $tip)) { throw 'install.ps1 -Update removed the TSF profile' }
           if (Test-Path $shortcuts) { throw 'install.ps1 -Update added the Start menu shortcut' }
+          if ((Get-ItemProperty $app).DisplayVersion -ne '${{ needs.version.outputs.version }}') { throw 'install.ps1 -Update did not add this version to the installed apps' }
           if (Get-ChildItem (Join-Path $env:ProgramFiles 'te.ime') -Recurse -Filter '*.new') { throw 'install.ps1 -Update left files it was copying' }
           # An update without a signed index must be refused and change nothing, apart from the
           # reason and the lock, which stays.
@@ -166,6 +170,7 @@ jobs:
           if (Get-ChildItem $installed -Directory -Filter 'update-*') { throw 'the refused update left its folder' }
           & (Join-Path $package 'install.ps1') -Uninstall
           if (Test-Path $tip) { throw 'TSF profile was not removed' }
+          if (Test-Path $app) { throw 'the entry in the installed apps was not removed' }
       - name: package and verify te-sync plugin
         if: ${{ !inputs.dev }}
         run: |

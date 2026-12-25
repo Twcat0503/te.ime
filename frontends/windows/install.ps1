@@ -1,6 +1,7 @@
 # Installs the DLLs and te-settings.exe built by build.ps1 under Program Files, registers the
-# DLLs and adds a Start menu shortcut to the settings window, or removes all of it. The user's
-# settings file (%APPDATA%\te.ime\settings.ini) is left in place.
+# DLLs, adds a Start menu shortcut to the settings window and an entry to the installed apps of
+# Windows, or removes all of it. The user's settings file (%APPDATA%\te.ime\settings.ini) is
+# left in place.
 # Usage (elevated PowerShell): frontends/windows/install.ps1 [-Uninstall | -Update]
 # The release zip (package.ps1) carries this script beside the DLLs; install.cmd elevates it.
 # -Update is how an installed te-settings.exe runs the script of a newer package, so it has to
@@ -36,21 +37,25 @@ $installDir = Join-Path $env:ProgramFiles 'te.ime'
 # "te.ime <settings>" in Traditional Chinese, spelled with character codes to keep this file ASCII.
 $shortcut = Join-Path $env:ProgramData ("Microsoft\Windows\Start Menu\Programs\te.ime " +
     [char]0x8A2D + [char]0x5B9A + '.lnk')
+$installedApp = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\te.ime'
 $regsvr32 = [ordered]@{
     'x64' = Join-Path $env:SystemRoot 'System32\regsvr32.exe'
     'x86' = Join-Path $env:SystemRoot 'SysWOW64\regsvr32.exe'
 }
 
-# Paths under both folders; the DLLs embed the data the licenses under data are for.
+# Paths under both folders; the DLLs embed the data the licenses under data are for. This script
+# and uninstall.cmd are what the entry in the installed apps runs: an update leaves no release
+# zip behind that has them.
 # An install that is cut off while they change places, which takes a moment, can leave some of
 # them missing: install.cmd of the release zip then puts them back.
 $files = @(
     'LICENSE', 'NOTICE', 'data\mcbopomofo\LICENSE.txt', 'data\scowl\Copyright', 'data\bigram\LICENSE.txt',
-    'x64\teime.dll', 'x86\teime.dll', 'te-settings.exe', 'te-plugin.exe'
+    'x64\teime.dll', 'x86\teime.dll', 'te-settings.exe', 'te-plugin.exe', 'install.ps1', 'uninstall.cmd'
 )
 
-# Both end at once when started with --version.
+# Both end at once when started with --version, which te-plugin.exe also prints.
 $programs = @('te-settings.exe', 'te-plugin.exe')
+$answers = @{}
 
 # Another program, such as a virus scanner, may hold a file for a moment.
 function Move-File([string]$from, [string]$to, [int]$attempts) {
@@ -92,20 +97,23 @@ function Invoke-Regsvr32([string]$exe, [string[]]$arguments) {
 }
 
 # Windows may refuse to run a file it does not know: Smart App Control blocks unsigned ones.
-# regsvr32 finds that out for the DLLs.
+# regsvr32 finds that out for the DLLs. Returns what the program prints.
 function Test-Program([string]$program) {
     $start = New-Object Diagnostics.ProcessStartInfo $program, '--version'
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
     try {
         $process = [Diagnostics.Process]::Start($start)
     } catch {
         throw "Windows does not run ${program}: $($_.Exception.GetBaseException().Message)"
     }
+    $said = $process.StandardOutput.ReadToEnd()
     $process.WaitForExit()
     if ($process.ExitCode -ne 0) {
         throw "$program ended with exit code $($process.ExitCode)"
     }
+    return $said.Trim()
 }
 
 # A replaced DLL stays loaded, under its new .old name, in every application that had it
@@ -238,7 +246,7 @@ function Install-Files {
             $placed += $file
         }
         foreach ($program in $programs) {
-            Test-Program (Join-Path $installDir $program)
+            $answers[$program] = Test-Program (Join-Path $installDir $program)
         }
         foreach ($arch in $regsvr32.Keys) {
             $dll = Join-Path $installDir "$arch\teime.dll"
@@ -304,6 +312,29 @@ function Restore-Files([string]$previous, $moved, [string[]]$placed, [string[]]$
     return $lost
 }
 
+# What Windows shows in Settings > Apps > Installed apps, and runs from there.
+function Write-InstalledApp {
+    $size = ($files | ForEach-Object { (Get-Item -LiteralPath (Join-Path $installDir $_)).Length } |
+        Measure-Object -Sum).Sum
+    $version = $answers['te-plugin.exe'] -replace '^te-plugin '
+    $command = Join-Path ([Environment]::SystemDirectory) 'cmd.exe'
+    New-Item -Path $installedApp -Force | Out-Null
+    foreach ($value in @(
+            @('DisplayName', 'te.ime', 'String'),
+            @('DisplayVersion', $version, 'String'),
+            @('DisplayIcon', (Join-Path $installDir 'te-settings.exe'), 'String'),
+            @('Publisher', 'te.ime', 'String'),
+            @('URLInfoAbout', 'https://github.com/Twcat0503/te.ime', 'String'),
+            @('InstallLocation', $installDir, 'String'),
+            @('InstallDate', (Get-Date -Format 'yyyyMMdd'), 'String'),
+            @('EstimatedSize', [int]($size / 1KB), 'DWord'),
+            @('NoModify', 1, 'DWord'),
+            @('NoRepair', 1, 'DWord'),
+            @('UninstallString', "`"$command`" /d /c `"$installDir\uninstall.cmd`"", 'String'))) {
+        New-ItemProperty -Path $installedApp -Name $value[0] -Value $value[1] -PropertyType $value[2] -Force | Out-Null
+    }
+}
+
 if ($Uninstall) {
     foreach ($arch in $regsvr32.Keys) {
         $dll = Join-Path $installDir "$arch\teime.dll"
@@ -315,10 +346,21 @@ if ($Uninstall) {
 } else {
     Install-Files
     Write-Host "==> installed te.ime, te-settings.exe, te-plugin.exe and the licenses to $installDir"
+    # te.ime works without the entry.
+    try {
+        Write-InstalledApp
+        Write-Host '==> added te.ime to the installed apps'
+    } catch {
+        Write-Host "Could not add te.ime to the installed apps: $($_.Exception.Message)"
+    }
 }
 
 # The DLLs open the settings window from the folder above theirs, from the taskbar's mode menu.
 $settingsExe = Join-Path $installDir 'te-settings.exe'
+if ($Uninstall -and (Test-Path $installedApp)) {
+    Remove-Item $installedApp -Recurse -Force
+    Write-Host '==> removed te.ime from the installed apps'
+}
 if ($Uninstall -and (Test-Path $shortcut)) {
     Remove-Item $shortcut -Force
     Write-Host "==> removed the Start menu shortcut"

@@ -150,6 +150,19 @@ jobs:
             if (-not (Test-Path (Join-Path $env:ProgramFiles "te.ime/$file"))) { throw "$file was not installed" }
           }
           if (-not (Test-Path $shortcut)) { throw 'Start menu shortcut was not created' }
-          ./frontends/windows/install.ps1 -Uninstall
+          # Removed as from the installed apps of Windows. The command only starts the script, in a
+          # window that stays open.
+          $app = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\te.ime'
+          $entry = Get-ItemProperty $app
+          $entry | Format-List Display*, EstimatedSize, UninstallString
+          if ("te-plugin $($entry.DisplayVersion)" -ne (& "$env:ProgramFiles/te.ime/te-plugin.exe" --version)) { throw 'the installed apps show another version' }
+          if ($entry.UninstallString -notmatch '^"([^"]+)" (.+)$') { throw 'UninstallString has another form' }
+          # Without the modules of this PowerShell, which Windows PowerShell would look for.
+          $env:PSModulePath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\Modules'
+          Start-Process $Matches[1] -ArgumentList $Matches[2]
+          for ($second = 0; (Test-Path $app) -or (Test-Path $shortcut); $second++) {
+            if ($second -ge 60) { throw 'te.ime was not removed within a minute' }
+            Start-Sleep 1
+          }
           if (Test-Path $tip) { throw 'TSF profile was not removed' }
           if (Test-Path $shortcut) { throw 'Start menu shortcut was not removed' }

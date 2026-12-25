@@ -70,7 +70,7 @@ winget install --id Microsoft.VisualStudio.BuildTools --override "--passive --wa
 rustup set default-host x86_64-pc-windows-msvc   # 已用 GNU host 安裝過 rustup 時
 rustup toolchain install                          # 依 rust-toolchain.toml
 frontends/windows/build.ps1                       # x64 與 x86 的 teime.dll → dist/windows/<arch>/，te-settings.exe → dist/windows/
-frontends/windows/install.ps1                     # 系統管理員權限：複製到 Program Files、以 regsvr32 註冊、加入鍵盤清單
+frontends/windows/install.ps1                     # 系統管理員權限：複製到 Program Files、以 regsvr32 註冊、加入鍵盤清單、登記到「已安裝的應用程式」
 frontends/windows/install.ps1 -Uninstall          # 移除（含鍵盤清單）
 ```
 

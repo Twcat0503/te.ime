@@ -36,7 +36,7 @@
 ## 後果
 
 - 推一個 tag 就會在三個平台建置、安裝測試並發佈；發佈前可以手動執行同一個 workflow 檢查產物。推送到 `main` 也會公開發佈開發版（ADR-0051 決策 14）。
-- 安裝檔沒有簽章，Windows 沒有出現在「應用程式」清單，macOS 只有 Apple Silicon；這些留給 M5（正式安裝程式、Developer ID 簽章與公證、universal binary、套件庫）。
+- 安裝檔沒有簽章，Windows 沒有出現在「應用程式」清單（後來由 [ADR-0056](0056-windows-installed-apps.md) 補上），macOS 只有 Apple Silicon；這些留給 M5（正式安裝程式、Developer ID 簽章與公證、universal binary、套件庫）。
 - Windows 的程式把 C 執行階段一起編進去，不附也不要求 Visual C++ 可轉散發套件（2026-12-24 補上，維護者同意；[ISSUE-0030](../issues/0030-windows-visual-cpp-runtime.md)）。
 - Linux 與 macOS 的安裝檔在實機打字前就發佈，release notes 必須逐平台寫清楚測試到哪裡。
 - 每次發佈要更新 `Cargo.toml` 的版本、CHANGELOG 的版本段落與 `docs/releases/v<版本>.md`；macOS 的 `Info.plist` 在數字部分改變時也要改。

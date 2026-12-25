@@ -214,9 +214,9 @@
 | `frontends/windows/build/icon.rs` | 建置時以程式畫出 profile 圖示（不用字型的「te」、深色圓角方塊，9 個尺寸），產生 `.res`（內嵌）與 `.ico`（預覽）；只供 `build.rs` 使用，不進 DLL |
 | `frontends/windows/teime.def` | DLL 匯出表（COM 進入點標為 PRIVATE） |
 | `frontends/windows/build.ps1` | 建置 x64 與 x86 的 `teime.dll` 到 `dist/windows/<arch>/`、x64 的設定程式 `te-settings.exe` 與外掛管理指令 `te-plugin.exe` 到 `dist/windows/`，授權檔放進 `dist/windows/` |
-| `frontends/windows/install.ps1` | 安裝到 Program Files（含授權檔，從 repo 的 `dist/windows/` 或發佈 zip 的同一個資料夾取檔）、安裝設定程式、`te-plugin.exe` 與開始功能表的「te.ime 設定」捷徑、以 regsvr32 註冊並加入使用者的鍵盤清單，任何一步失敗就恢復原本的檔案與註冊，結束時列出仍載入舊 DLL 的應用程式；`-Uninstall` 移除；`-Update` 給設定視窗的更新用，只換檔案與註冊（ADR-0051） |
+| `frontends/windows/install.ps1` | 安裝到 Program Files（含授權檔，從 repo 的 `dist/windows/` 或發佈 zip 的同一個資料夾取檔）、安裝設定程式、`te-plugin.exe` 與開始功能表的「te.ime 設定」捷徑、以 regsvr32 註冊並加入使用者的鍵盤清單、登記到「已安裝的應用程式」（ADR-0056），任何一步失敗就恢復原本的檔案與註冊，結束時列出仍載入舊 DLL 的應用程式；`-Uninstall` 移除；`-Update` 給設定視窗的更新用，只換檔案與註冊（ADR-0051） |
 | `frontends/windows/package.ps1` | 把 `build.ps1` 的產出（含 `te-plugin.exe`）、授權檔、`install.ps1` 與 `package/` 的檔案包成 `dist/te.ime-<版本>-windows.zip`（ADR-0016）；執行檔需要 C 執行階段的 DLL 時停止（ISSUE-0030） |
-| `frontends/windows/package/` | 發佈 zip 裡給使用者的檔案：`install.cmd`、`uninstall.cmd`（要求系統管理員權限後執行 `install.ps1`）、`README.txt`（安裝說明，打包時填入版本） |
+| `frontends/windows/package/` | 發佈 zip 裡給使用者的檔案：`install.cmd`、`uninstall.cmd`（要求系統管理員權限後執行 `install.ps1`；`uninstall.cmd` 也會安裝，ADR-0056）、`README.txt`（安裝說明，打包時填入版本） |
 | `frontends/windows/src/lib.rs` | 模組宣告；鍵位對應以外的模組只在 Windows 編譯 |
 | `frontends/windows/src/keymap.rs` | virtual-key → `KeyEvent`（US 鍵位、左右 Shift／Ctrl／Alt／Windows 鍵、F1–F24、Insert、數字鍵盤）與測試 |
 | `frontends/windows/src/com.rs` | DLL 進入點、class factory、panic 攔截（`guard`）、`Apartment` 包裝 |
@@ -393,6 +393,7 @@
 | `docs/adr/0053-crash-policy.md` | ADR-0053：內部出錯時丟掉組字、把按鍵交給應用程式，同一個引擎出錯三次後只直通；紀錄只寫出錯的位置 |
 | `docs/adr/0054-macos-settings-toolbar-and-sdk.md` | ADR-0054：macOS 用 27 的 SDK 建置，設定視窗改成工具列的分頁，視窗高度跟著內容並記住上次的狀態 |
 | `docs/adr/0055-linux-apt-repository.md` | ADR-0055：Linux 的 apt 套件庫放在 GitHub Releases，使用者自己加入，另外用一組 OpenPGP 金鑰簽章 |
+| `docs/adr/0056-windows-installed-apps.md` | ADR-0056：`install.ps1` 把 te.ime 登記到 Windows 的「已安裝的應用程式」，移除用一起安裝的 `uninstall.cmd` |
 | `docs/issues/` | 問題與待確認事項（索引在 `docs/issues/README.md`） |
 | `docs/releases/` | 每個版本的 GitHub Release 說明（`v<版本>.md`，release workflow 以它當 release notes） |
 | `docs/devlog/` | 開發日誌（索引在 `docs/devlog/README.md`） |

@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Windows：te.ime 出現在「設定 → 應用程式 → 已安裝的應用程式」，可以從那裡移除，不必留著安裝用的 zip。從設定視窗更新後也會出現（[ADR-0056](docs/adr/0056-windows-installed-apps.md)）。
+
 ### Changed
 
 - Windows：安裝或更新時，先確認 Windows 願意執行新版的設定程式與 `te-plugin`，再註冊輸入法。被「智慧型應用程式控制」等功能擋下時，會換回原本的版本並顯示 Windows 給的原因；以前設定程式被擋下時仍會顯示已安裝。開著「智慧型應用程式控制」時，「有新版 X」後面也會先提醒（[設定說明](docs/settings.md)）。

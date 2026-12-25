@@ -54,3 +54,9 @@ foreach ($file in @('LICENSE', 'NOTICE', 'data/mcbopomofo/LICENSE.txt', 'data/sc
     Copy-Item $file $dest -Force
     Write-Host "==> $dest"
 }
+
+# Installed with the rest, for the entry in the installed apps of Windows.
+foreach ($file in @('install.ps1', 'package/uninstall.cmd')) {
+    Copy-Item "frontends/windows/$file" 'dist/windows' -Force
+    Write-Host "==> dist/windows/$(Split-Path $file -Leaf)"
+}
