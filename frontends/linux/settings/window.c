@@ -2,6 +2,7 @@
 #include "catalog_dialog.h"
 #include "key_rows.h"
 #include "sync_dialog.h"
+#include "sync_model.h"
 #include "transfer.h"
 #include "update_rows.h"
 #include "window_internal.h"
@@ -17,6 +18,9 @@
 static void state_free(gpointer data) {
     State *state = data;
     te_settings_editor_free(state->editor);
+    g_cancellable_cancel(state->sync_read);
+    g_clear_object(&state->sync_read);
+    g_free(state->sync_text);
     g_free(state);
 }
 
@@ -393,9 +397,7 @@ static GtkWidget *dim_label(const char *text) {
     return label;
 }
 
-/* A row of a section: its text on the left, the control on the right. Without text the control
- * (a button) stands alone. */
-GtkWidget *row_new(const char *text, const char *detail, GtkWidget *control) {
+static GtkWidget *row_with_detail(const char *text, GtkWidget *detail, GtkWidget *control) {
     GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     gtk_widget_set_margin_start(row, 12);
     gtk_widget_set_margin_end(row, 12);
@@ -408,7 +410,7 @@ GtkWidget *row_new(const char *text, const char *detail, GtkWidget *control) {
         GtkWidget *label = wrapped_label(text);
         gtk_box_append(GTK_BOX(texts), label);
         if (detail != NULL)
-            gtk_box_append(GTK_BOX(texts), dim_label(detail));
+            gtk_box_append(GTK_BOX(texts), detail);
         gtk_box_append(GTK_BOX(row), texts);
         if (control != NULL)
             gtk_label_set_mnemonic_widget(GTK_LABEL(label), control);
@@ -418,6 +420,13 @@ GtkWidget *row_new(const char *text, const char *detail, GtkWidget *control) {
         gtk_box_append(GTK_BOX(row), control);
     }
     return row;
+}
+
+/* A row of a section: its text on the left, the control on the right. Without text the control
+ * (a button) stands alone. */
+GtkWidget *row_new(const char *text, const char *detail, GtkWidget *control) {
+    return row_with_detail(text, text != NULL && detail != NULL ? dim_label(detail) : NULL,
+                           control);
 }
 
 /* A heading, when there is a title, and a framed column of rows: the grouped look of GNOME and
@@ -1157,15 +1166,99 @@ static void on_plugin_configure_sync_clicked(GtkButton *button, gpointer user_da
     g_free(dir);
 }
 
+static void show_sync_line(State *state, const char *text) {
+    if (g_strcmp0(state->sync_text, text) != 0) {
+        g_free(state->sync_text);
+        state->sync_text = g_strdup(text);
+    }
+    if (state->sync_line == NULL)
+        return;
+    gtk_label_set_text(GTK_LABEL(state->sync_line), text);
+    gtk_widget_set_visible(state->sync_line, *text != '\0');
+}
+
+typedef struct {
+    GtkWindow *window;
+    GCancellable *read;
+} SyncRead;
+
+static void on_sync_status_read(GObject *source, GAsyncResult *result, gpointer user_data) {
+    SyncRead *call = user_data;
+    char *reply = NULL;
+    gboolean finished = g_subprocess_communicate_utf8_finish(G_SUBPROCESS(source), result, &reply,
+                                                             NULL, NULL);
+    /* Cancelled by a later read, or with the state it was for. */
+    State *state = g_cancellable_is_cancelled(call->read) ? NULL : open_state(call->window);
+    if (state != NULL) {
+        TeSyncStatus status;
+        char err[512] = "";
+        bool read = finished && reply != NULL &&
+                    te_sync_parse_status_json(reply, &status, err, sizeof(err));
+        char line[128];
+        te_sync_status_line(read ? &status : NULL, (uint64_t)(g_get_real_time() / G_USEC_PER_SEC),
+                            line, sizeof(line));
+        show_sync_line(state, line);
+    }
+    g_free(reply);
+    g_object_unref(call->read);
+    g_object_unref(call->window);
+    g_free(call);
+}
+
+/* Asks te-sync whether this device syncs. Only while the list of plugins is shown and the plugin
+ * is on: reading its keys may make the keyring ask to be unlocked (docs/adr/0028-sync-plugin.md). */
+static void read_sync_status(State *state) {
+    g_cancellable_cancel(state->sync_read);
+    g_clear_object(&state->sync_read);
+    TePluginInfo info;
+    const char *program = NULL;
+    size_t count = te_settings_editor_plugin_count(state->editor);
+    for (size_t i = 0; i < count && program == NULL; i++) {
+        if (te_settings_editor_plugin(state->editor, i, &info) && strcmp(info.id, "sync") == 0 &&
+            info.problem == NULL && info.enabled)
+            program = te_settings_editor_plugin_program_path(state->editor, info.id);
+    }
+    if (program == NULL || *program == '\0') {
+        show_sync_line(state, "");
+        return;
+    }
+    GtkRoot *root = gtk_widget_get_root(state->stack);
+    const char *page = gtk_stack_get_visible_child_name(GTK_STACK(state->stack));
+    if (root == NULL || g_strcmp0(page, "plugins") != 0)
+        return;
+    char *dir = ime_dir();
+    if (dir == NULL)
+        return;
+    GSubprocess *process =
+        g_subprocess_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, NULL,
+                         program, "--ime-dir", dir, "status", "--json", NULL);
+    g_free(dir);
+    if (process == NULL) {
+        char line[128];
+        te_sync_status_line(NULL, 0, line, sizeof(line));
+        show_sync_line(state, line);
+        return;
+    }
+    state->sync_read = g_cancellable_new();
+    SyncRead *call = g_new0(SyncRead, 1);
+    call->window = g_object_ref(GTK_WINDOW(root));
+    call->read = g_object_ref(state->sync_read);
+    g_subprocess_communicate_utf8_async(process, NULL, state->sync_read, on_sync_status_read,
+                                        call);
+    g_object_unref(process);
+}
+
 static void populate_plugins(State *state) {
     if (state->plugins_list == NULL)
         return;
+    state->sync_line = NULL;
     GtkWidget *child;
     while ((child = gtk_widget_get_first_child(state->plugins_list)) != NULL)
         gtk_box_remove(GTK_BOX(state->plugins_list), child);
     size_t count = te_settings_editor_plugin_count(state->editor);
     if (count == 0) {
         section_add(state->plugins_list, row_new(NULL, NULL, dim_label("還沒有外掛")));
+        read_sync_status(state);
         return;
     }
     for (size_t i = 0; i < count; i++) {
@@ -1177,6 +1270,7 @@ static void populate_plugins(State *state) {
                         sizeof(title));
         char subtitle[1024];
         te_plugin_subtitle(&info, subtitle, sizeof(subtitle));
+        GtkWidget *detail = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
         GtkWidget *controls = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
         gtk_widget_set_valign(controls, GTK_ALIGN_CENTER);
         GtkWidget *toggle = gtk_switch_new();
@@ -1193,6 +1287,9 @@ static void populate_plugins(State *state) {
                 g_object_set_data_full(G_OBJECT(sync_btn), "te-plugin-prog-path", g_strdup(prog),
                                        g_free);
                 gtk_box_append(GTK_BOX(controls), sync_btn);
+                state->sync_line = dim_label("");
+                gtk_box_append(GTK_BOX(detail), state->sync_line);
+                show_sync_line(state, state->sync_text != NULL ? state->sync_text : "");
             }
         }
         /* After the button that only one row has, so the switches line up. */
@@ -1202,9 +1299,11 @@ static void populate_plugins(State *state) {
         g_object_set_data_full(G_OBJECT(remove_btn), "te-plugin-name",
                                g_strdup(info.name != NULL ? info.name : ""), g_free);
         gtk_box_append(GTK_BOX(controls), remove_btn);
-        section_add(state->plugins_list,
-                    row_new(title, subtitle[0] != '\0' ? subtitle : NULL, controls));
+        if (subtitle[0] != '\0')
+            gtk_box_append(GTK_BOX(detail), dim_label(subtitle));
+        section_add(state->plugins_list, row_with_detail(title, detail, controls));
     }
+    read_sync_status(state);
 }
 
 static void add_plugins(State *state, GtkWidget *content, const char *open_label) {
@@ -1372,8 +1471,12 @@ static void on_page_changed(GObject *object, GParamSpec *pspec, gpointer user_da
     (void)pspec;
     (void)user_data;
     GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(object));
-    if (root != NULL)
-        te_key_rows_stop(GTK_WINDOW(root));
+    if (root == NULL)
+        return;
+    te_key_rows_stop(GTK_WINDOW(root));
+    State *state = state_of(GTK_WINDOW(root));
+    if (state != NULL && state->stack == GTK_WIDGET(object))
+        read_sync_status(state);
 }
 
 static GtkWidget *contents_new(State *state) {

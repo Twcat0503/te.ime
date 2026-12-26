@@ -2,7 +2,6 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::HFONT;
@@ -164,12 +163,6 @@ fn open_hub_guide(owner: HWND) {
     }
 }
 
-fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs())
-}
-
 /// The way to sync decides what the target field is called and which fields are usable; the
 /// fields stay where they are, so the dialog does not jump when the way changes.
 fn update_backend_fields(c: &Controls) {
@@ -278,7 +271,7 @@ fn apply_view_state(state: &DialogState) {
         c.last_sync_label,
         &format!(
             "上次同步：{}",
-            sync_client::last_sync_text(status.last_sync, now_secs())
+            sync_client::last_sync_text(status.last_sync, sync_client::now_secs())
         ),
     );
 }
@@ -354,14 +347,9 @@ fn spawn_job(hwnd: HWND, state: &mut DialogState, kind: JobKind, busy_msg: &str)
     });
 }
 
-fn fetch_status(exe: &Path, ime_dir: &Path) -> Result<SyncStatus, String> {
-    let raw = sync_client::run_te_sync(exe, ime_dir, &["status", "--json"], None)?;
-    sync_client::parse_status_json(&raw)
-}
-
 fn execute_job(exe: &Path, ime_dir: &Path, kind: JobKind) -> JobOutput {
     match kind {
-        JobKind::LoadStatus => JobOutput::Status(fetch_status(exe, ime_dir)),
+        JobKind::LoadStatus => JobOutput::Status(sync_client::fetch_status(exe, ime_dir)),
         JobKind::CheckGroup(request) => {
             let exists = if request.is_hub {
                 let stdin = format!("{}\n", request.secret);
@@ -417,14 +405,14 @@ fn execute_job(exe: &Path, ime_dir: &Path, kind: JobKind) -> JobOutput {
             // Also after a failure: the device has joined when only its first sync failed.
             JobOutput::Setup {
                 result: setup_res,
-                status: fetch_status(exe, ime_dir).ok(),
+                status: sync_client::fetch_status(exe, ime_dir).ok(),
             }
         }
         JobKind::SyncNow => {
             let result = sync_client::run_te_sync(exe, ime_dir, &["now", "--json"], None)
                 .and_then(|raw| sync_client::parse_report_json(&raw));
             let status = if result.is_ok() {
-                fetch_status(exe, ime_dir).ok()
+                sync_client::fetch_status(exe, ime_dir).ok()
             } else {
                 None
             };
@@ -476,7 +464,7 @@ fn execute_job(exe: &Path, ime_dir: &Path, kind: JobKind) -> JobOutput {
             let result = sync_client::run_te_sync(exe, ime_dir, &["forget", "--json"], None)
                 .and_then(|raw| sync_client::parse_message_json(&raw).map(|(m, _)| m));
             let status = if result.is_ok() {
-                fetch_status(exe, ime_dir).ok()
+                sync_client::fetch_status(exe, ime_dir).ok()
             } else {
                 None
             };

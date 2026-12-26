@@ -121,6 +121,25 @@ final class SyncModelTests: XCTestCase {
         XCTAssertEqual(SyncModel.describeLastSync(now + 30, now: now), "剛剛")
     }
 
+    func testThePluginListTellsADeviceThatDoesNotSync() throws {
+        let now: UInt64 = 1_700_000_000
+        func line(_ json: String) throws -> String? {
+            SyncModel.statusLine(try SyncModel.parseStatus(json), now: now)
+        }
+        // The schedule is on and reports success, but nothing is synced.
+        XCTAssertEqual(
+            try line(
+                #"{"ok":true,"configured":false,"disabled":false,"autostart":{"enabled":true,"every":300}}"#),
+            "尚未設定")
+        XCTAssertEqual(
+            try line(
+                #"{"ok":true,"configured":true,"disabled":false,"backend":"hub","target":"https://hub.example","last_sync":1699654400}"#),
+            "上次同步：4 天前")
+        XCTAssertNil(
+            try line(#"{"ok":true,"configured":true,"disabled":true,"last_sync":1}"#))
+        XCTAssertEqual(SyncModel.statusLine(nil, now: now), "無法讀取同步狀態")
+    }
+
     func testListsAreNamedWithoutTheSettingNames() {
         XCTAssertEqual(
             SyncModel.quickLocalKeys.map(\.label),

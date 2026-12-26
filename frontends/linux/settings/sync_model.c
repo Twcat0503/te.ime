@@ -964,3 +964,34 @@ void te_sync_describe_report(const TeSyncReport *report, char *out, size_t out_c
         append_str(out, out_cap, seg);
     }
 }
+
+void te_sync_last_sync_text(uint64_t last_sync, uint64_t now, char *out, size_t out_cap) {
+    if (last_sync == 0) {
+        copy_str(out, out_cap, "尚未同步");
+        return;
+    }
+    /* A time ahead of this clock (the clocks of two devices differ) also reads as just now. */
+    unsigned long long secs = now > last_sync ? now - last_sync : 0;
+    if (secs < 60)
+        copy_str(out, out_cap, "剛剛");
+    else if (secs < 3600)
+        snprintf(out, out_cap, "%llu 分鐘前", secs / 60);
+    else if (secs < 86400)
+        snprintf(out, out_cap, "%llu 小時前", secs / 3600);
+    else
+        snprintf(out, out_cap, "%llu 天前", secs / 86400);
+}
+
+void te_sync_status_line(const TeSyncStatus *status, uint64_t now, char *out, size_t out_cap) {
+    if (status == NULL) {
+        copy_str(out, out_cap, "無法讀取同步狀態");
+    } else if (status->disabled) {
+        copy_str(out, out_cap, "");
+    } else if (!status->configured) {
+        copy_str(out, out_cap, "尚未設定");
+    } else {
+        char when[64];
+        te_sync_last_sync_text(status->last_sync, now, when, sizeof(when));
+        snprintf(out, out_cap, "上次同步：%s", when);
+    }
+}

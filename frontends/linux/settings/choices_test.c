@@ -451,6 +451,25 @@ static void sync_model_parses_json_and_local_settings(void) {
                  "2 份無法讀取") == 0,
           "files: %s", desc);
 
+    char line[128];
+    te_sync_status_line(&st, 1700000000u + 4 * 86400, line, sizeof(line));
+    CHECK(strcmp(line, "上次同步：4 天前") == 0, "last sync line: %s", line);
+    te_sync_status_line(&st, 1700000000u - 30, line, sizeof(line));
+    CHECK(strcmp(line, "上次同步：剛剛") == 0, "clocks that differ: %s", line);
+    te_sync_status_line(NULL, 1700000000u, line, sizeof(line));
+    CHECK(strcmp(line, "無法讀取同步狀態") == 0, "unread status line: %s", line);
+    /* The schedule is on and reports success, but nothing is synced. */
+    TeSyncStatus unset;
+    CHECK(te_sync_parse_status_json("{\"ok\":true,\"configured\":false,\"disabled\":false,"
+                                    "\"autostart\":{\"enabled\":true,\"every\":300}}",
+                                    &unset, err, sizeof(err)),
+          "unset status: %s", err);
+    te_sync_status_line(&unset, 1700000000u, line, sizeof(line));
+    CHECK(strcmp(line, "尚未設定") == 0, "unset line: %s", line);
+    unset.disabled = true;
+    te_sync_status_line(&unset, 1700000000u, line, sizeof(line));
+    CHECK(line[0] == '\0', "disabled line: %s", line);
+
     bool exists = false;
     CHECK(te_sync_parse_group_exists_json("{\"ok\":true,\"exists\":true}", &exists, err,
                                           sizeof(err)) &&

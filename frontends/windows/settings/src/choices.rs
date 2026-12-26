@@ -848,6 +848,14 @@ impl PluginCheck {
         }
     }
 
+    /// The text under the check box; `status` is the line of a plugin that has one.
+    pub fn note(&self, status: Option<&str>) -> String {
+        match status {
+            Some(status) => format!("{status}\n{}", self.detail),
+            None => self.detail.clone(),
+        }
+    }
+
     pub fn get(&self, settings: &Settings) -> bool {
         self.usable && !settings.disabled_plugins.contains(&self.id)
     }

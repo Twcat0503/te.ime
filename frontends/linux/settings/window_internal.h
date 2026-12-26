@@ -19,6 +19,11 @@ typedef struct {
     GtkWidget *code_apps_list;
     GtkWidget *code_app_entry;
     GtkWidget *plugins_list;
+    /* Whether this device syncs, in the row of the sync plugin; NULL without that row. The text
+     * stays while the rows are made anew and te-sync is asked again. */
+    GtkWidget *sync_line;
+    char *sync_text;
+    GCancellable *sync_read;
     GtkWidget *version_row;
     /* The lines of the custom words files that are not read, and the row that holds them. */
     GtkWidget *words_problems;

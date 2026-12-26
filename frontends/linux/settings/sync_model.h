@@ -75,4 +75,12 @@ bool te_sync_merge_local_settings(const bool quick[TE_SYNC_QUICK_LOCAL_COUNT],
 
 void te_sync_describe_report(const TeSyncReport *report, char *out, size_t out_cap);
 
+/* How long before `now` the last sync was, both in seconds since 1970. */
+void te_sync_last_sync_text(uint64_t last_sync, uint64_t now, char *out, size_t out_cap);
+
+/* The line of the sync plugin in the list of plugins, in the words of the sync window. Without it,
+ * a schedule that keeps running on a device that is not set up passes for a sync. `status` is NULL
+ * when it could not be read; the line is empty while the plugin is off, as its switch shows. */
+void te_sync_status_line(const TeSyncStatus *status, uint64_t now, char *out, size_t out_cap);
+
 #endif

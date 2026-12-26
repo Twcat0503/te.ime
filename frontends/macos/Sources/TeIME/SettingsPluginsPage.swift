@@ -8,6 +8,30 @@ struct SettingsPluginsPage: SettingsRows {
     let present: (SettingsView.Sheet) -> Void
     @State private var isPluginDropTargeted = false
 
+    private struct SyncRead: Equatable {
+        let program: String?
+        let count: Int
+    }
+
+    /// The program of the sync plugin while it is on. The page exists only while it is shown, so
+    /// the keychain te-sync reads is left alone until then (docs/adr/0028-sync-plugin.md).
+    private var syncRead: SyncRead {
+        let plugin = store.plugins.first { $0.id == "sync" && $0.problem == nil && $0.enabled }
+        return SyncRead(program: plugin?.programPath, count: store.pluginReads)
+    }
+
+    private func readSyncStatus() async {
+        guard let program = syncRead.program, let imeDir = store.imeDirURL else {
+            store.syncLine = nil
+            return
+        }
+        let client = SyncClient(programURL: URL(fileURLWithPath: program), imeDirURL: imeDir)
+        let status = try? await client.status()
+        // A later read has started, or the page is gone.
+        guard !Task.isCancelled else { return }
+        store.syncLine = SyncModel.statusLine(status, now: UInt64(Date().timeIntervalSince1970))
+    }
+
     var body: some View {
         Form {
             ProblemsSection(store: store)
@@ -47,6 +71,11 @@ struct SettingsPluginsPage: SettingsRows {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             } else {
+                                if plugin.id == "sync", let syncLine = store.syncLine {
+                                    Text(verbatim: syncLine)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                                 let meta = SettingsText.pluginMeta(
                                     license: plugin.license, author: plugin.author)
                                 if !meta.isEmpty {
@@ -101,6 +130,7 @@ struct SettingsPluginsPage: SettingsRows {
             }
         }
         .formStyle(.grouped)
+        .task(id: syncRead) { await readSyncStatus() }
         .overlay(
             RoundedRectangle(cornerRadius: 8)
                 .stroke(Color.accentColor, lineWidth: isPluginDropTargeted ? 2 : 0)

@@ -150,6 +150,12 @@ final class SettingsStore: ObservableObject {
         te_builtin_ide_app(index).map { String(cString: $0) }
     }
     @Published private(set) var plugins: [Plugin] = []
+    /// Counts the reads the user or the window asked for, after which the status of the sync
+    /// plugin may differ though the list does not.
+    @Published private(set) var pluginReads = 0
+    /// Whether this device syncs, as the plugins page last read it. Kept here while it is read
+    /// again, as the page itself is gone while another one is shown.
+    @Published var syncLine: String?
     /// Keys of the marks typed half-width while punctuation is full-width.
     @Published private(set) var halfWidthMarks: Set<UInt32> = []
     @Published private(set) var marks: [Mark] = []
@@ -195,6 +201,7 @@ final class SettingsStore: ObservableObject {
     func reload() {
         editor = SettingsEditor()
         readAll()
+        pluginReads += 1
     }
 
     private func readAll() {
@@ -502,6 +509,7 @@ final class SettingsStore: ObservableObject {
     func reloadPlugins() {
         editor.reloadPlugins()
         plugins = editor.plugins()
+        pluginReads += 1
     }
 
     func inspectPluginFolder(_ url: URL) -> InspectedPlugin? {

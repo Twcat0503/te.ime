@@ -195,6 +195,21 @@ pub fn last_sync_text(last_sync: u64, now: u64) -> String {
     }
 }
 
+/// The line of the sync plugin in the list of plugins, in the words of the sync window. Without
+/// it, a schedule that keeps running on a device that is not set up passes for a sync. `None`
+/// while the plugin is off, which its check box already shows.
+pub fn status_line(status: &Result<SyncStatus, String>, now: u64) -> Option<String> {
+    match status {
+        Err(_) => Some("無法讀取同步狀態".to_owned()),
+        Ok(status) if status.disabled => None,
+        Ok(status) if !status.configured => Some("尚未設定".to_owned()),
+        Ok(status) => Some(format!(
+            "上次同步：{}",
+            last_sync_text(status.last_sync, now)
+        )),
+    }
+}
+
 /// What is wrong with the confirmation once it is known whether the group exists. The first
 /// device creates the group and so asks for the password twice; a later one joins with the
 /// password it already has and may leave the confirmation empty.
@@ -274,6 +289,24 @@ pub fn parse_message_json(text: &str) -> Result<(String, Option<AutostartStatus>
         .get("autostart")
         .map(|val| parse_autostart_val(Some(val)));
     Ok((message, autostart))
+}
+
+#[cfg(windows)]
+pub fn now_secs() -> u64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+/// Reads local files only: te-sync does not connect for this.
+#[cfg(windows)]
+pub fn fetch_status(
+    exe: &std::path::Path,
+    ime_dir: &std::path::Path,
+) -> Result<SyncStatus, String> {
+    parse_status_json(&run_te_sync(exe, ime_dir, &["status", "--json"], None)?)
 }
 
 #[cfg(windows)]
@@ -781,6 +814,39 @@ mod tests {
         assert_eq!(last_sync_text(now - 86_399, now), "23 小時前");
         assert_eq!(last_sync_text(now - 86_400, now), "1 天前");
         assert_eq!(last_sync_text(now - 3 * 86_400, now), "3 天前");
+    }
+
+    #[test]
+    fn the_plugin_list_tells_a_device_that_does_not_sync() {
+        let now = 1_700_000_000;
+        let line = |json: &str| status_line(&parse_status_json(json), now);
+        // The schedule is on and reports success, but nothing is synced.
+        assert_eq!(
+            line(
+                r#"{"ok":true,"configured":false,"disabled":false,"autostart":{"enabled":true,"every":300}}"#
+            )
+            .as_deref(),
+            Some("尚未設定")
+        );
+        assert_eq!(
+            line(
+                r#"{"ok":true,"configured":true,"disabled":false,"backend":"hub","target":"https://hub.example","last_sync":1699654400}"#
+            )
+            .as_deref(),
+            Some("上次同步：4 天前")
+        );
+        assert_eq!(
+            line(r#"{"ok":true,"configured":true,"disabled":false,"last_sync":0}"#).as_deref(),
+            Some("上次同步：尚未同步")
+        );
+        assert_eq!(
+            line(r#"{"ok":true,"configured":true,"disabled":true,"last_sync":1}"#),
+            None
+        );
+        assert_eq!(
+            line(r#"{"ok":false,"error":"無法解密"}"#).as_deref(),
+            Some("無法讀取同步狀態")
+        );
     }
 
     #[test]

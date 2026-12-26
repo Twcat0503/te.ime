@@ -262,6 +262,7 @@
 - [ ] 實際下載安裝最新測試版的安裝檔與同步外掛 `.zip`，在實機打字並跑 [ISSUE-0002](docs/issues/0002-macos-frontend-unverified.md)、[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)、[ISSUE-0015](docs/issues/0015-linux-frontends-hands-on.md) 的清單（Windows zip 安裝過 beta.5、beta.7、beta.10 與 beta.11；macOS 的 `.pkg` 安裝過 beta.11 與 beta.12，結果在 ISSUE-0002 的 2026-12-22 與 12-23；Ubuntu 的兩個 `.deb` 還沒實際下載安裝過；Ubuntu 一併確認設定視窗從 GNOME 頂列選單、GNOME 設定、Fcitx5 選單開啟，以及輸入法圖示）
 - [x] `.deb` 把 `curl` 列為 `Recommends`，`apt` 預設會一起裝（2026-12-22，維護者決定；[ADR-0016](docs/adr/0016-beta-release-packaging.md)；v0.1.0-beta.12）
 - [ ] Windows 的程式不再需要 Visual C++ 可轉散發套件（[ISSUE-0030](docs/issues/0030-windows-visual-cpp-runtime.md)；2026-12-24 已改成編進程式，隨開發版 `dev.5` 發佈，安裝與模擬按鍵打字已驗證；剩在沒有可轉散發套件的 Windows 上安裝）
+- [ ] 「外掛」分頁顯示這台裝置有沒有在同步（[ADR-0028](docs/adr/0028-sync-plugin.md)；2026-12-26 三個設定視窗已實作，Windows 的畫面、Linux 的虛擬螢幕與 macOS 的測試程式已驗證；三個平台安裝後未驗證）
 - [ ] Windows：te.ime 出現在「已安裝的應用程式」並可以從那裡移除（[ADR-0056](docs/adr/0056-windows-installed-apps.md) 已接受；2026-12-26 已實作，從「設定」實際移除未驗證，[ISSUE-0010](docs/issues/0010-windows-frontend-hands-on.md)）
 - [ ] 發佈：AUR、Windows 安裝程式、Windows on Arm（ARM64）、macOS Universal Binary、Developer ID 簽章與公證、Windows 程式碼簽章（評估 SignPath.io 等開源方案）、WebAssembly 線上試打 Demo（M5；Windows 安裝程式與簽章的 `.app` 出現時，確認一樣附上 `LICENSE`、`NOTICE` 與資料的授權檔）
 - [ ] 無障礙與 Windows 相容補強：自繪候選窗支援 UIA／VoiceOver 螢幕報讀、Windows `ITfTextLayoutSink`、`VK_PACKET` 與 UI-less 遊戲模式（M6）

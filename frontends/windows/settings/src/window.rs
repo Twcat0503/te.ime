@@ -80,6 +80,7 @@ use crate::choices::{
 use crate::code_apps;
 use crate::controls::{checked, enable, scale, send, set_check, set_text, show, text};
 use crate::dialogs::{self, MenuItem};
+use crate::sync_client;
 use crate::update_install;
 use crate::update_row::{Step, Updates};
 use crate::{file, focus, record, schedule};
@@ -109,6 +110,10 @@ const FIRST_ID: u16 = 1000;
 /// a dialog holds the app, where a message posted once would be lost.
 const UPDATE_TIMER: usize = 1;
 const UPDATE_POLL_MS: u32 = 100;
+/// The same for the thread that reads the sync plugin's status, which takes a few hundredths of
+/// a second.
+const SYNC_TIMER: usize = 2;
+const SYNC_POLL_MS: u32 = 30;
 /// Menu entries of a key row: clear, remove key `i`, add tap `i`.
 const MENU_CLEAR: u32 = 1;
 const MENU_REMOVE: u32 = 100;
@@ -358,6 +363,10 @@ struct App {
     updates: Updates,
     /// From the thread that works for the update rows.
     update_steps: Option<Receiver<Step>>,
+    /// From the thread that reads the sync plugin's status.
+    sync_status: Option<Receiver<Option<String>>>,
+    /// The line of the sync plugin in the list, kept while it is read again.
+    sync_line: Option<String>,
     /// What `Item::WordsProblems` shows.
     words_problems: String,
     /// The rows changed while the window was minimized.
@@ -627,6 +636,8 @@ impl App {
             updates: Updates::new(update_install::can_install())
                 .with_smart_app_control(update_install::smart_app_control_is_on()),
             update_steps: None,
+            sync_status: None,
+            sync_line: None,
             words_problems: String::new(),
             layout_due: false,
             dirty: false,
@@ -783,7 +794,9 @@ impl App {
                     WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
                     self.ids.next(),
                 );
-                let note = child(panel, w!("STATIC"), &check.detail, SS_NOPREFIX.0, ID_NOTE);
+                let line = configure.and(self.sync_line.as_deref());
+                let note = check.note(line);
+                let note = child(panel, w!("STATIC"), &note, SS_NOPREFIX.0, ID_NOTE);
                 if let Some(fonts) = &self.fonts {
                     for ctrl in [Some(control), configure, Some(remove), Some(note)]
                         .into_iter()
@@ -806,6 +819,67 @@ impl App {
         if rebuilt && self.fonts.is_some() {
             self.relayout_window();
         }
+        self.read_sync_status();
+    }
+
+    /// The row of the sync plugin, when its program can run.
+    fn sync_row(&self) -> Option<&PluginRow> {
+        self.items().find_map(|item| match item {
+            Item::Plugins { rows, .. } => rows.iter().find(|row| row.configure.is_some()),
+            _ => None,
+        })
+    }
+
+    /// Asks te-sync, on a thread of its own, whether this device syncs. Only while the list of
+    /// plugins is shown and the plugin is on (docs/adr/0028-sync-plugin.md).
+    fn read_sync_status(&mut self) {
+        let on = |row: &&PluginRow| row.check.get(self.file.settings());
+        let Some(exe) = self
+            .sync_row()
+            .filter(on)
+            .and_then(|row| row.check.program_path.clone())
+        else {
+            self.sync_status = None;
+            self.show_sync_line(None);
+            return;
+        };
+        let Ok(dir) = self.dir() else {
+            return;
+        };
+        if PAGES[self.current].section != Section::Plugins {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let status = sync_client::fetch_status(&exe, &dir);
+            // The window may be gone by now.
+            let _ = sender.send(sync_client::status_line(&status, sync_client::now_secs()));
+        });
+        self.sync_status = Some(receiver);
+        // SAFETY: our own window; the timer ends with the answer or the window.
+        unsafe { SetTimer(Some(self.window), SYNC_TIMER, SYNC_POLL_MS, None) };
+    }
+
+    fn poll_sync_status(&mut self) {
+        match self.sync_status.as_ref().map(Receiver::try_recv) {
+            Some(Err(TryRecvError::Empty)) => return,
+            Some(Ok(line)) => self.show_sync_line(line),
+            Some(Err(TryRecvError::Disconnected)) | None => {}
+        }
+        self.sync_status = None;
+        // SAFETY: the timer `read_sync_status` set on our own window.
+        let _ = unsafe { KillTimer(Some(self.window), SYNC_TIMER) };
+    }
+
+    fn show_sync_line(&mut self, line: Option<String>) {
+        if line == self.sync_line {
+            return;
+        }
+        if let Some(row) = self.sync_row() {
+            set_text(row.note, &row.check.note(line.as_deref()));
+        }
+        self.sync_line = line;
+        self.relayout_in_place(None);
     }
 
     /// The settings as the controls show them.
@@ -1765,6 +1839,7 @@ impl App {
             // SAFETY: our own control.
             let _ = unsafe { SetFocus(Some(self.tabs)) };
         }
+        self.read_sync_status();
     }
 
     /// The tab control changed the selection itself.
@@ -1904,7 +1979,9 @@ impl App {
                     dir.map(|dir| {
                         let font = self.fonts.as_ref().map(|f| f.text);
                         crate::sync_dialog::show(self.window, font, &program_path, &dir);
-                        if !self.dirty {
+                        if self.dirty {
+                            self.read_sync_status();
+                        } else {
                             self.reread();
                         }
                     })
@@ -2463,6 +2540,8 @@ impl App {
         if !self.dirty && self.file.refresh() {
             let settings = self.file.settings().clone();
             self.show(&settings);
+        } else {
+            self.read_sync_status();
         }
         self.show_problems();
         self.show_words_problems();
@@ -2936,6 +3015,10 @@ unsafe extern "system" fn window_proc(
         }
         WM_TIMER if wparam.0 == UPDATE_TIMER => {
             with_app(App::poll_update);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == SYNC_TIMER => {
+            with_app(App::poll_sync_status);
             LRESULT(0)
         }
         // The wheel over the footer, or with a footer button focused, scrolls the settings.

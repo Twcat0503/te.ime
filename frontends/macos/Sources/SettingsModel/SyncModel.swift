@@ -338,4 +338,15 @@ public enum SyncModel {
         if elapsed < 86_400 { return "\(elapsed / 3600) 小時前" }
         return "\(elapsed / 86_400) 天前"
     }
+
+    /// The line of the sync plugin in the list of plugins, in the words of the sync window.
+    /// Without it, a schedule that keeps running on a device that is not set up passes for a
+    /// sync. `status` is nil when it could not be read; there is no line while the plugin is
+    /// off, which its switch already shows.
+    public static func statusLine(_ status: SyncStatus?, now: UInt64) -> String? {
+        guard let status else { return "無法讀取同步狀態" }
+        if status.disabled { return nil }
+        guard status.configured else { return "尚未設定" }
+        return "上次同步：\(describeLastSync(status.lastSync, now: now))"
+    }
 }

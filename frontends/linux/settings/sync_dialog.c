@@ -139,24 +139,6 @@ static GtkWidget *dim_wrap_label(const char *text) {
     return lbl;
 }
 
-static void format_last_sync(uint64_t ts, char *out, size_t cap) {
-    if (ts == 0) {
-        snprintf(out, cap, "尚未同步");
-        return;
-    }
-    /* A time ahead of this clock (the clocks of two devices differ) also reads as just now. */
-    gint64 now_s = g_get_real_time() / G_USEC_PER_SEC;
-    uint64_t secs = now_s > (gint64)ts ? (uint64_t)(now_s - (gint64)ts) : 0;
-    if (secs < 60)
-        snprintf(out, cap, "剛剛");
-    else if (secs < 3600)
-        snprintf(out, cap, "%llu 分鐘前", (unsigned long long)(secs / 60));
-    else if (secs < 86400)
-        snprintf(out, cap, "%llu 小時前", (unsigned long long)(secs / 3600));
-    else
-        snprintf(out, cap, "%llu 天前", (unsigned long long)(secs / 86400));
-}
-
 /* What the chosen way does not use is hidden, and the target says what it holds. */
 static void update_setup_backend_visibility(SyncDialog *dlg) {
     if (dlg->destroyed)
@@ -243,7 +225,8 @@ static void apply_status_to_ui(SyncDialog *dlg) {
     g_free(banner);
 
     char when[64];
-    format_last_sync(dlg->status.last_sync, when, sizeof(when));
+    te_sync_last_sync_text(dlg->status.last_sync,
+                           (uint64_t)(g_get_real_time() / G_USEC_PER_SEC), when, sizeof(when));
     char *last = g_strdup_printf("上次同步：%s", when);
     gtk_label_set_text(GTK_LABEL(dlg->last_sync_label), last);
     g_free(last);
